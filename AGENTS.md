@@ -1,0 +1,42 @@
+# Agent guide — Silky ERP
+
+## Project intent
+
+Silky ERP is a **greenfield** ERP inspired by Ever Gauzy architecture. Do **not** copy Gauzy source code into this repo.
+
+Confirmed choices:
+
+- Path **1B**: architecture-inspired rewrite
+- Frontend: **React / Next.js**
+- Phase 1: organization/RBAC, inventory, purchase, sales
+- Package manager: **pnpm**
+- DB: Neon PostgreSQL + SQLite for fast local boot
+
+## Read first
+
+- `docs/ARCHITECTURE.md`
+- `docs/CODING_STANDARDS.md`
+- `docs/NAMING_CONVENTIONS.md`
+- `docs/UI_GUIDELINES.md`
+- `docs/DEV_NOTES.md` — dependency security floors, pnpm overrides, dual-DB pitfalls
+- `docs/DEPLOYMENT.md` — Docker compose; **nginx:1.30.8-alpine** security pin
+- `.cursor/rules/*`
+
+## Hard rules
+
+- Never commit secrets; never write real `DATABASE_URL` credentials into docs, samples, or chat responses.
+- Prefer editing existing modules under `apps/api/src/modules/*` over inventing parallel structures.
+- Shared types go in `@silky/contracts`; env loading in `@silky/config`; entities in `@silky/database`.
+- Tenant isolation is mandatory on tenant-scoped data.
+- UI follows Silky tokens in `@silky/ui` — avoid purple-gradient / generic AI aesthetics.
+
+## Commands
+
+```bash
+pnpm install
+pnpm dev:api          # Nest + TypeORM via SWC (not plain tsx)
+pnpm dev:web
+pnpm typecheck
+```
+
+Default `DB_TYPE=sqlite` (sql.js). For Neon, set `DB_TYPE=postgres` and `DATABASE_URL` in local `.env` only.

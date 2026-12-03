@@ -1,0 +1,31 @@
+export interface ApiSuccess<T> {
+  data: T;
+  meta?: Record<string, unknown>;
+}
+
+export interface ApiErrorBody {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface PageQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}
+
+export interface PageMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  meta: PageMeta;
+}
+
+export interface TenantScoped {
+  tenantId: string;
+}

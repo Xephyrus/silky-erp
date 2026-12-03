@@ -1,0 +1,31 @@
+{
+  "name": "silky-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Silky ERP — multi-tenant ERP inspired by Ever Gauzy architecture (greenfield).",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @silky/api dev",
+    "dev:web": "pnpm --filter @silky/web dev",
+    "build": "pnpm -r run build",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "smoke:business": "node scripts/smoke-business-flow.mjs",
+    "smoke:neon": "node scripts/test-neon-connection.mjs",
+    "docker:up": "docker compose --env-file .env.docker up --build",
+    "docker:down": "docker compose --env-file .env.docker down"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "nx": "^22.7.9",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typeorm": "0.3.31"
+  }
+}

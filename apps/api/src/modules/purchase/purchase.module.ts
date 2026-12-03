@@ -1,0 +1,25 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import {
+  PurchaseOrderEntity,
+  PurchaseOrderLineEntity,
+  VendorEntity,
+} from '@silky/database';
+import { InventoryModule } from '../inventory/inventory.module.js';
+import { PurchaseController } from './purchase.controller.js';
+import { PurchaseService } from './purchase.service.js';
+
+@Module({
+  imports: [
+    InventoryModule,
+    TypeOrmModule.forFeature([
+      VendorEntity,
+      PurchaseOrderEntity,
+      PurchaseOrderLineEntity,
+    ]),
+  ],
+  controllers: [PurchaseController],
+  providers: [PurchaseService],
+  exports: [PurchaseService],
+})
+export class PurchaseModule {}

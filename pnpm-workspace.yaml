@@ -1,0 +1,23 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  better-sqlite3: false
+  esbuild: true
+  nx: true
+  '@swc/core': true
+
+minimumReleaseAgeExclude:
+  - axios@1.22.0
+
+overrides:
+  typeorm: 0.3.31
+  postcss: ^8.5.18
+  axios: ^1.22.0
+  smol-toml: ^1.9.1
+  follow-redirects: ^1.16.3
+  # Force patched transitive versions (nx / typeorm / next chains)
+  brace-expansion: ^5.1.2
+  glob: ^14.0.6
+  minimatch: ^11.0.8

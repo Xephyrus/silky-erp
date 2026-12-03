@@ -1,0 +1,48 @@
+# Dependencies
+node_modules
+.pnpm-store
+
+# Build
+dist
+build
+.tmp
+.nx/cache
+.nx/workspace-data
+next-env.d.ts
+apps/web/.next
+apps/api/dist
+
+# Env & secrets
+.env
+.env.docker
+.env.local
+.env.*.local
+!.env.example
+!.env.docker.example
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+data/
+
+# Logs & OS
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Test / coverage
+coverage
+.nyc_output
+
+# Misc
+*.tsbuildinfo
+.turbo

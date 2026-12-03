@@ -1,0 +1,166 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as bcrypt from 'bcryptjs';
+import { Repository } from 'typeorm';
+import { PermissionAction, PermissionResource } from '@silky/common';
+import {
+  OrganizationEntity,
+  PermissionEntity,
+  RoleEntity,
+  TenantEntity,
+  UserEntity,
+  WarehouseEntity,
+} from '@silky/database';
+
+const DEMO_TENANT_SLUG = 'demo';
+const DEMO_ADMIN_EMAIL = 'admin@silky.local';
+const DEMO_ADMIN_PASSWORD = 'admin123456';
+
+@Injectable()
+export class SeedService implements OnModuleInit {
+  private readonly logger = new Logger(SeedService.name);
+
+  constructor(
+    @InjectRepository(TenantEntity)
+    private readonly tenants: Repository<TenantEntity>,
+    @InjectRepository(OrganizationEntity)
+    private readonly organizations: Repository<OrganizationEntity>,
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
+    @InjectRepository(RoleEntity)
+    private readonly roles: Repository<RoleEntity>,
+    @InjectRepository(PermissionEntity)
+    private readonly permissions: Repository<PermissionEntity>,
+    @InjectRepository(WarehouseEntity)
+    private readonly warehouses: Repository<WarehouseEntity>,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.ensureDemoTenant();
+  }
+
+  private async ensureDemoTenant(): Promise<void> {
+    let tenant = await this.tenants.findOne({ where: { slug: DEMO_TENANT_SLUG } });
+    if (!tenant) {
+      tenant = await this.tenants.save(
+        this.tenants.create({
+          name: 'Silky Demo',
+          slug: DEMO_TENANT_SLUG,
+        }),
+      );
+      this.logger.log(`Created demo tenant (${DEMO_TENANT_SLUG})`);
+    }
+
+    const permissionRows = await this.ensurePermissions();
+    const adminRole = await this.ensureAdminRole(tenant.id, permissionRows);
+    const org = await this.ensureOrganization(tenant.id);
+    await this.ensureAdminUser(tenant.id, org.id, adminRole);
+    await this.ensureMainWarehouse(tenant.id);
+  }
+
+  private async ensurePermissions(): Promise<PermissionEntity[]> {
+    const existing = await this.permissions.find();
+    if (existing.length > 0) {
+      return existing;
+    }
+
+    const rows: Array<{ resource: PermissionResource; action: PermissionAction }> = [];
+    for (const resource of Object.values(PermissionResource)) {
+      for (const action of Object.values(PermissionAction)) {
+        rows.push({ resource, action });
+      }
+    }
+
+    return this.permissions.save(rows.map((row) => this.permissions.create(row)));
+  }
+
+  private async ensureAdminRole(
+    tenantId: string,
+    permissionRows: PermissionEntity[],
+  ): Promise<RoleEntity> {
+    let role = await this.roles.findOne({ where: { tenantId, code: 'admin' } });
+    if (!role) {
+      role = await this.roles.save(
+        this.roles.create({
+          tenantId,
+          code: 'admin',
+          name: 'Administrator',
+          permissions: permissionRows,
+        }),
+      );
+      this.logger.log('Created admin role');
+      return role;
+    }
+
+    if (!role.permissions?.length) {
+      role.permissions = permissionRows;
+      role = await this.roles.save(role);
+    }
+    return role;
+  }
+
+  private async ensureOrganization(tenantId: string): Promise<OrganizationEntity> {
+    const existing = await this.organizations.findOne({
+      where: { tenantId, code: 'HQ' },
+    });
+    if (existing) {
+      return existing;
+    }
+
+    return this.organizations.save(
+      this.organizations.create({
+        tenantId,
+        code: 'HQ',
+        name: 'Headquarters',
+        parentId: null,
+      }),
+    );
+  }
+
+  private async ensureAdminUser(
+    tenantId: string,
+    organizationId: string,
+    adminRole: RoleEntity,
+  ): Promise<void> {
+    const existing = await this.users.findOne({
+      where: { tenantId, email: DEMO_ADMIN_EMAIL },
+    });
+    if (existing) {
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(DEMO_ADMIN_PASSWORD, 10);
+    await this.users.save(
+      this.users.create({
+        tenantId,
+        email: DEMO_ADMIN_EMAIL,
+        displayName: 'Silky Admin',
+        passwordHash,
+        isActive: true,
+        organizationId,
+        roles: [adminRole],
+      }),
+    );
+
+    this.logger.log(
+      `Seeded admin user ${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASSWORD} (tenant slug: ${DEMO_TENANT_SLUG})`,
+    );
+  }
+
+  private async ensureMainWarehouse(tenantId: string): Promise<void> {
+    const existing = await this.warehouses.findOne({
+      where: { tenantId, code: 'MAIN' },
+    });
+    if (existing) {
+      return;
+    }
+
+    await this.warehouses.save(
+      this.warehouses.create({
+        tenantId,
+        code: 'MAIN',
+        name: 'Main Warehouse',
+      }),
+    );
+  }
+}

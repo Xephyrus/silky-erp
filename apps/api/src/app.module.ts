@@ -1,0 +1,40 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
+import { createDataSourceOptions } from '@silky/database';
+import { AuthModule } from './auth/auth.module.js';
+import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
+import { BootstrapModule } from './bootstrap/bootstrap.module.js';
+import { SilkyExceptionFilter } from './common/http-exception.filter.js';
+import { RequestContextInterceptor } from './common/request-context.interceptor.js';
+import { HealthModule } from './health/health.module.js';
+import { IdentityModule } from './modules/identity/identity.module.js';
+import { InventoryModule } from './modules/inventory/inventory.module.js';
+import { OrganizationModule } from './modules/organization/organization.module.js';
+import { PurchaseModule } from './modules/purchase/purchase.module.js';
+import { RbacModule } from './modules/rbac/rbac.module.js';
+import { SalesModule } from './modules/sales/sales.module.js';
+
+@Module({
+  imports: [
+    TypeOrmModule.forRootAsync({
+      useFactory: (): TypeOrmModuleOptions =>
+        createDataSourceOptions() as TypeOrmModuleOptions,
+    }),
+    BootstrapModule,
+    AuthModule,
+    HealthModule,
+    IdentityModule,
+    OrganizationModule,
+    RbacModule,
+    InventoryModule,
+    PurchaseModule,
+    SalesModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },
+    { provide: APP_FILTER, useClass: SilkyExceptionFilter },
+  ],
+})
+export class AppModule {}

@@ -1,0 +1,51 @@
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { DataSource, type DataSourceOptions } from 'typeorm';
+import { loadEnv, type SilkyEnv } from '@silky/config';
+import { ALL_ENTITIES } from './entities/index.js';
+
+/**
+ * Local fast-start uses sql.js (WASM) so Windows machines without
+ * Visual Studio C++ build tools can still boot SQLite.
+ * Prefer Neon/Postgres for shared team environments (`DB_TYPE=postgres`).
+ */
+function resolveWorkspaceRoot(cwd = process.cwd()): string {
+  return cwd.replace(/[\\/]apps[\\/][^\\/]+$/, '') || cwd;
+}
+
+function buildSqliteOptions(env: SilkyEnv): DataSourceOptions {
+  const location = resolve(resolveWorkspaceRoot(), env.SQLITE_PATH);
+  mkdirSync(dirname(location), { recursive: true });
+
+  return {
+    type: 'sqljs',
+    location,
+    autoSave: true,
+    entities: [...ALL_ENTITIES],
+    synchronize: env.NODE_ENV !== 'production',
+    logging: env.NODE_ENV === 'development',
+  };
+}
+
+function buildPostgresOptions(env: SilkyEnv): DataSourceOptions {
+  if (!env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is required for postgres mode');
+  }
+
+  return {
+    type: 'postgres',
+    url: env.DATABASE_URL,
+    ssl: env.DB_SSL ? { rejectUnauthorized: false } : false,
+    entities: [...ALL_ENTITIES],
+    synchronize: env.NODE_ENV !== 'production',
+    logging: env.NODE_ENV === 'development',
+  };
+}
+
+export function createDataSourceOptions(env: SilkyEnv = loadEnv()): DataSourceOptions {
+  return env.DB_TYPE === 'postgres' ? buildPostgresOptions(env) : buildSqliteOptions(env);
+}
+
+export function createDataSource(env: SilkyEnv = loadEnv()): DataSource {
+  return new DataSource(createDataSourceOptions(env));
+}

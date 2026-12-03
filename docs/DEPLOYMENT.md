@@ -1,0 +1,62 @@
+# Silky ERP — Docker 部署
+
+容器栈：`api`（Nest）+ `web`（Next standalone）+ **nginx 反向代理**。
+
+## 安全版 NGINX（必须钉死）
+
+反向代理镜像固定为官方 **`nginx:1.30.8-alpine`**（见 `deploy/nginx/Dockerfile`）。
+
+| 项 | 说明 |
+| --- | --- |
+| 镜像 | `nginx:1.30.8-alpine`（stable alpine） |
+| 原因 | 含 CVE-2026-132779（TLS 1.3 `ssl_early_data` DoS）等 1.30.8 修复 |
+| 禁止 | `nginx:latest`、`nginx:alpine`、`nginx:stable` 等浮动 tag |
+| 公告 | https://nginx.org/en/security_advisories.html |
+| 校验 | `docker run --rm <image> nginx -v` 应显示 `nginx/1.30.8` |
+
+升级 nginx 时：查官方安全公告 → 换到**已打补丁的精确版本** → 同步改 Dockerfile 注释、本文件与 CI 校验。
+
+## 快速启动
+
+```bash
+cp .env.docker.example .env.docker
+# 编辑 .env.docker：DATABASE_URL、JWT_SECRET、CORS_ORIGIN 等（勿提交）
+
+docker compose --env-file .env.docker up --build
+```
+
+默认宿主机端口：`http://localhost:8080`（`SILKY_HTTP_PORT`）。
+
+- UI / 同源 API：`http://localhost:8080`
+- 健康检查：`http://localhost:8080/api/v1/health`
+
+路由（`deploy/nginx/nginx.conf`）：
+
+- `/api/` → `api:3333`
+- `/` → `web:3000`
+
+容器内建议 `DB_TYPE=postgres` + Neon（或其它托管 Postgres）。不要把真实连接串写进仓库。
+
+## 镜像路径
+
+| 服务 | Dockerfile |
+| --- | --- |
+| API | `deploy/api/Dockerfile` |
+| Web | `deploy/web/Dockerfile` |
+| Nginx | `deploy/nginx/Dockerfile` ← **1.30.8-alpine** |
+
+编排：`docker-compose.yml`。
+
+## GitHub CI
+
+工作流：`.github/workflows/ci.yml`
+
+1. `pnpm install` → `typecheck` → `pnpm audit --registry https://registry.npmjs.org` → web build  
+2. 构建 api / web / nginx 镜像，并断言 nginx Dockerfile 与运行时版本为 **1.30.8**
+
+## 运维注意
+
+- 密钥仅放在 `.env.docker` / 平台 Secret；轮换曾暴露过的凭据。
+- 演示种子账号仅用于本地；生产改密或禁用默认 seed。
+- API 运行时依赖 SWC（`@swc-node/register`），勿改成 plain `tsx`/裸 `node` 跑装饰器实体。
+- TLS 终止可在更外层 LB；若在本 nginx 开启 `ssl_early_data`，务必继续使用 ≥1.30.8 的钉扎镜像。

@@ -1,0 +1,14 @@
+---
+description: NestJS API conventions for Silky ERP
+globs: apps/api/**/*.ts,packages/database/**/*.ts,packages/contracts/**/*.ts
+alwaysApply: false
+---
+
+# API conventions
+
+- Keep controllers thin; put writes/reads on services (CQRS handlers come next).
+- Tenant-scoped queries must filter by `tenantId`.
+- Map responses to `@silky/contracts` DTOs.
+- Do not log tokens, passwords, or full connection strings.
+- New entities belong in `packages/database` and must be registered in `ALL_ENTITIES`.
+- REST under `/api/v1` with kebab-case plural resources.

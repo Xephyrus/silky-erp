@@ -1,0 +1,26 @@
+{
+  "name": "@silky/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "echo \"lint: @silky/web skipped\"",
+    "test": "echo \"no tests yet\""
+  },
+  "dependencies": {
+    "@silky/contracts": "workspace:*",
+    "@silky/ui": "workspace:*",
+    "next": "^15.5.9",
+    "react": "^19.2.2",
+    "react-dom": "^19.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.5",
+    "typescript": "^5.8.3"
+  }
+}
