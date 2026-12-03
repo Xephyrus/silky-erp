@@ -1,17 +1,23 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import { ErrorCode, SilkyError, StockMovementType } from '@silky/common';
 import type {
+  AdjustStockRequest,
   CreateItemRequest,
   CreateWarehouseRequest,
   ItemDto,
   StockLevelDto,
   StockMovementDto,
+  TransferStockRequest,
+  TransferStockResult,
+  UpdateItemRequest,
+  UpdateWarehouseRequest,
   WarehouseDto,
 } from '@silky/contracts';
 import {
@@ -47,14 +53,24 @@ export class InventoryService {
   ) {}
 
   async listItems(tenantId: string): Promise<ItemDto[]> {
-    const rows = await this.items.find({ where: { tenantId } });
+    const rows = await this.items.find({ where: { tenantId }, order: { sku: 'ASC' } });
     return rows.map((row) => this.toItemDto(row));
   }
 
+  async getItem(tenantId: string, itemId: string): Promise<ItemDto> {
+    const row = await this.items.findOne({ where: { id: itemId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Item not found');
+    }
+    return this.toItemDto(row);
+  }
+
   async createItem(tenantId: string, input: CreateItemRequest): Promise<ItemDto> {
+    const sku = input.sku.trim();
+    await this.assertUniqueItemSku(tenantId, sku);
     const entity = this.items.create({
       tenantId,
-      sku: input.sku.trim(),
+      sku,
       name: input.name.trim(),
       unit: input.unit.trim(),
       isActive: true,
@@ -62,43 +78,126 @@ export class InventoryService {
     return this.toItemDto(await this.items.save(entity));
   }
 
+  async updateItem(
+    tenantId: string,
+    itemId: string,
+    input: UpdateItemRequest,
+  ): Promise<ItemDto> {
+    const row = await this.items.findOne({ where: { id: itemId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Item not found');
+    }
+    if (
+      input.sku === undefined &&
+      input.name === undefined &&
+      input.unit === undefined &&
+      input.isActive === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.sku !== undefined) {
+      const sku = input.sku.trim();
+      await this.assertUniqueItemSku(tenantId, sku, itemId);
+      row.sku = sku;
+    }
+    if (input.name !== undefined) {
+      row.name = input.name.trim();
+    }
+    if (input.unit !== undefined) {
+      row.unit = input.unit.trim();
+    }
+    if (input.isActive !== undefined) {
+      row.isActive = input.isActive;
+    }
+    return this.toItemDto(await this.items.save(row));
+  }
+
   async listWarehouses(tenantId: string): Promise<WarehouseDto[]> {
-    const rows = await this.warehouses.find({ where: { tenantId } });
-    return rows.map((row) => ({
-      id: row.id,
-      tenantId: row.tenantId,
-      code: row.code,
-      name: row.name,
-    }));
+    const rows = await this.warehouses.find({
+      where: { tenantId },
+      order: { code: 'ASC' },
+    });
+    return rows.map((row) => this.toWarehouseDto(row));
+  }
+
+  async getWarehouse(tenantId: string, warehouseId: string): Promise<WarehouseDto> {
+    const row = await this.warehouses.findOne({ where: { id: warehouseId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Warehouse not found');
+    }
+    return this.toWarehouseDto(row);
   }
 
   async createWarehouse(
     tenantId: string,
     input: CreateWarehouseRequest,
   ): Promise<WarehouseDto> {
+    const code = input.code.trim();
+    await this.assertUniqueWarehouseCode(tenantId, code);
     const entity = this.warehouses.create({
       tenantId,
-      code: input.code.trim(),
+      code,
       name: input.name.trim(),
     });
-    const saved = await this.warehouses.save(entity);
-    return {
-      id: saved.id,
-      tenantId: saved.tenantId,
-      code: saved.code,
-      name: saved.name,
-    };
+    return this.toWarehouseDto(await this.warehouses.save(entity));
+  }
+
+  async updateWarehouse(
+    tenantId: string,
+    warehouseId: string,
+    input: UpdateWarehouseRequest,
+  ): Promise<WarehouseDto> {
+    const row = await this.warehouses.findOne({ where: { id: warehouseId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Warehouse not found');
+    }
+    if (input.code === undefined && input.name === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.code !== undefined) {
+      const code = input.code.trim();
+      await this.assertUniqueWarehouseCode(tenantId, code, warehouseId);
+      row.code = code;
+    }
+    if (input.name !== undefined) {
+      row.name = input.name.trim();
+    }
+    return this.toWarehouseDto(await this.warehouses.save(row));
+  }
+
+  private async assertUniqueItemSku(
+    tenantId: string,
+    sku: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.items.findOne({
+      where: excludeId
+        ? { tenantId, sku, id: Not(excludeId) }
+        : { tenantId, sku },
+    });
+    if (existing) {
+      throw new BadRequestException(`Item SKU already exists: ${sku}`);
+    }
+  }
+
+  private async assertUniqueWarehouseCode(
+    tenantId: string,
+    code: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.warehouses.findOne({
+      where: excludeId
+        ? { tenantId, code, id: Not(excludeId) }
+        : { tenantId, code },
+    });
+    if (existing) {
+      throw new BadRequestException(`Warehouse code already exists: ${code}`);
+    }
   }
 
   async listStockLevels(tenantId: string): Promise<StockLevelDto[]> {
     const rows = await this.stockLevels.find({ where: { tenantId } });
-    return rows.map((row) => ({
-      id: row.id,
-      tenantId: row.tenantId,
-      itemId: row.itemId,
-      warehouseId: row.warehouseId,
-      quantity: Number(row.quantity),
-    }));
+    return rows.map((row) => this.toStockLevelDto(row));
   }
 
   async listMovements(tenantId: string): Promise<StockMovementDto[]> {
@@ -130,60 +229,32 @@ export class InventoryService {
     return warehouse;
   }
 
+  async assertItem(tenantId: string, itemId: string): Promise<ItemEntity> {
+    const item = await this.items.findOne({ where: { id: itemId, tenantId } });
+    if (!item) {
+      throw new NotFoundException('Item not found');
+    }
+    return item;
+  }
+
+  /** Internal helper for purchase receive / sales ship (positive qty only). */
   async adjustStock(input: StockAdjustInput): Promise<void> {
     if (input.quantity <= 0) {
       throw new BadRequestException('Quantity must be positive');
     }
 
     const run = async (manager: EntityManager) => {
-      const levels = manager.getRepository(StockLevelEntity);
-      const movements = manager.getRepository(StockMovementEntity);
-
-      let level = await levels.findOne({
-        where: {
-          tenantId: input.tenantId,
-          itemId: input.itemId,
-          warehouseId: input.warehouseId,
-        },
-      });
-
       const delta =
         input.type === StockMovementType.OUTBOUND ? -input.quantity : input.quantity;
-      const current = level ? Number(level.quantity) : 0;
-      const next = current + delta;
-
-      if (next < 0) {
-        throw new SilkyError(
-          ErrorCode.INSUFFICIENT_STOCK,
-          `Insufficient stock for item ${input.itemId}`,
-          { itemId: input.itemId, available: current, requested: input.quantity },
-        );
-      }
-
-      if (!level) {
-        level = levels.create({
-          tenantId: input.tenantId,
-          itemId: input.itemId,
-          warehouseId: input.warehouseId,
-          quantity: String(next),
-        });
-      } else {
-        level.quantity = String(next);
-      }
-      await levels.save(level);
-
-      await movements.save(
-        movements.create({
-          tenantId: input.tenantId,
-          itemId: input.itemId,
-          warehouseId: input.warehouseId,
-          type: input.type,
-          quantity: String(input.quantity),
-          referenceType: input.referenceType,
-          referenceId: input.referenceId,
-          occurredAt: new Date(),
-        }),
-      );
+      await this.applyLevelDelta(manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        delta,
+        movementType: input.type,
+        referenceType: input.referenceType,
+        referenceId: input.referenceId,
+      });
     };
 
     if (input.manager) {
@@ -194,6 +265,144 @@ export class InventoryService {
     await this.dataSource.transaction(async (manager) => run(manager));
   }
 
+  /** Manual signed adjustment: >0 increase, <0 decrease. */
+  async adjustStockManual(
+    tenantId: string,
+    input: AdjustStockRequest,
+  ): Promise<StockLevelDto> {
+    if (!Number.isFinite(input.quantity) || input.quantity === 0) {
+      throw new BadRequestException('Adjustment quantity must be a non-zero number');
+    }
+
+    await this.assertItem(tenantId, input.itemId);
+    await this.assertWarehouse(tenantId, input.warehouseId);
+
+    const referenceId = randomUUID();
+
+    return this.dataSource.transaction(async (manager) => {
+      const level = await this.applyLevelDelta(manager, {
+        tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        delta: input.quantity,
+        movementType: StockMovementType.ADJUSTMENT,
+        referenceType: 'stock_adjustment',
+        referenceId,
+      });
+      return this.toStockLevelDto(level);
+    });
+  }
+
+  async transferStock(
+    tenantId: string,
+    input: TransferStockRequest,
+  ): Promise<TransferStockResult> {
+    if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+      throw new BadRequestException('Transfer quantity must be positive');
+    }
+    if (input.fromWarehouseId === input.toWarehouseId) {
+      throw new BadRequestException('Transfer requires two different warehouses');
+    }
+
+    await this.assertItem(tenantId, input.itemId);
+    await this.assertWarehouse(tenantId, input.fromWarehouseId);
+    await this.assertWarehouse(tenantId, input.toWarehouseId);
+
+    const referenceId = randomUUID();
+
+    return this.dataSource.transaction(async (manager) => {
+      const from = await this.applyLevelDelta(manager, {
+        tenantId,
+        itemId: input.itemId,
+        warehouseId: input.fromWarehouseId,
+        delta: -input.quantity,
+        movementType: StockMovementType.TRANSFER,
+        referenceType: 'stock_transfer',
+        referenceId,
+      });
+      const to = await this.applyLevelDelta(manager, {
+        tenantId,
+        itemId: input.itemId,
+        warehouseId: input.toWarehouseId,
+        delta: input.quantity,
+        movementType: StockMovementType.TRANSFER,
+        referenceType: 'stock_transfer',
+        referenceId,
+      });
+      return {
+        from: this.toStockLevelDto(from),
+        to: this.toStockLevelDto(to),
+      };
+    });
+  }
+
+  private async applyLevelDelta(
+    manager: EntityManager,
+    params: {
+      tenantId: string;
+      itemId: string;
+      warehouseId: string;
+      delta: number;
+      movementType: StockMovementType;
+      referenceType: string;
+      referenceId: string;
+    },
+  ): Promise<StockLevelEntity> {
+    const levels = manager.getRepository(StockLevelEntity);
+    const movements = manager.getRepository(StockMovementEntity);
+
+    let level = await levels.findOne({
+      where: {
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+      },
+    });
+
+    const current = level ? Number(level.quantity) : 0;
+    const next = current + params.delta;
+
+    if (next < 0) {
+      throw new SilkyError(
+        ErrorCode.INSUFFICIENT_STOCK,
+        `Insufficient stock for item ${params.itemId}`,
+        {
+          itemId: params.itemId,
+          warehouseId: params.warehouseId,
+          available: current,
+          requested: Math.abs(params.delta),
+        },
+      );
+    }
+
+    if (!level) {
+      level = levels.create({
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+        quantity: String(next),
+      });
+    } else {
+      level.quantity = String(next);
+    }
+    await levels.save(level);
+
+    await movements.save(
+      movements.create({
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+        type: params.movementType,
+        quantity: String(Math.abs(params.delta)),
+        referenceType: params.referenceType,
+        referenceId: params.referenceId,
+        occurredAt: new Date(),
+      }),
+    );
+
+    return level;
+  }
+
   private toItemDto(row: ItemEntity): ItemDto {
     return {
       id: row.id,
@@ -202,6 +411,25 @@ export class InventoryService {
       name: row.name,
       unit: row.unit,
       isActive: row.isActive,
+    };
+  }
+
+  private toWarehouseDto(row: WarehouseEntity): WarehouseDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      code: row.code,
+      name: row.name,
+    };
+  }
+
+  private toStockLevelDto(row: StockLevelEntity): StockLevelDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      itemId: row.itemId,
+      warehouseId: row.warehouseId,
+      quantity: Number(row.quantity),
     };
   }
 }

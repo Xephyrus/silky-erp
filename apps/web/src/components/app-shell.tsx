@@ -1,5 +1,10 @@
+'use client';
+
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { Button } from '@silky/ui';
+import { useAuth } from '../features/auth/auth-provider';
 
 const nav = [
   { href: '/', label: '概览' },
@@ -10,6 +15,10 @@ const nav = [
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { session, logout } = useAuth();
+
   return (
     <div
       style={{
@@ -33,23 +42,30 @@ export function AppShell({ children }: { children: ReactNode }) {
             Silky ERP
           </div>
           <div style={{ color: 'var(--silky-color-muted)', fontSize: '0.85rem', marginTop: 4 }}>
-            Phase 1 scaffold
+            运营工作台
           </div>
         </div>
         <nav style={{ display: 'grid', gap: '0.35rem' }}>
-          {nav.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              style={{
-                padding: '0.55rem 0.7rem',
-                borderRadius: 'var(--silky-radius-sm)',
-                color: 'var(--silky-color-ink)',
-              }}
-            >
-              {item.label}
-            </Link>
-          ))}
+          {nav.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                style={{
+                  padding: '0.55rem 0.7rem',
+                  borderRadius: 'var(--silky-radius-sm)',
+                  color: 'var(--silky-color-ink)',
+                  background: active
+                    ? 'color-mix(in srgb, var(--silky-color-brand) 16%, transparent)'
+                    : 'transparent',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
       </aside>
       <div style={{ display: 'grid', gridTemplateRows: '56px 1fr' }}>
@@ -61,10 +77,26 @@ export function AppShell({ children }: { children: ReactNode }) {
             padding: '0 1.25rem',
             borderBottom: '1px solid var(--silky-color-border)',
             background: 'color-mix(in srgb, var(--silky-color-surface-raised) 80%, transparent)',
+            gap: '1rem',
           }}
         >
           <span style={{ color: 'var(--silky-color-muted)' }}>运营工作台</span>
-          <span className="mono">tenant: demo</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <span className="mono" style={{ color: 'var(--silky-color-muted)' }}>
+              {session?.email ?? '—'}
+            </span>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                void (async () => {
+                  await logout();
+                  router.replace('/login');
+                })();
+              }}
+            >
+              退出
+            </Button>
+          </div>
         </header>
         <main style={{ padding: '1.25rem' }}>{children}</main>
       </div>

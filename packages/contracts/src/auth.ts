@@ -16,7 +16,19 @@ export interface AuthUserDto {
 
 export interface LoginResponse {
   accessToken: string;
+  refreshToken: string;
   tokenType: 'Bearer';
   expiresIn: string;
+  refreshExpiresIn: string;
   user: AuthUserDto;
+}
+
+export interface RefreshRequest {
+  refreshToken: string;
+}
+
+export type RefreshResponse = LoginResponse;
+
+export interface LogoutRequest {
+  refreshToken: string;
 }

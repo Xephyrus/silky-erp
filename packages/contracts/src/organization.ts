@@ -20,10 +20,38 @@ export interface CreateOrganizationRequest {
   parentId?: string | null;
 }
 
+/** At least one field required. code must stay unique within tenant. */
+export interface UpdateOrganizationRequest {
+  name?: string;
+  code?: string;
+  parentId?: string | null;
+}
+
 export interface UserDto extends TenantScoped {
   id: string;
   email: string;
   displayName: string;
   isActive: boolean;
   organizationId: string | null;
+  /** Role codes assigned to the user. */
+  roles: string[];
+}
+
+export interface CreateUserRequest {
+  email: string;
+  displayName: string;
+  password: string;
+  organizationId?: string | null;
+  /** Optional role ids to assign on create. */
+  roleIds?: string[];
+}
+
+export interface UpdateUserRequest {
+  displayName?: string;
+  isActive?: boolean;
+  organizationId?: string | null;
+}
+
+export interface SetUserPasswordRequest {
+  password: string;
 }

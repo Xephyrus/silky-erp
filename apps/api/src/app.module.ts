@@ -4,6 +4,7 @@ import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { createDataSourceOptions } from '@silky/database';
 import { AuthModule } from './auth/auth.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
+import { PermissionsGuard } from './auth/permissions.guard.js';
 import { BootstrapModule } from './bootstrap/bootstrap.module.js';
 import { SilkyExceptionFilter } from './common/http-exception.filter.js';
 import { RequestContextInterceptor } from './common/request-context.interceptor.js';
@@ -33,6 +34,7 @@ import { SalesModule } from './modules/sales/sales.module.js';
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
     { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },
     { provide: APP_FILTER, useClass: SilkyExceptionFilter },
   ],

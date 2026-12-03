@@ -14,6 +14,7 @@ import {
 
 const DEMO_TENANT_SLUG = 'demo';
 const DEMO_ADMIN_EMAIL = 'admin@silky.local';
+const DEMO_VIEWER_EMAIL = 'viewer@silky.local';
 const DEMO_ADMIN_PASSWORD = 'admin123456';
 
 @Injectable()
@@ -53,8 +54,10 @@ export class SeedService implements OnModuleInit {
 
     const permissionRows = await this.ensurePermissions();
     const adminRole = await this.ensureAdminRole(tenant.id, permissionRows);
+    const viewerRole = await this.ensureViewerRole(tenant.id, permissionRows);
     const org = await this.ensureOrganization(tenant.id);
     await this.ensureAdminUser(tenant.id, org.id, adminRole);
+    await this.ensureViewerUser(tenant.id, org.id, viewerRole);
     await this.ensureMainWarehouse(tenant.id);
   }
 
@@ -94,6 +97,35 @@ export class SeedService implements OnModuleInit {
 
     if (!role.permissions?.length) {
       role.permissions = permissionRows;
+      role = await this.roles.save(role);
+    }
+    return role;
+  }
+
+  private async ensureViewerRole(
+    tenantId: string,
+    permissionRows: PermissionEntity[],
+  ): Promise<RoleEntity> {
+    const readOnly = permissionRows.filter(
+      (permission) => permission.action === PermissionAction.READ,
+    );
+
+    let role = await this.roles.findOne({ where: { tenantId, code: 'viewer' } });
+    if (!role) {
+      role = await this.roles.save(
+        this.roles.create({
+          tenantId,
+          code: 'viewer',
+          name: 'Viewer',
+          permissions: readOnly,
+        }),
+      );
+      this.logger.log('Created viewer role');
+      return role;
+    }
+
+    if (!role.permissions?.length) {
+      role.permissions = readOnly;
       role = await this.roles.save(role);
     }
     return role;
@@ -144,6 +176,36 @@ export class SeedService implements OnModuleInit {
 
     this.logger.log(
       `Seeded admin user ${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASSWORD} (tenant slug: ${DEMO_TENANT_SLUG})`,
+    );
+  }
+
+  private async ensureViewerUser(
+    tenantId: string,
+    organizationId: string,
+    viewerRole: RoleEntity,
+  ): Promise<void> {
+    const existing = await this.users.findOne({
+      where: { tenantId, email: DEMO_VIEWER_EMAIL },
+    });
+    if (existing) {
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(DEMO_ADMIN_PASSWORD, 10);
+    await this.users.save(
+      this.users.create({
+        tenantId,
+        email: DEMO_VIEWER_EMAIL,
+        displayName: 'Silky Viewer',
+        passwordHash,
+        isActive: true,
+        organizationId,
+        roles: [viewerRole],
+      }),
+    );
+
+    this.logger.log(
+      `Seeded viewer user ${DEMO_VIEWER_EMAIL} / ${DEMO_ADMIN_PASSWORD} (read-only demo)`,
     );
   }
 

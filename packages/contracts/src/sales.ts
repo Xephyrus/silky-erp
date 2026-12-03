@@ -12,6 +12,12 @@ export interface CreateCustomerRequest {
   name: string;
 }
 
+/** At least one field required. code must stay unique within tenant. */
+export interface UpdateCustomerRequest {
+  code?: string;
+  name?: string;
+}
+
 export interface SalesOrderLineDto {
   id: string;
   itemId: string;
@@ -38,6 +44,17 @@ export interface CreateSalesOrderRequest {
   }>;
 }
 
+/** DRAFT only. At least one field required; if lines provided must be non-empty (full replace). */
+export interface UpdateSalesOrderRequest {
+  customerId?: string;
+  lines?: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
+}
+
+/** Created orders start as DRAFT; call confirm before ship. */
 export interface ShipSalesOrderRequest {
   warehouseId: string;
   /** Omit to ship remaining quantity on every line. */

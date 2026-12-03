@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import type {
   ApiSuccess,
   CreateOrganizationRequest,
   OrganizationDto,
   TenantDto,
+  UpdateOrganizationRequest,
 } from '@silky/contracts';
+import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
 import { OrganizationService } from './organization.service.js';
 
@@ -13,6 +15,7 @@ export class OrganizationController {
   constructor(private readonly organizationService: OrganizationService) {}
 
   @Get('tenants/current')
+  @RequirePermissions('organization:read')
   async currentTenant(): Promise<ApiSuccess<TenantDto | null>> {
     const tenants = await this.organizationService.listTenants();
     const tenantId = RequestContext.currentTenantId();
@@ -20,6 +23,7 @@ export class OrganizationController {
   }
 
   @Get('organizations')
+  @RequirePermissions('organization:read')
   async listOrganizations(): Promise<ApiSuccess<OrganizationDto[]>> {
     return {
       data: await this.organizationService.listOrganizations(
@@ -29,6 +33,7 @@ export class OrganizationController {
   }
 
   @Post('organizations')
+  @RequirePermissions('organization:create')
   async createOrganization(
     @Body() body: CreateOrganizationRequest,
   ): Promise<ApiSuccess<OrganizationDto>> {
@@ -38,5 +43,30 @@ export class OrganizationController {
         body,
       ),
     };
+  }
+
+  @Put('organizations/:id')
+  @RequirePermissions('organization:update')
+  async updateOrganization(
+    @Param('id') id: string,
+    @Body() body: UpdateOrganizationRequest,
+  ): Promise<ApiSuccess<OrganizationDto>> {
+    return {
+      data: await this.organizationService.updateOrganization(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('organizations/:id')
+  @RequirePermissions('organization:delete')
+  async deleteOrganization(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.organizationService.deleteOrganization(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
   }
 }

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import '@silky/ui/styles.css';
 import './globals.css';
-import { AppShell } from '../components/app-shell';
+import { AuthProvider } from '../features/auth/auth-provider';
 
 export const metadata: Metadata = {
   title: 'Silky ERP',
@@ -13,7 +13,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN">
       <body>
-        <AppShell>{children}</AppShell>
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

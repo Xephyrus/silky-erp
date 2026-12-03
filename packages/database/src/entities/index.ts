@@ -11,6 +11,7 @@ export * from './vendor.entity.js';
 export * from './purchase-order.entity.js';
 export * from './customer.entity.js';
 export * from './sales-order.entity.js';
+export * from './refresh-token.entity.js';
 
 import { TenantEntity } from './tenant.entity.js';
 import { OrganizationEntity } from './organization.entity.js';
@@ -25,6 +26,7 @@ import { VendorEntity } from './vendor.entity.js';
 import { PurchaseOrderEntity, PurchaseOrderLineEntity } from './purchase-order.entity.js';
 import { CustomerEntity } from './customer.entity.js';
 import { SalesOrderEntity, SalesOrderLineEntity } from './sales-order.entity.js';
+import { RefreshTokenEntity } from './refresh-token.entity.js';
 
 export const ALL_ENTITIES = [
   TenantEntity,
@@ -42,4 +44,5 @@ export const ALL_ENTITIES = [
   CustomerEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
+  RefreshTokenEntity,
 ] as const;

@@ -14,7 +14,17 @@ export interface PermissionDto {
   action: PermissionAction;
 }
 
+export interface CreateRoleRequest {
+  code: string;
+  name: string;
+  permissionIds: string[];
+}
+
+export interface SetRolePermissionsRequest {
+  permissionIds: string[];
+}
+
+/** userId comes from the path (`PUT /users/:id/roles`). */
 export interface AssignRolesRequest {
-  userId: string;
   roleIds: string[];
 }

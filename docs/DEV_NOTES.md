@@ -49,16 +49,23 @@ sql.js 不支持 Postgres 的 `timestamp` / `uuid` 列类型声明；Postgres �
 
 ### 演示账号（Seed）
 
-API 启动时若库空则写入（`SeedService`）：
+API 启动时写入缺失的演示数据（`SeedService`）：
 
 | 项 | 值 |
 | --- | --- |
 | tenant slug | `demo` |
-| email | `admin@silky.local` |
-| password | `admin123456` |
+| admin | `admin@silky.local` / `admin123456`（全权限角色 `admin`） |
+| viewer | `viewer@silky.local` / `admin123456`（只读角色 `viewer`，全部 `*:read`） |
 | warehouse | `MAIN` |
 
 仅用于本地 / 演示，上线前必须改密并关闭或替换默认种子。
+
+### RBAC 约定
+
+- 权限码格式：`resource:action`（如 `item:create`）；JWT 登录时写入 claims
+- `@RequirePermissions(...)` + 全局 `PermissionsGuard`；`resource:manage` 覆盖该资源全部 action
+- 变更用户角色后需**重新登录**才会更新 JWT 内权限（本阶段无 refresh）
+- 禁止拆掉租户内最后一个 `admin` 角色绑定
 
 ---
 
@@ -69,15 +76,54 @@ API 启动时若库空则写入（`SeedService`）：
 | 登录 | `POST /api/v1/auth/login` | 返回 Bearer JWT；body 可带 `tenantSlug`（默认 `demo`） |
 | 当前用户 | `GET /api/v1/auth/me` | 需 JWT |
 | 健康检查 | `GET /api/v1/health` | `@Public()` |
-| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | `{ warehouseId }` → 入库流水 + 水位 ↑ |
-| 销售出货 | `POST /api/v1/sales-orders/:id/ship` | `{ warehouseId }` → 出库；不足则 `409 INSUFFICIENT_STOCK` |
+| 权限目录 | `GET /api/v1/permissions` | `role:read` |
+| 角色 | `GET/POST /api/v1/roles` | 列表 / 创建；`PUT /roles/:id/permissions` 覆盖权限 |
+| 组织 | `GET/POST /api/v1/organizations`、`PUT/DELETE /organizations/:id` | 可选 `parentId`；删前需无子节点/无挂靠用户 |
+| 采购列表 | `GET /api/v1/purchase-orders?page&pageSize&status` | 返回 `{ data, meta }` 分页 |
+| 销售列表 | `GET /api/v1/sales-orders?page&pageSize&status` | 同上 |
+| 采购删除 | `DELETE /api/v1/purchase-orders/:id` | 仅 **DRAFT** |
+| 销售删除 | `DELETE /api/v1/sales-orders/:id` | 仅 **DRAFT** |
+| 用户角色 | `PUT /api/v1/users/:id/roles` | `{ roleIds }`；`user:update` |
+| 用户资料 | `PUT /api/v1/users/:id` | 可改 `displayName` / `isActive` / `organizationId` |
+| 物料 | `GET/POST /items`、`GET/PUT /items/:id` | PUT 可改 sku/name/unit/isActive；sku 租户内唯一 |
+| 仓库 | `GET/POST /warehouses`、`GET/PUT /warehouses/:id` | code 租户内唯一 |
+| 供应商 | `GET/POST /vendors`、`GET/PUT /vendors/:id` | code 租户内唯一 |
+| 客户 | `GET/POST /customers`、`GET/PUT /customers/:id` | code 租户内唯一 |
+| 采购订单 | `POST /api/v1/purchase-orders` | 创建为 **DRAFT** |
+| 采购改行 | `PUT /api/v1/purchase-orders/:id` | 仅 **DRAFT**；可改 vendorId，lines 整表替换 |
+| 采购提交 | `POST /api/v1/purchase-orders/:id/submit` | `DRAFT` → `SUBMITTED` |
+| 采购取消 | `POST /api/v1/purchase-orders/:id/cancel` | 仅 `DRAFT` / `SUBMITTED`，已收货则拒 |
+| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`；`{ warehouseId }` → 入库 + 水位 ↑ |
+| 销售订单 | `POST /api/v1/sales-orders` | 创建为 **DRAFT** |
+| 销售改行 | `PUT /api/v1/sales-orders/:id` | 仅 **DRAFT**；可改 customerId，lines 整表替换 |
+| 销售确认 | `POST /api/v1/sales-orders/:id/confirm` | `DRAFT` → `CONFIRMED` |
+| 销售取消 | `POST /api/v1/sales-orders/:id/cancel` | 仅 `DRAFT` / `CONFIRMED`，已出货则拒 |
+| 销售出货 | `POST /api/v1/sales-orders/:id/ship` | 拒 `DRAFT`；不足则 `409 INSUFFICIENT_STOCK` |
+| 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity }` 有符号 |
+| 仓间调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
+| 库存流水 | `GET /api/v1/stock-movements` | 最近 100 条，按 `occurredAt` 倒序 |
+
+### Web 操作台
+
+```bash
+pnpm dev:api
+pnpm dev:web   # http://localhost:3000 → /login
+```
+
+- 会话存在浏览器 `localStorage`（键 `silky.auth`）
+- 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
+- 可操作：主数据编辑（物料/仓库/供应商/客户）、库存调整/调拨、库存流水（按物料/仓库/类型筛选）、采购提交收货、销售确认出货
+- 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货
+- 组织页可建/改/删组织树、用户挂组织，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
+- 下单物料下拉仅展示启用（`isActive`）物料
 
 冒烟脚本：
 
 ```bash
 pnpm smoke:neon        # 仅测 DATABASE_URL 连通（不打印密钥）
-pnpm smoke:business    # 登录 → 采购收货 → 销售出货 → 库存断言
+pnpm smoke:business    # 含用户开通/停用、主数据 PUT、viewer 403、部分收/发、订单生命周期、调整/调拨/流水与库存断言
 ```
+
 
 ---
 

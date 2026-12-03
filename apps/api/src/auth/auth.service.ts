@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import {
   Injectable,
   UnauthorizedException,
@@ -5,11 +6,38 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { loadEnv } from '@silky/config';
-import type { AuthUserDto, LoginRequest, LoginResponse } from '@silky/contracts';
-import { TenantEntity, UserEntity } from '@silky/database';
+import type {
+  AuthUserDto,
+  LoginRequest,
+  LoginResponse,
+  LogoutRequest,
+  RefreshRequest,
+  RefreshResponse,
+} from '@silky/contracts';
+import { RefreshTokenEntity, TenantEntity, UserEntity } from '@silky/database';
 import type { JwtPayload } from './jwt.strategy.js';
+
+function parseDurationToMs(value: string): number {
+  const match = /^(\d+)([smhd])$/i.exec(value.trim());
+  if (!match) {
+    throw new Error(`Invalid duration: ${value}`);
+  }
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const multipliers: Record<string, number> = {
+    s: 1000,
+    m: 60_000,
+    h: 3_600_000,
+    d: 86_400_000,
+  };
+  return amount * multipliers[unit];
+}
+
+function hashRefreshToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
 
 @Injectable()
 export class AuthService {
@@ -18,6 +46,8 @@ export class AuthService {
     private readonly users: Repository<UserEntity>,
     @InjectRepository(TenantEntity)
     private readonly tenants: Repository<TenantEntity>,
+    @InjectRepository(RefreshTokenEntity)
+    private readonly refreshTokens: Repository<RefreshTokenEntity>,
     private readonly jwtService: JwtService,
   ) {}
 
@@ -32,6 +62,7 @@ export class AuthService {
 
     const user = await this.users.findOne({
       where: { tenantId: tenant.id, email },
+      relations: ['roles', 'roles.permissions'],
     });
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
@@ -42,7 +73,90 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    return this.issueSession(user);
+  }
+
+  async refresh(input: RefreshRequest): Promise<RefreshResponse> {
+    const raw = input.refreshToken?.trim();
+    if (!raw) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const tokenHash = hashRefreshToken(raw);
+    const existing = await this.refreshTokens.findOne({ where: { tokenHash } });
+    if (!existing) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (existing.revokedAt) {
+      await this.revokeAllUserRefreshTokens(existing.tenantId, existing.userId);
+      throw new UnauthorizedException('Refresh token reuse detected');
+    }
+
+    if (existing.expiresAt.getTime() <= Date.now()) {
+      existing.revokedAt = new Date();
+      await this.refreshTokens.save(existing);
+      throw new UnauthorizedException('Refresh token expired');
+    }
+
+    const user = await this.users.findOne({
+      where: { id: existing.userId, tenantId: existing.tenantId },
+      relations: ['roles', 'roles.permissions'],
+    });
+    if (!user || !user.isActive) {
+      existing.revokedAt = new Date();
+      await this.refreshTokens.save(existing);
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    existing.revokedAt = new Date();
+    await this.refreshTokens.save(existing);
+
+    return this.issueSession(user);
+  }
+
+  async logout(input: LogoutRequest): Promise<void> {
+    const raw = input.refreshToken?.trim();
+    if (!raw) {
+      return;
+    }
+    const tokenHash = hashRefreshToken(raw);
+    const existing = await this.refreshTokens.findOne({ where: { tokenHash } });
+    if (!existing || existing.revokedAt) {
+      return;
+    }
+    existing.revokedAt = new Date();
+    await this.refreshTokens.save(existing);
+  }
+
+  async me(userId: string, tenantId: string): Promise<AuthUserDto> {
+    const user = await this.users.findOne({
+      where: { id: userId, tenantId },
+      relations: ['roles', 'roles.permissions'],
+    });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('User not found');
+    }
+    return this.toAuthUser(user);
+  }
+
+  private async issueSession(user: UserEntity): Promise<LoginResponse> {
+    const env = loadEnv();
     const authUser = this.toAuthUser(user);
+    const accessToken = await this.issueAccessToken(authUser);
+    const refreshToken = await this.createRefreshToken(user);
+
+    return {
+      accessToken,
+      refreshToken,
+      tokenType: 'Bearer',
+      expiresIn: env.JWT_EXPIRES_IN,
+      refreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN,
+      user: authUser,
+    };
+  }
+
+  private async issueAccessToken(authUser: AuthUserDto): Promise<string> {
     const payload: JwtPayload = {
       sub: authUser.id,
       tenantId: authUser.tenantId,
@@ -50,24 +164,44 @@ export class AuthService {
       roles: authUser.roles,
       permissions: authUser.permissions,
     };
-
-    const env = loadEnv();
-    const accessToken = await this.jwtService.signAsync(payload);
-
-    return {
-      accessToken,
-      tokenType: 'Bearer',
-      expiresIn: env.JWT_EXPIRES_IN,
-      user: authUser,
-    };
+    return this.jwtService.signAsync(payload);
   }
 
-  async me(userId: string, tenantId: string): Promise<AuthUserDto> {
-    const user = await this.users.findOne({ where: { id: userId, tenantId } });
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('User not found');
+  private async createRefreshToken(user: UserEntity): Promise<string> {
+    const env = loadEnv();
+    const raw = randomBytes(48).toString('base64url');
+    const expiresAt = new Date(Date.now() + parseDurationToMs(env.JWT_REFRESH_EXPIRES_IN));
+    await this.refreshTokens.save(
+      this.refreshTokens.create({
+        tenantId: user.tenantId,
+        userId: user.id,
+        tokenHash: hashRefreshToken(raw),
+        expiresAt,
+        revokedAt: null,
+      }),
+    );
+    return raw;
+  }
+
+  async revokeAllRefreshTokensForUser(tenantId: string, userId: string): Promise<void> {
+    await this.revokeAllUserRefreshTokens(tenantId, userId);
+  }
+
+  private async revokeAllUserRefreshTokens(
+    tenantId: string,
+    userId: string,
+  ): Promise<void> {
+    const active = await this.refreshTokens.find({
+      where: { tenantId, userId, revokedAt: IsNull() },
+    });
+    if (active.length === 0) {
+      return;
     }
-    return this.toAuthUser(user);
+    const now = new Date();
+    for (const row of active) {
+      row.revokedAt = now;
+    }
+    await this.refreshTokens.save(active);
   }
 
   private toAuthUser(user: UserEntity): AuthUserDto {

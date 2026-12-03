@@ -4,13 +4,21 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
-import { PurchaseOrderStatus, StockMovementType } from '@silky/common';
+import { DataSource, Not, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  PurchaseOrderStatus,
+  StockMovementType,
+} from '@silky/common';
 import type {
   CreatePurchaseOrderRequest,
   CreateVendorRequest,
+  PageMeta,
   PurchaseOrderDto,
   ReceivePurchaseOrderRequest,
+  UpdatePurchaseOrderRequest,
+  UpdateVendorRequest,
   VendorDto,
 } from '@silky/contracts';
 import {
@@ -34,37 +42,119 @@ export class PurchaseService {
   ) {}
 
   async listVendors(tenantId: string): Promise<VendorDto[]> {
-    const rows = await this.vendors.find({ where: { tenantId } });
-    return rows.map((row) => ({
+    const rows = await this.vendors.find({ where: { tenantId }, order: { code: 'ASC' } });
+    return rows.map((row) => this.toVendorDto(row));
+  }
+
+  async getVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
+    const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+    return this.toVendorDto(row);
+  }
+
+  async createVendor(tenantId: string, input: CreateVendorRequest): Promise<VendorDto> {
+    const code = input.code.trim();
+    await this.assertUniqueVendorCode(tenantId, code);
+    const saved = await this.vendors.save(
+      this.vendors.create({
+        tenantId,
+        code,
+        name: input.name.trim(),
+      }),
+    );
+    return this.toVendorDto(saved);
+  }
+
+  async updateVendor(
+    tenantId: string,
+    vendorId: string,
+    input: UpdateVendorRequest,
+  ): Promise<VendorDto> {
+    const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+    if (input.code === undefined && input.name === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.code !== undefined) {
+      const code = input.code.trim();
+      await this.assertUniqueVendorCode(tenantId, code, vendorId);
+      row.code = code;
+    }
+    if (input.name !== undefined) {
+      row.name = input.name.trim();
+    }
+    return this.toVendorDto(await this.vendors.save(row));
+  }
+
+  private async assertUniqueVendorCode(
+    tenantId: string,
+    code: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.vendors.findOne({
+      where: excludeId
+        ? { tenantId, code, id: Not(excludeId) }
+        : { tenantId, code },
+    });
+    if (existing) {
+      throw new BadRequestException(`Vendor code already exists: ${code}`);
+    }
+  }
+
+  private toVendorDto(row: VendorEntity): VendorDto {
+    return {
       id: row.id,
       tenantId: row.tenantId,
       code: row.code,
       name: row.name,
-    }));
-  }
-
-  async createVendor(tenantId: string, input: CreateVendorRequest): Promise<VendorDto> {
-    const saved = await this.vendors.save(
-      this.vendors.create({
-        tenantId,
-        code: input.code.trim(),
-        name: input.name.trim(),
-      }),
-    );
-    return {
-      id: saved.id,
-      tenantId: saved.tenantId,
-      code: saved.code,
-      name: saved.name,
     };
   }
 
-  async listPurchaseOrders(tenantId: string): Promise<PurchaseOrderDto[]> {
-    const rows = await this.purchaseOrders.find({
-      where: { tenantId },
+  async listPurchaseOrders(
+    tenantId: string,
+    query: { page?: number; pageSize?: number; status?: string } = {},
+  ): Promise<{ items: PurchaseOrderDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const where: { tenantId: string; status?: PurchaseOrderStatus } = { tenantId };
+    if (query.status) {
+      if (!Object.values(PurchaseOrderStatus).includes(query.status as PurchaseOrderStatus)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      where.status = query.status as PurchaseOrderStatus;
+    }
+
+    const [rows, total] = await this.purchaseOrders.findAndCount({
+      where,
       order: { createdAt: 'DESC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return Promise.all(rows.map((row) => this.toDto(row)));
+    const items = await Promise.all(rows.map((row) => this.toDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
+    const order = await this.purchaseOrders.findOne({ where: { id: orderId, tenantId } });
+    if (!order) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    return this.toDto(order);
   }
 
   async createPurchaseOrder(
@@ -91,8 +181,8 @@ export class PurchaseService {
           tenantId,
           number: `PO-${Date.now()}`,
           vendorId: input.vendorId,
-          status: PurchaseOrderStatus.SUBMITTED,
-          orderedAt: new Date(),
+          status: PurchaseOrderStatus.DRAFT,
+          orderedAt: null,
         }),
       );
 
@@ -113,6 +203,119 @@ export class PurchaseService {
     });
   }
 
+  async deletePurchaseOrder(tenantId: string, orderId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const lines = manager.getRepository(PurchaseOrderLineEntity);
+      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      if (order.status !== PurchaseOrderStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete order in status ${order.status}`);
+      }
+      await lines.delete({ purchaseOrderId: order.id, tenantId });
+      await orders.remove(order);
+    });
+  }
+
+  async updatePurchaseOrder(
+    tenantId: string,
+    orderId: string,
+    input: UpdatePurchaseOrderRequest,
+  ): Promise<PurchaseOrderDto> {
+    if (input.vendorId === undefined && input.lines === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.lines !== undefined && input.lines.length === 0) {
+      throw new BadRequestException('Purchase order requires at least one line');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const lines = manager.getRepository(PurchaseOrderLineEntity);
+
+      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      if (order.status !== PurchaseOrderStatus.DRAFT) {
+        throw new BadRequestException(`Cannot update order in status ${order.status}`);
+      }
+
+      if (input.vendorId !== undefined) {
+        const vendor = await this.vendors.findOne({
+          where: { id: input.vendorId, tenantId },
+        });
+        if (!vendor) {
+          throw new NotFoundException('Vendor not found');
+        }
+        order.vendorId = input.vendorId;
+        await orders.save(order);
+      }
+
+      if (input.lines !== undefined) {
+        await lines.delete({ purchaseOrderId: order.id, tenantId });
+        await lines.save(
+          input.lines.map((line) =>
+            lines.create({
+              tenantId,
+              purchaseOrderId: order.id,
+              itemId: line.itemId,
+              quantity: String(line.quantity),
+              receivedQuantity: '0',
+              unitPrice: String(line.unitPrice),
+            }),
+          ),
+        );
+      }
+
+      return this.toDto(
+        order,
+        await lines.find({ where: { purchaseOrderId: order.id, tenantId } }),
+      );
+    });
+  }
+
+  async submitPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
+    const order = await this.purchaseOrders.findOne({ where: { id: orderId, tenantId } });
+    if (!order) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    if (order.status !== PurchaseOrderStatus.DRAFT) {
+      throw new BadRequestException(`Cannot submit order in status ${order.status}`);
+    }
+
+    order.status = PurchaseOrderStatus.SUBMITTED;
+    order.orderedAt = new Date();
+    await this.purchaseOrders.save(order);
+    return this.toDto(order);
+  }
+
+  async cancelPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
+    const order = await this.purchaseOrders.findOne({ where: { id: orderId, tenantId } });
+    if (!order) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    if (
+      order.status !== PurchaseOrderStatus.DRAFT &&
+      order.status !== PurchaseOrderStatus.SUBMITTED
+    ) {
+      throw new BadRequestException(`Cannot cancel order in status ${order.status}`);
+    }
+
+    const lines = await this.purchaseOrderLines.find({
+      where: { purchaseOrderId: order.id, tenantId },
+    });
+    if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
+      throw new BadRequestException('Cannot cancel purchase order with received quantity');
+    }
+
+    order.status = PurchaseOrderStatus.CANCELLED;
+    await this.purchaseOrders.save(order);
+    return this.toDto(order, lines);
+  }
+
   async receivePurchaseOrder(
     tenantId: string,
     orderId: string,
@@ -129,6 +332,7 @@ export class PurchaseService {
         throw new NotFoundException('Purchase order not found');
       }
       if (
+        order.status === PurchaseOrderStatus.DRAFT ||
         order.status === PurchaseOrderStatus.CANCELLED ||
         order.status === PurchaseOrderStatus.RECEIVED
       ) {

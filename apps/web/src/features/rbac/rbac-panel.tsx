@@ -1,0 +1,702 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Button } from '@silky/ui';
+import type { OrganizationDto, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
+import { ApiError, organizationApi, rbacApi, usersApi } from '../../lib/api';
+
+function errMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return '未登录或会话已失效，请重新登录';
+    if (err.status === 403) return '权限不足';
+    return err.message;
+  }
+  return err instanceof Error ? err.message : '操作失败';
+}
+
+export function RbacPanel() {
+  const [permissions, setPermissions] = useState<PermissionDto[]>([]);
+  const [roles, setRoles] = useState<RoleDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
+  const [organizations, setOrganizations] = useState<OrganizationDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [newCode, setNewCode] = useState('');
+  const [newName, setNewName] = useState('');
+  const [createPermissionIds, setCreatePermissionIds] = useState<Set<string>>(new Set());
+
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [editPermissionIds, setEditPermissionIds] = useState<Set<string>>(new Set());
+
+  const [assigningUserId, setAssigningUserId] = useState<string | null>(null);
+  const [assignRoleIds, setAssignRoleIds] = useState<Set<string>>(new Set());
+
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [createUserRoleIds, setCreateUserRoleIds] = useState<Set<string>>(new Set());
+  const [createUserOrgId, setCreateUserOrgId] = useState('');
+
+  const [passwordUserId, setPasswordUserId] = useState<string | null>(null);
+  const [passwordValue, setPasswordValue] = useState('');
+
+  const [orgUserId, setOrgUserId] = useState<string | null>(null);
+  const [orgAssignId, setOrgAssignId] = useState('');
+
+  const permissionsByResource = useMemo(() => {
+    const map = new Map<string, PermissionDto[]>();
+    for (const p of permissions) {
+      const list = map.get(p.resource) ?? [];
+      list.push(p);
+      map.set(p.resource, list);
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [permissions]);
+
+  const roleCodeById = useMemo(() => new Map(roles.map((r) => [r.id, r.code])), [roles]);
+  const orgById = useMemo(
+    () => new Map(organizations.map((org) => [org.id, org])),
+    [organizations],
+  );
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [nextPermissions, nextRoles, nextUsers, nextOrgs] = await Promise.all([
+        rbacApi.listPermissions(),
+        rbacApi.listRoles(),
+        usersApi.listUsers(),
+        organizationApi.listOrganizations(),
+      ]);
+      setPermissions(nextPermissions);
+      setRoles(nextRoles);
+      setUsers(nextUsers);
+      setOrganizations(nextOrgs);
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  function toggleId(set: Set<string>, id: string, on: boolean): Set<string> {
+    const next = new Set(set);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  }
+
+  function startEditRole(role: RoleDto) {
+    setEditingRoleId(role.id);
+    setEditPermissionIds(new Set(role.permissions.map((p) => p.id)));
+    setMessage(null);
+    setError(null);
+  }
+
+  function startAssignUser(user: UserDto) {
+    const ids = roles.filter((r) => user.roles.includes(r.code)).map((r) => r.id);
+    setAssigningUserId(user.id);
+    setAssignRoleIds(new Set(ids));
+    setPasswordUserId(null);
+    setOrgUserId(null);
+    setMessage(null);
+    setError(null);
+  }
+
+  function startSetPassword(user: UserDto) {
+    setPasswordUserId(user.id);
+    setPasswordValue('');
+    setAssigningUserId(null);
+    setOrgUserId(null);
+    setMessage(null);
+    setError(null);
+  }
+
+  function startAssignOrg(user: UserDto) {
+    setOrgUserId(user.id);
+    setOrgAssignId(user.organizationId ?? '');
+    setAssigningUserId(null);
+    setPasswordUserId(null);
+    setMessage(null);
+    setError(null);
+  }
+
+  async function onCreateRole(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await rbacApi.createRole({
+        code: newCode.trim(),
+        name: newName.trim(),
+        permissionIds: [...createPermissionIds],
+      });
+      setNewCode('');
+      setNewName('');
+      setCreatePermissionIds(new Set());
+      setMessage('角色已创建');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSaveRolePermissions(e: FormEvent) {
+    e.preventDefault();
+    if (!editingRoleId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await rbacApi.setRolePermissions(editingRoleId, {
+        permissionIds: [...editPermissionIds],
+      });
+      setEditingRoleId(null);
+      setMessage('角色权限已保存');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onAssignRoles(e: FormEvent) {
+    e.preventDefault();
+    if (!assigningUserId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await usersApi.assignRoles(assigningUserId, { roleIds: [...assignRoleIds] });
+      setAssigningUserId(null);
+      setMessage('用户角色已更新；目标用户需刷新权限或重新登录后生效');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreateUser(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await usersApi.createUser({
+        email: newUserEmail.trim(),
+        displayName: newUserName.trim(),
+        password: newUserPassword,
+        roleIds: [...createUserRoleIds],
+        organizationId: createUserOrgId || null,
+      });
+      setNewUserEmail('');
+      setNewUserName('');
+      setNewUserPassword('');
+      setCreateUserRoleIds(new Set());
+      setCreateUserOrgId('');
+      setMessage('用户已创建');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onToggleActive(user: UserDto) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await usersApi.updateUser(user.id, { isActive: !user.isActive });
+      setMessage(user.isActive ? '用户已停用' : '用户已启用');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSetPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!passwordUserId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await usersApi.setPassword(passwordUserId, { password: passwordValue });
+      setPasswordUserId(null);
+      setPasswordValue('');
+      setMessage('密码已更新；目标用户需重新登录');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onAssignOrg(e: FormEvent) {
+    e.preventDefault();
+    if (!orgUserId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await usersApi.updateUser(orgUserId, {
+        organizationId: orgAssignId || null,
+      });
+      setOrgUserId(null);
+      setOrgAssignId('');
+      setMessage('用户组织已更新');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderPermissionCheckboxes(
+    selected: Set<string>,
+    onChange: (next: Set<string>) => void,
+  ) {
+    return (
+      <div className="perm-groups">
+        {permissionsByResource.map(([resource, list]) => (
+          <fieldset key={resource} className="field" style={{ marginBottom: '0.75rem' }}>
+            <legend className="mono">{resource}</legend>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem' }}>
+              {list.map((p) => (
+                <label key={p.id} style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(p.id)}
+                    onChange={(ev) => onChange(toggleId(selected, p.id, ev.target.checked))}
+                  />
+                  <span className="mono">{p.action}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: '1.5rem' }}>
+      {error ? <p className="status-msg error">{error}</p> : null}
+      {message ? <p className="status-msg">{message}</p> : null}
+      {loading ? <p className="status-msg">加载角色与用户…</p> : null}
+
+      <section className="panel">
+        <h2>角色</h2>
+        <p style={{ marginTop: 0 }}>创建角色并勾选权限；编辑会覆盖该角色全部 permissionIds。</p>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>code</th>
+              <th>名称</th>
+              <th>权限数</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {roles.map((role) => (
+              <tr key={role.id}>
+                <td className="mono">{role.code}</td>
+                <td>{role.name}</td>
+                <td className="num">{role.permissions.length}</td>
+                <td>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => startEditRole(role)}
+                  >
+                    编辑权限
+                  </Button>
+                </td>
+              </tr>
+            ))}
+            {!loading && roles.length === 0 ? (
+              <tr>
+                <td colSpan={4}>暂无角色</td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+
+        {editingRoleId ? (
+          <form onSubmit={(e) => void onSaveRolePermissions(e)} style={{ marginTop: '1rem' }}>
+            <h3>
+              编辑权限 —{' '}
+              <span className="mono">
+                {roles.find((r) => r.id === editingRoleId)?.code ?? editingRoleId}
+              </span>
+            </h3>
+            {renderPermissionCheckboxes(editPermissionIds, setEditPermissionIds)}
+            <div className="form-actions">
+              <Button type="submit" disabled={busy}>
+                {busy ? '保存中…' : '保存权限'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setEditingRoleId(null)}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        <form onSubmit={(e) => void onCreateRole(e)} style={{ marginTop: '1.25rem' }}>
+          <h3>新建角色</h3>
+          <div className="field">
+            <label htmlFor="role-code">code</label>
+            <input
+              id="role-code"
+              className="mono"
+              value={newCode}
+              onChange={(e) => setNewCode(e.target.value)}
+              required
+              placeholder="eg. warehouse"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="role-name">名称</label>
+            <input
+              id="role-name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              required
+              placeholder="仓库员"
+            />
+          </div>
+          {renderPermissionCheckboxes(createPermissionIds, setCreatePermissionIds)}
+          <div className="form-actions">
+            <Button type="submit" disabled={busy || !newCode.trim() || !newName.trim()}>
+              {busy ? '创建中…' : '创建角色'}
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel">
+        <h2>用户</h2>
+        <p style={{ marginTop: 0 }}>
+          创建、启停、设密与赋角。改角色/密码后目标用户需刷新权限或重新登录；停用最后一个活跃
+          admin、拆掉最后 admin 角色会被 API 拒绝。
+        </p>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>邮箱</th>
+              <th>显示名</th>
+              <th>状态</th>
+              <th>组织</th>
+              <th>当前角色</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((user) => {
+              const org = user.organizationId ? orgById.get(user.organizationId) : null;
+              return (
+                <tr key={user.id}>
+                  <td className="mono">{user.email}</td>
+                  <td>{user.displayName}</td>
+                  <td>{user.isActive ? '启用' : '停用'}</td>
+                  <td className="mono">
+                    {org ? `${org.code}` : user.organizationId ? user.organizationId.slice(0, 8) : '—'}
+                  </td>
+                  <td className="mono">{user.roles.join(', ') || '—'}</td>
+                  <td>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => startAssignUser(user)}
+                      >
+                        分配角色
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => startAssignOrg(user)}
+                      >
+                        挂组织
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => void onToggleActive(user)}
+                      >
+                        {user.isActive ? '停用' : '启用'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => startSetPassword(user)}
+                      >
+                        设密
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {!loading && users.length === 0 ? (
+              <tr>
+                <td colSpan={6}>暂无用户</td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+
+        {assigningUserId ? (
+          <form onSubmit={(e) => void onAssignRoles(e)} style={{ marginTop: '1rem' }}>
+            <h3>
+              分配角色 —{' '}
+              <span className="mono">
+                {users.find((u) => u.id === assigningUserId)?.email ?? assigningUserId}
+              </span>
+            </h3>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem' }}>
+              {roles.map((role) => (
+                <label
+                  key={role.id}
+                  style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={assignRoleIds.has(role.id)}
+                    onChange={(ev) =>
+                      setAssignRoleIds(toggleId(assignRoleIds, role.id, ev.target.checked))
+                    }
+                  />
+                  <span className="mono">{role.code}</span>
+                  <span>{role.name}</span>
+                </label>
+              ))}
+            </div>
+            <p className="status-msg" style={{ marginTop: '0.5rem' }}>
+              已选：
+              {[...assignRoleIds]
+                .map((id) => roleCodeById.get(id) ?? id)
+                .join(', ') || '无'}
+            </p>
+            <div className="form-actions">
+              <Button type="submit" disabled={busy}>
+                {busy ? '保存中…' : '保存角色'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setAssigningUserId(null)}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {passwordUserId ? (
+          <form onSubmit={(e) => void onSetPassword(e)} style={{ marginTop: '1rem' }}>
+            <h3>
+              设密 —{' '}
+              <span className="mono">
+                {users.find((u) => u.id === passwordUserId)?.email ?? passwordUserId}
+              </span>
+            </h3>
+            <div className="field">
+              <label htmlFor="set-user-password">新密码（≥8）</label>
+              <input
+                id="set-user-password"
+                type="password"
+                value={passwordValue}
+                onChange={(e) => setPasswordValue(e.target.value)}
+                required
+                minLength={8}
+                autoComplete="new-password"
+              />
+            </div>
+            <div className="form-actions">
+              <Button type="submit" disabled={busy || passwordValue.length < 8}>
+                {busy ? '保存中…' : '保存密码'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setPasswordUserId(null);
+                  setPasswordValue('');
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {orgUserId ? (
+          <form onSubmit={(e) => void onAssignOrg(e)} style={{ marginTop: '1rem' }}>
+            <h3>
+              挂组织 —{' '}
+              <span className="mono">
+                {users.find((u) => u.id === orgUserId)?.email ?? orgUserId}
+              </span>
+            </h3>
+            <div className="field">
+              <label htmlFor="assign-user-org">组织（空=清除）</label>
+              <select
+                id="assign-user-org"
+                className="field"
+                value={orgAssignId}
+                onChange={(e) => setOrgAssignId(e.target.value)}
+              >
+                <option value="">无</option>
+                {organizations.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.code} · {org.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-actions">
+              <Button type="submit" disabled={busy}>
+                {busy ? '保存中…' : '保存组织'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setOrgUserId(null);
+                  setOrgAssignId('');
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        <form onSubmit={(e) => void onCreateUser(e)} style={{ marginTop: '1.25rem' }}>
+          <h3>新建用户</h3>
+          <div className="field">
+            <label htmlFor="new-user-email">邮箱</label>
+            <input
+              id="new-user-email"
+              type="email"
+              className="mono"
+              value={newUserEmail}
+              onChange={(e) => setNewUserEmail(e.target.value)}
+              required
+              placeholder="user@example.com"
+              autoComplete="off"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="new-user-name">显示名</label>
+            <input
+              id="new-user-name"
+              value={newUserName}
+              onChange={(e) => setNewUserName(e.target.value)}
+              required
+              placeholder="新用户"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="new-user-password">初始密码（≥8）</label>
+            <input
+              id="new-user-password"
+              type="password"
+              value={newUserPassword}
+              onChange={(e) => setNewUserPassword(e.target.value)}
+              required
+              minLength={8}
+              autoComplete="new-password"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="new-user-org">组织（可选）</label>
+            <select
+              id="new-user-org"
+              className="field"
+              value={createUserOrgId}
+              onChange={(e) => setCreateUserOrgId(e.target.value)}
+            >
+              <option value="">无</option>
+              {organizations.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.code} · {org.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <fieldset className="field">
+            <legend>可选角色</legend>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem' }}>
+              {roles.map((role) => (
+                <label
+                  key={role.id}
+                  style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={createUserRoleIds.has(role.id)}
+                    onChange={(ev) =>
+                      setCreateUserRoleIds(
+                        toggleId(createUserRoleIds, role.id, ev.target.checked),
+                      )
+                    }
+                  />
+                  <span className="mono">{role.code}</span>
+                  <span>{role.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="form-actions">
+            <Button
+              type="submit"
+              disabled={
+                busy ||
+                !newUserEmail.trim() ||
+                !newUserName.trim() ||
+                newUserPassword.length < 8
+              }
+            >
+              {busy ? '创建中…' : '创建用户'}
+            </Button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

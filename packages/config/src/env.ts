@@ -17,7 +17,10 @@ const envSchema = z
       .default('true')
       .transform((v) => v === 'true'),
     JWT_SECRET: z.string().min(16).default('dev-only-change-me-32b'),
-    JWT_EXPIRES_IN: z.string().default('1d'),
+    /** Access token TTL (e.g. 15m, 1h). */
+    JWT_EXPIRES_IN: z.string().default('15m'),
+    /** Refresh token TTL (e.g. 7d). */
+    JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
     CORS_ORIGIN: z.string().default('http://localhost:3000'),
     WEB_URL: z.string().default('http://localhost:3000'),
   })

@@ -1,29 +1,197 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
-import type { UserDto } from '@silky/contracts';
-import { UserEntity } from '@silky/database';
+import type {
+  CreateUserRequest,
+  SetUserPasswordRequest,
+  UpdateUserRequest,
+  UserDto,
+} from '@silky/contracts';
+import { OrganizationEntity, UserEntity } from '@silky/database';
+import { AuthService } from '../../auth/auth.service.js';
+import { RbacService } from '../rbac/rbac.service.js';
+
+const MIN_PASSWORD_LENGTH = 8;
 
 @Injectable()
 export class IdentityService {
   constructor(
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @InjectRepository(OrganizationEntity)
+    private readonly organizations: Repository<OrganizationEntity>,
+    private readonly rbacService: RbacService,
+    private readonly authService: AuthService,
   ) {}
 
   async listUsers(tenantId: string): Promise<UserDto[]> {
-    const rows = await this.users.find({ where: { tenantId } });
-    return rows.map((row) => this.toDto(row));
+    const rows = await this.users.find({
+      where: { tenantId },
+      relations: ['roles'],
+      order: { email: 'ASC' },
+    });
+    return rows.map((row) => this.rbacService.toUserDto(row));
   }
 
-  private toDto(row: UserEntity): UserDto {
-    return {
-      id: row.id,
-      tenantId: row.tenantId,
-      email: row.email,
-      displayName: row.displayName,
-      isActive: row.isActive,
-      organizationId: row.organizationId,
-    };
+  async createUser(tenantId: string, input: CreateUserRequest): Promise<UserDto> {
+    const email = input.email?.trim().toLowerCase() ?? '';
+    const displayName = input.displayName?.trim() ?? '';
+    const password = input.password ?? '';
+
+    if (!email || !displayName) {
+      throw new BadRequestException('Email and displayName are required');
+    }
+    this.assertPassword(password);
+
+    const existing = await this.users.findOne({ where: { tenantId, email } });
+    if (existing) {
+      throw new BadRequestException(`Email already exists: ${email}`);
+    }
+
+    const organizationId = await this.resolveOrganizationId(
+      tenantId,
+      input.organizationId,
+    );
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const saved = await this.users.save(
+      this.users.create({
+        tenantId,
+        email,
+        displayName,
+        passwordHash,
+        isActive: true,
+        organizationId,
+        roles: [],
+      }),
+    );
+
+    const roleIds = input.roleIds ?? [];
+    if (roleIds.length > 0) {
+      return this.rbacService.assignUserRoles(tenantId, saved.id, { roleIds });
+    }
+
+    const withRoles = await this.users.findOne({
+      where: { id: saved.id, tenantId },
+      relations: ['roles'],
+    });
+    return this.rbacService.toUserDto(withRoles ?? saved);
+  }
+
+  async updateUser(
+    tenantId: string,
+    userId: string,
+    input: UpdateUserRequest,
+  ): Promise<UserDto> {
+    const user = await this.users.findOne({
+      where: { id: userId, tenantId },
+      relations: ['roles'],
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (input.displayName !== undefined) {
+      const displayName = input.displayName.trim();
+      if (!displayName) {
+        throw new BadRequestException('displayName cannot be empty');
+      }
+      user.displayName = displayName;
+    }
+
+    if (input.organizationId !== undefined) {
+      user.organizationId = await this.resolveOrganizationId(
+        tenantId,
+        input.organizationId,
+      );
+    }
+
+    if (input.isActive !== undefined && input.isActive !== user.isActive) {
+      if (!input.isActive) {
+        await this.assertCanDeactivate(tenantId, user);
+      }
+      user.isActive = input.isActive;
+    }
+
+    const saved = await this.users.save(user);
+
+    if (input.isActive === false) {
+      await this.authService.revokeAllRefreshTokensForUser(tenantId, userId);
+    }
+
+    const withRoles = await this.users.findOne({
+      where: { id: saved.id, tenantId },
+      relations: ['roles'],
+    });
+    return this.rbacService.toUserDto(withRoles ?? saved);
+  }
+
+  async setPassword(
+    tenantId: string,
+    userId: string,
+    input: SetUserPasswordRequest,
+  ): Promise<UserDto> {
+    const user = await this.users.findOne({
+      where: { id: userId, tenantId },
+      relations: ['roles'],
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    this.assertPassword(input.password ?? '');
+    user.passwordHash = await bcrypt.hash(input.password, 10);
+    const saved = await this.users.save(user);
+    await this.authService.revokeAllRefreshTokensForUser(tenantId, userId);
+    return this.rbacService.toUserDto(saved);
+  }
+
+  private assertPassword(password: string): void {
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      throw new BadRequestException(
+        `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
+      );
+    }
+  }
+
+  private async resolveOrganizationId(
+    tenantId: string,
+    organizationId: string | null | undefined,
+  ): Promise<string | null> {
+    if (organizationId === undefined || organizationId === null || organizationId === '') {
+      return null;
+    }
+    const org = await this.organizations.findOne({
+      where: { id: organizationId, tenantId },
+    });
+    if (!org) {
+      throw new BadRequestException('Organization not found in this tenant');
+    }
+    return org.id;
+  }
+
+  private async assertCanDeactivate(tenantId: string, user: UserEntity): Promise<void> {
+    const isAdmin = (user.roles ?? []).some((role) => role.code === 'admin');
+    if (!isAdmin) {
+      return;
+    }
+    const otherActiveAdmins = await this.users
+      .createQueryBuilder('user')
+      .innerJoin('user.roles', 'role')
+      .where('user.tenantId = :tenantId', { tenantId })
+      .andWhere('user.id != :userId', { userId: user.id })
+      .andWhere('user.isActive = :active', { active: true })
+      .andWhere('role.code = :code', { code: 'admin' })
+      .getCount();
+    if (otherActiveAdmins === 0) {
+      throw new BadRequestException(
+        'Cannot deactivate the last active admin in this tenant',
+      );
+    }
   }
 }

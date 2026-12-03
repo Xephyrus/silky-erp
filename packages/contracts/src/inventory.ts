@@ -15,6 +15,14 @@ export interface CreateItemRequest {
   unit: string;
 }
 
+/** At least one field required. sku must stay unique within tenant. */
+export interface UpdateItemRequest {
+  sku?: string;
+  name?: string;
+  unit?: string;
+  isActive?: boolean;
+}
+
 export interface WarehouseDto extends TenantScoped {
   id: string;
   code: string;
@@ -24,6 +32,12 @@ export interface WarehouseDto extends TenantScoped {
 export interface CreateWarehouseRequest {
   code: string;
   name: string;
+}
+
+/** At least one field required. code must stay unique within tenant. */
+export interface UpdateWarehouseRequest {
+  code?: string;
+  name?: string;
 }
 
 export interface StockLevelDto extends TenantScoped {
@@ -42,4 +56,23 @@ export interface StockMovementDto extends TenantScoped {
   referenceType: string | null;
   referenceId: string | null;
   occurredAt: string;
+}
+
+/** Signed quantity: >0 increase, <0 decrease; zero is rejected. */
+export interface AdjustStockRequest {
+  itemId: string;
+  warehouseId: string;
+  quantity: number;
+}
+
+export interface TransferStockRequest {
+  itemId: string;
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  quantity: number;
+}
+
+export interface TransferStockResult {
+  from: StockLevelDto;
+  to: StockLevelDto;
 }

@@ -70,3 +70,46 @@ main {
   font-family: var(--silky-font-mono);
   font-size: 0.9rem;
 }
+
+.field {
+  width: 100%;
+  border: 1px solid var(--silky-color-border);
+  border-radius: var(--silky-radius-sm);
+  padding: 0.55rem 0.65rem;
+  background: var(--silky-color-surface-raised);
+  color: var(--silky-color-ink);
+  font: inherit;
+}
+
+.field:focus {
+  outline: 2px solid color-mix(in srgb, var(--silky-color-brand) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  align-items: end;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.status-msg {
+  margin: 0;
+  color: var(--silky-color-muted);
+}
+
+.status-msg.error {
+  color: var(--silky-color-danger, #b42318);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

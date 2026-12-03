@@ -50,7 +50,7 @@ Never commit `.env` or paste credentials into chat/docs.
 # API  http://localhost:3333/api/v1  (SWC register — required for TypeORM decorators)
 pnpm dev:api
 
-# Web  http://localhost:3000
+# Web  http://localhost:3000/login → 库存 / 采购收货 / 销售出货
 pnpm dev:web
 ```
 
@@ -63,8 +63,8 @@ Typecheck: `pnpm typecheck`
 Demo seed (created on API boot if missing):
 
 - tenant slug: `demo`
-- email: `admin@silky.local`
-- password: `admin123456`
+- admin: `admin@silky.local` / `admin123456` (full permissions)
+- viewer: `viewer@silky.local` / `admin123456` (read-only; write APIs return 403)
 
 ```bash
 # Login
@@ -76,10 +76,12 @@ curl -s http://localhost:3333/api/v1/auth/login \
 curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 ```
 
-Purchase receive / sales ship:
+Order lifecycle / stock:
 
-- `POST /api/v1/purchase-orders/:id/receive` `{ "warehouseId": "..." }`
-- `POST /api/v1/sales-orders/:id/ship` `{ "warehouseId": "..." }`
+- PO: create (DRAFT) → `POST .../submit` → `POST .../receive`
+- SO: create (DRAFT) → `POST .../confirm` → `POST .../ship`
+- `POST /api/v1/stock-adjustments` `{ "itemId", "warehouseId", "quantity" }` (signed)
+- `POST /api/v1/stock-transfers` `{ "itemId", "fromWarehouseId", "toWarehouseId", "quantity" }`
 
 
 ## Workspace layout

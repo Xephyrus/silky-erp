@@ -12,6 +12,12 @@ export interface CreateVendorRequest {
   name: string;
 }
 
+/** At least one field required. code must stay unique within tenant. */
+export interface UpdateVendorRequest {
+  code?: string;
+  name?: string;
+}
+
 export interface PurchaseOrderLineDto {
   id: string;
   itemId: string;
@@ -38,6 +44,17 @@ export interface CreatePurchaseOrderRequest {
   }>;
 }
 
+/** DRAFT only. At least one field required; if lines provided must be non-empty (full replace). */
+export interface UpdatePurchaseOrderRequest {
+  vendorId?: string;
+  lines?: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
+}
+
+/** Created orders start as DRAFT; call submit before receive. */
 export interface ReceivePurchaseOrderRequest {
   warehouseId: string;
   /** Omit to receive remaining quantity on every line. */
