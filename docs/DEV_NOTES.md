@@ -126,7 +126,8 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId` | 等值筛选可组合；无分页；DTO 含 `quantity` / `reservedQuantity` / `availableQuantity` |
 | 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`；`quantity` 有符号；`reason` 必填（trim 非空，≤200），写入对应 `ADJUSTMENT` 流水 |
 | 盘点 | `GET/POST /stocktakes`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`；行含 `systemQuantity`/`countedQuantity`；**过账前按当前在手刷新 system** 再算差异；写 `ADJUSTMENT` + `referenceType=stocktake`；不改预留；负差异不得使在手 &lt; 预留 |
-| 仓间调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
+| 调拨单 | `GET/POST /stock-transfer-orders`、`PUT/DELETE /:id`、`POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`；`CANCELLED` 仅自 DRAFT；issue 源仓出库、receive 可部分；`referenceType=stock_transfer`；无在途仓/不预留；发出后不可 cancel |
+| 即时调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`；内部 create→issue→receive 封装；权限仍 `stock:update` |
 | 库存流水 | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | 返回 `{ data, meta }`；DTO 含 `reason`（手工调整有值，收发/调拨多为 `null`）；按 `occurredAt` 倒序；`from`/`to` 为 ISO；非法 `type`/日期 400 |
 
 ### Web 操作台
@@ -138,7 +139,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - 会话存在浏览器 `localStorage`（键 `silky.auth`）
 - 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
-- 可操作：主数据编辑/软删/恢复（物料/仓库/供应商/客户，面板「显示已删除」）、库存水位（在手/预留/可用 + 物料/仓筛选）、盘点单、库存调整（必填原因）/调拨、库存流水（服务端分页 + 物料/仓库/类型/日期筛选，含原因列）、采购提交收货/采购退货/应付账单/借项通知、销售报价转单/缺料采购（DRAFT SO→DRAFT PO）/确认（选仓预留）/出货/冲回/销售退货/应收发票/贷项通知
+- 可操作：主数据编辑/软删/恢复（物料/仓库/供应商/客户，面板「显示已删除」）、库存水位（在手/预留/可用 + 物料/仓筛选）、盘点单、库存调整（必填原因）/调拨单（发出/接收）与即时调拨、库存流水（服务端分页 + 物料/仓库/类型/日期筛选，含原因列）、采购提交收货/采购退货/应付账单/借项通知、销售报价转单/缺料采购（DRAFT SO→DRAFT PO）/确认（选仓预留）/出货/冲回/销售退货/应收发票/贷项通知
 - 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在确认时锁定
 - 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
 - `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
@@ -149,7 +150,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 ```bash
 pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
 pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
-pnpm smoke:business       # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、PO 错仓收/冲回拦截、活跃发票阻断 unship/unreceive、采购/销售退货、应收/应付开票收款与防重复开票、贷项/借项签发退款与防重、DRAFT SO 缺料→关联 PO→收货后确认、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨/流水与库存断言
+pnpm smoke:business       # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、PO 错仓收/冲回拦截、活跃发票阻断 unship/unreceive、采购/销售退货、应收/应付开票收款与防重复开票、贷项/借项签发退款与防重、DRAFT SO 缺料→关联 PO→收货后确认、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨单两步+即时调拨/流水与库存断言
 ```
 
 ### Neon 区域与延迟（本地开发）

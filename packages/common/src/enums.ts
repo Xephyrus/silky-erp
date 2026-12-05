@@ -47,6 +47,15 @@ export enum StocktakeStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Inter-warehouse transfer document (issue then receive). */
+export enum StockTransferStatus {
+  DRAFT = 'DRAFT',
+  ISSUED = 'ISSUED',
+  PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
+  RECEIVED = 'RECEIVED',
+  CANCELLED = 'CANCELLED',
+}
+
 /** Sales quote; convert ACCEPTED → DRAFT sales order. */
 export enum SalesQuoteStatus {
   DRAFT = 'DRAFT',
@@ -119,4 +128,5 @@ export enum PermissionResource {
   SALES_CREDIT_NOTE = 'sales_credit_note',
   PURCHASE_DEBIT_NOTE = 'purchase_debit_note',
   STOCKTAKE = 'stocktake',
+  STOCK_TRANSFER = 'stock_transfer',
 }

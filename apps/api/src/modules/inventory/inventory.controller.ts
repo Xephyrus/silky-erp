@@ -1,19 +1,27 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type { StockMovementType, StocktakeStatus } from '@silky/common';
+import type {
+  StockMovementType,
+  StockTransferStatus,
+  StocktakeStatus,
+} from '@silky/common';
 import type {
   AdjustStockRequest,
   ApiSuccess,
   CreateItemRequest,
+  CreateStockTransferRequest,
   CreateStocktakeRequest,
   CreateWarehouseRequest,
   ItemDto,
   PageMeta,
+  ReceiveStockTransferRequest,
   StockLevelDto,
   StockMovementDto,
+  StockTransferDto,
   StocktakeDto,
   TransferStockRequest,
   TransferStockResult,
   UpdateItemRequest,
+  UpdateStockTransferRequest,
   UpdateStocktakeRequest,
   UpdateWarehouseRequest,
   WarehouseDto,
@@ -221,6 +229,128 @@ export class InventoryController {
       data: await this.inventoryService.transferStock(
         RequestContext.currentTenantId(),
         body,
+      ),
+    };
+  }
+
+  @Get('stock-transfer-orders')
+  @RequirePermissions('stock_transfer:read')
+  async listStockTransfers(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('fromWarehouseId') fromWarehouseId?: string,
+    @Query('toWarehouseId') toWarehouseId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: StockTransferDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listStockTransfers(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as StockTransferStatus) || undefined,
+        number: number || undefined,
+        fromWarehouseId: fromWarehouseId || undefined,
+        toWarehouseId: toWarehouseId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('stock-transfer-orders/:id')
+  @RequirePermissions('stock_transfer:read')
+  async getStockTransfer(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.getStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('stock-transfer-orders')
+  @RequirePermissions('stock_transfer:create')
+  async createStockTransfer(
+    @Body() body: CreateStockTransferRequest,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.createStockTransfer(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('stock-transfer-orders/:id')
+  @RequirePermissions('stock_transfer:update')
+  async updateStockTransfer(
+    @Param('id') id: string,
+    @Body() body: UpdateStockTransferRequest,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.updateStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('stock-transfer-orders/:id')
+  @RequirePermissions('stock_transfer:delete')
+  async deleteStockTransfer(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteStockTransfer(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('stock-transfer-orders/:id/issue')
+  @RequirePermissions('stock_transfer:update')
+  async issueStockTransfer(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.issueStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('stock-transfer-orders/:id/receive')
+  @RequirePermissions('stock_transfer:update')
+  async receiveStockTransfer(
+    @Param('id') id: string,
+    @Body() body: ReceiveStockTransferRequest,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.receiveStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Post('stock-transfer-orders/:id/cancel')
+  @RequirePermissions('stock_transfer:update')
+  async cancelStockTransfer(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.cancelStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
       ),
     };
   }

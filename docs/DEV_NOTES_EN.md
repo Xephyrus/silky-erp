@@ -121,7 +121,8 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId` | Equality filters; DTO includes `quantity` / `reservedQuantity` / `availableQuantity` |
 | Adjust stock | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`; signed qty; `reason` required (trim nonempty, ≤200) → `ADJUSTMENT` movement |
 | Stocktake | `GET/POST /stocktakes`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`; **post refreshes system qty from current on-hand** then posts `ADJUSTMENT` + `referenceType=stocktake`; does not change reserved; negative variance cannot drive on-hand below reserved |
-| Transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
+| Transfer orders | `GET/POST /stock-transfer-orders`, `PUT/DELETE /:id`, `POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`; `CANCELLED` only from DRAFT; issue ships from source, receive may be partial; `referenceType=stock_transfer`; no in-transit WH / no reserve; no cancel after issue |
+| Instant transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`; wraps create→issue→receive; permission remains `stock:update` |
 | Movements | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | `{ data, meta }`; DTO includes `reason` (set for manual adjust; usually `null` elsewhere) |
 
 ### Web console
@@ -133,14 +134,14 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
-- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), adjust with required reason, movement ledger, PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, org tree + RBAC provisioning
+- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, org tree + RBAC provisioning
 
 Smoke:
 
 ```bash
 pnpm smoke:neon           # DATABASE_URL connectivity only (never prints secrets)
 pnpm smoke:neon:latency   # Neon real RTT (connect + repeated SELECT 1; never prints secrets)
-pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
+pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer-order two-step + instant transfer / movements/stock asserts
 ```
 
 ### Neon region & latency (local dev)

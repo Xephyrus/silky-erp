@@ -1617,6 +1617,187 @@ try {
       )
     )[0]?.quantity ?? 0,
   );
+  const secondaryBeforeTransfer = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
+
+  const trfDraftCancel = await req('/stock-transfer-orders', {
+    method: 'POST',
+    token,
+    body: {
+      fromWarehouseId: warehouse.id,
+      toWarehouseId: secondary.id,
+      reason: 'smoke cancel draft',
+      lines: [{ itemId: item.id, quantity: 1 }],
+    },
+  });
+  const cancelledTrf = await req(`/stock-transfer-orders/${trfDraftCancel.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'stock-transfer-order-cancel-draft',
+    ok:
+      trfDraftCancel.status === 'DRAFT' &&
+      String(trfDraftCancel.number).startsWith('TRF-') &&
+      cancelledTrf.status === 'CANCELLED',
+    status: cancelledTrf.status,
+  });
+
+  const trf = await req('/stock-transfer-orders', {
+    method: 'POST',
+    token,
+    body: {
+      fromWarehouseId: warehouse.id,
+      toWarehouseId: secondary.id,
+      reason: 'smoke two-step transfer',
+      lines: [{ itemId: item.id, quantity: 4 }],
+    },
+  });
+  results.push({
+    step: 'create-stock-transfer-order',
+    ok: trf.status === 'DRAFT' && trf.lines?.length === 1,
+    status: trf.status,
+    number: trf.number,
+  });
+
+  const issuedTrf = await req(`/stock-transfer-orders/${trf.id}/issue`, {
+    method: 'POST',
+    token,
+  });
+  const afterIssueFrom = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
+  const afterIssueTo = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
+  const issueMovements = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
+    { token },
+  );
+  const issueOut = issueMovements.items.find(
+    (row) =>
+      row.referenceType === 'stock_transfer' &&
+      row.referenceId === trf.id &&
+      row.type === 'TRANSFER' &&
+      row.warehouseId === warehouse.id &&
+      Number(row.quantity) === 4,
+  );
+  results.push({
+    step: 'issue-stock-transfer-order',
+    ok:
+      issuedTrf.status === 'ISSUED' &&
+      Number(issuedTrf.lines?.[0]?.shippedQuantity) === 4 &&
+      afterIssueFrom === onHandBeforeTransfer - 4 &&
+      afterIssueTo === secondaryBeforeTransfer &&
+      Boolean(issueOut),
+    status: issuedTrf.status,
+    from: afterIssueFrom,
+  });
+
+  let cancelIssuedTrfBlocked = false;
+  try {
+    await req(`/stock-transfer-orders/${trf.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelIssuedTrfBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-issued-stock-transfer-blocked',
+    ok: cancelIssuedTrfBlocked,
+  });
+
+  const partialTrf = await req(`/stock-transfer-orders/${trf.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ lineId: trf.lines[0].id, quantity: 1 }],
+    },
+  });
+  const afterPartialTo = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
+  results.push({
+    step: 'receive-stock-transfer-partial',
+    ok:
+      partialTrf.status === 'PARTIALLY_RECEIVED' &&
+      Number(partialTrf.lines?.[0]?.receivedQuantity) === 1 &&
+      afterPartialTo === secondaryBeforeTransfer + 1,
+    status: partialTrf.status,
+    to: afterPartialTo,
+  });
+
+  const fullTrf = await req(`/stock-transfer-orders/${trf.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const afterFullTo = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
+  const receiveMovements = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}&pageSize=50`,
+    { token },
+  );
+  const receiveIns = receiveMovements.items.filter(
+    (row) =>
+      row.referenceType === 'stock_transfer' &&
+      row.referenceId === trf.id &&
+      row.type === 'TRANSFER' &&
+      Number(row.quantity) > 0,
+  );
+  const receiveInQty = receiveIns.reduce((sum, row) => sum + Number(row.quantity), 0);
+  results.push({
+    step: 'receive-stock-transfer-full',
+    ok:
+      fullTrf.status === 'RECEIVED' &&
+      Number(fullTrf.lines?.[0]?.receivedQuantity) === 4 &&
+      afterFullTo === secondaryBeforeTransfer + 4 &&
+      receiveInQty === 4,
+    status: fullTrf.status,
+    to: afterFullTo,
+  });
+
+  const onHandBeforeInstant = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
+  const secondaryBeforeInstant = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
   const transferred = await req('/stock-transfers', {
     method: 'POST',
     token,
@@ -1630,8 +1811,8 @@ try {
   results.push({
     step: 'stock-transfer',
     ok:
-      Number(transferred.from?.quantity) === onHandBeforeTransfer - 3 &&
-      Number(transferred.to?.quantity) === 3,
+      Number(transferred.from?.quantity) === onHandBeforeInstant - 3 &&
+      Number(transferred.to?.quantity) === secondaryBeforeInstant + 3,
     from: transferred.from?.quantity,
     to: transferred.to?.quantity,
   });

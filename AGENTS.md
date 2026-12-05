@@ -42,4 +42,4 @@ pnpm smoke:business   # API must be running (prefer DB_TYPE=sqlite on 127.0.0.1:
 
 Default `DB_TYPE=sqlite` (sql.js). For Neon, set `DB_TYPE=postgres` and `DATABASE_URL` in local `.env` only.
 
-Phase 1 console covers org/RBAC, master soft-delete+restore, PO/SO search + reverse receive/ship, returns, quotes→SO, DRAFT SO shortage→linked PO, stocktake, stock level filters / reserved ATP, adjust `reason`, and lite AR/AP invoices plus credit/debit notes on sales/purchase panels. Details: `docs/DEV_NOTES.md` / `README.md`.
+Phase 1 console covers org/RBAC, master soft-delete+restore, PO/SO search + reverse receive/ship, returns, quotes→SO, DRAFT SO shortage→linked PO, stocktake, stock transfer orders (issue/receive) + instant transfer, stock level filters / reserved ATP, adjust `reason`, and lite AR/AP invoices plus credit/debit notes on sales/purchase panels. Details: `docs/DEV_NOTES.md` / `README.md`.

@@ -1,4 +1,8 @@
-import type { StockMovementType, StocktakeStatus } from '@silky/common';
+import type {
+  StockMovementType,
+  StockTransferStatus,
+  StocktakeStatus,
+} from '@silky/common';
 import type { TenantScoped } from './common.js';
 
 export interface ItemDto extends TenantScoped {
@@ -155,5 +159,65 @@ export interface UpdateStocktakeRequest {
   lines?: Array<{
     itemId: string;
     countedQuantity?: number;
+  }>;
+}
+
+export interface StockTransferLineDto {
+  id: string;
+  itemId: string;
+  quantity: number;
+  shippedQuantity: number;
+  receivedQuantity: number;
+}
+
+export interface StockTransferDto extends TenantScoped {
+  id: string;
+  number: string;
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  status: StockTransferStatus;
+  reason: string | null;
+  lines: StockTransferLineDto[];
+  issuedAt: string | null;
+  receivedAt: string | null;
+}
+
+export interface ListStockTransfersQuery {
+  page?: number;
+  pageSize?: number;
+  status?: StockTransferStatus;
+  number?: string;
+  fromWarehouseId?: string;
+  toWarehouseId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface CreateStockTransferRequest {
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  reason?: string;
+  lines: Array<{
+    itemId: string;
+    quantity: number;
+  }>;
+}
+
+/** DRAFT only. At least one field required; if lines provided must be non-empty (full replace). */
+export interface UpdateStockTransferRequest {
+  fromWarehouseId?: string;
+  toWarehouseId?: string;
+  reason?: string | null;
+  lines?: Array<{
+    itemId: string;
+    quantity: number;
+  }>;
+}
+
+export interface ReceiveStockTransferRequest {
+  /** Omit to receive all remaining shipped qty. */
+  lines?: Array<{
+    lineId: string;
+    quantity: number;
   }>;
 }

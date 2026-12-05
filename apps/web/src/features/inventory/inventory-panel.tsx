@@ -11,9 +11,10 @@ import type {
   StockLevelDto,
   StockMovementDto,
   StocktakeDto,
+  StockTransferDto,
   WarehouseDto,
 } from '@silky/contracts';
-import { ApiError, inventoryApi, stocktakeApi } from '../../lib/api';
+import { ApiError, inventoryApi, stocktakeApi, stockTransferOrderApi } from '../../lib/api';
 import { StatusBadge } from '../../components/status-badge';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
@@ -100,6 +101,13 @@ export function InventoryPanel() {
   const [fromWarehouseId, setFromWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [transferQty, setTransferQty] = useState('1');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferOrders, setTransferOrders] = useState<StockTransferDto[]>([]);
+  const [receiveQtyByLine, setReceiveQtyByLine] = useState<Record<string, string>>({});
+  const [instantItemId, setInstantItemId] = useState('');
+  const [instantFromId, setInstantFromId] = useState('');
+  const [instantToId, setInstantToId] = useState('');
+  const [instantQty, setInstantQty] = useState('1');
 
   const [stocktakes, setStocktakes] = useState<StocktakeDto[]>([]);
   const [stkWarehouseId, setStkWarehouseId] = useState('');
@@ -172,12 +180,16 @@ export function InventoryPanel() {
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       if (!adjustItemId && firstActive) setAdjustItemId(firstActive.id);
       if (!transferItemId && firstActive) setTransferItemId(firstActive.id);
+      if (!instantItemId && firstActive) setInstantItemId(firstActive.id);
       if (!adjustWarehouseId && nextWarehouses[0]) setAdjustWarehouseId(nextWarehouses[0].id);
       if (!stkWarehouseId && nextWarehouses[0]) setStkWarehouseId(nextWarehouses[0].id);
       if (!stkItemId && firstActive) setStkItemId(firstActive.id);
       if (!fromWarehouseId && nextWarehouses[0]) setFromWarehouseId(nextWarehouses[0].id);
       if (!toWarehouseId && nextWarehouses[1]) setToWarehouseId(nextWarehouses[1].id);
       else if (!toWarehouseId && nextWarehouses[0]) setToWarehouseId(nextWarehouses[0].id);
+      if (!instantFromId && nextWarehouses[0]) setInstantFromId(nextWarehouses[0].id);
+      if (!instantToId && nextWarehouses[1]) setInstantToId(nextWarehouses[1].id);
+      else if (!instantToId && nextWarehouses[0]) setInstantToId(nextWarehouses[0].id);
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -187,6 +199,9 @@ export function InventoryPanel() {
     adjustItemId,
     adjustWarehouseId,
     fromWarehouseId,
+    instantFromId,
+    instantItemId,
+    instantToId,
     showDeletedItems,
     showDeletedWarehouses,
     stkItemId,
@@ -204,12 +219,22 @@ export function InventoryPanel() {
     }
   }, []);
 
+  const loadTransferOrders = useCallback(async () => {
+    try {
+      const paged = await stockTransferOrderApi.list({ page: 1, pageSize: 20 });
+      setTransferOrders(paged.items);
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     await refreshMasters();
     await loadLevels();
     await loadMovements();
     await loadStocktakes();
-  }, [loadLevels, loadMovements, loadStocktakes, refreshMasters]);
+    await loadTransferOrders();
+  }, [loadLevels, loadMovements, loadStocktakes, loadTransferOrders, refreshMasters]);
 
   useEffect(() => {
     void refreshMasters();
@@ -534,23 +559,109 @@ export function InventoryPanel() {
     }
   }
 
-  async function onTransfer(event: SubmitEvent) {
+  async function onCreateTransferOrder(event: SubmitEvent) {
     event.preventDefault();
     setMessage(null);
     setError(null);
     const quantity = Number(transferQty);
+    if (!fromWarehouseId || !toWarehouseId || !transferItemId) {
+      setError('请选择源仓、目标仓与物料');
+      return;
+    }
+    if (fromWarehouseId === toWarehouseId) {
+      setError('源仓与目标仓不能相同');
+      return;
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setError('调拨数量必须为正数');
+      return;
+    }
+    setBusyId('create-trf');
+    try {
+      const created = await stockTransferOrderApi.create({
+        fromWarehouseId,
+        toWarehouseId,
+        reason: transferReason.trim() || undefined,
+        lines: [{ itemId: transferItemId, quantity }],
+      });
+      setMessage(`调拨单 ${created.number} 已创建（DRAFT）`);
+      setTransferReason('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runTransferAction(
+    doc: StockTransferDto,
+    action: 'issue' | 'receive' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setMessage(null);
+    setError(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await stockTransferOrderApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'issue') {
+        await stockTransferOrderApi.issue(doc.id);
+        setMessage(`${doc.number} 已发出`);
+      } else if (action === 'receive') {
+        const linesPayload: Array<{ lineId: string; quantity: number }> = [];
+        for (const line of doc.lines) {
+          const remaining =
+            Number(line.shippedQuantity) - Number(line.receivedQuantity);
+          if (remaining <= 1e-9) continue;
+          const raw = receiveQtyByLine[line.id]?.trim();
+          const qty = raw === undefined || raw === '' ? remaining : Number(raw);
+          if (!Number.isFinite(qty) || qty <= 0) {
+            throw new Error('接收数量必须为正数');
+          }
+          if (qty > remaining + 1e-9) {
+            throw new Error('接收数量不能超过待收数量');
+          }
+          linesPayload.push({ lineId: line.id, quantity: qty });
+        }
+        if (!linesPayload.length) {
+          throw new Error('没有可接收的数量');
+        }
+        const updated = await stockTransferOrderApi.receive(doc.id, {
+          lines: linesPayload,
+        });
+        setReceiveQtyByLine({});
+        setMessage(`${updated.number} 已接收（${updated.status}）`);
+      } else {
+        await stockTransferOrderApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onInstantTransfer(event: SubmitEvent) {
+    event.preventDefault();
+    setMessage(null);
+    setError(null);
+    const quantity = Number(instantQty);
     if (!Number.isFinite(quantity) || quantity <= 0) {
       setError('调拨数量必须为正数');
       return;
     }
     try {
       await inventoryApi.transferStock({
-        itemId: transferItemId,
-        fromWarehouseId,
-        toWarehouseId,
+        itemId: instantItemId,
+        fromWarehouseId: instantFromId,
+        toWarehouseId: instantToId,
         quantity,
       });
-      setMessage('调拨完成');
+      setMessage('即时调拨完成');
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -560,7 +671,7 @@ export function InventoryPanel() {
   return (
     <div className="page">
       <h1>库存</h1>
-      <p>主数据维护、水位查看、盘点单、手工调整与仓间调拨。</p>
+      <p>主数据维护、水位查看、盘点单、手工调整与仓间调拨单。</p>
       <StatusBanner error={error} message={message} />
 
       <div className="panel">
@@ -1355,23 +1466,11 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2 className="mb-3 text-base">仓间调拨</h2>
-        <form className="form-grid" onSubmit={onTransfer}>
-          <label>
-            物料
-            <select
-              className="field"
-              value={transferItemId}
-              onChange={(e) => setTransferItemId(e.target.value)}
-              required
-            >
-              {activeItems.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.sku} · {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <h2 className="mb-3 text-base">调拨单</h2>
+        <p className="status-msg mt-0">
+          DRAFT → 发出（源仓出库）→ 部分/全部接收（目标仓入库）。发出后不可取消；无在途仓。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateTransferOrder}>
           <label>
             源仓
             <select
@@ -1403,6 +1502,21 @@ export function InventoryPanel() {
             </select>
           </label>
           <label>
+            物料
+            <select
+              className="field"
+              value={transferItemId}
+              onChange={(e) => setTransferItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             数量
             <input
               className="field"
@@ -1411,11 +1525,202 @@ export function InventoryPanel() {
               required
             />
           </label>
+          <label>
+            原因（可选）
+            <input
+              className="field"
+              value={transferReason}
+              onChange={(e) => setTransferReason(e.target.value)}
+              maxLength={200}
+              placeholder="如：补仓"
+            />
+          </label>
           <div className="form-actions">
-            <Button type="submit">调拨</Button>
+            <Button type="submit" disabled={busyId === 'create-trf'}>
+              创建草稿
+            </Button>
             <Button type="button" variant="secondary" onClick={() => void refresh()}>
               刷新
             </Button>
+          </div>
+        </form>
+
+        {transferOrders.length === 0 ? (
+          <p className="status-msg">暂无调拨单</p>
+        ) : (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>状态</th>
+                <th>源仓 → 目标仓</th>
+                <th>行</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {transferOrders.map((doc) => {
+                const fromWh = warehouseMap.get(doc.fromWarehouseId);
+                const toWh = warehouseMap.get(doc.toWarehouseId);
+                const canReceive =
+                  doc.status === 'ISSUED' || doc.status === 'PARTIALLY_RECEIVED';
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td>
+                      <span className="mono">{fromWh?.code ?? shortId(doc.fromWarehouseId)}</span>
+                      {' → '}
+                      <span className="mono">{toWh?.code ?? shortId(doc.toWarehouseId)}</span>
+                    </td>
+                    <td>
+                      {doc.lines.map((line) => {
+                        const item = itemMap.get(line.itemId);
+                        const remaining =
+                          Number(line.shippedQuantity) - Number(line.receivedQuantity);
+                        return (
+                          <div key={line.id} className="mb-1">
+                            <span className="mono">{item?.sku ?? shortId(line.itemId)}</span>
+                            {' · '}
+                            订 {line.quantity} / 发 {line.shippedQuantity} / 收{' '}
+                            {line.receivedQuantity}
+                            {canReceive && remaining > 1e-9 ? (
+                              <label className="ml-2 inline-flex items-center gap-1 text-sm">
+                                本次收
+                                <input
+                                  className="field"
+                                  style={{ width: '4.5rem' }}
+                                  value={
+                                    receiveQtyByLine[line.id] ?? String(remaining)
+                                  }
+                                  onChange={(e) =>
+                                    setReceiveQtyByLine((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                      {doc.reason ? (
+                        <div className="status-msg mt-1">{doc.reason}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <div className="form-actions flex-wrap">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              type="button"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runTransferAction(doc, 'issue')}
+                            >
+                              发出
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runTransferAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runTransferAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {canReceive ? (
+                          <Button
+                            type="button"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runTransferAction(doc, 'receive')}
+                          >
+                            接收
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">即时调拨</h2>
+        <p className="status-msg mt-0">
+          一次完成发出+接收（内部走正式调拨单封装），适合无在途场景的快捷操作。
+        </p>
+        <form className="form-grid" onSubmit={onInstantTransfer}>
+          <label>
+            物料
+            <select
+              className="field"
+              value={instantItemId}
+              onChange={(e) => setInstantItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            源仓
+            <select
+              className="field"
+              value={instantFromId}
+              onChange={(e) => setInstantFromId(e.target.value)}
+              required
+            >
+              {warehouses.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.code} · {warehouse.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            目标仓
+            <select
+              className="field"
+              value={instantToId}
+              onChange={(e) => setInstantToId(e.target.value)}
+              required
+            >
+              {warehouses.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.code} · {warehouse.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            数量
+            <input
+              className="field"
+              value={instantQty}
+              onChange={(e) => setInstantQty(e.target.value)}
+              required
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit">即时调拨</Button>
           </div>
         </form>
       </div>

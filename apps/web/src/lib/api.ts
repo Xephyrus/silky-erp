@@ -7,6 +7,7 @@ import type {
   CreateUserRequest,
   CreateItemRequest,
   CreateStocktakeRequest,
+  CreateStockTransferRequest,
   CreatePurchaseOrderRequest,
   CreateRoleRequest,
   UpdateRoleRequest,
@@ -58,6 +59,8 @@ import type {
   ListStockLevelsQuery,
   ListStockMovementsQuery,
   ListStocktakesQuery,
+  ListStockTransfersQuery,
+  ReceiveStockTransferRequest,
   LoginResponse,
   OrganizationDto,
   PageMeta,
@@ -77,9 +80,11 @@ import type {
   StockLevelDto,
   StockMovementDto,
   StocktakeDto,
+  StockTransferDto,
   TransferStockRequest,
   TransferStockResult,
   UpdateStocktakeRequest,
+  UpdateStockTransferRequest,
   UpdateCustomerRequest,
   UpdateItemRequest,
   UpdatePurchaseOrderRequest,
@@ -444,6 +449,38 @@ export const stocktakeApi = {
   refreshSystem: (id: string) =>
     apiPost<StocktakeDto>(`/stocktakes/${id}/refresh-system`, {}),
   post: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/post`, {}),
+};
+
+function stockTransferListQuery(params?: ListStockTransfersQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params?.status) q.set('status', params.status);
+  if (params?.number) q.set('number', params.number);
+  if (params?.fromWarehouseId) q.set('fromWarehouseId', params.fromWarehouseId);
+  if (params?.toWarehouseId) q.set('toWarehouseId', params.toWarehouseId);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const stockTransferOrderApi = {
+  list: (params?: ListStockTransfersQuery) =>
+    requestPaged<StockTransferDto>(
+      `/stock-transfer-orders${stockTransferListQuery(params)}`,
+    ),
+  create: (body: CreateStockTransferRequest) =>
+    apiPost<StockTransferDto>('/stock-transfer-orders', body),
+  update: (id: string, body: UpdateStockTransferRequest) =>
+    apiPut<StockTransferDto>(`/stock-transfer-orders/${id}`, body),
+  delete: (id: string) => apiDelete(`/stock-transfer-orders/${id}`),
+  issue: (id: string) =>
+    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/issue`, {}),
+  receive: (id: string, body: ReceiveStockTransferRequest = {}) =>
+    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/receive`, body),
+  cancel: (id: string) =>
+    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/cancel`, {}),
 };
 
 function masterListQuery(params?: ListMasterQuery): string {
