@@ -5,7 +5,14 @@
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@silky/ui/*": ["./src/*"],
+      "@silky/ui/components/*": ["./src/components/*"],
+      "@silky/ui/lib/*": ["./src/lib/*"],
+      "@silky/ui/hooks/*": ["./src/hooks/*"]
+    }
   },
   "include": ["src/**/*"]
 }

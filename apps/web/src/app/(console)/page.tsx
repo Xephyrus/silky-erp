@@ -14,7 +14,7 @@ export default function HomePage() {
         你好，{session?.displayName || session?.email}。主路径：登录 → 采购收货入库 → 销售出货扣减
         → 库存水位核对。
       </p>
-      <div className="panel" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+      <div className="flex flex-wrap gap-3">
         <Link href="/purchase">
           <Button>采购收货</Button>
         </Link>

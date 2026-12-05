@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import type { StockMovementType } from '@silky/common';
 import type {
   AdjustStockRequest,
   ApiSuccess,
   CreateItemRequest,
   CreateWarehouseRequest,
   ItemDto,
+  PageMeta,
   StockLevelDto,
   StockMovementDto,
   TransferStockRequest,
@@ -23,9 +25,13 @@ export class InventoryController {
 
   @Get('items')
   @RequirePermissions('item:read')
-  async listItems(): Promise<ApiSuccess<ItemDto[]>> {
+  async listItems(
+    @Query('deletedOnly') deletedOnly?: string,
+  ): Promise<ApiSuccess<ItemDto[]>> {
     return {
-      data: await this.inventoryService.listItems(RequestContext.currentTenantId()),
+      data: await this.inventoryService.listItems(RequestContext.currentTenantId(), {
+        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      }),
     };
   }
 
@@ -60,11 +66,33 @@ export class InventoryController {
     };
   }
 
+  @Delete('items/:id')
+  @RequirePermissions('item:delete')
+  async deleteItem(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteItem(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('items/:id/restore')
+  @RequirePermissions('item:update')
+  async restoreItem(@Param('id') id: string): Promise<ApiSuccess<ItemDto>> {
+    return {
+      data: await this.inventoryService.restoreItem(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Get('warehouses')
   @RequirePermissions('warehouse:read')
-  async listWarehouses(): Promise<ApiSuccess<WarehouseDto[]>> {
+  async listWarehouses(
+    @Query('deletedOnly') deletedOnly?: string,
+  ): Promise<ApiSuccess<WarehouseDto[]>> {
     return {
-      data: await this.inventoryService.listWarehouses(RequestContext.currentTenantId()),
+      data: await this.inventoryService.listWarehouses(RequestContext.currentTenantId(), {
+        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      }),
     };
   }
 
@@ -107,20 +135,65 @@ export class InventoryController {
     };
   }
 
+  @Delete('warehouses/:id')
+  @RequirePermissions('warehouse:delete')
+  async deleteWarehouse(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteWarehouse(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('warehouses/:id/restore')
+  @RequirePermissions('warehouse:update')
+  async restoreWarehouse(@Param('id') id: string): Promise<ApiSuccess<WarehouseDto>> {
+    return {
+      data: await this.inventoryService.restoreWarehouse(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Get('stock-levels')
   @RequirePermissions('stock:read')
-  async listStockLevels(): Promise<ApiSuccess<StockLevelDto[]>> {
+  async listStockLevels(
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<ApiSuccess<StockLevelDto[]>> {
     return {
-      data: await this.inventoryService.listStockLevels(RequestContext.currentTenantId()),
+      data: await this.inventoryService.listStockLevels(
+        RequestContext.currentTenantId(),
+        {
+          itemId: itemId || undefined,
+          warehouseId: warehouseId || undefined,
+        },
+      ),
     };
   }
 
   @Get('stock-movements')
   @RequirePermissions('stock:read')
-  async listMovements(): Promise<ApiSuccess<StockMovementDto[]>> {
-    return {
-      data: await this.inventoryService.listMovements(RequestContext.currentTenantId()),
-    };
+  async listMovements(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+    @Query('type') type?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: StockMovementDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listMovements(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        itemId: itemId || undefined,
+        warehouseId: warehouseId || undefined,
+        type: (type as StockMovementType) || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('stock-adjustments')

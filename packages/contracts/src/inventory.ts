@@ -55,7 +55,25 @@ export interface StockMovementDto extends TenantScoped {
   quantity: number;
   referenceType: string | null;
   referenceId: string | null;
+  reason: string | null;
   occurredAt: string;
+}
+
+export interface ListStockLevelsQuery {
+  itemId?: string;
+  warehouseId?: string;
+}
+
+export interface ListStockMovementsQuery {
+  page?: number;
+  pageSize?: number;
+  itemId?: string;
+  warehouseId?: string;
+  type?: StockMovementType;
+  /** ISO datetime; filter occurredAt >= from */
+  from?: string;
+  /** ISO datetime; filter occurredAt <= to */
+  to?: string;
 }
 
 /** Signed quantity: >0 increase, <0 decrease; zero is rejected. */
@@ -63,6 +81,8 @@ export interface AdjustStockRequest {
   itemId: string;
   warehouseId: string;
   quantity: number;
+  /** Required audit note for manual adjustments (max 200). */
+  reason: string;
 }
 
 export interface TransferStockRequest {

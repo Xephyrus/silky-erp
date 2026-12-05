@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button } from '@silky/ui';
+import { StatusBanner } from '../../components/status-banner';
 import type { OrganizationDto, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
 import { ApiError, organizationApi, rbacApi, usersApi } from '../../lib/api';
+
+const PROTECTED_ROLE_CODES = new Set(['admin', 'viewer']);
 
 function errMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -30,6 +33,10 @@ export function RbacPanel() {
 
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [editPermissionIds, setEditPermissionIds] = useState<Set<string>>(new Set());
+
+  const [metaRoleId, setMetaRoleId] = useState<string | null>(null);
+  const [editMetaCode, setEditMetaCode] = useState('');
+  const [editMetaName, setEditMetaName] = useState('');
 
   const [assigningUserId, setAssigningUserId] = useState<string | null>(null);
   const [assignRoleIds, setAssignRoleIds] = useState<Set<string>>(new Set());
@@ -97,6 +104,16 @@ export function RbacPanel() {
   function startEditRole(role: RoleDto) {
     setEditingRoleId(role.id);
     setEditPermissionIds(new Set(role.permissions.map((p) => p.id)));
+    setMetaRoleId(null);
+    setMessage(null);
+    setError(null);
+  }
+
+  function startEditMeta(role: RoleDto) {
+    setMetaRoleId(role.id);
+    setEditMetaCode(role.code);
+    setEditMetaName(role.name);
+    setEditingRoleId(null);
     setMessage(null);
     setError(null);
   }
@@ -163,7 +180,69 @@ export function RbacPanel() {
         permissionIds: [...editPermissionIds],
       });
       setEditingRoleId(null);
-      setMessage('角色权限已保存');
+      setMessage('角色权限已保存；目标用户需刷新权限或重新登录后生效');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSaveRoleMeta(e: FormEvent) {
+    e.preventDefault();
+    if (!metaRoleId) return;
+    const role = roles.find((r) => r.id === metaRoleId);
+    if (!role) return;
+
+    const name = editMetaName.trim();
+    const code = editMetaCode.trim();
+    if (!name) {
+      setError('角色名称不能为空');
+      return;
+    }
+    if (!code) {
+      setError('角色 code 不能为空');
+      return;
+    }
+
+    const body: { name?: string; code?: string } = {};
+    if (name !== role.name) body.name = name;
+    if (role.code !== 'admin' && code !== role.code) body.code = code;
+    if (Object.keys(body).length === 0) {
+      setMetaRoleId(null);
+      setMessage('未修改');
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await rbacApi.updateRole(metaRoleId, body);
+      setMetaRoleId(null);
+      setMessage('角色信息已更新；目标用户需刷新权限或重新登录后生效');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDeleteRole(role: RoleDto) {
+    if (PROTECTED_ROLE_CODES.has(role.code)) return;
+    if (!window.confirm(`确认删除角色「${role.name}」(${role.code})？仍有用户挂靠时会失败。`)) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await rbacApi.deleteRole(role.id);
+      if (editingRoleId === role.id) setEditingRoleId(null);
+      if (metaRoleId === role.id) setMetaRoleId(null);
+      setMessage('角色已删除');
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -279,11 +358,11 @@ export function RbacPanel() {
     return (
       <div className="perm-groups">
         {permissionsByResource.map(([resource, list]) => (
-          <fieldset key={resource} className="field" style={{ marginBottom: '0.75rem' }}>
+          <fieldset key={resource} className="field mb-3" >
             <legend className="mono">{resource}</legend>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem' }}>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
               {list.map((p) => (
-                <label key={p.id} style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
+                <label key={p.id} className="inline-flex items-center gap-1.5">
                   <input
                     type="checkbox"
                     checked={selected.has(p.id)}
@@ -300,14 +379,15 @@ export function RbacPanel() {
   }
 
   return (
-    <div style={{ display: 'grid', gap: '1.5rem' }}>
-      {error ? <p className="status-msg error">{error}</p> : null}
-      {message ? <p className="status-msg">{message}</p> : null}
-      {loading ? <p className="status-msg">加载角色与用户…</p> : null}
+    <div className="grid gap-6">
+      <StatusBanner error={error} message={message} loading={loading ? '加载角色与用户…' : null} />
 
       <section className="panel">
         <h2>角色</h2>
-        <p style={{ marginTop: 0 }}>创建角色并勾选权限；编辑会覆盖该角色全部 permissionIds。</p>
+        <p className="mt-0">
+          创建角色、改名称/code、覆盖权限或删除。系统角色 admin/viewer 不可删；admin 的 code
+          不可改。改角色后目标用户需刷新权限或重新登录。
+        </p>
         <table className="table">
           <thead>
             <tr>
@@ -318,23 +398,44 @@ export function RbacPanel() {
             </tr>
           </thead>
           <tbody>
-            {roles.map((role) => (
-              <tr key={role.id}>
-                <td className="mono">{role.code}</td>
-                <td>{role.name}</td>
-                <td className="num">{role.permissions.length}</td>
-                <td>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => startEditRole(role)}
-                  >
-                    编辑权限
-                  </Button>
-                </td>
-              </tr>
-            ))}
+            {roles.map((role) => {
+              const isProtected = PROTECTED_ROLE_CODES.has(role.code);
+              return (
+                <tr key={role.id}>
+                  <td className="mono">{role.code}</td>
+                  <td>{role.name}</td>
+                  <td className="num">{role.permissions.length}</td>
+                  <td className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => startEditMeta(role)}
+                    >
+                      编辑信息
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => startEditRole(role)}
+                    >
+                      编辑权限
+                    </Button>
+                    {!isProtected ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void onDeleteRole(role)}
+                      >
+                        删除
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
             {!loading && roles.length === 0 ? (
               <tr>
                 <td colSpan={4}>暂无角色</td>
@@ -343,8 +444,56 @@ export function RbacPanel() {
           </tbody>
         </table>
 
+        {metaRoleId ? (
+          <form onSubmit={(e) => void onSaveRoleMeta(e)} className="mt-4">
+            <h3>
+              编辑角色信息 —{' '}
+              <span className="mono">
+                {roles.find((r) => r.id === metaRoleId)?.code ?? metaRoleId}
+              </span>
+            </h3>
+            <div className="field">
+              <label htmlFor="edit-role-code">code</label>
+              <input
+                id="edit-role-code"
+                className="mono"
+                value={editMetaCode}
+                onChange={(e) => setEditMetaCode(e.target.value)}
+                required
+                readOnly={roles.find((r) => r.id === metaRoleId)?.code === 'admin'}
+                disabled={roles.find((r) => r.id === metaRoleId)?.code === 'admin'}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="edit-role-name">名称</label>
+              <input
+                id="edit-role-name"
+                value={editMetaName}
+                onChange={(e) => setEditMetaName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-actions">
+              <Button
+                type="submit"
+                disabled={busy || !editMetaCode.trim() || !editMetaName.trim()}
+              >
+                {busy ? '保存中…' : '保存信息'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setMetaRoleId(null)}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
         {editingRoleId ? (
-          <form onSubmit={(e) => void onSaveRolePermissions(e)} style={{ marginTop: '1rem' }}>
+          <form onSubmit={(e) => void onSaveRolePermissions(e)} className="mt-4">
             <h3>
               编辑权限 —{' '}
               <span className="mono">
@@ -368,7 +517,7 @@ export function RbacPanel() {
           </form>
         ) : null}
 
-        <form onSubmit={(e) => void onCreateRole(e)} style={{ marginTop: '1.25rem' }}>
+        <form onSubmit={(e) => void onCreateRole(e)} className="mt-5">
           <h3>新建角色</h3>
           <div className="field">
             <label htmlFor="role-code">code</label>
@@ -402,7 +551,7 @@ export function RbacPanel() {
 
       <section className="panel">
         <h2>用户</h2>
-        <p style={{ marginTop: 0 }}>
+        <p className="mt-0">
           创建、启停、设密与赋角。改角色/密码后目标用户需刷新权限或重新登录；停用最后一个活跃
           admin、拆掉最后 admin 角色会被 API 拒绝。
         </p>
@@ -426,11 +575,15 @@ export function RbacPanel() {
                   <td>{user.displayName}</td>
                   <td>{user.isActive ? '启用' : '停用'}</td>
                   <td className="mono">
-                    {org ? `${org.code}` : user.organizationId ? user.organizationId.slice(0, 8) : '—'}
+                    {org
+                      ? `${org.code} · ${org.type === 'DEPARTMENT' ? '部门' : '组织'}`
+                      : user.organizationId
+                        ? user.organizationId.slice(0, 8)
+                        : '—'}
                   </td>
                   <td className="mono">{user.roles.join(', ') || '—'}</td>
                   <td>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                    <div className="flex flex-wrap gap-1.5">
                       <Button
                         type="button"
                         variant="secondary"
@@ -477,18 +630,18 @@ export function RbacPanel() {
         </table>
 
         {assigningUserId ? (
-          <form onSubmit={(e) => void onAssignRoles(e)} style={{ marginTop: '1rem' }}>
+          <form onSubmit={(e) => void onAssignRoles(e)} className="mt-4">
             <h3>
               分配角色 —{' '}
               <span className="mono">
                 {users.find((u) => u.id === assigningUserId)?.email ?? assigningUserId}
               </span>
             </h3>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem' }}>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
               {roles.map((role) => (
                 <label
                   key={role.id}
-                  style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}
+                  className="inline-flex items-center gap-1.5"
                 >
                   <input
                     type="checkbox"
@@ -502,7 +655,7 @@ export function RbacPanel() {
                 </label>
               ))}
             </div>
-            <p className="status-msg" style={{ marginTop: '0.5rem' }}>
+            <p className="status-msg mt-2" >
               已选：
               {[...assignRoleIds]
                 .map((id) => roleCodeById.get(id) ?? id)
@@ -525,7 +678,7 @@ export function RbacPanel() {
         ) : null}
 
         {passwordUserId ? (
-          <form onSubmit={(e) => void onSetPassword(e)} style={{ marginTop: '1rem' }}>
+          <form onSubmit={(e) => void onSetPassword(e)} className="mt-4">
             <h3>
               设密 —{' '}
               <span className="mono">
@@ -564,7 +717,7 @@ export function RbacPanel() {
         ) : null}
 
         {orgUserId ? (
-          <form onSubmit={(e) => void onAssignOrg(e)} style={{ marginTop: '1rem' }}>
+          <form onSubmit={(e) => void onAssignOrg(e)} className="mt-4">
             <h3>
               挂组织 —{' '}
               <span className="mono">
@@ -582,7 +735,7 @@ export function RbacPanel() {
                 <option value="">无</option>
                 {organizations.map((org) => (
                   <option key={org.id} value={org.id}>
-                    {org.code} · {org.name}
+                    {org.code} · {org.name} · {org.type === 'DEPARTMENT' ? '部门' : '组织'}
                   </option>
                 ))}
               </select>
@@ -606,7 +759,7 @@ export function RbacPanel() {
           </form>
         ) : null}
 
-        <form onSubmit={(e) => void onCreateUser(e)} style={{ marginTop: '1.25rem' }}>
+        <form onSubmit={(e) => void onCreateUser(e)} className="mt-5">
           <h3>新建用户</h3>
           <div className="field">
             <label htmlFor="new-user-email">邮箱</label>
@@ -654,18 +807,18 @@ export function RbacPanel() {
               <option value="">无</option>
               {organizations.map((org) => (
                 <option key={org.id} value={org.id}>
-                  {org.code} · {org.name}
+                  {org.code} · {org.name} · {org.type === 'DEPARTMENT' ? '部门' : '组织'}
                 </option>
               ))}
             </select>
           </div>
           <fieldset className="field">
             <legend>可选角色</legend>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem' }}>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
               {roles.map((role) => (
                 <label
                   key={role.id}
-                  style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}
+                  className="inline-flex items-center gap-1.5"
                 >
                   <input
                     type="checkbox"

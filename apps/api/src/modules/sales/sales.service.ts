@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Not, Repository } from 'typeorm';
+import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -13,11 +13,14 @@ import {
 } from '@silky/common';
 import type {
   CreateCustomerRequest,
+  ListMasterQuery,
   CreateSalesOrderRequest,
   CustomerDto,
+  ListSalesOrdersQuery,
   PageMeta,
   SalesOrderDto,
   ShipSalesOrderRequest,
+  UnshipSalesOrderRequest,
   UpdateCustomerRequest,
   UpdateSalesOrderRequest,
 } from '@silky/contracts';
@@ -41,9 +44,15 @@ export class SalesService {
     private readonly salesOrderLines: Repository<SalesOrderLineEntity>,
   ) {}
 
-  async listCustomers(tenantId: string): Promise<CustomerDto[]> {
+  async listCustomers(
+    tenantId: string,
+    query: ListMasterQuery = {},
+  ): Promise<CustomerDto[]> {
     const rows = await this.customers.find({
-      where: { tenantId },
+      where: query.deletedOnly
+        ? { tenantId, deletedAt: Not(IsNull()) }
+        : { tenantId },
+      withDeleted: Boolean(query.deletedOnly),
       order: { code: 'ASC' },
     });
     return rows.map((row) => this.toCustomerDto(row));
@@ -96,6 +105,45 @@ export class SalesService {
     return this.toCustomerDto(await this.customers.save(row));
   }
 
+  async deleteCustomer(tenantId: string, customerId: string): Promise<void> {
+    const row = await this.customers.findOne({ where: { id: customerId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    const openStatuses = [
+      SalesOrderStatus.DRAFT,
+      SalesOrderStatus.CONFIRMED,
+      SalesOrderStatus.PARTIALLY_SHIPPED,
+    ];
+    const openOrders = await this.salesOrders
+      .createQueryBuilder('so')
+      .where('so.tenantId = :tenantId', { tenantId })
+      .andWhere('so.customerId = :customerId', { customerId })
+      .andWhere('so.status IN (:...statuses)', { statuses: openStatuses })
+      .getCount();
+    if (openOrders > 0) {
+      throw new BadRequestException('Cannot delete customer with open sales orders');
+    }
+
+    await this.customers.softRemove(row);
+  }
+
+  async restoreCustomer(tenantId: string, customerId: string): Promise<CustomerDto> {
+    const row = await this.customers.findOne({
+      where: { id: customerId, tenantId },
+      withDeleted: true,
+    });
+    if (!row) {
+      throw new NotFoundException('Customer not found');
+    }
+    if (!row.deletedAt) {
+      throw new BadRequestException('Customer is not deleted');
+    }
+    await this.customers.recover(row);
+    return this.toCustomerDto(row);
+  }
+
   private async assertUniqueCustomerCode(
     tenantId: string,
     code: string,
@@ -105,6 +153,7 @@ export class SalesService {
       where: excludeId
         ? { tenantId, code, id: Not(excludeId) }
         : { tenantId, code },
+      withDeleted: true,
     });
     if (existing) {
       throw new BadRequestException(`Customer code already exists: ${code}`);
@@ -122,27 +171,57 @@ export class SalesService {
 
   async listSalesOrders(
     tenantId: string,
-    query: { page?: number; pageSize?: number; status?: string } = {},
+    query: ListSalesOrdersQuery = {},
   ): Promise<{ items: SalesOrderDto[]; meta: PageMeta }> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    const where: { tenantId: string; status?: SalesOrderStatus } = { tenantId };
+
+    const qb = this.salesOrders
+      .createQueryBuilder('so')
+      .where('so.tenantId = :tenantId', { tenantId });
+
     if (query.status) {
-      if (!Object.values(SalesOrderStatus).includes(query.status as SalesOrderStatus)) {
+      if (!Object.values(SalesOrderStatus).includes(query.status)) {
         throw new BadRequestException(`Invalid status: ${query.status}`);
       }
-      where.status = query.status as SalesOrderStatus;
+      qb.andWhere('so.status = :status', { status: query.status });
     }
 
-    const [rows, total] = await this.salesOrders.findAndCount({
-      where,
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(so.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+
+    if (query.customerId) {
+      qb.andWhere('so.customerId = :customerId', { customerId: query.customerId });
+    }
+
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('so.createdAt >= :from', { from });
+    }
+
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('so.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('so.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
     const items = await Promise.all(rows.map((row) => this.toDto(row)));
     return {
       items,
@@ -384,19 +463,91 @@ export class SalesService {
       }
 
       const refreshed = await linesRepo.find({ where: { salesOrderId: order.id } });
-      const fullyShipped = refreshed.every(
-        (line) => Number(line.shippedQuantity) >= Number(line.quantity) - 1e-9,
-      );
-      const anyShipped = refreshed.some((line) => Number(line.shippedQuantity) > 0);
-      order.status = fullyShipped
-        ? SalesOrderStatus.SHIPPED
-        : anyShipped
-          ? SalesOrderStatus.PARTIALLY_SHIPPED
-          : order.status;
+      this.applyShipStatus(order, refreshed);
       await orders.save(order);
 
       return this.toDto(order, refreshed);
     });
+  }
+
+  async unshipSalesOrder(
+    tenantId: string,
+    orderId: string,
+    input: UnshipSalesOrderRequest,
+  ): Promise<SalesOrderDto> {
+    await this.inventoryService.assertWarehouse(tenantId, input.warehouseId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(SalesOrderEntity);
+      const linesRepo = manager.getRepository(SalesOrderLineEntity);
+
+      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      if (!order) {
+        throw new NotFoundException('Sales order not found');
+      }
+      if (
+        order.status !== SalesOrderStatus.PARTIALLY_SHIPPED &&
+        order.status !== SalesOrderStatus.SHIPPED
+      ) {
+        throw new BadRequestException(`Cannot unship order in status ${order.status}`);
+      }
+
+      const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
+      const unshipMap = new Map(
+        (input.lines ??
+          lines.map((line) => ({
+            lineId: line.id,
+            quantity: Number(line.shippedQuantity),
+          }))
+        ).map((line) => [line.lineId, line.quantity]),
+      );
+
+      for (const line of lines) {
+        const qty = unshipMap.get(line.id);
+        if (qty == null || qty <= 0) {
+          continue;
+        }
+
+        const shipped = Number(line.shippedQuantity);
+        if (qty > shipped + 1e-9) {
+          throw new BadRequestException(
+            `Unship quantity ${qty} exceeds shipped ${shipped} on line ${line.id}`,
+          );
+        }
+
+        await this.inventoryService.adjustStock({
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          type: StockMovementType.INBOUND,
+          referenceType: 'sales_order_unship',
+          referenceId: order.id,
+          manager,
+        });
+
+        line.shippedQuantity = String(shipped - qty);
+        await linesRepo.save(line);
+      }
+
+      const refreshed = await linesRepo.find({ where: { salesOrderId: order.id } });
+      this.applyShipStatus(order, refreshed);
+      await orders.save(order);
+
+      return this.toDto(order, refreshed);
+    });
+  }
+
+  private applyShipStatus(order: SalesOrderEntity, lines: SalesOrderLineEntity[]): void {
+    const fullyShipped = lines.every(
+      (line) => Number(line.shippedQuantity) >= Number(line.quantity) - 1e-9,
+    );
+    const anyShipped = lines.some((line) => Number(line.shippedQuantity) > 0);
+    order.status = fullyShipped
+      ? SalesOrderStatus.SHIPPED
+      : anyShipped
+        ? SalesOrderStatus.PARTIALLY_SHIPPED
+        : SalesOrderStatus.CONFIRMED;
   }
 
   private async toDto(

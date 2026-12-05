@@ -5,13 +5,25 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
-import { ErrorCode, SilkyError, StockMovementType } from '@silky/common';
+import { DataSource, EntityManager, IsNull, Not, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  ErrorCode,
+  MAX_PAGE_SIZE,
+  PurchaseOrderStatus,
+  SalesOrderStatus,
+  SilkyError,
+  StockMovementType,
+} from '@silky/common';
 import type {
   AdjustStockRequest,
   CreateItemRequest,
   CreateWarehouseRequest,
   ItemDto,
+  ListMasterQuery,
+  ListStockLevelsQuery,
+  ListStockMovementsQuery,
+  PageMeta,
   StockLevelDto,
   StockMovementDto,
   TransferStockRequest,
@@ -22,6 +34,10 @@ import type {
 } from '@silky/contracts';
 import {
   ItemEntity,
+  PurchaseOrderEntity,
+  PurchaseOrderLineEntity,
+  SalesOrderEntity,
+  SalesOrderLineEntity,
   StockLevelEntity,
   StockMovementEntity,
   WarehouseEntity,
@@ -35,6 +51,7 @@ export interface StockAdjustInput {
   type: StockMovementType;
   referenceType: string;
   referenceId: string;
+  reason?: string | null;
   manager?: EntityManager;
 }
 
@@ -52,8 +69,17 @@ export class InventoryService {
     private readonly stockMovements: Repository<StockMovementEntity>,
   ) {}
 
-  async listItems(tenantId: string): Promise<ItemDto[]> {
-    const rows = await this.items.find({ where: { tenantId }, order: { sku: 'ASC' } });
+  async listItems(
+    tenantId: string,
+    query: ListMasterQuery = {},
+  ): Promise<ItemDto[]> {
+    const rows = await this.items.find({
+      where: query.deletedOnly
+        ? { tenantId, deletedAt: Not(IsNull()) }
+        : { tenantId },
+      withDeleted: Boolean(query.deletedOnly),
+      order: { sku: 'ASC' },
+    });
     return rows.map((row) => this.toItemDto(row));
   }
 
@@ -112,9 +138,78 @@ export class InventoryService {
     return this.toItemDto(await this.items.save(row));
   }
 
-  async listWarehouses(tenantId: string): Promise<WarehouseDto[]> {
+  async deleteItem(tenantId: string, itemId: string): Promise<void> {
+    const row = await this.items.findOne({ where: { id: itemId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Item not found');
+    }
+
+    const levels = await this.stockLevels.find({ where: { tenantId, itemId } });
+    if (levels.some((level) => Number(level.quantity) > 0)) {
+      throw new BadRequestException('Cannot delete item with positive stock');
+    }
+
+    const openPoStatuses = [
+      PurchaseOrderStatus.DRAFT,
+      PurchaseOrderStatus.SUBMITTED,
+      PurchaseOrderStatus.PARTIALLY_RECEIVED,
+    ];
+    const openPoLines = await this.dataSource
+      .getRepository(PurchaseOrderLineEntity)
+      .createQueryBuilder('line')
+      .innerJoin(PurchaseOrderEntity, 'po', 'po.id = line.purchaseOrderId')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.itemId = :itemId', { itemId })
+      .andWhere('po.status IN (:...statuses)', { statuses: openPoStatuses })
+      .getCount();
+    if (openPoLines > 0) {
+      throw new BadRequestException('Cannot delete item referenced by open purchase orders');
+    }
+
+    const openSoStatuses = [
+      SalesOrderStatus.DRAFT,
+      SalesOrderStatus.CONFIRMED,
+      SalesOrderStatus.PARTIALLY_SHIPPED,
+    ];
+    const openSoLines = await this.dataSource
+      .getRepository(SalesOrderLineEntity)
+      .createQueryBuilder('line')
+      .innerJoin(SalesOrderEntity, 'so', 'so.id = line.salesOrderId')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.itemId = :itemId', { itemId })
+      .andWhere('so.status IN (:...statuses)', { statuses: openSoStatuses })
+      .getCount();
+    if (openSoLines > 0) {
+      throw new BadRequestException('Cannot delete item referenced by open sales orders');
+    }
+
+    await this.items.softRemove(row);
+  }
+
+  async restoreItem(tenantId: string, itemId: string): Promise<ItemDto> {
+    const row = await this.items.findOne({
+      where: { id: itemId, tenantId },
+      withDeleted: true,
+    });
+    if (!row) {
+      throw new NotFoundException('Item not found');
+    }
+    if (!row.deletedAt) {
+      throw new BadRequestException('Item is not deleted');
+    }
+    await this.items.recover(row);
+    return this.toItemDto(row);
+  }
+
+  async listWarehouses(
+    tenantId: string,
+    query: ListMasterQuery = {},
+  ): Promise<WarehouseDto[]> {
     const rows = await this.warehouses.find({
-      where: { tenantId },
+      where: query.deletedOnly
+        ? { tenantId, deletedAt: Not(IsNull()) }
+        : { tenantId },
+      withDeleted: Boolean(query.deletedOnly),
       order: { code: 'ASC' },
     });
     return rows.map((row) => this.toWarehouseDto(row));
@@ -165,6 +260,35 @@ export class InventoryService {
     return this.toWarehouseDto(await this.warehouses.save(row));
   }
 
+  async deleteWarehouse(tenantId: string, warehouseId: string): Promise<void> {
+    const row = await this.warehouses.findOne({ where: { id: warehouseId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Warehouse not found');
+    }
+
+    const levels = await this.stockLevels.find({ where: { tenantId, warehouseId } });
+    if (levels.some((level) => Number(level.quantity) > 0)) {
+      throw new BadRequestException('Cannot delete warehouse with positive stock');
+    }
+
+    await this.warehouses.softRemove(row);
+  }
+
+  async restoreWarehouse(tenantId: string, warehouseId: string): Promise<WarehouseDto> {
+    const row = await this.warehouses.findOne({
+      where: { id: warehouseId, tenantId },
+      withDeleted: true,
+    });
+    if (!row) {
+      throw new NotFoundException('Warehouse not found');
+    }
+    if (!row.deletedAt) {
+      throw new BadRequestException('Warehouse is not deleted');
+    }
+    await this.warehouses.recover(row);
+    return this.toWarehouseDto(row);
+  }
+
   private async assertUniqueItemSku(
     tenantId: string,
     sku: string,
@@ -174,6 +298,7 @@ export class InventoryService {
       where: excludeId
         ? { tenantId, sku, id: Not(excludeId) }
         : { tenantId, sku },
+      withDeleted: true,
     });
     if (existing) {
       throw new BadRequestException(`Item SKU already exists: ${sku}`);
@@ -189,24 +314,88 @@ export class InventoryService {
       where: excludeId
         ? { tenantId, code, id: Not(excludeId) }
         : { tenantId, code },
+      withDeleted: true,
     });
     if (existing) {
       throw new BadRequestException(`Warehouse code already exists: ${code}`);
     }
   }
 
-  async listStockLevels(tenantId: string): Promise<StockLevelDto[]> {
-    const rows = await this.stockLevels.find({ where: { tenantId } });
+  async listStockLevels(
+    tenantId: string,
+    query: ListStockLevelsQuery = {},
+  ): Promise<StockLevelDto[]> {
+    const where: { tenantId: string; itemId?: string; warehouseId?: string } = {
+      tenantId,
+    };
+    if (query.itemId) where.itemId = query.itemId;
+    if (query.warehouseId) where.warehouseId = query.warehouseId;
+    const rows = await this.stockLevels.find({
+      where,
+      order: { itemId: 'ASC', warehouseId: 'ASC' },
+    });
     return rows.map((row) => this.toStockLevelDto(row));
   }
 
-  async listMovements(tenantId: string): Promise<StockMovementDto[]> {
-    const rows = await this.stockMovements.find({
-      where: { tenantId },
-      order: { occurredAt: 'DESC' },
-      take: 100,
-    });
-    return rows.map((row) => ({
+  async listMovements(
+    tenantId: string,
+    query: ListStockMovementsQuery = {},
+  ): Promise<{ items: StockMovementDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.stockMovements
+      .createQueryBuilder('m')
+      .where('m.tenantId = :tenantId', { tenantId });
+
+    if (query.itemId) {
+      qb.andWhere('m.itemId = :itemId', { itemId: query.itemId });
+    }
+    if (query.warehouseId) {
+      qb.andWhere('m.warehouseId = :warehouseId', { warehouseId: query.warehouseId });
+    }
+    if (query.type) {
+      if (!Object.values(StockMovementType).includes(query.type)) {
+        throw new BadRequestException(`Invalid movement type: ${query.type}`);
+      }
+      qb.andWhere('m.type = :type', { type: query.type });
+    }
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('m.occurredAt >= :from', { from });
+    }
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('m.occurredAt <= :to', { to });
+    }
+
+    qb.orderBy('m.occurredAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    return {
+      items: rows.map((row) => this.toMovementDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  private toMovementDto(row: StockMovementEntity): StockMovementDto {
+    return {
       id: row.id,
       tenantId: row.tenantId,
       itemId: row.itemId,
@@ -215,8 +404,9 @@ export class InventoryService {
       quantity: Number(row.quantity),
       referenceType: row.referenceType,
       referenceId: row.referenceId,
+      reason: row.reason ?? null,
       occurredAt: row.occurredAt.toISOString(),
-    }));
+    };
   }
 
   async assertWarehouse(tenantId: string, warehouseId: string): Promise<WarehouseEntity> {
@@ -254,6 +444,7 @@ export class InventoryService {
         movementType: input.type,
         referenceType: input.referenceType,
         referenceId: input.referenceId,
+        reason: input.reason ?? null,
       });
     };
 
@@ -274,6 +465,14 @@ export class InventoryService {
       throw new BadRequestException('Adjustment quantity must be a non-zero number');
     }
 
+    const reason = input.reason?.trim() ?? '';
+    if (!reason) {
+      throw new BadRequestException('Adjustment reason is required');
+    }
+    if (reason.length > 200) {
+      throw new BadRequestException('Adjustment reason must be at most 200 characters');
+    }
+
     await this.assertItem(tenantId, input.itemId);
     await this.assertWarehouse(tenantId, input.warehouseId);
 
@@ -288,6 +487,7 @@ export class InventoryService {
         movementType: StockMovementType.ADJUSTMENT,
         referenceType: 'stock_adjustment',
         referenceId,
+        reason,
       });
       return this.toStockLevelDto(level);
     });
@@ -346,6 +546,7 @@ export class InventoryService {
       movementType: StockMovementType;
       referenceType: string;
       referenceId: string;
+      reason?: string | null;
     },
   ): Promise<StockLevelEntity> {
     const levels = manager.getRepository(StockLevelEntity);
@@ -396,6 +597,7 @@ export class InventoryService {
         quantity: String(Math.abs(params.delta)),
         referenceType: params.referenceType,
         referenceId: params.referenceId,
+        reason: params.reason ?? null,
         occurredAt: new Date(),
       }),
     );

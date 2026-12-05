@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import '@silky/ui/styles.css';
 import './globals.css';
 import { AuthProvider } from '../features/auth/auth-provider';
 

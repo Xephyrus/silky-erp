@@ -35,6 +35,18 @@ export interface SalesOrderDto extends TenantScoped {
   orderedAt: string | null;
 }
 
+export interface ListSalesOrdersQuery {
+  page?: number;
+  pageSize?: number;
+  status?: SalesOrderStatus;
+  number?: string;
+  customerId?: string;
+  /** ISO datetime; filter createdAt >= from */
+  from?: string;
+  /** ISO datetime; filter createdAt <= to */
+  to?: string;
+}
+
 export interface CreateSalesOrderRequest {
   customerId: string;
   lines: Array<{
@@ -58,6 +70,15 @@ export interface UpdateSalesOrderRequest {
 export interface ShipSalesOrderRequest {
   warehouseId: string;
   /** Omit to ship remaining quantity on every line. */
+  lines?: Array<{
+    lineId: string;
+    quantity: number;
+  }>;
+}
+
+/** Reverse a prior ship; omit lines to unship all shipped qty. */
+export interface UnshipSalesOrderRequest {
+  warehouseId: string;
   lines?: Array<{
     lineId: string;
     quantity: number;

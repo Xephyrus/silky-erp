@@ -1,0 +1,132 @@
+# Silky ERP
+
+> [中文](./README.md) · English
+
+Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork; do not copy Gauzy source).
+
+Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**.
+
+## Stack
+
+- pnpm workspaces
+- NestJS API (`apps/api`)
+- Next.js + React (`apps/web`)
+- TypeORM + Neon PostgreSQL / SQLite
+- Shared packages under `@silky/*`
+
+## Docs
+
+| Chinese (default) | English |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md) | [ARCHITECTURE_EN.md](docs/ARCHITECTURE_EN.md) |
+| [Coding standards](docs/CODING_STANDARDS.md) | [CODING_STANDARDS_EN.md](docs/CODING_STANDARDS_EN.md) |
+| [Naming conventions](docs/NAMING_CONVENTIONS.md) | [NAMING_CONVENTIONS_EN.md](docs/NAMING_CONVENTIONS_EN.md) |
+| [UI guidelines](docs/UI_GUIDELINES.md) | [UI_GUIDELINES_EN.md](docs/UI_GUIDELINES_EN.md) |
+| [Secrets & env](docs/SECRETS.md) | [SECRETS_EN.md](docs/SECRETS_EN.md) |
+| [Dev notes](docs/DEV_NOTES.md) | [DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) |
+| [Docker deployment](docs/DEPLOYMENT.md) | [DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md) |
+
+## Prerequisites
+
+- Windows 10+
+- Node.js 24.x
+- pnpm 9+ (repo pins `packageManager`)
+
+## Setup
+
+```bash
+pnpm install
+cp .env.example .env
+```
+
+Default DB mode is **SQLite** for fast local startup. To use Neon PostgreSQL, set in `.env`:
+
+```env
+DB_TYPE=postgres
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
+```
+
+Never commit `.env` or paste credentials into chat/docs.
+
+## Develop
+
+```bash
+# API  http://localhost:3333/api/v1  (SWC register — required for TypeORM decorators)
+pnpm dev:api
+
+# Web  http://localhost:3000/login → inventory / purchase / sales / organization
+pnpm dev:web
+```
+
+Health check: `GET http://localhost:3333/api/v1/health`
+
+Typecheck: `pnpm typecheck`
+
+## Auth (JWT)
+
+Demo seed (created on API boot if missing):
+
+- tenant slug: `demo`
+- admin: `admin@silky.local` / `admin123456` (full permissions)
+- viewer: `viewer@silky.local` / `admin123456` (read-only; write APIs return 403)
+
+```bash
+# Login
+curl -s http://localhost:3333/api/v1/auth/login \
+  -H "content-type: application/json" \
+  -d "{\"email\":\"admin@silky.local\",\"password\":\"admin123456\",\"tenantSlug\":\"demo\"}"
+
+# Use Bearer token on protected routes (no x-tenant-id)
+curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
+```
+
+## Phase 1 capabilities
+
+| Domain | Capabilities |
+| --- | --- |
+| Org / RBAC | Org tree (org/dept), role CRUD + permission overwrite, user provision/disable/org+role binding; system-role guards |
+| Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; codes unique with deleted; ref guards |
+| Purchase | Multi-line PO; list search (number/vendor/status/date); DRAFT edit/delete; submit / receive / unreceive / cancel |
+| Sales | Multi-line SO; list search (number/customer/status/date); DRAFT edit/delete; confirm / ship / unship / cancel |
+| Inventory | Stock levels (filter by item/warehouse); manual adjust (**required `reason`**); transfer; movement ledger with filters + reason column |
+
+Order lifecycle / stock:
+
+- PO: create (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`)
+- SO: create (DRAFT) → `POST .../confirm` → `POST .../ship` (optional `.../unship`)
+- `POST /api/v1/stock-adjustments` (signed qty + required `reason`)
+- `POST /api/v1/stock-transfers`
+- `GET /api/v1/stock-levels?itemId&warehouseId`, `GET /api/v1/stock-movements?...`
+
+Smoke: `pnpm smoke:business` (API must be running). See [docs/DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) for API memo and pitfalls.
+
+## Workspace layout
+
+```text
+apps/api          NestJS API
+apps/web          Next.js admin UI
+packages/common   enums, errors, constants
+packages/contracts shared DTO / API types
+packages/config   env loading (zod)
+packages/database TypeORM entities + dual DataSource
+packages/ui       design tokens + primitives
+```
+
+## Docker
+
+```bash
+cp .env.docker.example .env.docker   # fill secrets locally — never commit
+docker compose --env-file .env.docker up --build
+# http://localhost:8080  → nginx → web + /api/*
+```
+
+Reverse proxy is pinned to **`nginx:1.30.8-alpine`** (CVE-2026-132779+). Details: [docs/DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md).
+
+CI: `.github/workflows/ci.yml` (typecheck, npmjs audit, web build, Docker image builds + nginx version assert).
+
+## Security notes
+
+- Secrets only in `.env` / `.env.docker` / CI secret stores
+- Rotate any credential that was exposed outside secret stores
+- Tenant context must come from authenticated session (JWT), not `x-tenant-id`
+- Do not use floating nginx tags (`latest` / `alpine` / `stable`)

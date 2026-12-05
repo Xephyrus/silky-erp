@@ -1,0 +1,127 @@
+# Silky ERP Architecture
+
+> [中文](./ARCHITECTURE.md) · English
+
+Inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) patterns (multi-tenant, CQRS, modular API), implemented as a **greenfield** codebase. Do **not** copy Gauzy source; AGPL does not apply to original Silky code.
+
+## Goals
+
+- Multi-tenant ERP for organization / RBAC, inventory, purchase, and sales (phase 1)
+- Fast local boot with SQLite; shared Neon PostgreSQL for team / staging / production
+- Strict separation of contracts, domain, API, and UI
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| Monorepo | pnpm workspaces + Nx |
+| Runtime | Node.js 24.x |
+| API | NestJS + CQRS (reserved) |
+| ORM | TypeORM |
+| DB | Neon PostgreSQL (primary) + sql.js/SQLite (local fast start, no native build) |
+| API runtime (dev) | Node + `@swc-node/register` (legacy decorators for Nest/TypeORM) |
+| Web | Next.js (App Router) + React + TypeScript |
+| UI kit | Tailwind CSS + shadcn/ui primitives under `@silky/ui` |
+| Auth | JWT + refresh; role / permission guards |
+| Tenancy | Shared schema + `tenantId` on tenant-bound rows |
+
+## Repository layout
+
+```text
+silky-erp/
+├── apps/
+│   ├── api/                 # NestJS HTTP API
+│   └── web/                 # Next.js admin SPA shell
+├── packages/
+│   ├── contracts/           # Shared DTO / API types (@silky/contracts)
+│   ├── common/              # Enums, errors, pure utils (@silky/common)
+│   ├── config/              # Env schema & loaders (@silky/config)
+│   ├── database/            # Entities, migrations, DataSource (@silky/database)
+│   └── ui/                  # Shared React components / tokens (@silky/ui)
+├── docs/                    # Architecture & norms (Chinese default, *_EN.md English)
+├── .cursor/rules/           # Agent-enforced project rules
+├── .env.example             # Public env template only
+└── AGENTS.md
+```
+
+## Logical layers
+
+```mermaid
+flowchart TB
+  subgraph clients [ClientLayer]
+    Web[apps/web]
+  end
+  subgraph api [ApiLayer]
+    Controllers[Controllers]
+    Guards[AuthTenantGuards]
+    CQRS[CommandsQueries]
+    Services[DomainServices]
+  end
+  subgraph data [DataLayer]
+    Entities[TypeORMEntities]
+    Neon[(NeonPostgreSQL)]
+    Sqlite[(SQLiteLocal)]
+  end
+  Web -->|REST_JSON| Controllers
+  Controllers --> Guards --> CQRS --> Services --> Entities
+  Entities --> Neon
+  Entities --> Sqlite
+```
+
+## Multi-tenancy
+
+- Model: **shared schema** with mandatory `tenantId` (Gauzy-style `TenantBaseEntity` idea).
+- Resolve tenant from authenticated session / JWT claims — never trust a raw client `tenantId` alone.
+- Every tenant-scoped repository query must filter by `RequestContext.tenantId`.
+- Cross-tenant access is a hard failure (403), not silent empty results.
+
+## API module map (phase 1)
+
+| Module | Responsibility |
+| --- | --- |
+| `identity` | Users, credentials, JWT issue/refresh |
+| `organization` | Tenants, orgs + departments (same tree `type`: `ORGANIZATION` / `DEPARTMENT`) |
+| `rbac` | Role CRUD, permission catalog/overwrite, user–role binding (system-role guards) |
+| `inventory` | Item/warehouse master (soft-delete + restore), level filters, manual adjust (required `reason`), transfer, movement ledger |
+| `purchase` | Vendors (soft-delete + restore), PO search, submit / receive / unreceive / cancel |
+| `sales` | Customers (soft-delete + restore), SO search, confirm / ship / unship / cancel |
+
+Later modules (finance, HR, etc.) plug in as Nest modules under the same patterns.
+
+## Phase 1 domain notes (summary)
+
+- Master soft-delete uses TypeORM `softRemove` / `recover`; `isActive` means enabled, not deleted; `?deletedOnly=true` lists removed rows.
+- Every stock change writes `stock_movements`; only manual adjustments set `reason` (receive/ship/transfer/reverse leave it `null`).
+- PO/SO support per-line partial receive/ship; reverse flows reduce received/shipped qty and post opposite movements.
+- Permission changes require refresh / re-login to update JWT claims (no force re-issue in this phase).
+
+## Request flow
+
+1. Guard: JWT → user, roles, tenant
+2. Pipe: DTO validation (`class-validator` / Zod at edges)
+3. Command or Query handler (CQRS)
+4. Domain service + TypeORM repository
+5. Map to `@silky/contracts` response shapes
+
+## Database modes
+
+| Mode | When | Driver |
+| --- | --- | --- |
+| `sqlite` | Default local `pnpm dev:api` for fast cold start | `sql.js` (WASM SQLite) |
+| `postgres` | Neon / staging / production | `pg` + SSL |
+
+Switch with `DB_TYPE=sqlite|postgres`. Connection secrets live only in `.env` (never committed).
+
+## Configuration & secrets
+
+- Load via `@silky/config` with validated env schema.
+- `.env.example` documents keys with placeholders.
+- Real Neon URLs / passwords stay in local `.env` / CI secrets.
+- Rotate any credential that was ever pasted into chat or tickets.
+
+## Non-goals (phase 1)
+
+- Electron / desktop timer apps
+- Full Gauzy feature parity
+- MikroORM dual-ORM layer
+- Schema-per-tenant or DB-per-tenant

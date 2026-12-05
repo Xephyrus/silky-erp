@@ -1,5 +1,7 @@
 # Silky ERP — Docker 部署
 
+> 中文（默认） · [English](./DEPLOYMENT_EN.md)
+
 容器栈：`api`（Nest）+ `web`（Next standalone）+ **nginx 反向代理**。
 
 ## 安全版 NGINX（必须钉死）

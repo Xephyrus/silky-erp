@@ -1,0 +1,244 @@
+# Silky ERP — Dev notes
+
+> [中文](./DEV_NOTES.md) · English
+
+Confirmed technical decisions, pitfalls, and dependency security handling from the scaffold phase. Dates follow what actually landed in the repo (around 2026-03).
+
+Authoritative docs (Chinese default; English as sibling `*_EN.md`): `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `NAMING_CONVENTIONS.md`, `UI_GUIDELINES.md`, `SECRETS.md`, `DEPLOYMENT.md`.
+
+---
+
+## 1. Product & architecture baseline
+
+| Item | Decision |
+| --- | --- |
+| Path | **1B**: architecture inspired by Ever Gauzy — **do not copy** its source (avoid AGPL and a giant Yarn monorepo) |
+| Frontend | React + Next.js App Router (`apps/web`) |
+| Backend | NestJS + TypeORM + CQRS reserved (`apps/api`) |
+| Package manager | **pnpm** workspaces (`packageManager` pinned) |
+| Phase 1 modules | Organization/RBAC, inventory, purchase, sales |
+| Multi-tenant | Shared schema + `tenantId`; tenant from JWT — never trust bare `x-tenant-id` |
+| Database | Neon PostgreSQL (`DB_TYPE=postgres`) + sql.js SQLite for local fast boot |
+
+---
+
+## 2. Local run essentials
+
+### API must use SWC, not plain `tsx`
+
+TypeORM / Nest **legacy decorators** break under `tsx` (esbuild) — entity decorators can fail with `constructor` undefined.
+
+```bash
+pnpm dev:api   # node --watch --import @swc-node/register/esm-register
+```
+
+See `apps/api/.swcrc` (`legacyDecorator` + `decoratorMetadata`).
+
+### API is native ESM: relative imports need `.js` suffix
+
+`apps/api/package.json` is `"type": "module"`; repo `tsconfig.base.json` uses `module` / `moduleResolution`: **`NodeNext`**. Relative imports must include the **emitted** specifier extension:
+
+```ts
+// source file is auth.module.ts; import still ends with .js (Node/TS NodeNext)
+import { AuthModule } from './auth/auth.module.js';
+```
+
+This is intentional. Web (Next) uses `moduleResolution: Bundler` and is not under this rule.
+
+### Env load order
+
+Entity decorators read `DB_TYPE` at import time (`dateTimeType()`). `main.ts` must `loadEnv()` first, then dynamically `import('./app.module.js')`.
+
+`.env` lives at repo root; starting from `apps/api`, `@silky/config` falls back to `../../.env`.
+
+### Dual-DB column types
+
+sql.js does not support Postgres `timestamp` / `uuid` column declarations; Postgres does not support `datetime`. Use:
+
+- ID / FKs: `varchar(36)`
+- Time: `dateTimeType()` → postgres=`timestamptz`, sqlite=`datetime`
+
+See `packages/database/src/column-types.ts`.
+
+### Demo accounts (Seed)
+
+Written on API boot when missing (`SeedService`):
+
+| Item | Value |
+| --- | --- |
+| tenant slug | `demo` |
+| admin | `admin@silky.local` / `admin123456` (full role `admin`) |
+| viewer | `viewer@silky.local` / `admin123456` (read-only `viewer`, all `*:read`) |
+| warehouse | `MAIN` |
+
+Local / demo only — change passwords and disable/replace default seed before production.
+
+### RBAC conventions
+
+- Permission codes: `resource:action` (e..g. `item:create`); written into JWT claims at login
+- `@RequirePermissions(...)` + global `PermissionsGuard`; `resource:manage` covers all actions on that resource
+- After changing user roles or role permissions/metadata, the target user must **refresh / re-login** for JWT permissions to update (no force re-issue in this phase)
+- Do not remove the last `admin` role binding in a tenant
+- System roles: `admin` / `viewer` cannot be deleted; `admin` `code` is immutable (`name` can change); delete role only when no users are attached
+
+---
+
+## 3. Phase 1 API memo
+
+| Capability | Route | Notes |
+| --- | --- | --- |
+| Login | `POST /api/v1/auth/login` | Returns Bearer JWT; body may include `tenantSlug` (default `demo`) |
+| Current user | `GET /api/v1/auth/me` | JWT required |
+| Health | `GET /api/v1/health` | `@Public()` |
+| Permission catalog | `GET /api/v1/permissions` | `role:read` |
+| Roles | `GET/POST /api/v1/roles`, `PUT/DELETE /roles/:id` | List/create; `PUT` updates `name`/`code` (at least one); `DELETE` rejects system roles and roles still attached; `PUT /roles/:id/permissions` overwrites |
+| Organizations | `GET/POST /api/v1/organizations`, `PUT/DELETE /organizations/:id` | `type`: `ORGANIZATION` (default) / `DEPARTMENT`; `GET ?type=` filter; departments require `parentId`; delete blocked if children or attached users; users hang on `organizationId` |
+| PO list | `GET /api/v1/purchase-orders?page&pageSize&status&number&vendorId&from&to` | `{ data, meta }`; fuzzy `number`; `from`/`to` on `createdAt` (ISO); bad status/date → 400 |
+| SO list | `GET /api/v1/sales-orders?page&pageSize&status&number&customerId&from&to` | Same (`customerId`) |
+| Delete PO/SO | `DELETE .../:id` | **DRAFT** only |
+| User roles | `PUT /api/v1/users/:id/roles` | `{ roleIds }`; `user:update` |
+| User profile | `PUT /api/v1/users/:id` | `displayName` / `isActive` / `organizationId` |
+| Items | `GET/POST /items`, `GET/PUT/DELETE /items/:id`, `POST /items/:id/restore` | Soft-delete via `softRemove`; `isActive` ≠ deleted; `?deletedOnly=true`; SKU unique including deleted; positive stock or open docs → 400 |
+| Warehouses | same pattern | Positive stock → delete 400 |
+| Vendors | same pattern | Open POs → delete 400 |
+| Customers | same pattern | Open SOs → delete 400 |
+| Create PO | `POST /api/v1/purchase-orders` | Starts **DRAFT** |
+| Edit PO lines | `PUT /api/v1/purchase-orders/:id` | DRAFT only; replace lines |
+| Submit / cancel / receive / unreceive | `POST .../submit\|cancel\|receive\|unreceive` | Unreceive: `PARTIALLY_RECEIVED`/`RECEIVED` only; posts `OUTBOUND` (`purchase_order_unreceive`); full reverse → `SUBMITTED`; insufficient stock → `409` |
+| Create SO | `POST /api/v1/sales-orders` | Starts **DRAFT** |
+| Edit SO lines | `PUT /api/v1/sales-orders/:id` | DRAFT only |
+| Confirm / cancel / ship / unship | `POST .../confirm\|cancel\|ship\|unship` | Unship: `PARTIALLY_SHIPPED`/`SHIPPED` only; posts `INBOUND` (`sales_order_unship`); full reverse → `CONFIRMED` |
+| Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId` | Equality filters, combinable; no paging |
+| Adjust stock | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`; signed qty; `reason` required (trim nonempty, ≤200) → `ADJUSTMENT` movement |
+| Transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
+| Movements | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | `{ data, meta }`; DTO includes `reason` (set for manual adjust; usually `null` elsewhere) |
+
+### Web console
+
+```bash
+pnpm dev:api
+pnpm dev:web   # http://localhost:3000 → /login
+```
+
+- Session in `localStorage` key `silky.auth`
+- Demo accounts match Seed
+- Master soft-delete/restore (“show deleted”), stock level filters, adjust with required reason, movement ledger, PO receive / SO ship (+ reverse), org tree + RBAC provisioning
+
+Smoke:
+
+```bash
+pnpm smoke:neon        # DATABASE_URL connectivity only (never prints secrets)
+pnpm smoke:business    # user provision/disable, master PUT/soft-delete/restore, viewer 403, partial receive/ship + reverse, order lifecycle, level filters, required adjust reason, transfer/movements/stock asserts
+```
+
+---
+
+## 4. Dependency security & pins (important)
+
+### 4.1 Frontend security floor (RSC CVEs)
+
+| Package | Repo floor | Notes |
+| --- | --- | --- |
+| `next` | `^15.5.9` | RCE (≥15.5.7) and DoS/source leak (≥15.5.9) |
+| `react` / `react-dom` | `^19.2.2` | Aligned with RSC patch line |
+
+Do **not** jump to Next 16 / newer React just because `pnpm outdated` says so — check advisories and migration cost first.
+
+### 4.2 TypeORM
+
+- Pin **`0.3.31`** (CVE-2026-73651).
+- `outdated` may show `1.x` — that is a different major line; do not treat as a 0.3 patch.
+
+### 4.3 Removed dead type packages
+
+| Package | Action |
+| --- | --- |
+| `@types/bcryptjs` | Removed; `bcryptjs@3` ships types |
+| `@types/uuid` | Removed; `uuid@14` ships types |
+
+### 4.4 Zod
+
+- `@silky/config` uses **Zod 4** (`^4.6.6`).
+- Custom issues use `code: 'custom'`.
+
+### 4.5 pnpm overrides
+
+Mirror registries often lack npm audit API. Audit via:
+
+```bash
+pnpm audit --registry https://registry.npmjs.org
+```
+
+Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no longer reads `package.json` `pnpm.overrides`).
+
+### 4.6 `nx`
+
+- ≥22.7.9 (≈22.7.12). Day-to-day scripts use `pnpm`; nx is workspace tooling.
+
+### 4.7 Intentionally not upgraded
+
+| Package | Status | Why |
+| --- | --- | --- |
+| NestJS | 11.x | Nest 12 is a feature major |
+| Next.js | 15.5.x | Already on RSC patches; 16 needs separate evaluation |
+| TypeScript | 5.x | Do not chase outdated into 7 |
+| dotenv | 16.x | Non-urgent |
+
+---
+
+## 5. Registry & install
+
+- Local may use `registry.npmmirror.com`.
+- Always audit with `--registry https://registry.npmjs.org`.
+- `allowBuilds` disables `better-sqlite3` native builds; local SQLite uses **sql.js**.
+
+---
+
+## 6. Docker / CI
+
+- Compose: `docker-compose.yml` + `.env.docker.example` → copy to `.env.docker`
+- Images: `deploy/api`, `deploy/web`, `deploy/nginx`
+- **Nginx must stay `nginx:1.30.8-alpine`**; no floating `latest` / `alpine` / `stable`. See [`DEPLOYMENT_EN.md`](./DEPLOYMENT_EN.md)
+- CI: `.github/workflows/ci.yml`
+- Nginx CI step needs `load: true` so `docker run` can assert `1.30.8` on the local daemon
+
+---
+
+## 7. Web UI: Tailwind v4 + shadcn/ui
+
+- Theme/components in `packages/ui`; `apps/web` imports CSS via relative path + PostCSS/`@tailwindcss/postcss`.
+- Dual `components.json` (`apps/web` + `packages/ui`): run `pnpm dlx shadcn@latest add <component>` from `apps/web`.
+- Official Cursor skill checked in: `.cursor/skills/shadcn/` (also `.agents/skills/shadcn/`).
+
+---
+
+## 8. Release checklist
+
+- [ ] `pnpm audit --registry https://registry.npmjs.org` clean or residual assessed
+- [ ] `pnpm typecheck`
+- [ ] `pnpm --filter @silky/web build`
+- [ ] API boots with `DB_TYPE=postgres`; `pnpm smoke:business` when API is up
+- [ ] No real `DATABASE_URL` / JWT in docs or commits
+- [ ] New entities use portable column types and are registered in `ALL_ENTITIES`
+- [ ] Tenant-scoped APIs use `RequestContext` / JWT — never restore `x-tenant-id`
+- [ ] nginx Dockerfile remains the patched exact tag (`1.30.8-alpine`)
+
+---
+
+## 9. Path cheat sheet
+
+| Path | Purpose |
+| --- | --- |
+| `pnpm-workspace.yaml` | workspaces + overrides + allowBuilds |
+| `packages/config/src/env.ts` | env validation (Zod 4) |
+| `packages/database/src/column-types.ts` | dual-DB time columns |
+| `packages/ui/src/styles/globals.css` | shadcn + Silky tokens |
+| `packages/ui/src/components/*` | shadcn component sources |
+| `.cursor/skills/shadcn/` | official shadcn Cursor skill |
+| `apps/api/src/auth/*` | JWT |
+| `apps/api/src/bootstrap/seed.service.ts` | demo seed |
+| `scripts/smoke-business-flow.mjs` | business smoke |
+| `scripts/test-neon-connection.mjs` | Neon connectivity |
+| `deploy/nginx/Dockerfile` | nginx **1.30.8-alpine** pin |
+| `docs/DEPLOYMENT.md` | container deploy notes |
+| `.github/workflows/ci.yml` | CI |

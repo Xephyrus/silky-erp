@@ -56,6 +56,7 @@ export class SeedService implements OnModuleInit {
     const adminRole = await this.ensureAdminRole(tenant.id, permissionRows);
     const viewerRole = await this.ensureViewerRole(tenant.id, permissionRows);
     const org = await this.ensureOrganization(tenant.id);
+    await this.ensureDemoDepartment(tenant.id, org.id);
     await this.ensureAdminUser(tenant.id, org.id, adminRole);
     await this.ensureViewerUser(tenant.id, org.id, viewerRole);
     await this.ensureMainWarehouse(tenant.id);
@@ -136,6 +137,10 @@ export class SeedService implements OnModuleInit {
       where: { tenantId, code: 'HQ' },
     });
     if (existing) {
+      if (existing.type !== 'ORGANIZATION') {
+        existing.type = 'ORGANIZATION';
+        return this.organizations.save(existing);
+      }
       return existing;
     }
 
@@ -144,7 +149,35 @@ export class SeedService implements OnModuleInit {
         tenantId,
         code: 'HQ',
         name: 'Headquarters',
+        type: 'ORGANIZATION',
         parentId: null,
+      }),
+    );
+  }
+
+  private async ensureDemoDepartment(
+    tenantId: string,
+    parentId: string,
+  ): Promise<OrganizationEntity> {
+    const existing = await this.organizations.findOne({
+      where: { tenantId, code: 'HQ-OPS' },
+    });
+    if (existing) {
+      if (existing.type !== 'DEPARTMENT' || existing.parentId !== parentId) {
+        existing.type = 'DEPARTMENT';
+        existing.parentId = parentId;
+        return this.organizations.save(existing);
+      }
+      return existing;
+    }
+
+    return this.organizations.save(
+      this.organizations.create({
+        tenantId,
+        code: 'HQ-OPS',
+        name: 'Operations',
+        type: 'DEPARTMENT',
+        parentId,
       }),
     );
   }

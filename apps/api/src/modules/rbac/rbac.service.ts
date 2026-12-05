@@ -11,6 +11,7 @@ import type {
   PermissionDto,
   RoleDto,
   SetRolePermissionsRequest,
+  UpdateRoleRequest,
   UserDto,
 } from '@silky/contracts';
 import { PermissionEntity, RoleEntity, UserEntity } from '@silky/database';
@@ -65,6 +66,52 @@ export class RbacService {
     return this.toRoleDto(saved);
   }
 
+  async updateRole(
+    tenantId: string,
+    roleId: string,
+    input: UpdateRoleRequest,
+  ): Promise<RoleDto> {
+    const nextName = input.name !== undefined ? input.name.trim() : undefined;
+    const nextCode = input.code !== undefined ? input.code.trim() : undefined;
+
+    if (nextName === undefined && nextCode === undefined) {
+      throw new BadRequestException('At least one of name or code is required');
+    }
+    if (nextName !== undefined && !nextName) {
+      throw new BadRequestException('Role name cannot be empty');
+    }
+    if (nextCode !== undefined && !nextCode) {
+      throw new BadRequestException('Role code cannot be empty');
+    }
+
+    const role = await this.roles.findOne({
+      where: { id: roleId, tenantId },
+      relations: ['permissions'],
+    });
+    if (!role) {
+      throw new NotFoundException('Role not found');
+    }
+
+    if (nextCode !== undefined && nextCode !== role.code) {
+      if (role.code === 'admin') {
+        throw new BadRequestException('Cannot change code of the admin role');
+      }
+      const conflict = await this.roles.findOne({
+        where: { tenantId, code: nextCode },
+      });
+      if (conflict && conflict.id !== role.id) {
+        throw new BadRequestException(`Role code already exists: ${nextCode}`);
+      }
+      role.code = nextCode;
+    }
+
+    if (nextName !== undefined) {
+      role.name = nextName;
+    }
+
+    return this.toRoleDto(await this.roles.save(role));
+  }
+
   async setRolePermissions(
     tenantId: string,
     roleId: string,
@@ -81,6 +128,36 @@ export class RbacService {
     role.permissions = await this.resolvePermissions(input.permissionIds ?? []);
     const saved = await this.roles.save(role);
     return this.toRoleDto(saved);
+  }
+
+  async deleteRole(tenantId: string, roleId: string): Promise<void> {
+    const role = await this.roles.findOne({
+      where: { id: roleId, tenantId },
+      relations: ['permissions'],
+    });
+    if (!role) {
+      throw new NotFoundException('Role not found');
+    }
+
+    if (role.code === 'admin' || role.code === 'viewer') {
+      throw new BadRequestException(`Cannot delete system role: ${role.code}`);
+    }
+
+    const assignedUsers = await this.users
+      .createQueryBuilder('user')
+      .innerJoin('user.roles', 'role')
+      .where('user.tenantId = :tenantId', { tenantId })
+      .andWhere('role.id = :roleId', { roleId })
+      .getCount();
+    if (assignedUsers > 0) {
+      throw new BadRequestException(
+        'Cannot delete role with assigned users; clear user role assignments first',
+      );
+    }
+
+    role.permissions = [];
+    await this.roles.save(role);
+    await this.roles.remove(role);
   }
 
   async assignUserRoles(

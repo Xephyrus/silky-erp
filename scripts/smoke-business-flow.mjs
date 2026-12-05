@@ -1,4 +1,4 @@
-const API = 'http://localhost:3333/api/v1';
+const API = process.env.SILKY_API_URL ?? 'http://127.0.0.1:3333/api/v1';
 
 async function req(path, { method = 'GET', token, body } = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -124,10 +124,123 @@ try {
     ok: Array.isArray(roles) && roles.some((role) => role.code === 'admin'),
   });
 
-  const permissions = await req('/permissions', { token });
+  const permissions = await req('/permissions', { token: sessionToken });
   results.push({
     step: 'admin-list-permissions',
     ok: Array.isArray(permissions) && permissions.length > 0,
+  });
+
+  const roleStamp = Date.now();
+  const smokeRoleCode = `smoke-role-${roleStamp}`;
+  const smokeRole = await req('/roles', {
+    method: 'POST',
+    token: sessionToken,
+    body: {
+      code: smokeRoleCode,
+      name: 'Smoke Role',
+      permissionIds: [],
+    },
+  });
+  results.push({
+    step: 'create-role',
+    ok: Boolean(smokeRole?.id) && smokeRole.code === smokeRoleCode,
+    id: smokeRole?.id,
+  });
+
+  const renamedCode = `smoke-role-r-${roleStamp}`;
+  const updatedRole = await req(`/roles/${smokeRole.id}`, {
+    method: 'PUT',
+    token: sessionToken,
+    body: { name: 'Smoke Role Renamed', code: renamedCode },
+  });
+  results.push({
+    step: 'update-role-meta',
+    ok: updatedRole?.name === 'Smoke Role Renamed' && updatedRole?.code === renamedCode,
+  });
+
+  const rolePermIds = permissions.slice(0, 3).map((p) => p.id);
+  const roleWithPerms = await req(`/roles/${smokeRole.id}/permissions`, {
+    method: 'PUT',
+    token: sessionToken,
+    body: { permissionIds: rolePermIds },
+  });
+  results.push({
+    step: 'set-role-permissions',
+    ok:
+      Array.isArray(roleWithPerms?.permissions) &&
+      roleWithPerms.permissions.length === rolePermIds.length,
+  });
+
+  const roleTempUser = await req('/users', {
+    method: 'POST',
+    token: sessionToken,
+    body: {
+      email: `smoke-role-user-${roleStamp}@silky.local`,
+      displayName: 'Smoke Role User',
+      password: 'smoke123456',
+      roleIds: [smokeRole.id],
+    },
+  });
+  results.push({
+    step: 'assign-user-to-smoke-role',
+    ok: Boolean(roleTempUser?.id) && roleTempUser.roles?.includes(renamedCode),
+  });
+
+  let deleteRoleAssignedBlocked = false;
+  try {
+    await req(`/roles/${smokeRole.id}`, { method: 'DELETE', token: sessionToken });
+  } catch (error) {
+    deleteRoleAssignedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'delete-role-with-users-blocked',
+    ok: deleteRoleAssignedBlocked,
+  });
+
+  await req(`/users/${roleTempUser.id}/roles`, {
+    method: 'PUT',
+    token: sessionToken,
+    body: { roleIds: [] },
+  });
+  await req(`/roles/${smokeRole.id}`, { method: 'DELETE', token: sessionToken });
+  const rolesAfterDelete = await req('/roles', { token: sessionToken });
+  results.push({
+    step: 'delete-role',
+    ok: !rolesAfterDelete.some((role) => role.id === smokeRole.id),
+  });
+
+  const adminRole = rolesAfterDelete.find((role) => role.code === 'admin');
+  const viewerSystemRole = rolesAfterDelete.find((role) => role.code === 'viewer');
+  let deleteAdminBlocked = false;
+  try {
+    await req(`/roles/${adminRole.id}`, { method: 'DELETE', token: sessionToken });
+  } catch (error) {
+    deleteAdminBlocked = error.status === 400;
+  }
+  let deleteViewerBlocked = false;
+  try {
+    await req(`/roles/${viewerSystemRole.id}`, { method: 'DELETE', token: sessionToken });
+  } catch (error) {
+    deleteViewerBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'delete-system-roles-blocked',
+    ok: deleteAdminBlocked && deleteViewerBlocked,
+  });
+
+  let adminCodeChangeBlocked = false;
+  try {
+    await req(`/roles/${adminRole.id}`, {
+      method: 'PUT',
+      token: sessionToken,
+      body: { code: 'admin-renamed' },
+    });
+  } catch (error) {
+    adminCodeChangeBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'admin-code-change-blocked',
+    ok: adminCodeChangeBlocked,
   });
 
   const viewerLogin = await req('/auth/login', {
@@ -230,6 +343,86 @@ try {
   results.push({
     step: 'delete-organization',
     ok: !orgsAfterDelete.some((org) => org.id === childOrg.id),
+  });
+
+  let deptWithoutParentBlocked = false;
+  try {
+    await req('/organizations', {
+      method: 'POST',
+      token,
+      body: {
+        code: `DEPT-ROOT-${Date.now()}`,
+        name: 'Dept Without Parent',
+        type: 'DEPARTMENT',
+        parentId: null,
+      },
+    });
+  } catch (error) {
+    deptWithoutParentBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'create-department-without-parent-blocked',
+    ok: deptWithoutParentBlocked,
+  });
+
+  const dept = await req('/organizations', {
+    method: 'POST',
+    token,
+    body: {
+      code: `DEPT-${Date.now()}`,
+      name: 'Smoke Department',
+      type: 'DEPARTMENT',
+      parentId: hq.id,
+    },
+  });
+  results.push({
+    step: 'create-department',
+    ok: Boolean(dept?.id) && dept.type === 'DEPARTMENT' && dept.parentId === hq.id,
+    id: dept?.id,
+    type: dept?.type,
+  });
+
+  const deptsOnly = await req('/organizations?type=DEPARTMENT', { token });
+  results.push({
+    step: 'list-organizations-type-department',
+    ok:
+      Array.isArray(deptsOnly) &&
+      deptsOnly.every((org) => org.type === 'DEPARTMENT') &&
+      deptsOnly.some((org) => org.id === dept.id),
+    count: deptsOnly?.length,
+  });
+
+  const assignedToDept = await req(`/users/${viewerUser.id}`, {
+    method: 'PUT',
+    token,
+    body: { organizationId: dept.id },
+  });
+  results.push({
+    step: 'assign-user-department',
+    ok: assignedToDept?.organizationId === dept.id,
+    organizationId: assignedToDept?.organizationId,
+  });
+  let deleteDeptWithUsersBlocked = false;
+  try {
+    await req(`/organizations/${dept.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteDeptWithUsersBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'delete-department-with-users-blocked',
+    ok: deleteDeptWithUsersBlocked,
+  });
+
+  await req(`/users/${viewerUser.id}`, {
+    method: 'PUT',
+    token,
+    body: { organizationId: null },
+  });
+  await req(`/organizations/${dept.id}`, { method: 'DELETE', token });
+  const orgsAfterDeptDelete = await req('/organizations', { token });
+  results.push({
+    step: 'delete-department',
+    ok: !orgsAfterDeptDelete.some((org) => org.id === dept.id),
   });
 
   const viewerRole = (await req('/roles', { token })).find((role) => role.code === 'viewer');
@@ -353,6 +546,158 @@ try {
     id: secondary?.id,
   });
 
+  const softStamp = Date.now();
+  const softItemSku = `SOFT-SKU-${softStamp}`;
+  const softWhCode = `SOFT-WH-${softStamp}`;
+  const softVendorCode = `SOFT-V-${softStamp}`;
+  const softCustomerCode = `SOFT-C-${softStamp}`;
+  const softItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: softItemSku, name: 'Soft Delete Item', unit: 'kg' },
+  });
+  const softWarehouse = await req('/warehouses', {
+    method: 'POST',
+    token,
+    body: { code: softWhCode, name: 'Soft Delete Warehouse' },
+  });
+  const softVendor = await req('/vendors', {
+    method: 'POST',
+    token,
+    body: { code: softVendorCode, name: 'Soft Delete Vendor' },
+  });
+  const softCustomer = await req('/customers', {
+    method: 'POST',
+    token,
+    body: { code: softCustomerCode, name: 'Soft Delete Customer' },
+  });
+  await req(`/items/${softItem.id}`, { method: 'DELETE', token });
+  await req(`/warehouses/${softWarehouse.id}`, { method: 'DELETE', token });
+  await req(`/vendors/${softVendor.id}`, { method: 'DELETE', token });
+  await req(`/customers/${softCustomer.id}`, { method: 'DELETE', token });
+  const [itemsAfterSoft, warehousesAfterSoft, vendorsAfterSoft, customersAfterSoft] =
+    await Promise.all([
+      req('/items', { token }),
+      req('/warehouses', { token }),
+      req('/vendors', { token }),
+      req('/customers', { token }),
+    ]);
+  results.push({
+    step: 'soft-delete-masters',
+    ok:
+      !itemsAfterSoft.some((row) => row.id === softItem.id) &&
+      !warehousesAfterSoft.some((row) => row.id === softWarehouse.id) &&
+      !vendorsAfterSoft.some((row) => row.id === softVendor.id) &&
+      !customersAfterSoft.some((row) => row.id === softCustomer.id),
+  });
+
+  let reuseItemBlocked = false;
+  try {
+    await req('/items', {
+      method: 'POST',
+      token,
+      body: { sku: softItemSku, name: 'Reuse Soft Item', unit: 'kg' },
+    });
+  } catch (error) {
+    reuseItemBlocked = error.status === 400;
+  }
+  let reuseWarehouseBlocked = false;
+  try {
+    await req('/warehouses', {
+      method: 'POST',
+      token,
+      body: { code: softWhCode, name: 'Reuse Soft Warehouse' },
+    });
+  } catch (error) {
+    reuseWarehouseBlocked = error.status === 400;
+  }
+  let reuseVendorBlocked = false;
+  try {
+    await req('/vendors', {
+      method: 'POST',
+      token,
+      body: { code: softVendorCode, name: 'Reuse Soft Vendor' },
+    });
+  } catch (error) {
+    reuseVendorBlocked = error.status === 400;
+  }
+  let reuseCustomerBlocked = false;
+  try {
+    await req('/customers', {
+      method: 'POST',
+      token,
+      body: { code: softCustomerCode, name: 'Reuse Soft Customer' },
+    });
+  } catch (error) {
+    reuseCustomerBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'soft-delete-code-reuse-blocked',
+    ok:
+      reuseItemBlocked &&
+      reuseWarehouseBlocked &&
+      reuseVendorBlocked &&
+      reuseCustomerBlocked,
+  });
+
+  const deletedOnlyBeforeRestore = await req('/items?deletedOnly=true', { token });
+  results.push({
+    step: 'list-deleted-only-items',
+    ok: deletedOnlyBeforeRestore.some((row) => row.id === softItem.id),
+  });
+
+  const restoredItem = await req(`/items/${softItem.id}/restore`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const restoredWarehouse = await req(`/warehouses/${softWarehouse.id}/restore`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const restoredVendor = await req(`/vendors/${softVendor.id}/restore`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const restoredCustomer = await req(`/customers/${softCustomer.id}/restore`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const [itemsAfterRestore, deletedOnlyAfterRestore] = await Promise.all([
+    req('/items', { token }),
+    req('/items?deletedOnly=true', { token }),
+  ]);
+  results.push({
+    step: 'restore-soft-deleted-masters',
+    ok:
+      Boolean(restoredItem?.id) &&
+      Boolean(restoredWarehouse?.id) &&
+      Boolean(restoredVendor?.id) &&
+      Boolean(restoredCustomer?.id) &&
+      itemsAfterRestore.some((row) => row.id === softItem.id) &&
+      !deletedOnlyAfterRestore.some((row) => row.id === softItem.id),
+  });
+
+  let restoreActiveBlocked = false;
+  try {
+    await req(`/items/${softItem.id}/restore`, { method: 'POST', token, body: {} });
+  } catch (error) {
+    restoreActiveBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'restore-active-item-blocked',
+    ok: restoreActiveBlocked,
+  });
+
+  // Soft-delete again so unique codes stay reserved without cluttering active pickers.
+  await req(`/items/${softItem.id}`, { method: 'DELETE', token });
+  await req(`/warehouses/${softWarehouse.id}`, { method: 'DELETE', token });
+  await req(`/vendors/${softVendor.id}`, { method: 'DELETE', token });
+  await req(`/customers/${softCustomer.id}`, { method: 'DELETE', token });
+
   const vendor = await req('/vendors', {
     method: 'POST',
     token,
@@ -397,6 +742,23 @@ try {
     step: 'create-po-draft',
     ok: draftCancelPo.status === 'DRAFT',
     status: draftCancelPo.status,
+  });
+
+  let deleteVendorOpenPoBlocked = false;
+  try {
+    await req(`/vendors/${vendor.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteVendorOpenPoBlocked = error.status === 400;
+  }
+  let deleteItemOpenPoBlocked = false;
+  try {
+    await req(`/items/${item.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteItemOpenPoBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'delete-master-with-open-po-blocked',
+    ok: deleteVendorOpenPoBlocked && deleteItemOpenPoBlocked,
   });
 
   const updatedDraftPo = await req(`/purchase-orders/${draftCancelPo.id}`, {
@@ -493,6 +855,41 @@ try {
   });
   results.push({ step: 'create-po', ok: po.status === 'DRAFT', id: po.id });
 
+  const poNumberNeedle = String(po.number).slice(-6);
+  const poByNumber = await reqPaged(
+    `/purchase-orders?number=${encodeURIComponent(poNumberNeedle)}&pageSize=50`,
+    { token },
+  );
+  results.push({
+    step: 'purchase-orders-filter-number',
+    ok: poByNumber.items.some((row) => row.id === po.id),
+    number: po.number,
+  });
+
+  const poByVendor = await reqPaged(
+    `/purchase-orders?vendorId=${encodeURIComponent(vendor.id)}&pageSize=50`,
+    { token },
+  );
+  results.push({
+    step: 'purchase-orders-filter-vendor',
+    ok:
+      poByVendor.items.length > 0 &&
+      poByVendor.items.every((row) => row.vendorId === vendor.id) &&
+      poByVendor.items.some((row) => row.id === po.id),
+    count: poByVendor.items.length,
+  });
+
+  let invalidPoStatusBlocked = false;
+  try {
+    await req('/purchase-orders?status=NOT_A_STATUS', { token });
+  } catch (error) {
+    invalidPoStatusBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'purchase-orders-invalid-status-blocked',
+    ok: invalidPoStatusBlocked,
+  });
+
   const submitted = await req(`/purchase-orders/${po.id}/submit`, {
     method: 'POST',
     token,
@@ -535,10 +932,133 @@ try {
     quantity: level?.quantity,
   });
 
+  const poLineId = received.lines?.[0]?.id;
+  const partialUnreceive = await req(`/purchase-orders/${po.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: poLineId, quantity: 4 }],
+    },
+  });
+  const stockAfterPartialUnreceive = await req('/stock-levels', { token });
+  const levelAfterPartialUnreceive = stockAfterPartialUnreceive.find(
+    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  );
+  results.push({
+    step: 'unreceive-po-partial',
+    ok:
+      partialUnreceive.status === 'PARTIALLY_RECEIVED' &&
+      Number(partialUnreceive.lines?.[0]?.receivedQuantity) === 6 &&
+      Number(levelAfterPartialUnreceive?.quantity) === 6,
+    status: partialUnreceive.status,
+    quantity: levelAfterPartialUnreceive?.quantity,
+  });
+
+  let unreceiveOverBlocked = false;
+  try {
+    await req(`/purchase-orders/${po.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        lines: [{ lineId: poLineId, quantity: 99 }],
+      },
+    });
+  } catch (error) {
+    unreceiveOverBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unreceive-po-over-blocked',
+    ok: unreceiveOverBlocked,
+  });
+
+  const fullUnreceive = await req(`/purchase-orders/${po.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const stockAfterFullUnreceive = await req('/stock-levels', { token });
+  const levelAfterFullUnreceive = stockAfterFullUnreceive.find(
+    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  );
+  results.push({
+    step: 'unreceive-po-full',
+    ok:
+      fullUnreceive.status === 'SUBMITTED' &&
+      Number(fullUnreceive.lines?.[0]?.receivedQuantity) === 0 &&
+      Number(levelAfterFullUnreceive?.quantity) === 0,
+    status: fullUnreceive.status,
+  });
+
+  let unreceiveSubmittedBlocked = false;
+  try {
+    await req(`/purchase-orders/${po.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    unreceiveSubmittedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unreceive-submitted-blocked',
+    ok: unreceiveSubmittedBlocked,
+  });
+
+  const rereceived = await req(`/purchase-orders/${po.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'rereceive-po-after-unreceive',
+    ok: rereceived.status === 'RECEIVED' && Number(rereceived.lines?.[0]?.receivedQuantity) === 10,
+    status: rereceived.status,
+  });
+
+  let deleteItemWithStockBlocked = false;
+  try {
+    await req(`/items/${item.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteItemWithStockBlocked = error.status === 400;
+  }
+  let deleteWarehouseWithStockBlocked = false;
+  try {
+    await req(`/warehouses/${warehouse.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteWarehouseWithStockBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'delete-master-with-stock-blocked',
+    ok: deleteItemWithStockBlocked && deleteWarehouseWithStockBlocked,
+  });
+
+  let adjustMissingReasonBlocked = false;
+  try {
+    await req('/stock-adjustments', {
+      method: 'POST',
+      token,
+      body: { itemId: item.id, warehouseId: warehouse.id, quantity: 1 },
+    });
+  } catch (error) {
+    adjustMissingReasonBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'stock-adjust-missing-reason-blocked',
+    ok: adjustMissingReasonBlocked,
+  });
+
+  const adjustReason = 'smoke cycle count';
   const adjusted = await req('/stock-adjustments', {
     method: 'POST',
     token,
-    body: { itemId: item.id, warehouseId: warehouse.id, quantity: 5 },
+    body: {
+      itemId: item.id,
+      warehouseId: warehouse.id,
+      quantity: 5,
+      reason: adjustReason,
+    },
   });
   results.push({
     step: 'stock-adjust-plus',
@@ -546,11 +1066,27 @@ try {
     quantity: adjusted.quantity,
   });
 
-  const movements = await req('/stock-movements', { token });
+  const levelsFiltered = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'stock-levels-filter-item-warehouse',
+    ok:
+      Array.isArray(levelsFiltered) &&
+      levelsFiltered.length === 1 &&
+      levelsFiltered[0]?.itemId === item.id &&
+      levelsFiltered[0]?.warehouseId === warehouse.id &&
+      Number(levelsFiltered[0]?.quantity) === 15,
+    quantity: levelsFiltered[0]?.quantity,
+  });
+
+  const movementsPaged = await reqPaged('/stock-movements?page=1&pageSize=20', { token });
+  const movements = movementsPaged.items;
   const hasInbound = movements.some(
     (row) => row.itemId === item.id && row.type === 'INBOUND',
   );
-  const hasAdjustment = movements.some(
+  const adjustmentRow = movements.find(
     (row) =>
       row.itemId === item.id &&
       row.warehouseId === warehouse.id &&
@@ -558,10 +1094,42 @@ try {
   );
   results.push({
     step: 'stock-movements-after-receive-adjust',
-    ok: Array.isArray(movements) && hasInbound && hasAdjustment,
+    ok:
+      Array.isArray(movements) &&
+      hasInbound &&
+      Boolean(adjustmentRow) &&
+      adjustmentRow?.reason === adjustReason &&
+      Boolean(movementsPaged.meta?.total >= 2),
     hasInbound,
-    hasAdjustment,
+    hasAdjustment: Boolean(adjustmentRow),
+    reason: adjustmentRow?.reason,
     count: Array.isArray(movements) ? movements.length : 0,
+    total: movementsPaged.meta?.total,
+  });
+
+  const inboundFiltered = await reqPaged(
+    `/stock-movements?type=INBOUND&itemId=${encodeURIComponent(item.id)}&pageSize=50`,
+    { token },
+  );
+  results.push({
+    step: 'stock-movements-filter-inbound',
+    ok:
+      inboundFiltered.items.length > 0 &&
+      inboundFiltered.items.every(
+        (row) => row.type === 'INBOUND' && row.itemId === item.id,
+      ),
+    count: inboundFiltered.items.length,
+  });
+
+  let invalidMovementTypeBlocked = false;
+  try {
+    await req('/stock-movements?type=NOT_A_TYPE', { token });
+  } catch (error) {
+    invalidMovementTypeBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'stock-movements-invalid-type-blocked',
+    ok: invalidMovementTypeBlocked,
   });
 
   const transferred = await req('/stock-transfers', {
@@ -592,6 +1160,58 @@ try {
     },
   });
   results.push({ step: 'create-so', ok: so.status === 'DRAFT', id: so.id });
+
+  const soNumberNeedle = String(so.number).slice(-6);
+  const soByNumber = await reqPaged(
+    `/sales-orders?number=${encodeURIComponent(soNumberNeedle)}&pageSize=50`,
+    { token },
+  );
+  results.push({
+    step: 'sales-orders-filter-number',
+    ok: soByNumber.items.some((row) => row.id === so.id),
+    number: so.number,
+  });
+
+  const soByCustomer = await reqPaged(
+    `/sales-orders?customerId=${encodeURIComponent(customer.id)}&pageSize=50`,
+    { token },
+  );
+  results.push({
+    step: 'sales-orders-filter-customer',
+    ok:
+      soByCustomer.items.length > 0 &&
+      soByCustomer.items.every((row) => row.customerId === customer.id) &&
+      soByCustomer.items.some((row) => row.id === so.id),
+    count: soByCustomer.items.length,
+  });
+
+  let invalidSoStatusBlocked = false;
+  try {
+    await req('/sales-orders?status=NOT_A_STATUS', { token });
+  } catch (error) {
+    invalidSoStatusBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'sales-orders-invalid-status-blocked',
+    ok: invalidSoStatusBlocked,
+  });
+
+  let deleteCustomerOpenSoBlocked = false;
+  try {
+    await req(`/customers/${customer.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteCustomerOpenSoBlocked = error.status === 400;
+  }
+  let deleteItemOpenSoBlocked = false;
+  try {
+    await req(`/items/${item.id}`, { method: 'DELETE', token });
+  } catch (error) {
+    deleteItemOpenSoBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'delete-master-with-open-so-blocked',
+    ok: deleteCustomerOpenSoBlocked && deleteItemOpenSoBlocked,
+  });
 
   const updatedDraftSo = await req(`/sales-orders/${so.id}`, {
     method: 'PUT',
@@ -657,6 +1277,95 @@ try {
     step: 'stock-after-ship',
     ok: Number(level2?.quantity) === 8,
     quantity: level2?.quantity,
+  });
+
+  const soLineId = shipped.lines?.[0]?.id;
+  const partialUnship = await req(`/sales-orders/${so.id}/unship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: soLineId, quantity: 2 }],
+    },
+  });
+  const stockAfterPartialUnship = await req('/stock-levels', { token });
+  const levelAfterPartialUnship = stockAfterPartialUnship.find(
+    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  );
+  results.push({
+    step: 'unship-so-partial',
+    ok:
+      partialUnship.status === 'PARTIALLY_SHIPPED' &&
+      Number(partialUnship.lines?.find((line) => line.id === soLineId)?.shippedQuantity) === 0 &&
+      Number(levelAfterPartialUnship?.quantity) === 10,
+    status: partialUnship.status,
+    quantity: levelAfterPartialUnship?.quantity,
+  });
+
+  let unshipOverBlocked = false;
+  try {
+    await req(`/sales-orders/${so.id}/unship`, {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        lines: [{ lineId: soLineId, quantity: 99 }],
+      },
+    });
+  } catch (error) {
+    unshipOverBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unship-so-over-blocked',
+    ok: unshipOverBlocked,
+  });
+
+  const fullUnship = await req(`/sales-orders/${so.id}/unship`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const stockAfterFullUnship = await req('/stock-levels', { token });
+  const levelAfterFullUnship = stockAfterFullUnship.find(
+    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  );
+  results.push({
+    step: 'unship-so-full',
+    ok:
+      fullUnship.status === 'CONFIRMED' &&
+      Number(fullUnship.lines?.[0]?.shippedQuantity) === 0 &&
+      Number(levelAfterFullUnship?.quantity) === 12,
+    status: fullUnship.status,
+  });
+
+  let unshipConfirmedBlocked = false;
+  try {
+    await req(`/sales-orders/${so.id}/unship`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    unshipConfirmedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unship-confirmed-blocked',
+    ok: unshipConfirmedBlocked,
+  });
+
+  const reshipped = await req(`/sales-orders/${so.id}/ship`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'reship-so-after-unship',
+    ok:
+      reshipped.status === 'SHIPPED' &&
+      reshipped.lines?.every(
+        (line) => Number(line.shippedQuantity) === Number(line.quantity),
+      ),
+    status: reshipped.status,
   });
 
   const itemB = await req('/items', {

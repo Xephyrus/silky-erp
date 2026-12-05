@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@silky/ui';
 import type { AuthUserDto } from '@silky/contracts';
 import { ApiError, fetchMe } from '../../lib/api';
+import { StatusBanner } from '../../components/status-banner';
+import { InlineLoading } from '../../components/page-loading';
 import { useAuth } from '../auth/auth-provider';
 import { RbacPanel } from '../rbac/rbac-panel';
 import { OrgTreePanel } from './org-tree-panel';
@@ -53,13 +55,12 @@ export function OrganizationPanel() {
       <p>
         管理组织树、角色与用户赋角；角色变更后目标用户可点「刷新权限」（调用 refresh）或重新登录。
       </p>
-      {error ? <p className="status-msg error">{error}</p> : null}
-      {message ? <p className="status-msg">{message}</p> : null}
+      <StatusBanner error={error} message={message} />
 
-      <section className="panel" style={{ marginBottom: '1.5rem' }}>
+      <section className="panel mb-6">
         <h2>当前用户</h2>
         {!me ? (
-          <p className="status-msg">加载中…</p>
+          <InlineLoading />
         ) : (
           <table className="table">
             <tbody>
@@ -86,7 +87,7 @@ export function OrganizationPanel() {
             </tbody>
           </table>
         )}
-        <div className="form-actions" style={{ marginTop: '1rem' }}>
+        <div className="form-actions mt-4">
           <Button
             type="button"
             variant="secondary"

@@ -37,6 +37,9 @@ pnpm install
 pnpm dev:api          # Nest + TypeORM via SWC (not plain tsx)
 pnpm dev:web
 pnpm typecheck
+pnpm smoke:business   # API must be running (prefer DB_TYPE=sqlite on 127.0.0.1:3333)
 ```
 
 Default `DB_TYPE=sqlite` (sql.js). For Neon, set `DB_TYPE=postgres` and `DATABASE_URL` in local `.env` only.
+
+Phase 1 console covers org/RBAC, master soft-delete+restore, PO/SO search + reverse receive/ship, stock level filters, and adjust `reason`. Details: `docs/DEV_NOTES.md` / `README.md`.

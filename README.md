@@ -1,116 +1,132 @@
 # Silky ERP
 
-Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork).
+> 中文（默认） · [English](./README_EN.md)
 
-Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**.
+借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 架构思路的**全新**多租户 ERP 单体仓库（非 fork，不拷贝其源码）。
 
-## Stack
+Phase 1 模块：**组织 / RBAC**、**库存**、**采购**、**销售**。
 
-- pnpm + Nx-friendly workspace
-- NestJS API (`apps/api`)
-- Next.js + React (`apps/web`)
+## 技术栈
+
+- pnpm workspace
+- NestJS API（`apps/api`）
+- Next.js + React（`apps/web`）
 - TypeORM + Neon PostgreSQL / SQLite
-- Shared packages under `@silky/*`
+- 共享包 `@silky/*`
 
-## Docs
+## 文档
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Coding standards](docs/CODING_STANDARDS.md)
-- [Naming conventions](docs/NAMING_CONVENTIONS.md)
-- [UI guidelines](docs/UI_GUIDELINES.md)
-- [Secrets & env](docs/SECRETS.md)
-- [Dev notes（依赖安全 / 踩坑 / 发版检查）](docs/DEV_NOTES.md)
-- [Docker 部署（nginx 1.30.8-alpine 安全钉扎）](docs/DEPLOYMENT.md)
+| 中文（默认） | English |
+| --- | --- |
+| [架构](docs/ARCHITECTURE.md) | [ARCHITECTURE_EN.md](docs/ARCHITECTURE_EN.md) |
+| [编码规范](docs/CODING_STANDARDS.md) | [CODING_STANDARDS_EN.md](docs/CODING_STANDARDS_EN.md) |
+| [命名约定](docs/NAMING_CONVENTIONS.md) | [NAMING_CONVENTIONS_EN.md](docs/NAMING_CONVENTIONS_EN.md) |
+| [UI 指南](docs/UI_GUIDELINES.md) | [UI_GUIDELINES_EN.md](docs/UI_GUIDELINES_EN.md) |
+| [密钥与环境](docs/SECRETS.md) | [SECRETS_EN.md](docs/SECRETS_EN.md) |
+| [开发笔记](docs/DEV_NOTES.md) | [DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) |
+| [Docker 部署](docs/DEPLOYMENT.md) | [DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md) |
 
-## Prerequisites
+## 前置条件
 
 - Windows 10+
 - Node.js 24.x
-- pnpm 9+ (repo pins `packageManager`)
+- pnpm 9+（仓库已钉 `packageManager`）
 
-## Setup
+## 安装
 
 ```bash
 pnpm install
 cp .env.example .env
 ```
 
-Default DB mode is **SQLite** for fast local startup. To use Neon PostgreSQL, set in `.env`:
+默认 **`DB_TYPE=sqlite`** 便于本地快启。使用 Neon PostgreSQL 时在 `.env` 中设置：
 
 ```env
 DB_TYPE=postgres
 DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
 ```
 
-Never commit `.env` or paste credentials into chat/docs.
+切勿提交 `.env`，也不要把真实凭据贴进聊天或文档。
 
-## Develop
+## 开发
 
 ```bash
-# API  http://localhost:3333/api/v1  (SWC register — required for TypeORM decorators)
+# API  http://localhost:3333/api/v1  （必须用 SWC，TypeORM 装饰器需要）
 pnpm dev:api
 
-# Web  http://localhost:3000/login → 库存 / 采购收货 / 销售出货
+# Web  http://localhost:3000/login → 库存 / 采购 / 销售 / 组织权限
 pnpm dev:web
 ```
 
-Health check: `GET http://localhost:3333/api/v1/health`
+健康检查：`GET http://localhost:3333/api/v1/health`
 
-Typecheck: `pnpm typecheck`
+类型检查：`pnpm typecheck`
 
-## Auth (JWT)
+## 认证（JWT）
 
-Demo seed (created on API boot if missing):
+API 启动时若缺失会写入演示种子：
 
-- tenant slug: `demo`
-- admin: `admin@silky.local` / `admin123456` (full permissions)
-- viewer: `viewer@silky.local` / `admin123456` (read-only; write APIs return 403)
+- 租户 slug：`demo`
+- 管理员：`admin@silky.local` / `admin123456`（全权限）
+- 只读：`viewer@silky.local` / `admin123456`（写接口 403）
 
 ```bash
-# Login
+# 登录
 curl -s http://localhost:3333/api/v1/auth/login \
   -H "content-type: application/json" \
   -d "{\"email\":\"admin@silky.local\",\"password\":\"admin123456\",\"tenantSlug\":\"demo\"}"
 
-# Use Bearer token on protected routes (no x-tenant-id)
+# 受保护接口使用 Bearer（不要再用 x-tenant-id）
 curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 ```
 
-Order lifecycle / stock:
+## Phase 1 已落地能力
 
-- PO: create (DRAFT) → `POST .../submit` → `POST .../receive`
-- SO: create (DRAFT) → `POST .../confirm` → `POST .../ship`
-- `POST /api/v1/stock-adjustments` `{ "itemId", "warehouseId", "quantity" }` (signed)
-- `POST /api/v1/stock-transfers` `{ "itemId", "fromWarehouseId", "toWarehouseId", "quantity" }`
+| 域 | 能力 |
+| --- | --- |
+| 组织 / RBAC | 组织树（组织/部门）、角色 CRUD 与权限覆盖、用户开通/停用/挂组织与角色；系统角色保护 |
+| 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；编码含已删仍唯一；引用守卫 |
+| 采购 | 多行 PO；列表检索（单号/供应商/状态/日期）；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消 |
+| 销售 | 多行 SO；列表检索（单号/客户/状态/日期）；DRAFT 改行/删除；确认 / 出货 / 冲回出货 / 取消 |
+| 库存 | 水位（可按物料/仓筛选）；手工调整（**必填 reason**）；仓间调拨；库存流水分页筛选（含原因列） |
 
+订单 / 库存主路径：
 
-## Workspace layout
+- 采购：创建（DRAFT）→ `POST .../submit` → `POST .../receive`（可选 `.../unreceive` 冲回）
+- 销售：创建（DRAFT）→ `POST .../confirm` → `POST .../ship`（可选 `.../unship` 冲回）
+- `POST /api/v1/stock-adjustments`（有符号数量 + 必填 `reason`）
+- `POST /api/v1/stock-transfers`（仓间调拨）
+- `GET /api/v1/stock-levels?itemId&warehouseId`、`GET /api/v1/stock-movements?...`
+
+冒烟：`pnpm smoke:business`（需 API 在跑）。更多接口与踩坑见 [docs/DEV_NOTES.md](docs/DEV_NOTES.md)。
+
+## 仓库结构
 
 ```text
 apps/api          NestJS API
-apps/web          Next.js admin UI
-packages/common   enums, errors, constants
-packages/contracts shared DTO / API types
-packages/config   env loading (zod)
-packages/database TypeORM entities + dual DataSource
-packages/ui       design tokens + primitives
+apps/web          Next.js 管理端
+packages/common   枚举、错误码、常量
+packages/contracts 共享 DTO / API 类型
+packages/config   环境变量加载（zod）
+packages/database TypeORM 实体 + 双库 DataSource
+packages/ui       设计 token 与基础组件
 ```
 
 ## Docker
 
 ```bash
-cp .env.docker.example .env.docker   # fill secrets locally — never commit
+cp .env.docker.example .env.docker   # 本地填密钥 — 勿提交
 docker compose --env-file .env.docker up --build
 # http://localhost:8080  → nginx → web + /api/*
 ```
 
-Reverse proxy is pinned to **`nginx:1.30.8-alpine`** (CVE-2026-132779+). Details: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+反向代理钉扎 **`nginx:1.30.8-alpine`**。详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
-CI: `.github/workflows/ci.yml` (typecheck, npmjs audit, web build, Docker image builds + nginx version assert).
+CI：`.github/workflows/ci.yml`（typecheck、npmjs audit、web build、镜像构建 + nginx 版本断言）。
 
-## Security notes
+## 安全提示
 
-- Secrets only in `.env` / `.env.docker` / CI secret stores
-- Rotate any credential that was exposed outside secret stores
-- Tenant context must come from authenticated session (JWT), not `x-tenant-id`
-- Do not use floating nginx tags (`latest` / `alpine` / `stable`)
+- 密钥仅放在 `.env` / `.env.docker` / CI Secret
+- 曾暴露过的凭据立即轮换
+- 租户上下文来自 JWT，禁止裸信 `x-tenant-id`
+- 禁止使用浮动 nginx tag（`latest` / `alpine` / `stable`）

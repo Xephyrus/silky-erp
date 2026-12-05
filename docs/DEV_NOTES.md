@@ -1,6 +1,10 @@
 # Silky ERP — 开发笔记
 
-记录脚手架阶段已确认的技术决策、踩坑与依赖安全处理，供后续迭代对照。日期以仓库内实际落地为准（约 2026-03）。
+> 中文（默认） · [English](./DEV_NOTES_EN.md)
+
+记录已确认的技术决策、Phase 1 业务接口备忘、踩坑与依赖安全处理，供后续迭代对照。日期以仓库内实际落地为准（约 2026-03 / 持续更新）。
+
+权威文档（中文默认，英文见同名 `*_EN.md`）：`ARCHITECTURE.md`、`CODING_STANDARDS.md`、`NAMING_CONVENTIONS.md`、`UI_GUIDELINES.md`、`SECRETS.md`、`DEPLOYMENT.md`。
 
 ---
 
@@ -16,8 +20,6 @@
 | 多租户 | 共享 schema + `tenantId`；租户来自 JWT，禁止裸信 `x-tenant-id` |
 | 数据库 | Neon PostgreSQL（`DB_TYPE=postgres`）+ sql.js SQLite 本地快启 |
 
-权威文档：`ARCHITECTURE.md`、`CODING_STANDARDS.md`、`NAMING_CONVENTIONS.md`、`UI_GUIDELINES.md`、`SECRETS.md`。
-
 ---
 
 ## 2. 本地运行要点
@@ -31,6 +33,17 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 ```
 
 配置见 `apps/api/.swcrc`（`legacyDecorator` + `decoratorMetadata`）。
+
+### API 是原生 ESM：相对路径要写 `.js` 后缀
+
+`apps/api/package.json` 为 `"type": "module"`，仓库 `tsconfig.base.json` 使用 `module` / `moduleResolution`: **`NodeNext`**。在此规则下相对 import 必须带扩展名，且写的是 **emit 后的说明符**：
+
+```ts
+// 源文件是 auth.module.ts，import 仍写 .js（Node/TS NodeNext 约定）
+import { AuthModule } from './auth/auth.module.js';
+```
+
+这不是笔误。对比走 `"module": "commonjs"` 的工程（如部分内部 CJS monorepo）可以省略扩展名；Silky API 若改成 CJS / Bundler 解析才能去掉后缀，但会偏离「ESM + SWC 直接跑 TS」选型。Web（Next）用 `moduleResolution: Bundler`，不受此约束。
 
 ### 环境变量加载顺序
 
@@ -64,8 +77,9 @@ API 启动时写入缺失的演示数据（`SeedService`）：
 
 - 权限码格式：`resource:action`（如 `item:create`）；JWT 登录时写入 claims
 - `@RequirePermissions(...)` + 全局 `PermissionsGuard`；`resource:manage` 覆盖该资源全部 action
-- 变更用户角色后需**重新登录**才会更新 JWT 内权限（本阶段无 refresh）
+- 变更用户角色、或改角色权限/元数据后，目标用户需 **refresh / 重新登录** 才会更新 JWT 内权限（本阶段无即时重签）
 - 禁止拆掉租户内最后一个 `admin` 角色绑定
+- 系统角色：`admin` / `viewer` 不可删除；`admin` 的 `code` 不可改（可改 `name`）；删角色前须无用户挂靠
 
 ---
 
@@ -77,31 +91,34 @@ API 启动时写入缺失的演示数据（`SeedService`）：
 | 当前用户 | `GET /api/v1/auth/me` | 需 JWT |
 | 健康检查 | `GET /api/v1/health` | `@Public()` |
 | 权限目录 | `GET /api/v1/permissions` | `role:read` |
-| 角色 | `GET/POST /api/v1/roles` | 列表 / 创建；`PUT /roles/:id/permissions` 覆盖权限 |
-| 组织 | `GET/POST /api/v1/organizations`、`PUT/DELETE /organizations/:id` | 可选 `parentId`；删前需无子节点/无挂靠用户 |
-| 采购列表 | `GET /api/v1/purchase-orders?page&pageSize&status` | 返回 `{ data, meta }` 分页 |
-| 销售列表 | `GET /api/v1/sales-orders?page&pageSize&status` | 同上 |
+| 角色 | `GET/POST /api/v1/roles`、`PUT/DELETE /roles/:id` | 列表 / 创建；`PUT` 改 `name`/`code`（至少一项）；`DELETE` 拒删系统角色与仍有挂靠用户；`PUT /roles/:id/permissions` 覆盖权限 |
+| 组织 | `GET/POST /api/v1/organizations`、`PUT/DELETE /organizations/:id` | `type`：`ORGANIZATION`（默认）/ `DEPARTMENT`；`GET ?type=` 过滤；部门必须有 `parentId`；删前需无子节点/无挂靠用户；用户仍挂 `organizationId`（可挂组织或部门） |
+| 采购列表 | `GET /api/v1/purchase-orders?page&pageSize&status&number&vendorId&from&to` | 返回 `{ data, meta }`；`number` 模糊；`from`/`to` 按 `createdAt`（ISO）；非法 status/日期 400 |
+| 销售列表 | `GET /api/v1/sales-orders?page&pageSize&status&number&customerId&from&to` | 同上（伙伴字段为 `customerId`） |
 | 采购删除 | `DELETE /api/v1/purchase-orders/:id` | 仅 **DRAFT** |
 | 销售删除 | `DELETE /api/v1/sales-orders/:id` | 仅 **DRAFT** |
 | 用户角色 | `PUT /api/v1/users/:id/roles` | `{ roleIds }`；`user:update` |
 | 用户资料 | `PUT /api/v1/users/:id` | 可改 `displayName` / `isActive` / `organizationId` |
-| 物料 | `GET/POST /items`、`GET/PUT /items/:id` | PUT 可改 sku/name/unit/isActive；sku 租户内唯一 |
-| 仓库 | `GET/POST /warehouses`、`GET/PUT /warehouses/:id` | code 租户内唯一 |
-| 供应商 | `GET/POST /vendors`、`GET/PUT /vendors/:id` | code 租户内唯一 |
-| 客户 | `GET/POST /customers`、`GET/PUT /customers/:id` | code 租户内唯一 |
+| 物料 | `GET/POST /items`、`GET/PUT/DELETE /items/:id`、`POST /items/:id/restore` | PUT 可改 sku/name/unit/isActive；`isActive`≠软删；`DELETE`=`softRemove`；`GET ?deletedOnly=true` 仅已删；`restore` 恢复（未删 400）；sku 含已删仍唯一；有正库存或未结单据则删 400 |
+| 仓库 | `GET/POST /warehouses`、`GET/PUT/DELETE /warehouses/:id`、`POST /warehouses/:id/restore` | 同上模式；`?deletedOnly=`；有正库存则删 400 |
+| 供应商 | `GET/POST /vendors`、`GET/PUT/DELETE /vendors/:id`、`POST /vendors/:id/restore` | 同上；有未结采购单则删 400 |
+| 客户 | `GET/POST /customers`、`GET/PUT/DELETE /customers/:id`、`POST /customers/:id/restore` | 同上；有未结销售单则删 400 |
 | 采购订单 | `POST /api/v1/purchase-orders` | 创建为 **DRAFT** |
 | 采购改行 | `PUT /api/v1/purchase-orders/:id` | 仅 **DRAFT**；可改 vendorId，lines 整表替换 |
 | 采购提交 | `POST /api/v1/purchase-orders/:id/submit` | `DRAFT` → `SUBMITTED` |
 | 采购取消 | `POST /api/v1/purchase-orders/:id/cancel` | 仅 `DRAFT` / `SUBMITTED`，已收货则拒 |
-| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`；`{ warehouseId }` → 入库 + 水位 ↑ |
+| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`/`CANCELLED`/`RECEIVED`；`{ warehouseId, lines? }` → 入库 + 水位 ↑；`referenceType=purchase_order` |
+| 采购冲回 | `POST /api/v1/purchase-orders/:id/unreceive` | 仅 `PARTIALLY_RECEIVED`/`RECEIVED`；减 `receivedQuantity` + `OUTBOUND`（`purchase_order_unreceive`）；全冲回 → `SUBMITTED`；仓内库存不足 `409` |
 | 销售订单 | `POST /api/v1/sales-orders` | 创建为 **DRAFT** |
 | 销售改行 | `PUT /api/v1/sales-orders/:id` | 仅 **DRAFT**；可改 customerId，lines 整表替换 |
 | 销售确认 | `POST /api/v1/sales-orders/:id/confirm` | `DRAFT` → `CONFIRMED` |
 | 销售取消 | `POST /api/v1/sales-orders/:id/cancel` | 仅 `DRAFT` / `CONFIRMED`，已出货则拒 |
-| 销售出货 | `POST /api/v1/sales-orders/:id/ship` | 拒 `DRAFT`；不足则 `409 INSUFFICIENT_STOCK` |
-| 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity }` 有符号 |
+| 销售出货 | `POST /api/v1/sales-orders/:id/ship` | 拒 `DRAFT`/`CANCELLED`/`SHIPPED`；`{ warehouseId, lines? }` → 出库；不足则 `409 INSUFFICIENT_STOCK`；`referenceType=sales_order` |
+| 销售冲回 | `POST /api/v1/sales-orders/:id/unship` | 仅 `PARTIALLY_SHIPPED`/`SHIPPED`；减 `shippedQuantity` + `INBOUND`（`sales_order_unship`）；全冲回 → `CONFIRMED` |
+| 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId` | 等值筛选可组合；无分页；返回水位行 |
+| 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`；`quantity` 有符号；`reason` 必填（trim 非空，≤200），写入对应 `ADJUSTMENT` 流水 |
 | 仓间调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
-| 库存流水 | `GET /api/v1/stock-movements` | 最近 100 条，按 `occurredAt` 倒序 |
+| 库存流水 | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | 返回 `{ data, meta }`；DTO 含 `reason`（手工调整有值，收发/调拨多为 `null`）；按 `occurredAt` 倒序；`from`/`to` 为 ISO；非法 `type`/日期 400 |
 
 ### Web 操作台
 
@@ -112,16 +129,17 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - 会话存在浏览器 `localStorage`（键 `silky.auth`）
 - 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
-- 可操作：主数据编辑（物料/仓库/供应商/客户）、库存调整/调拨、库存流水（按物料/仓库/类型筛选）、采购提交收货、销售确认出货
+- 可操作：主数据编辑/软删/恢复（物料/仓库/供应商/客户，面板「显示已删除」）、库存水位（物料/仓筛选）、库存调整（必填原因）/调拨、库存流水（服务端分页 + 物料/仓库/类型/日期筛选，含原因列）、采购提交收货、销售确认出货
 - 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货
-- 组织页可建/改/删组织树、用户挂组织，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
+- 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
+- `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
 - 下单物料下拉仅展示启用（`isActive`）物料
 
 冒烟脚本：
 
 ```bash
 pnpm smoke:neon        # 仅测 DATABASE_URL 连通（不打印密钥）
-pnpm smoke:business    # 含用户开通/停用、主数据 PUT、viewer 403、部分收/发、订单生命周期、调整/调拨/流水与库存断言
+pnpm smoke:business    # 含用户开通/停用、主数据 PUT/软删恢复与占号、viewer 403、部分收/发与冲回、订单生命周期、水位筛选、调整必填 reason、调拨/流水与库存断言
 ```
 
 
@@ -222,9 +240,33 @@ overrides:
 - Web 生产镜像依赖 `next.config` 的 `output: 'standalone'` + `outputFileTracingRoot`
 - API 容器继续用 `@swc-node/register` 跑 TS 源（已放进 `dependencies`）
 
+### 踩坑：Buildx 构建后本机 `docker run` 找不到镜像（nginx pin 校验）
+
+现象（2026-12 CI）：「Build nginx…」绿了，「Verify nginx base image pin」却报：
+
+```text
+Unable to find image 'silky-erp-nginx:ci' locally
+pull access denied for silky-erp-nginx ... exit 125
+```
+
+原因：`docker/build-push-action` 在 `push: false` 时默认只把结果留在 **Buildx 构建缓存**，**不会**加载进本机 Docker daemon 的 image store。后续 `docker run silky-erp-nginx:ci` 就会当远程仓库去拉，失败。
+
+处理：nginx 那步必须 `load: true`（导出到本地 daemon），再 `docker image inspect` / `docker run … nginx -v` 断言 `1.30.8`。api/web 若只做「能构建」可不 load；一旦 CI 要用 `docker run` 验镜像，同样要 load。
+
+钉扎要求不变：Dockerfile `FROM` 与运行时版本仍须是 **`nginx:1.30.8-alpine`**。
+
 ---
 
-## 7. 后续开发检查清单（建议每次发版前）
+## 7. Web UI：Tailwind v4 + shadcn/ui
+
+- 主题与组件源码在 `packages/ui`（`src/styles/globals.css`、`src/components/*`）；`apps/web` 通过相对路径 `@import` 该 CSS，并配置 PostCSS/`@tailwindcss/postcss`。
+- 双份 `components.json`（`apps/web` + `packages/ui`）走 monorepo 安装：在 `apps/web` 执行 `pnpm dlx shadcn@latest add <component>`。
+- 官方 Cursor skill 已入库：`.cursor/skills/shadcn/`（同步自 [shadcn-ui/ui](https://github.com/shadcn-ui/ui)）。另有一份在 `.agents/skills/shadcn/`。
+- tsconfig 的 `@silky/ui/*` → `packages/ui/src/*` 会覆盖 package exports；CSS 请用相对路径或保证 `src/styles.css` / `src/globals.css` 转发文件存在。
+
+---
+
+## 8. 后续开发检查清单（建议每次发版前）
 
 - [ ] `pnpm audit --registry https://registry.npmjs.org` 干净或已评估残留
 - [ ] `pnpm typecheck`
@@ -237,13 +279,16 @@ overrides:
 
 ---
 
-## 8. 相关路径速查
+## 9. 相关路径速查
 
 | 路径 | 用途 |
 | --- | --- |
 | `pnpm-workspace.yaml` | workspaces + overrides + allowBuilds |
 | `packages/config/src/env.ts` | 环境校验（Zod 4） |
 | `packages/database/src/column-types.ts` | 双库时间列 |
+| `packages/ui/src/styles/globals.css` | shadcn + Silky 主题 token |
+| `packages/ui/src/components/*` | shadcn 组件源码 |
+| `.cursor/skills/shadcn/` | 官方 shadcn Cursor skill |
 | `apps/api/src/auth/*` | JWT |
 | `apps/api/src/bootstrap/seed.service.ts` | 演示种子 |
 | `scripts/smoke-business-flow.mjs` | 业务冒烟 |

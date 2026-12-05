@@ -1,48 +1,50 @@
-# Silky ERP Architecture
+# Silky ERP 架构
 
-Inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) patterns (multi-tenant, CQRS, modular API), implemented as a **greenfield** codebase. Do **not** copy Gauzy source; AGPL does not apply to original Silky code.
+> 中文（默认） · [English](./ARCHITECTURE_EN.md)
 
-## Goals
+借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 的模式（多租户、CQRS、模块化 API），以**全新代码**实现。**不要**拷贝 Gauzy 源码；Silky 原创代码不适用 AGPL。
 
-- Multi-tenant ERP for organization / RBAC, inventory, purchase, and sales (phase 1)
-- Fast local boot with SQLite; shared Neon PostgreSQL for team / staging / production
-- Strict separation of contracts, domain, API, and UI
+## 目标
 
-## Stack
+- Phase 1：组织 / RBAC、库存、采购、销售的多租户 ERP
+- 本地 SQLite 快启；团队 / 预发 / 生产共用 Neon PostgreSQL
+- 合约、领域、API、UI 严格分层
 
-| Layer | Choice |
+## 技术栈
+
+| 层 | 选型 |
 | --- | --- |
 | Monorepo | pnpm workspaces + Nx |
-| Runtime | Node.js 24.x |
-| API | NestJS + CQRS |
+| 运行时 | Node.js 24.x |
+| API | NestJS + CQRS（预留） |
 | ORM | TypeORM |
-| DB | Neon PostgreSQL (primary) + sql.js/SQLite (local fast start, no native build) |
-| API runtime (dev) | Node + `@swc-node/register` (legacy decorators for Nest/TypeORM) |
-| Web | Next.js (App Router) + React + TypeScript |
-| UI kit | Tailwind CSS + shadcn/ui primitives under `@silky/ui` |
-| Auth | JWT + refresh; role / permission guards |
-| Tenancy | Shared schema + `tenantId` on tenant-bound rows |
+| 数据库 | Neon PostgreSQL（主）+ sql.js/SQLite（本地快启，无原生编译） |
+| API 开发运行 | Node + `@swc-node/register`（Nest/TypeORM legacy 装饰器） |
+| Web | Next.js（App Router）+ React + TypeScript |
+| UI | Tailwind + shadcn 风格原语，封装在 `@silky/ui` |
+| 认证 | JWT + refresh；角色 / 权限守卫 |
+| 租户 | 共享 schema + 租户行上的 `tenantId` |
 
-## Repository layout
+## 仓库布局
 
 ```text
 silky-erp/
 ├── apps/
 │   ├── api/                 # NestJS HTTP API
-│   └── web/                 # Next.js admin SPA shell
+│   └── web/                 # Next.js 管理端
 ├── packages/
-│   ├── contracts/           # Shared DTO / API types (@silky/contracts)
-│   ├── common/              # Enums, errors, pure utils (@silky/common)
-│   ├── config/              # Env schema & loaders (@silky/config)
-│   ├── database/            # Entities, migrations, DataSource (@silky/database)
-│   └── ui/                  # Shared React components / tokens (@silky/ui)
-├── docs/                    # Architecture & norms
-├── .cursor/rules/           # Agent-enforced project rules
-├── .env.example             # Public env template only
+│   ├── contracts/           # 共享 DTO / API 类型 (@silky/contracts)
+│   ├── common/              # 枚举、错误、纯工具 (@silky/common)
+│   ├── config/              # 环境 schema 与加载 (@silky/config)
+│   ├── database/            # 实体、迁移、DataSource (@silky/database)
+│   └── ui/                  # 共享 React 组件 / token (@silky/ui)
+├── docs/                    # 架构与规范（中文默认，*_EN.md 英文）
+├── .cursor/rules/           # Agent 强制规则
+├── .env.example             # 仅公开占位模板
 └── AGENTS.md
 ```
 
-## Logical layers
+## 逻辑分层
 
 ```mermaid
 flowchart TB
@@ -66,53 +68,60 @@ flowchart TB
   Entities --> Sqlite
 ```
 
-## Multi-tenancy
+## 多租户
 
-- Model: **shared schema** with mandatory `tenantId` (Gauzy-style `TenantBaseEntity` idea).
-- Resolve tenant from authenticated session / JWT claims — never trust a raw client `tenantId` alone.
-- Every tenant-scoped repository query must filter by `RequestContext.tenantId`.
-- Cross-tenant access is a hard failure (403), not silent empty results.
+- 模型：**共享 schema**，租户绑定行强制 `tenantId`（类 Gauzy `TenantBaseEntity` 思路）。
+- 租户从已认证会话 / JWT claims 解析 — 切勿单独信任客户端传来的 `tenantId`。
+- 租户作用域查询必须过滤 `RequestContext.tenantId`。
+- 跨租户访问硬失败（403），禁止静默空结果。
 
-## API module map (phase 1)
+## API 模块图（Phase 1）
 
-| Module | Responsibility |
+| 模块 | 职责 |
 | --- | --- |
-| `identity` | Users, credentials, JWT issue/refresh |
-| `organization` | Tenants, orgs, departments |
-| `rbac` | Roles, permissions, grants |
-| `inventory` | Items, warehouses, stock levels, movements |
-| `purchase` | Vendors, purchase orders, receipts |
-| `sales` | Customers, sales orders, shipments |
+| `identity` | 用户、凭证、JWT 签发 / refresh |
+| `organization` | 租户、组织 + 部门（同树 `type`: `ORGANIZATION` \| `DEPARTMENT`） |
+| `rbac` | 角色 CRUD、权限目录与覆盖、用户角色绑定（系统角色保护） |
+| `inventory` | 物料/仓库主数据（软删+恢复）、水位筛选、手工调整（必填 reason）、调拨、流水账 |
+| `purchase` | 供应商（软删+恢复）、采购单检索、提交/收货/冲回收货/取消 |
+| `sales` | 客户（软删+恢复）、销售单检索、确认/出货/冲回出货/取消 |
 
-Later modules (finance, HR, etc.) plug in as Nest modules under the same patterns.
+后续模块（财务、HR 等）按相同模式以 Nest 模块接入。
 
-## Request flow
+## Phase 1 领域约定（摘要）
 
-1. Guard: JWT → user, roles, tenant
-2. Pipe: DTO validation (`class-validator` / Zod at edges)
-3. Command or Query handler (CQRS)
-4. Domain service + TypeORM repository
-5. Map to `@silky/contracts` response shapes
+- 主数据软删用 TypeORM `softRemove` / `recover`；`isActive` 仅表示启用，不等于删除；列表 `?deletedOnly=true` 查已删。
+- 库存变动一律落 `stock_movements`；仅手工调整写 `reason`（收发/调拨/冲回为 `null`）。
+- 采购/销售支持按行部分收发；冲回按行减已收/已发数量并反向记账。
+- 权限变更后需 refresh / 重新登录才会反映到 JWT（本阶段无即时重签）。
 
-## Database modes
+## 请求链路
 
-| Mode | When | Driver |
+1. Guard：JWT → 用户、角色、租户
+2. Pipe：DTO 校验（`class-validator` / 边界 Zod）
+3. Command 或 Query（CQRS）
+4. 领域服务 + TypeORM repository
+5. 映射为 `@silky/contracts` 响应形状
+
+## 数据库模式
+
+| 模式 | 场景 | 驱动 |
 | --- | --- | --- |
-| `sqlite` | Default local `pnpm dev:api` for fast cold start | `sql.js` (WASM SQLite) |
-| `postgres` | Neon / staging / production | `pg` + SSL |
+| `sqlite` | 默认本地 `pnpm dev:api` 快启 | `sql.js`（WASM SQLite） |
+| `postgres` | Neon / 预发 / 生产 | `pg` + SSL |
 
-Switch with `DB_TYPE=sqlite|postgres`. Connection secrets live only in `.env` (never committed).
+通过 `DB_TYPE=sqlite|postgres` 切换。连接密钥只放在 `.env`（永不提交）。
 
-## Configuration & secrets
+## 配置与密钥
 
-- Load via `@silky/config` with validated env schema.
-- `.env.example` documents keys with placeholders.
-- Real Neon URLs / passwords stay in local `.env` / CI secrets.
-- Rotate any credential that was ever pasted into chat or tickets.
+- 经 `@silky/config` 加载并做环境校验。
+- `.env.example` 仅文档化键名与占位符。
+- 真实 Neon URL / 密码留在本地 `.env` / CI Secret。
+- 曾贴进聊天或工单的凭据必须轮换。
 
-## Non-goals (phase 1)
+## Phase 1 非目标
 
-- Electron / desktop timer apps
-- Full Gauzy feature parity
-- MikroORM dual-ORM layer
-- Schema-per-tenant or DB-per-tenant
+- Electron / 桌面计时类应用
+- 完整 Gauzy 功能对等
+- MikroORM 双 ORM 层
+- 每租户独立 schema 或独立库

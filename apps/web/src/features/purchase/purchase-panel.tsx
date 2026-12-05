@@ -2,8 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button } from '@silky/ui';
+import { StatusBanner } from '../../components/status-banner';
+import { InlineLoading } from '../../components/page-loading';
+import { StatusBadge } from '../../components/status-badge';
 import type {
   ItemDto,
+  ListPurchaseOrdersQuery,
   PageMeta,
   PurchaseOrderDto,
   VendorDto,
@@ -52,12 +56,17 @@ export function PurchasePanel() {
   const [orderMeta, setOrderMeta] = useState<PageMeta | null>(null);
   const [orderPage, setOrderPage] = useState(1);
   const [orderStatus, setOrderStatus] = useState('');
+  const [orderNumber, setOrderNumber] = useState('');
+  const [filterVendorId, setFilterVendorId] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [receiveWarehouseId, setReceiveWarehouseId] = useState('');
 
+  const [showDeletedVendors, setShowDeletedVendors] = useState(false);
   const [vendorCode, setVendorCode] = useState('');
   const [vendorName, setVendorName] = useState('');
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
@@ -69,6 +78,8 @@ export function PurchasePanel() {
 
   const [receivingOrderId, setReceivingOrderId] = useState<string | null>(null);
   const [receiveQtys, setReceiveQtys] = useState<Record<string, string>>({});
+  const [unreceivingOrderId, setUnreceivingOrderId] = useState<string | null>(null);
+  const [unreceiveQtys, setUnreceiveQtys] = useState<Record<string, string>>({});
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editVendorId, setEditVendorId] = useState('');
@@ -83,13 +94,19 @@ export function PurchasePanel() {
     setError(null);
     try {
       const [nextVendors, nextItems, nextWarehouses, pagedOrders] = await Promise.all([
-        purchaseApi.listVendors(),
+        purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
         purchaseApi.listOrders({
           page: orderPage,
           pageSize: 20,
-          status: orderStatus || undefined,
+          status: orderStatus
+            ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
+            : undefined,
+          number: orderNumber.trim() || undefined,
+          vendorId: filterVendorId || undefined,
+          from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
+          to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
         }),
       ]);
       setVendors(nextVendors);
@@ -113,7 +130,17 @@ export function PurchasePanel() {
     } finally {
       setLoading(false);
     }
-  }, [orderPage, orderStatus, poVendorId, receiveWarehouseId]);
+  }, [
+    filterFrom,
+    filterTo,
+    filterVendorId,
+    orderNumber,
+    orderPage,
+    orderStatus,
+    poVendorId,
+    receiveWarehouseId,
+    showDeletedVendors,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -146,6 +173,20 @@ export function PurchasePanel() {
     }
     setReceivingOrderId(order.id);
     setReceiveQtys(qtys);
+    setUnreceivingOrderId(null);
+    setEditingOrderId(null);
+    setError(null);
+    setMessage(null);
+  }
+
+  function startUnreceive(order: PurchaseOrderDto) {
+    const qtys: Record<string, string> = {};
+    for (const line of order.lines) {
+      qtys[line.id] = String(Math.max(0, line.receivedQuantity));
+    }
+    setUnreceivingOrderId(order.id);
+    setUnreceiveQtys(qtys);
+    setReceivingOrderId(null);
     setEditingOrderId(null);
     setError(null);
     setMessage(null);
@@ -163,6 +204,7 @@ export function PurchasePanel() {
       })),
     );
     setReceivingOrderId(null);
+    setUnreceivingOrderId(null);
     setError(null);
     setMessage(null);
   }
@@ -210,6 +252,34 @@ export function PurchasePanel() {
       });
       setEditingVendorId(null);
       setMessage('供应商已更新');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onRestoreVendor(vendor: VendorDto) {
+    setError(null);
+    setMessage(null);
+    try {
+      await purchaseApi.restoreVendor(vendor.id);
+      setMessage('供应商已恢复');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onDeleteVendor(vendor: VendorDto) {
+    if (!window.confirm(`确认删除供应商 ${vendor.code}？有未结采购单时会被拒绝。`)) {
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    try {
+      await purchaseApi.deleteVendor(vendor.id);
+      if (editingVendorId === vendor.id) setEditingVendorId(null);
+      setMessage('供应商已删除');
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -350,18 +420,73 @@ export function PurchasePanel() {
     }
   }
 
+  async function onConfirmUnreceive(event: FormEvent) {
+    event.preventDefault();
+    if (!unreceivingOrderId) return;
+    const order = orders.find((row) => row.id === unreceivingOrderId);
+    if (!order) return;
+
+    const lines = order.lines
+      .map((line) => ({
+        lineId: line.id,
+        quantity: Number(unreceiveQtys[line.id] ?? '0'),
+      }))
+      .filter((line) => line.quantity > 0);
+
+    if (lines.length === 0) {
+      setError('请至少填写一行大于 0 的冲回数量');
+      return;
+    }
+    if (!receiveWarehouseId) {
+      setError('请选择冲回仓库');
+      return;
+    }
+
+    setBusyId(order.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await purchaseApi.unreceiveOrder(order.id, {
+        warehouseId: receiveWarehouseId,
+        lines,
+      });
+      setUnreceivingOrderId(null);
+      setUnreceiveQtys({});
+      setMessage(
+        updated.status === 'SUBMITTED'
+          ? `${order.number} 已全部冲回收货`
+          : `${order.number} 已冲回部分收货`,
+      );
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const receivingOrder = orders.find((order) => order.id === receivingOrderId) ?? null;
+  const unreceivingOrder = orders.find((order) => order.id === unreceivingOrderId) ?? null;
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
 
   return (
     <div className="page">
       <h1>采购</h1>
       <p>多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。</p>
-      {error ? <p className="status-msg error">{error}</p> : null}
-      {message ? <p className="status-msg">{message}</p> : null}
+      <StatusBanner error={error} message={message} />
 
       <div className="panel">
-        <h2 style={{ margin: '0 0 0.75rem', fontSize: '1.05rem' }}>供应商</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-base">供应商</h2>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showDeletedVendors}
+              onChange={(e) => setShowDeletedVendors(e.target.checked)}
+            />
+            显示已删除
+          </label>
+        </div>
         <table className="table">
           <thead>
             <tr>
@@ -375,16 +500,29 @@ export function PurchasePanel() {
               <tr key={vendor.id}>
                 <td className="mono">{vendor.code}</td>
                 <td>{vendor.name}</td>
-                <td>
-                  <Button variant="secondary" onClick={() => startEditVendor(vendor)}>
-                    编辑
-                  </Button>
+                <td className="flex flex-wrap gap-2">
+                  {showDeletedVendors ? (
+                    <Button variant="secondary" onClick={() => void onRestoreVendor(vendor)}>
+                      恢复
+                    </Button>
+                  ) : (
+                    <>
+                      <Button variant="secondary" onClick={() => startEditVendor(vendor)}>
+                        编辑
+                      </Button>
+                      <Button variant="ghost" onClick={() => void onDeleteVendor(vendor)}>
+                        删除
+                      </Button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        <form className="form-grid" style={{ marginTop: '1rem' }} onSubmit={onCreateVendor}>
+        {!showDeletedVendors ? (
+          <>
+        <form className="form-grid mt-4"  onSubmit={onCreateVendor}>
           <label>
             编码
             <input
@@ -408,7 +546,7 @@ export function PurchasePanel() {
           </div>
         </form>
         {editingVendorId ? (
-          <form className="form-grid" style={{ marginTop: '1rem' }} onSubmit={onUpdateVendor}>
+          <form className="form-grid mt-4"  onSubmit={onUpdateVendor}>
             <label>
               编码
               <input
@@ -435,10 +573,12 @@ export function PurchasePanel() {
             </div>
           </form>
         ) : null}
+          </>
+        ) : null}
       </div>
 
       <div className="panel">
-        <h2 style={{ margin: '0 0 0.75rem', fontSize: '1.05rem' }}>新建采购单</h2>
+        <h2 className="mb-3 text-base">新建采购单</h2>
         <form onSubmit={(e) => void onCreateOrder(e)}>
           <label>
             供应商
@@ -455,7 +595,7 @@ export function PurchasePanel() {
               ))}
             </select>
           </label>
-          <table className="table" style={{ marginTop: '0.75rem' }}>
+          <table className="table mt-3" >
             <thead>
               <tr>
                 <th>物料</th>
@@ -521,19 +661,40 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            gap: '1rem',
-            flexWrap: 'wrap',
-            marginBottom: '0.75rem',
-            alignItems: 'end',
-          }}
-        >
-          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>采购单</h2>
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'end' }}>
-            <label style={{ minWidth: 160 }}>
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-4">
+          <h2 className="m-0 text-base">采购单</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="min-w-40">
+              单号
+              <input
+                className="field"
+                value={orderNumber}
+                onChange={(e) => {
+                  setOrderPage(1);
+                  setOrderNumber(e.target.value);
+                }}
+                placeholder="模糊匹配"
+              />
+            </label>
+            <label className="min-w-40">
+              供应商
+              <select
+                className="field"
+                value={filterVendorId}
+                onChange={(e) => {
+                  setOrderPage(1);
+                  setFilterVendorId(e.target.value);
+                }}
+              >
+                <option value="">全部</option>
+                {vendors.map((vendor) => (
+                  <option key={vendor.id} value={vendor.id}>
+                    {vendor.code} · {vendor.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="min-w-40">
               状态
               <select
                 className="field"
@@ -551,7 +712,31 @@ export function PurchasePanel() {
                 ))}
               </select>
             </label>
-            <label style={{ minWidth: 220 }}>
+            <label className="min-w-36">
+              从
+              <input
+                className="field"
+                type="date"
+                value={filterFrom}
+                onChange={(e) => {
+                  setOrderPage(1);
+                  setFilterFrom(e.target.value);
+                }}
+              />
+            </label>
+            <label className="min-w-36">
+              到
+              <input
+                className="field"
+                type="date"
+                value={filterTo}
+                onChange={(e) => {
+                  setOrderPage(1);
+                  setFilterTo(e.target.value);
+                }}
+              />
+            </label>
+            <label className="min-w-[220px]">
               收货仓库
               <select
                 className="field"
@@ -596,11 +781,12 @@ export function PurchasePanel() {
                 const canCancel = order.status === 'DRAFT' || order.status === 'SUBMITTED';
                 const canReceive =
                   order.status === 'SUBMITTED' || order.status === 'PARTIALLY_RECEIVED';
+                const canUnreceive = order.lines.some((line) => line.receivedQuantity > 0);
                 return (
                   <tr key={order.id}>
                     <td className="mono">{order.number}</td>
                     <td>{vendor ? `${vendor.code}` : order.vendorId.slice(0, 8)}</td>
-                    <td className="mono">{order.status}</td>
+                    <td><StatusBadge status={order.status} /></td>
                     <td>{lineSummary || '—'}</td>
                     <td>
                       <div className="form-actions">
@@ -639,6 +825,15 @@ export function PurchasePanel() {
                             收货
                           </Button>
                         ) : null}
+                        {canUnreceive ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === order.id || !receiveWarehouseId}
+                            onClick={() => startUnreceive(order)}
+                          >
+                            冲回
+                          </Button>
+                        ) : null}
                         {canCancel ? (
                           <Button
                             variant="destructive"
@@ -657,7 +852,7 @@ export function PurchasePanel() {
           </table>
         )}
         {orderMeta ? (
-          <div className="form-actions" style={{ marginTop: '0.75rem', alignItems: 'center' }}>
+          <div className="form-actions form-actions mt-3 items-center" >
             <span className="status-msg">
               第 {orderMeta.page}/{orderMeta.totalPages} 页 · 共 {orderMeta.total} 单
             </span>
@@ -681,7 +876,7 @@ export function PurchasePanel() {
         ) : null}
 
         {editingOrder ? (
-          <form onSubmit={(e) => void onUpdateOrder(e)} style={{ marginTop: '1rem' }}>
+          <form onSubmit={(e) => void onUpdateOrder(e)} className="mt-4">
             <h3>
               编辑草稿 — <span className="mono">{editingOrder.number}</span>
             </h3>
@@ -700,7 +895,7 @@ export function PurchasePanel() {
                 ))}
               </select>
             </label>
-            <table className="table" style={{ marginTop: '0.75rem' }}>
+            <table className="table mt-3" >
               <thead>
                 <tr>
                   <th>物料</th>
@@ -779,11 +974,11 @@ export function PurchasePanel() {
         ) : null}
 
         {receivingOrder ? (
-          <form onSubmit={(e) => void onConfirmReceive(e)} style={{ marginTop: '1rem' }}>
+          <form onSubmit={(e) => void onConfirmReceive(e)} className="mt-4">
             <h3>
               部分收货 — <span className="mono">{receivingOrder.number}</span>
             </h3>
-            <p className="status-msg" style={{ marginTop: 0 }}>
+            <p className="status-msg mt-0" >
               本次数量默认剩余量；填 0 表示本轮不收该行。
             </p>
             <table className="table">
@@ -840,6 +1035,73 @@ export function PurchasePanel() {
                 onClick={() => {
                   setReceivingOrderId(null);
                   setReceiveQtys({});
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {unreceivingOrder ? (
+          <form onSubmit={(e) => void onConfirmUnreceive(e)} className="mt-4">
+            <h3>
+              冲回收货 — <span className="mono">{unreceivingOrder.number}</span>
+            </h3>
+            <p className="status-msg mt-0">
+              本次数量默认已收量；填 0 表示本轮不冲回该行。冲回仓库须有足够库存。
+            </p>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>物料</th>
+                  <th className="num">已收/订购</th>
+                  <th>本次冲回</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unreceivingOrder.lines.map((line) => {
+                  const item = itemMap.get(line.itemId);
+                  return (
+                    <tr key={line.id}>
+                      <td>
+                        {item ? (
+                          <>
+                            <span className="mono">{item.sku}</span> · {item.name}
+                          </>
+                        ) : (
+                          <span className="mono">{line.itemId.slice(0, 8)}</span>
+                        )}
+                      </td>
+                      <td className="num">
+                        {line.receivedQuantity}/{line.quantity}
+                      </td>
+                      <td>
+                        <input
+                          className="field"
+                          value={unreceiveQtys[line.id] ?? '0'}
+                          onChange={(e) =>
+                            setUnreceiveQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
+                          }
+                          disabled={line.receivedQuantity <= 0}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="form-actions">
+              <Button type="submit" disabled={busyId === unreceivingOrder.id}>
+                {busyId === unreceivingOrder.id ? '冲回中…' : '确认冲回'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busyId === unreceivingOrder.id}
+                onClick={() => {
+                  setUnreceivingOrderId(null);
+                  setUnreceiveQtys({});
                 }}
               >
                 取消

@@ -1,5 +1,7 @@
 import type { TenantScoped } from './common.js';
 
+export type OrganizationType = 'ORGANIZATION' | 'DEPARTMENT';
+
 export interface TenantDto {
   id: string;
   name: string;
@@ -11,12 +13,15 @@ export interface OrganizationDto extends TenantScoped {
   id: string;
   name: string;
   code: string;
+  type: OrganizationType;
   parentId: string | null;
 }
 
 export interface CreateOrganizationRequest {
   name: string;
   code: string;
+  /** Defaults to ORGANIZATION. DEPARTMENT requires parentId. */
+  type?: OrganizationType;
   parentId?: string | null;
 }
 
@@ -24,6 +29,7 @@ export interface CreateOrganizationRequest {
 export interface UpdateOrganizationRequest {
   name?: string;
   code?: string;
+  type?: OrganizationType;
   parentId?: string | null;
 }
 

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Not, Repository } from 'typeorm';
+import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -14,9 +14,12 @@ import {
 import type {
   CreatePurchaseOrderRequest,
   CreateVendorRequest,
+  ListMasterQuery,
+  ListPurchaseOrdersQuery,
   PageMeta,
   PurchaseOrderDto,
   ReceivePurchaseOrderRequest,
+  UnreceivePurchaseOrderRequest,
   UpdatePurchaseOrderRequest,
   UpdateVendorRequest,
   VendorDto,
@@ -41,8 +44,17 @@ export class PurchaseService {
     private readonly purchaseOrderLines: Repository<PurchaseOrderLineEntity>,
   ) {}
 
-  async listVendors(tenantId: string): Promise<VendorDto[]> {
-    const rows = await this.vendors.find({ where: { tenantId }, order: { code: 'ASC' } });
+  async listVendors(
+    tenantId: string,
+    query: ListMasterQuery = {},
+  ): Promise<VendorDto[]> {
+    const rows = await this.vendors.find({
+      where: query.deletedOnly
+        ? { tenantId, deletedAt: Not(IsNull()) }
+        : { tenantId },
+      withDeleted: Boolean(query.deletedOnly),
+      order: { code: 'ASC' },
+    });
     return rows.map((row) => this.toVendorDto(row));
   }
 
@@ -90,6 +102,45 @@ export class PurchaseService {
     return this.toVendorDto(await this.vendors.save(row));
   }
 
+  async deleteVendor(tenantId: string, vendorId: string): Promise<void> {
+    const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+
+    const openStatuses = [
+      PurchaseOrderStatus.DRAFT,
+      PurchaseOrderStatus.SUBMITTED,
+      PurchaseOrderStatus.PARTIALLY_RECEIVED,
+    ];
+    const openOrders = await this.purchaseOrders
+      .createQueryBuilder('po')
+      .where('po.tenantId = :tenantId', { tenantId })
+      .andWhere('po.vendorId = :vendorId', { vendorId })
+      .andWhere('po.status IN (:...statuses)', { statuses: openStatuses })
+      .getCount();
+    if (openOrders > 0) {
+      throw new BadRequestException('Cannot delete vendor with open purchase orders');
+    }
+
+    await this.vendors.softRemove(row);
+  }
+
+  async restoreVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
+    const row = await this.vendors.findOne({
+      where: { id: vendorId, tenantId },
+      withDeleted: true,
+    });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+    if (!row.deletedAt) {
+      throw new BadRequestException('Vendor is not deleted');
+    }
+    await this.vendors.recover(row);
+    return this.toVendorDto(row);
+  }
+
   private async assertUniqueVendorCode(
     tenantId: string,
     code: string,
@@ -99,6 +150,7 @@ export class PurchaseService {
       where: excludeId
         ? { tenantId, code, id: Not(excludeId) }
         : { tenantId, code },
+      withDeleted: true,
     });
     if (existing) {
       throw new BadRequestException(`Vendor code already exists: ${code}`);
@@ -116,27 +168,57 @@ export class PurchaseService {
 
   async listPurchaseOrders(
     tenantId: string,
-    query: { page?: number; pageSize?: number; status?: string } = {},
+    query: ListPurchaseOrdersQuery = {},
   ): Promise<{ items: PurchaseOrderDto[]; meta: PageMeta }> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    const where: { tenantId: string; status?: PurchaseOrderStatus } = { tenantId };
+
+    const qb = this.purchaseOrders
+      .createQueryBuilder('po')
+      .where('po.tenantId = :tenantId', { tenantId });
+
     if (query.status) {
-      if (!Object.values(PurchaseOrderStatus).includes(query.status as PurchaseOrderStatus)) {
+      if (!Object.values(PurchaseOrderStatus).includes(query.status)) {
         throw new BadRequestException(`Invalid status: ${query.status}`);
       }
-      where.status = query.status as PurchaseOrderStatus;
+      qb.andWhere('po.status = :status', { status: query.status });
     }
 
-    const [rows, total] = await this.purchaseOrders.findAndCount({
-      where,
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(po.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+
+    if (query.vendorId) {
+      qb.andWhere('po.vendorId = :vendorId', { vendorId: query.vendorId });
+    }
+
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('po.createdAt >= :from', { from });
+    }
+
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('po.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('po.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
     const items = await Promise.all(rows.map((row) => this.toDto(row)));
     return {
       items,
@@ -376,19 +458,94 @@ export class PurchaseService {
       }
 
       const refreshed = await linesRepo.find({ where: { purchaseOrderId: order.id } });
-      const fullyReceived = refreshed.every(
-        (line) => Number(line.receivedQuantity) >= Number(line.quantity) - 1e-9,
-      );
-      const anyReceived = refreshed.some((line) => Number(line.receivedQuantity) > 0);
-      order.status = fullyReceived
-        ? PurchaseOrderStatus.RECEIVED
-        : anyReceived
-          ? PurchaseOrderStatus.PARTIALLY_RECEIVED
-          : order.status;
+      this.applyReceiveStatus(order, refreshed);
       await orders.save(order);
 
       return this.toDto(order, refreshed);
     });
+  }
+
+  async unreceivePurchaseOrder(
+    tenantId: string,
+    orderId: string,
+    input: UnreceivePurchaseOrderRequest,
+  ): Promise<PurchaseOrderDto> {
+    await this.inventoryService.assertWarehouse(tenantId, input.warehouseId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
+
+      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      if (
+        order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED &&
+        order.status !== PurchaseOrderStatus.RECEIVED
+      ) {
+        throw new BadRequestException(`Cannot unreceive order in status ${order.status}`);
+      }
+
+      const lines = await linesRepo.find({ where: { purchaseOrderId: order.id, tenantId } });
+      const unreceiveMap = new Map(
+        (input.lines ??
+          lines.map((line) => ({
+            lineId: line.id,
+            quantity: Number(line.receivedQuantity),
+          }))
+        ).map((line) => [line.lineId, line.quantity]),
+      );
+
+      for (const line of lines) {
+        const qty = unreceiveMap.get(line.id);
+        if (qty == null || qty <= 0) {
+          continue;
+        }
+
+        const received = Number(line.receivedQuantity);
+        if (qty > received + 1e-9) {
+          throw new BadRequestException(
+            `Unreceive quantity ${qty} exceeds received ${received} on line ${line.id}`,
+          );
+        }
+
+        await this.inventoryService.adjustStock({
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          type: StockMovementType.OUTBOUND,
+          referenceType: 'purchase_order_unreceive',
+          referenceId: order.id,
+          manager,
+        });
+
+        line.receivedQuantity = String(received - qty);
+        await linesRepo.save(line);
+      }
+
+      const refreshed = await linesRepo.find({ where: { purchaseOrderId: order.id } });
+      this.applyReceiveStatus(order, refreshed);
+      await orders.save(order);
+
+      return this.toDto(order, refreshed);
+    });
+  }
+
+  private applyReceiveStatus(
+    order: PurchaseOrderEntity,
+    lines: PurchaseOrderLineEntity[],
+  ): void {
+    const fullyReceived = lines.every(
+      (line) => Number(line.receivedQuantity) >= Number(line.quantity) - 1e-9,
+    );
+    const anyReceived = lines.some((line) => Number(line.receivedQuantity) > 0);
+    order.status = fullyReceived
+      ? PurchaseOrderStatus.RECEIVED
+      : anyReceived
+        ? PurchaseOrderStatus.PARTIALLY_RECEIVED
+        : PurchaseOrderStatus.SUBMITTED;
   }
 
   private async toDto(

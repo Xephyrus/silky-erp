@@ -1,24 +1,26 @@
-# Secrets & environment
+# 密钥与环境变量
 
-## Rules
+> 中文（默认） · [English](./SECRETS_EN.md)
 
-1. Real credentials live only in local `.env` / `.env.docker`, CI secret stores, or a secrets manager.
-2. Commit `.env.example` / `.env.docker.example` with **placeholders only**.
-3. Never paste production / Neon passwords into chat, issues, commits, or screenshots.
-4. If a credential was exposed, **rotate it immediately** in the provider console.
+## 规则
 
-## Dual database modes
+1. 真实凭据只放在本地 `.env` / `.env.docker`、CI Secret 或密钥管理服务。
+2. 提交 `.env.example` / `.env.docker.example` 时**仅用占位符**。
+3. 切勿把生产 / Neon 密码贴进聊天、Issue、提交或截图。
+4. 一旦暴露，在提供商控制台**立即轮换**。
 
-| `DB_TYPE` | Purpose | Required vars |
+## 双库模式
+
+| `DB_TYPE` | 用途 | 必需变量 |
 | --- | --- | --- |
-| `sqlite` (default) | Fast local boot via sql.js (no VS C++ required) | `SQLITE_PATH` |
-| `postgres` | Neon / shared team DB | `DATABASE_URL`, optional `DB_SSL` |
+| `sqlite`（默认） | sql.js 本地快启（无需 VS C++） | `SQLITE_PATH` |
+| `postgres` | Neon / 团队共享库 | `DATABASE_URL`，可选 `DB_SSL` |
 
-Switching modes does not require code changes — only env.
+切换模式只需改环境变量，无需改代码。
 
-## Neon checklist
+## Neon 检查清单
 
-1. Create a role/password in Neon console.
-2. Put the URL into local `.env` as `DATABASE_URL`.
-3. Set `DB_TYPE=postgres`.
-4. Confirm `.env` is gitignored before any commit.
+1. 在 Neon 控制台创建角色/密码。
+2. 将 URL 写入本地 `.env` 的 `DATABASE_URL`。
+3. 设置 `DB_TYPE=postgres`。
+4. 提交前确认 `.env` 已被 gitignore。

@@ -20,6 +20,12 @@ export interface CreateRoleRequest {
   permissionIds: string[];
 }
 
+/** At least one of name/code is required. */
+export interface UpdateRoleRequest {
+  name?: string;
+  code?: string;
+}
+
 export interface SetRolePermissionsRequest {
   permissionIds: string[];
 }

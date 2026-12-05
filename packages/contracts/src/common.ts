@@ -22,6 +22,11 @@ export interface PageMeta {
   totalPages: number;
 }
 
+/** Shared master-data list filter (soft-deleted recycle view). */
+export interface ListMasterQuery {
+  deletedOnly?: boolean;
+}
+
 export interface Paginated<T> {
   items: T[];
   meta: PageMeta;

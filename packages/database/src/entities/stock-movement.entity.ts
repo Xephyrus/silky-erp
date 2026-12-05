@@ -23,6 +23,9 @@ export class StockMovementEntity extends TenantBaseEntity {
   @Column({ name: 'reference_id', type: 'varchar', length: 36, nullable: true })
   referenceId!: string | null;
 
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  reason!: string | null;
+
   @Column({ name: 'occurred_at', type: dateTimeType() })
   occurredAt!: Date;
 }

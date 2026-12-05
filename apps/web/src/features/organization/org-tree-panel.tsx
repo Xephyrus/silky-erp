@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Button } from '@silky/ui';
-import type { OrganizationDto } from '@silky/contracts';
+import { Badge, Button } from '@silky/ui';
+import type { OrganizationDto, OrganizationType } from '@silky/contracts';
 import { ApiError, organizationApi } from '../../lib/api';
+import { StatusBanner } from '../../components/status-banner';
 
 function errMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -12,6 +13,14 @@ function errMessage(err: unknown): string {
     return err.message;
   }
   return err instanceof Error ? err.message : '操作失败';
+}
+
+function typeLabel(type: OrganizationType): string {
+  return type === 'DEPARTMENT' ? '部门' : '组织';
+}
+
+function orgOptionLabel(org: OrganizationDto): string {
+  return `${org.code} · ${org.name} · ${typeLabel(org.type)}`;
 }
 
 function sortOrgTree(rows: OrganizationDto[]): Array<OrganizationDto & { depth: number }> {
@@ -53,11 +62,13 @@ export function OrgTreePanel() {
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [type, setType] = useState<OrganizationType>('ORGANIZATION');
   const [parentId, setParentId] = useState('');
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCode, setEditCode] = useState('');
   const [editName, setEditName] = useState('');
+  const [editType, setEditType] = useState<OrganizationType>('ORGANIZATION');
   const [editParentId, setEditParentId] = useState('');
 
   const orgById = useMemo(() => new Map(orgs.map((o) => [o.id, o])), [orgs]);
@@ -83,6 +94,7 @@ export function OrgTreePanel() {
     setEditingId(org.id);
     setEditCode(org.code);
     setEditName(org.name);
+    setEditType(org.type);
     setEditParentId(org.parentId ?? '');
     setMessage(null);
     setError(null);
@@ -90,6 +102,10 @@ export function OrgTreePanel() {
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
+    if (type === 'DEPARTMENT' && !parentId) {
+      setError('部门必须选择父级');
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -97,12 +113,14 @@ export function OrgTreePanel() {
       await organizationApi.createOrganization({
         code: code.trim(),
         name: name.trim(),
+        type,
         parentId: parentId || null,
       });
       setCode('');
       setName('');
+      setType('ORGANIZATION');
       setParentId('');
-      setMessage('组织已创建');
+      setMessage(type === 'DEPARTMENT' ? '部门已创建' : '组织已创建');
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -114,6 +132,10 @@ export function OrgTreePanel() {
   async function onUpdate(e: FormEvent) {
     e.preventDefault();
     if (!editingId) return;
+    if (editType === 'DEPARTMENT' && !editParentId) {
+      setError('部门必须选择父级');
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -121,10 +143,11 @@ export function OrgTreePanel() {
       await organizationApi.updateOrganization(editingId, {
         code: editCode.trim(),
         name: editName.trim(),
+        type: editType,
         parentId: editParentId || null,
       });
       setEditingId(null);
-      setMessage('组织已更新');
+      setMessage('节点已更新');
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -134,7 +157,10 @@ export function OrgTreePanel() {
   }
 
   async function onDelete(org: OrganizationDto) {
-    const ok = window.confirm(`确认删除组织 ${org.code}？有子节点或已挂用户时会被拒绝。`);
+    const label = typeLabel(org.type);
+    const ok = window.confirm(
+      `确认删除${label} ${org.code}？有子节点或已挂用户时会被拒绝。`,
+    );
     if (!ok) return;
     setBusy(true);
     setError(null);
@@ -142,7 +168,7 @@ export function OrgTreePanel() {
     try {
       await organizationApi.deleteOrganization(org.id);
       if (editingId === org.id) setEditingId(null);
-      setMessage('组织已删除');
+      setMessage(`${label}已删除`);
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -151,19 +177,28 @@ export function OrgTreePanel() {
     }
   }
 
+  const createParentRequired = type === 'DEPARTMENT';
+  const editParentRequired = editType === 'DEPARTMENT';
+  const canCreate =
+    Boolean(code.trim() && name.trim()) && (!createParentRequired || Boolean(parentId));
+  const canSave =
+    Boolean(editCode.trim() && editName.trim()) &&
+    (!editParentRequired || Boolean(editParentId));
+
   return (
-    <section className="panel" style={{ marginBottom: '1.5rem' }}>
+    <section className="panel mb-6">
       <h2>组织树</h2>
-      <p style={{ marginTop: 0 }}>创建/编辑/删除组织节点；删除前需无子节点且无用户挂靠。</p>
-      {error ? <p className="status-msg error">{error}</p> : null}
-      {message ? <p className="status-msg">{message}</p> : null}
-      {loading ? <p className="status-msg">加载中…</p> : null}
+      <p className="text-muted-foreground m-0">
+        组织与部门共用一棵树；部门必须挂在父节点下。删除前需无子节点且无用户挂靠。
+      </p>
+      <StatusBanner error={error} message={message} loading={loading} />
 
       <table className="table">
         <thead>
           <tr>
             <th>code</th>
             <th>名称</th>
+            <th>类型</th>
             <th>父级</th>
             <th>id</th>
             <th>操作</th>
@@ -174,14 +209,22 @@ export function OrgTreePanel() {
             const parent = org.parentId ? orgById.get(org.parentId) : null;
             return (
               <tr key={org.id}>
-                <td className="mono" style={{ paddingLeft: `${0.75 + org.depth * 1.25}rem` }}>
+                <td
+                  className="mono"
+                  style={{ paddingLeft: `${0.75 + org.depth * 1.25}rem` }}
+                >
                   {org.code}
                 </td>
                 <td>{org.name}</td>
+                <td>
+                  <Badge variant={org.type === 'DEPARTMENT' ? 'secondary' : 'outline'}>
+                    {typeLabel(org.type)}
+                  </Badge>
+                </td>
                 <td className="mono">{parent ? parent.code : '根'}</td>
                 <td className="mono">{org.id.slice(0, 8)}</td>
                 <td>
-                  <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                  <div className="flex flex-wrap gap-1.5">
                     <Button
                       type="button"
                       variant="secondary"
@@ -205,56 +248,66 @@ export function OrgTreePanel() {
           })}
           {!loading && sorted.length === 0 ? (
             <tr>
-              <td colSpan={5}>暂无组织</td>
+              <td colSpan={6}>暂无组织</td>
             </tr>
           ) : null}
         </tbody>
       </table>
 
       {editingId ? (
-        <form onSubmit={(e) => void onUpdate(e)} style={{ marginTop: '1rem' }}>
+        <form onSubmit={(e) => void onUpdate(e)} className="mt-4 flex flex-col gap-3">
           <h3>
-            编辑组织 — <span className="mono">{orgById.get(editingId)?.code ?? editingId}</span>
+            编辑节点 — <span className="mono">{orgById.get(editingId)?.code ?? editingId}</span>
           </h3>
-          <div className="field">
-            <label htmlFor="edit-org-code">code</label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>类型</span>
+            <select
+              className="field"
+              value={editType}
+              onChange={(e) => setEditType(e.target.value as OrganizationType)}
+            >
+              <option value="ORGANIZATION">组织</option>
+              <option value="DEPARTMENT">部门</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>code</span>
             <input
-              id="edit-org-code"
-              className="mono"
+              className="field mono"
               value={editCode}
               onChange={(e) => setEditCode(e.target.value)}
               required
             />
-          </div>
-          <div className="field">
-            <label htmlFor="edit-org-name">名称</label>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>名称</span>
             <input
-              id="edit-org-name"
+              className="field"
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
               required
             />
-          </div>
-          <div className="field">
-            <label htmlFor="edit-org-parent">父级（空=根）</label>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span>{editParentRequired ? '父级（必填）' : '父级（空=根）'}</span>
             <select
-              id="edit-org-parent"
               className="field"
               value={editParentId}
               onChange={(e) => setEditParentId(e.target.value)}
+              required={editParentRequired}
             >
-              <option value="">根</option>
+              <option value="">{editParentRequired ? '请选择父级' : '根'}</option>
               {orgs
                 .filter((org) => org.id !== editingId)
                 .map((org) => (
                   <option key={org.id} value={org.id}>
-                    {org.code} · {org.name}
+                    {orgOptionLabel(org)}
                   </option>
                 ))}
             </select>
-          </div>
+          </label>
           <div className="form-actions">
-            <Button type="submit" disabled={busy || !editCode.trim() || !editName.trim()}>
+            <Button type="submit" disabled={busy || !canSave}>
               {busy ? '保存中…' : '保存'}
             </Button>
             <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>
@@ -264,48 +317,64 @@ export function OrgTreePanel() {
         </form>
       ) : null}
 
-      <form onSubmit={(e) => void onCreate(e)} style={{ marginTop: '1rem' }}>
-        <h3>新建组织</h3>
-        <div className="field">
-          <label htmlFor="org-code">code</label>
+      <form onSubmit={(e) => void onCreate(e)} className="mt-4 flex flex-col gap-3">
+        <h3>新建节点</h3>
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span>类型</span>
+          <select
+            className="field"
+            value={type}
+            onChange={(e) => {
+              const next = e.target.value as OrganizationType;
+              setType(next);
+              if (next === 'DEPARTMENT' && !parentId && orgs[0]) {
+                setParentId(orgs[0].id);
+              }
+            }}
+          >
+            <option value="ORGANIZATION">组织</option>
+            <option value="DEPARTMENT">部门</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span>code</span>
           <input
-            id="org-code"
-            className="mono"
+            className="field mono"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
-            placeholder="eg. WH-EAST"
+            placeholder={type === 'DEPARTMENT' ? 'eg. HQ-SALES' : 'eg. WH-EAST'}
           />
-        </div>
-        <div className="field">
-          <label htmlFor="org-name">名称</label>
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span>名称</span>
           <input
-            id="org-name"
+            className="field"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            placeholder="华东仓"
+            placeholder={type === 'DEPARTMENT' ? '销售部' : '华东仓'}
           />
-        </div>
-        <div className="field">
-          <label htmlFor="org-parent">父级（空=根）</label>
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span>{createParentRequired ? '父级（必填）' : '父级（空=根）'}</span>
           <select
-            id="org-parent"
             className="field"
             value={parentId}
             onChange={(e) => setParentId(e.target.value)}
+            required={createParentRequired}
           >
-            <option value="">根</option>
+            <option value="">{createParentRequired ? '请选择父级' : '根'}</option>
             {orgs.map((org) => (
               <option key={org.id} value={org.id}>
-                {org.code} · {org.name}
+                {orgOptionLabel(org)}
               </option>
             ))}
           </select>
-        </div>
+        </label>
         <div className="form-actions">
-          <Button type="submit" disabled={busy || !code.trim() || !name.trim()}>
-            {busy ? '创建中…' : '创建组织'}
+          <Button type="submit" disabled={busy || !canCreate}>
+            {busy ? '创建中…' : type === 'DEPARTMENT' ? '创建部门' : '创建组织'}
           </Button>
         </div>
       </form>

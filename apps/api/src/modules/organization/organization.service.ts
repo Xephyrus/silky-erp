@@ -8,10 +8,13 @@ import { Not, Repository } from 'typeorm';
 import type {
   CreateOrganizationRequest,
   OrganizationDto,
+  OrganizationType,
   TenantDto,
   UpdateOrganizationRequest,
 } from '@silky/contracts';
 import { OrganizationEntity, TenantEntity, UserEntity } from '@silky/database';
+
+const ORGANIZATION_TYPES = new Set<OrganizationType>(['ORGANIZATION', 'DEPARTMENT']);
 
 @Injectable()
 export class OrganizationService {
@@ -34,8 +37,15 @@ export class OrganizationService {
     }));
   }
 
-  async listOrganizations(tenantId: string): Promise<OrganizationDto[]> {
-    const rows = await this.organizations.find({ where: { tenantId } });
+  async listOrganizations(
+    tenantId: string,
+    type?: OrganizationType,
+  ): Promise<OrganizationDto[]> {
+    const where =
+      type && ORGANIZATION_TYPES.has(type)
+        ? { tenantId, type }
+        : { tenantId };
+    const rows = await this.organizations.find({ where });
     return rows.map((row) => this.toDto(row));
   }
 
@@ -45,14 +55,19 @@ export class OrganizationService {
   ): Promise<OrganizationDto> {
     const code = input.code.trim();
     await this.assertUniqueCode(tenantId, code);
-    if (input.parentId) {
-      await this.assertParentInTenant(tenantId, input.parentId);
+    const type = this.normalizeType(input.type ?? 'ORGANIZATION');
+    const parentId = input.parentId ?? null;
+    this.assertDepartmentHasParent(type, parentId);
+    if (parentId) {
+      await this.assertParentInTenant(tenantId, parentId);
     }
+
     const entity = this.organizations.create({
       tenantId,
       name: input.name.trim(),
       code,
-      parentId: input.parentId ?? null,
+      type,
+      parentId,
     });
     const saved = await this.organizations.save(entity);
     return this.toDto(saved);
@@ -66,7 +81,8 @@ export class OrganizationService {
     if (
       input.name === undefined &&
       input.code === undefined &&
-      input.parentId === undefined
+      input.parentId === undefined &&
+      input.type === undefined
     ) {
       throw new BadRequestException('At least one field is required');
     }
@@ -88,15 +104,21 @@ export class OrganizationService {
       }
       row.name = name;
     }
+    if (input.type !== undefined) {
+      row.type = this.normalizeType(input.type);
+    }
     if (input.parentId !== undefined) {
       if (input.parentId === orgId) {
         throw new BadRequestException('Organization cannot be its own parent');
       }
       if (input.parentId) {
         await this.assertParentInTenant(tenantId, input.parentId);
+        await this.assertNotDescendant(tenantId, orgId, input.parentId);
       }
       row.parentId = input.parentId;
     }
+
+    this.assertDepartmentHasParent(this.asType(row.type), row.parentId);
 
     return this.toDto(await this.organizations.save(row));
   }
@@ -126,6 +148,28 @@ export class OrganizationService {
     await this.organizations.remove(row);
   }
 
+  private normalizeType(type: string): OrganizationType {
+    if (!ORGANIZATION_TYPES.has(type as OrganizationType)) {
+      throw new BadRequestException('type must be ORGANIZATION or DEPARTMENT');
+    }
+    return type as OrganizationType;
+  }
+
+  private asType(type: string): OrganizationType {
+    return ORGANIZATION_TYPES.has(type as OrganizationType)
+      ? (type as OrganizationType)
+      : 'ORGANIZATION';
+  }
+
+  private assertDepartmentHasParent(
+    type: OrganizationType,
+    parentId: string | null,
+  ): void {
+    if (type === 'DEPARTMENT' && !parentId) {
+      throw new BadRequestException('DEPARTMENT requires a parentId');
+    }
+  }
+
   private async assertUniqueCode(
     tenantId: string,
     code: string,
@@ -150,12 +194,44 @@ export class OrganizationService {
     }
   }
 
+  /** Reject cycles: newParentId must not be orgId or a descendant of orgId. */
+  private async assertNotDescendant(
+    tenantId: string,
+    orgId: string,
+    newParentId: string,
+  ): Promise<void> {
+    const rows = await this.organizations.find({ where: { tenantId } });
+    const childrenByParent = new Map<string | null, string[]>();
+    for (const row of rows) {
+      const key = row.parentId ?? null;
+      const list = childrenByParent.get(key) ?? [];
+      list.push(row.id);
+      childrenByParent.set(key, list);
+    }
+
+    const stack = [...(childrenByParent.get(orgId) ?? [])];
+    const descendants = new Set<string>();
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (descendants.has(current)) continue;
+      descendants.add(current);
+      stack.push(...(childrenByParent.get(current) ?? []));
+    }
+
+    if (descendants.has(newParentId)) {
+      throw new BadRequestException(
+        'Cannot set parent to a descendant (would create a cycle)',
+      );
+    }
+  }
+
   private toDto(row: OrganizationEntity): OrganizationDto {
     return {
       id: row.id,
       tenantId: row.tenantId,
       name: row.name,
       code: row.code,
+      type: this.asType(row.type),
       parentId: row.parentId,
     };
   }

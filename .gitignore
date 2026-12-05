@@ -46,3 +46,8 @@ coverage
 # Misc
 *.tsbuildinfo
 .turbo
+
+# One-off local patch / inspect helpers (do not commit)
+scripts/_*.py
+scripts/_*.mjs
+scripts/replace-*.py

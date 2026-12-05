@@ -13,7 +13,11 @@
       "@/*": ["./src/*"],
       "@silky/contracts": ["../../packages/contracts/src/index.ts"],
       "@silky/common": ["../../packages/common/src/index.ts"],
-      "@silky/ui": ["../../packages/ui/src/index.ts"]
+      "@silky/ui": ["../../packages/ui/src/index.ts"],
+      "@silky/ui/*": ["../../packages/ui/src/*"],
+      "@silky/ui/components/*": ["../../packages/ui/src/components/*"],
+      "@silky/ui/lib/*": ["../../packages/ui/src/lib/*"],
+      "@silky/ui/hooks/*": ["../../packages/ui/src/hooks/*"]
     },
     "isolatedModules": true
   },

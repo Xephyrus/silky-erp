@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import type { PurchaseOrderStatus } from '@silky/common';
 import type {
   ApiSuccess,
   CreatePurchaseOrderRequest,
@@ -6,6 +7,7 @@ import type {
   PageMeta,
   PurchaseOrderDto,
   ReceivePurchaseOrderRequest,
+  UnreceivePurchaseOrderRequest,
   UpdatePurchaseOrderRequest,
   UpdateVendorRequest,
   VendorDto,
@@ -20,9 +22,13 @@ export class PurchaseController {
 
   @Get('vendors')
   @RequirePermissions('vendor:read')
-  async listVendors(): Promise<ApiSuccess<VendorDto[]>> {
+  async listVendors(
+    @Query('deletedOnly') deletedOnly?: string,
+  ): Promise<ApiSuccess<VendorDto[]>> {
     return {
-      data: await this.purchaseService.listVendors(RequestContext.currentTenantId()),
+      data: await this.purchaseService.listVendors(RequestContext.currentTenantId(), {
+        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      }),
     };
   }
 
@@ -57,19 +63,45 @@ export class PurchaseController {
     };
   }
 
+  @Delete('vendors/:id')
+  @RequirePermissions('vendor:delete')
+  async deleteVendor(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.purchaseService.deleteVendor(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('vendors/:id/restore')
+  @RequirePermissions('vendor:update')
+  async restoreVendor(@Param('id') id: string): Promise<ApiSuccess<VendorDto>> {
+    return {
+      data: await this.purchaseService.restoreVendor(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Get('purchase-orders')
   @RequirePermissions('purchase_order:read')
   async listPurchaseOrders(
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('vendorId') vendorId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ): Promise<{ data: PurchaseOrderDto[]; meta: PageMeta }> {
     const result = await this.purchaseService.listPurchaseOrders(
       RequestContext.currentTenantId(),
       {
         page: page ? Number(page) : undefined,
         pageSize: pageSize ? Number(pageSize) : undefined,
-        status,
+        status: (status as PurchaseOrderStatus) || undefined,
+        number: number || undefined,
+        vendorId: vendorId || undefined,
+        from: from || undefined,
+        to: to || undefined,
       },
     );
     return { data: result.items, meta: result.meta };
@@ -160,6 +192,21 @@ export class PurchaseController {
   ): Promise<ApiSuccess<PurchaseOrderDto>> {
     return {
       data: await this.purchaseService.receivePurchaseOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('purchase-orders/:id/unreceive')
+  @RequirePermissions('purchase_order:update')
+  async unreceivePurchaseOrder(
+    @Param('id') id: string,
+    @Body() body: UnreceivePurchaseOrderRequest,
+  ): Promise<ApiSuccess<PurchaseOrderDto>> {
+    return {
+      data: await this.purchaseService.unreceivePurchaseOrder(
         RequestContext.currentTenantId(),
         id,
         body,

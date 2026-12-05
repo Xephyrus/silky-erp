@@ -35,6 +35,18 @@ export interface PurchaseOrderDto extends TenantScoped {
   orderedAt: string | null;
 }
 
+export interface ListPurchaseOrdersQuery {
+  page?: number;
+  pageSize?: number;
+  status?: PurchaseOrderStatus;
+  number?: string;
+  vendorId?: string;
+  /** ISO datetime; filter createdAt >= from */
+  from?: string;
+  /** ISO datetime; filter createdAt <= to */
+  to?: string;
+}
+
 export interface CreatePurchaseOrderRequest {
   vendorId: string;
   lines: Array<{
@@ -58,6 +70,15 @@ export interface UpdatePurchaseOrderRequest {
 export interface ReceivePurchaseOrderRequest {
   warehouseId: string;
   /** Omit to receive remaining quantity on every line. */
+  lines?: Array<{
+    lineId: string;
+    quantity: number;
+  }>;
+}
+
+/** Reverse a prior receive; omit lines to unreceive all received qty. */
+export interface UnreceivePurchaseOrderRequest {
+  warehouseId: string;
   lines?: Array<{
     lineId: string;
     quantity: number;

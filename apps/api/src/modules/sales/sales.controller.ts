@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import type { SalesOrderStatus } from '@silky/common';
 import type {
   ApiSuccess,
   CreateCustomerRequest,
@@ -7,6 +8,7 @@ import type {
   PageMeta,
   SalesOrderDto,
   ShipSalesOrderRequest,
+  UnshipSalesOrderRequest,
   UpdateCustomerRequest,
   UpdateSalesOrderRequest,
 } from '@silky/contracts';
@@ -20,9 +22,13 @@ export class SalesController {
 
   @Get('customers')
   @RequirePermissions('customer:read')
-  async listCustomers(): Promise<ApiSuccess<CustomerDto[]>> {
+  async listCustomers(
+    @Query('deletedOnly') deletedOnly?: string,
+  ): Promise<ApiSuccess<CustomerDto[]>> {
     return {
-      data: await this.salesService.listCustomers(RequestContext.currentTenantId()),
+      data: await this.salesService.listCustomers(RequestContext.currentTenantId(), {
+        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      }),
     };
   }
 
@@ -59,19 +65,45 @@ export class SalesController {
     };
   }
 
+  @Delete('customers/:id')
+  @RequirePermissions('customer:delete')
+  async deleteCustomer(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.salesService.deleteCustomer(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('customers/:id/restore')
+  @RequirePermissions('customer:update')
+  async restoreCustomer(@Param('id') id: string): Promise<ApiSuccess<CustomerDto>> {
+    return {
+      data: await this.salesService.restoreCustomer(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Get('sales-orders')
   @RequirePermissions('sales_order:read')
   async listSalesOrders(
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('customerId') customerId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ): Promise<{ data: SalesOrderDto[]; meta: PageMeta }> {
     const result = await this.salesService.listSalesOrders(
       RequestContext.currentTenantId(),
       {
         page: page ? Number(page) : undefined,
         pageSize: pageSize ? Number(pageSize) : undefined,
-        status,
+        status: (status as SalesOrderStatus) || undefined,
+        number: number || undefined,
+        customerId: customerId || undefined,
+        from: from || undefined,
+        to: to || undefined,
       },
     );
     return { data: result.items, meta: result.meta };
@@ -144,6 +176,21 @@ export class SalesController {
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
       data: await this.salesService.shipSalesOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('sales-orders/:id/unship')
+  @RequirePermissions('sales_order:update')
+  async unshipSalesOrder(
+    @Param('id') id: string,
+    @Body() body: UnshipSalesOrderRequest,
+  ): Promise<ApiSuccess<SalesOrderDto>> {
+    return {
+      data: await this.salesService.unshipSalesOrder(
         RequestContext.currentTenantId(),
         id,
         body,

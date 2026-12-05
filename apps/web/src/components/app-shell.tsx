@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Button } from '@silky/ui';
+import { Button, Separator, cn } from '@silky/ui';
 import { useAuth } from '../features/auth/auth-provider';
 
 const nav = [
@@ -20,47 +20,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { session, logout } = useAuth();
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: '240px 1fr',
-        minHeight: '100vh',
-      }}
-    >
-      <aside
-        style={{
-          borderRight: '1px solid var(--silky-color-border)',
-          background: 'color-mix(in srgb, var(--silky-color-surface-raised) 88%, transparent)',
-          padding: '1.25rem 1rem',
-          display: 'grid',
-          alignContent: 'start',
-          gap: '1.5rem',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '1.35rem', fontWeight: 700, letterSpacing: '-0.03em' }}>
-            Silky ERP
-          </div>
-          <div style={{ color: 'var(--silky-color-muted)', fontSize: '0.85rem', marginTop: 4 }}>
-            运营工作台
-          </div>
+    <div className="grid min-h-screen grid-cols-[240px_1fr]">
+      <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border flex flex-col gap-6 border-r p-4">
+        <div className="flex flex-col gap-1 px-1">
+          <div className="text-xl font-bold tracking-tight">Silky ERP</div>
+          <div className="text-muted-foreground text-sm">运营工作台</div>
         </div>
-        <nav style={{ display: 'grid', gap: '0.35rem' }}>
+        <nav className="flex flex-col gap-1">
           {nav.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                style={{
-                  padding: '0.55rem 0.7rem',
-                  borderRadius: 'var(--silky-radius-sm)',
-                  color: 'var(--silky-color-ink)',
-                  background: active
-                    ? 'color-mix(in srgb, var(--silky-color-brand) 16%, transparent)'
-                    : 'transparent',
-                  fontWeight: active ? 600 : 400,
-                }}
+                className={cn(
+                  'rounded-md px-3 py-2 text-sm transition-colors',
+                  active
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
+                    : 'text-sidebar-foreground hover:bg-sidebar-accent/70',
+                )}
               >
                 {item.label}
               </Link>
@@ -68,23 +46,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </nav>
       </aside>
-      <div style={{ display: 'grid', gridTemplateRows: '56px 1fr' }}>
-        <header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '0 1.25rem',
-            borderBottom: '1px solid var(--silky-color-border)',
-            background: 'color-mix(in srgb, var(--silky-color-surface-raised) 80%, transparent)',
-            gap: '1rem',
-          }}
-        >
-          <span style={{ color: 'var(--silky-color-muted)' }}>运营工作台</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span className="mono" style={{ color: 'var(--silky-color-muted)' }}>
-              {session?.email ?? '—'}
-            </span>
+      <div className="grid grid-rows-[56px_1fr]">
+        <header className="bg-card/80 flex items-center justify-between gap-4 border-b px-5 backdrop-blur-sm">
+          <span className="text-muted-foreground text-sm">运营工作台</span>
+          <div className="flex items-center gap-3">
+            <span className="text-muted-foreground mono text-sm">{session?.email ?? '—'}</span>
+            <Separator orientation="vertical" className="h-5" />
             <Button
               variant="ghost"
               onClick={() => {
@@ -98,7 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </header>
-        <main style={{ padding: '1.25rem' }}>{children}</main>
+        <main className="p-5">{children}</main>
       </div>
     </div>
   );

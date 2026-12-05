@@ -8,11 +8,17 @@ import type {
   CreateItemRequest,
   CreatePurchaseOrderRequest,
   CreateRoleRequest,
+  UpdateRoleRequest,
   CreateSalesOrderRequest,
   CreateVendorRequest,
   CreateWarehouseRequest,
   CustomerDto,
   ItemDto,
+  ListMasterQuery,
+  ListPurchaseOrdersQuery,
+  ListSalesOrdersQuery,
+  ListStockLevelsQuery,
+  ListStockMovementsQuery,
   LoginResponse,
   OrganizationDto,
   PageMeta,
@@ -27,6 +33,8 @@ import type {
   SetRolePermissionsRequest,
   SetUserPasswordRequest,
   ShipSalesOrderRequest,
+  UnreceivePurchaseOrderRequest,
+  UnshipSalesOrderRequest,
   StockLevelDto,
   StockMovementDto,
   TransferStockRequest,
@@ -342,46 +350,97 @@ export async function fetchMe(): Promise<AuthUserDto> {
 }
 
 export const inventoryApi = {
-  listItems: () => apiGet<ItemDto[]>('/items'),
+  listItems: (params?: ListMasterQuery) =>
+    apiGet<ItemDto[]>(`/items${masterListQuery(params)}`),
   getItem: (id: string) => apiGet<ItemDto>(`/items/${id}`),
   createItem: (body: CreateItemRequest) => apiPost<ItemDto>('/items', body),
   updateItem: (id: string, body: UpdateItemRequest) =>
     apiPut<ItemDto>(`/items/${id}`, body),
-  listWarehouses: () => apiGet<WarehouseDto[]>('/warehouses'),
+  deleteItem: (id: string) => apiDelete(`/items/${id}`),
+  restoreItem: (id: string) => apiPost<ItemDto>(`/items/${id}/restore`, {}),
+  listWarehouses: (params?: ListMasterQuery) =>
+    apiGet<WarehouseDto[]>(`/warehouses${masterListQuery(params)}`),
   getWarehouse: (id: string) => apiGet<WarehouseDto>(`/warehouses/${id}`),
   createWarehouse: (body: CreateWarehouseRequest) =>
     apiPost<WarehouseDto>('/warehouses', body),
   updateWarehouse: (id: string, body: UpdateWarehouseRequest) =>
     apiPut<WarehouseDto>(`/warehouses/${id}`, body),
-  listStockLevels: () => apiGet<StockLevelDto[]>('/stock-levels'),
-  listMovements: () => apiGet<StockMovementDto[]>('/stock-movements'),
+  deleteWarehouse: (id: string) => apiDelete(`/warehouses/${id}`),
+  restoreWarehouse: (id: string) =>
+    apiPost<WarehouseDto>(`/warehouses/${id}/restore`, {}),
+  listStockLevels: (params?: ListStockLevelsQuery) =>
+    apiGet<StockLevelDto[]>(`/stock-levels${stockLevelsQuery(params)}`),
+  listMovements: (params?: ListStockMovementsQuery) =>
+    requestPaged<StockMovementDto>(`/stock-movements${movementListQuery(params)}`),
   adjustStock: (body: AdjustStockRequest) =>
     apiPost<StockLevelDto>('/stock-adjustments', body),
   transferStock: (body: TransferStockRequest) =>
     apiPost<TransferStockResult>('/stock-transfers', body),
 };
 
-function orderListQuery(params?: {
-  page?: number;
-  pageSize?: number;
-  status?: string;
-}): string {
+function masterListQuery(params?: ListMasterQuery): string {
+  if (!params?.deletedOnly) return '';
+  return '?deletedOnly=true';
+}
+
+function stockLevelsQuery(params?: ListStockLevelsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.itemId) q.set('itemId', params.itemId);
+  if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function movementListQuery(params?: ListStockMovementsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params?.itemId) q.set('itemId', params.itemId);
+  if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  if (params?.type) q.set('type', params.type);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function purchaseOrderListQuery(params?: ListPurchaseOrdersQuery): string {
   const q = new URLSearchParams();
   if (params?.page != null) q.set('page', String(params.page));
   if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
   if (params?.status) q.set('status', params.status);
+  if (params?.number) q.set('number', params.number);
+  if (params?.vendorId) q.set('vendorId', params.vendorId);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function salesOrderListQuery(params?: ListSalesOrdersQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params?.status) q.set('status', params.status);
+  if (params?.number) q.set('number', params.number);
+  if (params?.customerId) q.set('customerId', params.customerId);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
   const s = q.toString();
   return s ? `?${s}` : '';
 }
 
 export const purchaseApi = {
-  listVendors: () => apiGet<VendorDto[]>('/vendors'),
+  listVendors: (params?: ListMasterQuery) =>
+    apiGet<VendorDto[]>(`/vendors${masterListQuery(params)}`),
   getVendor: (id: string) => apiGet<VendorDto>(`/vendors/${id}`),
   createVendor: (body: CreateVendorRequest) => apiPost<VendorDto>('/vendors', body),
   updateVendor: (id: string, body: UpdateVendorRequest) =>
     apiPut<VendorDto>(`/vendors/${id}`, body),
-  listOrders: (params?: { page?: number; pageSize?: number; status?: string }) =>
-    requestPaged<PurchaseOrderDto>(`/purchase-orders${orderListQuery(params)}`),
+  deleteVendor: (id: string) => apiDelete(`/vendors/${id}`),
+  restoreVendor: (id: string) => apiPost<VendorDto>(`/vendors/${id}/restore`, {}),
+  listOrders: (params?: ListPurchaseOrdersQuery) =>
+    requestPaged<PurchaseOrderDto>(`/purchase-orders${purchaseOrderListQuery(params)}`),
   createOrder: (body: CreatePurchaseOrderRequest) =>
     apiPost<PurchaseOrderDto>('/purchase-orders', body),
   updateOrder: (id: string, body: UpdatePurchaseOrderRequest) =>
@@ -391,17 +450,23 @@ export const purchaseApi = {
   cancelOrder: (id: string) => apiPost<PurchaseOrderDto>(`/purchase-orders/${id}/cancel`, {}),
   receiveOrder: (id: string, body: ReceivePurchaseOrderRequest) =>
     apiPost<PurchaseOrderDto>(`/purchase-orders/${id}/receive`, body),
+  unreceiveOrder: (id: string, body: UnreceivePurchaseOrderRequest) =>
+    apiPost<PurchaseOrderDto>(`/purchase-orders/${id}/unreceive`, body),
 };
 
 export const salesApi = {
-  listCustomers: () => apiGet<CustomerDto[]>('/customers'),
+  listCustomers: (params?: ListMasterQuery) =>
+    apiGet<CustomerDto[]>(`/customers${masterListQuery(params)}`),
   getCustomer: (id: string) => apiGet<CustomerDto>(`/customers/${id}`),
   createCustomer: (body: CreateCustomerRequest) =>
     apiPost<CustomerDto>('/customers', body),
   updateCustomer: (id: string, body: UpdateCustomerRequest) =>
     apiPut<CustomerDto>(`/customers/${id}`, body),
-  listOrders: (params?: { page?: number; pageSize?: number; status?: string }) =>
-    requestPaged<SalesOrderDto>(`/sales-orders${orderListQuery(params)}`),
+  deleteCustomer: (id: string) => apiDelete(`/customers/${id}`),
+  restoreCustomer: (id: string) =>
+    apiPost<CustomerDto>(`/customers/${id}/restore`, {}),
+  listOrders: (params?: ListSalesOrdersQuery) =>
+    requestPaged<SalesOrderDto>(`/sales-orders${salesOrderListQuery(params)}`),
   createOrder: (body: CreateSalesOrderRequest) =>
     apiPost<SalesOrderDto>('/sales-orders', body),
   updateOrder: (id: string, body: UpdateSalesOrderRequest) =>
@@ -411,11 +476,16 @@ export const salesApi = {
   cancelOrder: (id: string) => apiPost<SalesOrderDto>(`/sales-orders/${id}/cancel`, {}),
   shipOrder: (id: string, body: ShipSalesOrderRequest) =>
     apiPost<SalesOrderDto>(`/sales-orders/${id}/ship`, body),
+  unshipOrder: (id: string, body: UnshipSalesOrderRequest) =>
+    apiPost<SalesOrderDto>(`/sales-orders/${id}/unship`, body),
 };
 
 export const organizationApi = {
   currentTenant: () => apiGet<TenantDto | null>('/tenants/current'),
-  listOrganizations: () => apiGet<OrganizationDto[]>('/organizations'),
+  listOrganizations: (type?: 'ORGANIZATION' | 'DEPARTMENT') =>
+    apiGet<OrganizationDto[]>(
+      type ? `/organizations?type=${encodeURIComponent(type)}` : '/organizations',
+    ),
   createOrganization: (body: CreateOrganizationRequest) =>
     apiPost<OrganizationDto>('/organizations', body),
   updateOrganization: (id: string, body: UpdateOrganizationRequest) =>
@@ -427,8 +497,11 @@ export const rbacApi = {
   listPermissions: () => apiGet<PermissionDto[]>('/permissions'),
   listRoles: () => apiGet<RoleDto[]>('/roles'),
   createRole: (body: CreateRoleRequest) => apiPost<RoleDto>('/roles', body),
+  updateRole: (id: string, body: UpdateRoleRequest) =>
+    apiPut<RoleDto>(`/roles/${id}`, body),
   setRolePermissions: (id: string, body: SetRolePermissionsRequest) =>
     apiPut<RoleDto>(`/roles/${id}/permissions`, body),
+  deleteRole: (id: string) => apiDelete(`/roles/${id}`),
 };
 
 export const usersApi = {

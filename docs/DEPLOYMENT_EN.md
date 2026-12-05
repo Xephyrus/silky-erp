@@ -1,0 +1,66 @@
+# Silky ERP — Docker deployment
+
+> [中文](./DEPLOYMENT.md) · English
+
+Container stack: `api` (Nest) + `web` (Next standalone) + **nginx reverse proxy**.
+
+## Secure NGINX (must stay pinned)
+
+The reverse-proxy image is fixed to official **`nginx:1.30.8-alpine`** (see `deploy/nginx/Dockerfile`).
+
+| Item | Note |
+| --- | --- |
+| Image | `nginx:1.30.8-alpine` (stable alpine) |
+| Why | Includes CVE-2026-132779 (TLS 1.3 `ssl_early_data` DoS) and other 1.30.8 fixes |
+| Forbidden | Floating tags such as `nginx:latest`, `nginx:alpine`, `nginx:stable` |
+| Advisories | https://nginx.org/en/security_advisories.html |
+| Check | `docker run --rm <image> nginx -v` should show `nginx/1.30.8` |
+
+When upgrading nginx: read official advisories → move to a **patched exact version** → update Dockerfile comments, this doc, and CI asserts.
+
+## Quick start
+
+```bash
+cp .env.docker.example .env.docker
+# Edit .env.docker: DATABASE_URL, JWT_SECRET, CORS_ORIGIN, etc. (do not commit)
+
+docker compose --env-file .env.docker up --build
+```
+
+Default host port: `http://localhost:8080` (`SILKY_HTTP_PORT`).
+
+- UI / same-origin API: `http://localhost:8080`
+- Health: `http://localhost:8080/api/v1/health`
+
+Routing (`deploy/nginx/nginx.conf`):
+
+- `/api/` → `api:3333`
+- `/` → `web:3000`
+
+Prefer `DB_TYPE=postgres` + Neon (or other managed Postgres) inside containers. Never put real connection strings in the repo.
+
+## Image paths
+
+| Service | Dockerfile |
+| --- | --- |
+| API | `deploy/api/Dockerfile` |
+| Web | `deploy/web/Dockerfile` |
+| Nginx | `deploy/nginx/Dockerfile` ← **1.30.8-alpine** |
+
+Compose file: `docker-compose.yml`.
+
+## GitHub CI
+
+Workflow: `.github/workflows/ci.yml`
+
+1. `pnpm install` → `typecheck` → `pnpm audit --registry https://registry.npmjs.org` → web build  
+2. Build api / web / nginx images and assert nginx Dockerfile + runtime version is **1.30.8**
+
+**Pitfall:** `docker/build-push-action` with `push: false` does **not** load into the local Docker daemon by default. The nginx verify step needs `load: true` or `docker run silky-erp-nginx:ci` fails with `pull access denied`. See `DEV_NOTES_EN.md` §6.
+
+## Ops notes
+
+- Secrets only in `.env.docker` / platform Secrets; rotate any exposed credentials.
+- Demo seed accounts are for local use; change passwords or disable default seed in production.
+- API runtime depends on SWC (`@swc-node/register`); do not switch to plain `tsx` / bare `node` for decorated entities.
+- TLS may terminate at an outer LB; if this nginx enables `ssl_early_data`, keep a pinned image ≥1.30.8.

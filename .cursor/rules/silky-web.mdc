@@ -8,7 +8,9 @@ alwaysApply: false
 
 - App Router under `apps/web/src/app`; feature UI under `src/features/<domain>/` when adding interactive screens.
 - Prefer Server Components; mark client components only when needed.
-- Use `@silky/ui` tokens and primitives; keep brand name **Silky** visible in the shell.
+- Use `@silky/ui` tokens and primitives (`@silky/ui/components/*`); keep brand name **Silky** visible in the shell.
+- Add / update UI via `pnpm dlx shadcn@latest add …` from `apps/web` (monorepo `components.json` installs into `packages/ui`). Follow `.cursor/skills/shadcn` when composing shadcn UI.
+- Prefer semantic Tailwind tokens (`bg-primary`, `text-muted-foreground`) over raw colors; do not invent parallel CSS frameworks.
 - Transactional screens: tables + filters, not card walls.
 - Avoid purple gradients, cream+terracotta poster looks, glow stacks, and emoji decoration.
 - API calls go through a typed client (`src/lib/api.ts` or successor); do not hardcode secrets.

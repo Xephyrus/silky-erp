@@ -2,8 +2,24 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@silky/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Spinner,
+} from '@silky/ui';
 import { ApiError } from '../../lib/api';
+import { PageLoading } from '../../components/page-loading';
 import { useAuth } from '../../features/auth/auth-provider';
 
 export default function LoginPage() {
@@ -41,63 +57,69 @@ export default function LoginPage() {
     }
   }
 
+  if (!ready || session) {
+    return <PageLoading className="min-h-screen" label={session ? '正在进入工作台' : '正在恢复会话'} />;
+  }
+
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: '1.5rem',
-      }}
-    >
-      <form className="panel" style={{ width: 'min(420px, 100%)', display: 'grid', gap: '1rem' }} onSubmit={onSubmit}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: '1.6rem' }}>Silky ERP</h1>
-          <p style={{ margin: '0.4rem 0 0', color: 'var(--silky-color-muted)' }}>
-            登录运营工作台
-          </p>
-        </div>
-        <label style={{ display: 'grid', gap: '0.35rem' }}>
-          <span>租户 slug</span>
-          <input
-            className="field"
-            value={tenantSlug}
-            onChange={(e) => setTenantSlug(e.target.value)}
-            autoComplete="organization"
-          />
-        </label>
-        <label style={{ display: 'grid', gap: '0.35rem' }}>
-          <span>邮箱</span>
-          <input
-            className="field"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="username"
-            required
-          />
-        </label>
-        <label style={{ display: 'grid', gap: '0.35rem' }}>
-          <span>密码</span>
-          <input
-            className="field"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        {error ? (
-          <p style={{ margin: 0, color: 'var(--silky-color-danger, #b42318)' }}>{error}</p>
-        ) : null}
-        <Button type="submit" disabled={submitting}>
-          {submitting ? '登录中…' : '登录'}
-        </Button>
-        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--silky-color-muted)' }}>
-          演示：admin@silky.local / admin123456（全权限）；viewer@silky.local 只读
-        </p>
-      </form>
+    <div className="grid min-h-screen place-items-center p-6">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle className="text-2xl tracking-tight">Silky ERP</CardTitle>
+          <CardDescription>登录运营工作台</CardDescription>
+        </CardHeader>
+        <form onSubmit={onSubmit}>
+          <CardContent>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="tenant">租户 slug</FieldLabel>
+                <Input
+                  id="tenant"
+                  value={tenantSlug}
+                  onChange={(e) => setTenantSlug(e.target.value)}
+                  autoComplete="organization"
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="email">邮箱</FieldLabel>
+                <Input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="password">密码</FieldLabel>
+                <Input
+                  id="password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+              </Field>
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </FieldGroup>
+          </CardContent>
+          <CardFooter className="flex flex-col items-stretch gap-3">
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Spinner data-icon="inline-start" /> : null}
+              {submitting ? '登录中…' : '登录'}
+            </Button>
+            <p className="text-muted-foreground text-sm">
+              演示：admin@silky.local / admin123456（全权限）；viewer@silky.local 只读
+            </p>
+          </CardFooter>
+        </form>
+      </Card>
     </div>
   );
 }

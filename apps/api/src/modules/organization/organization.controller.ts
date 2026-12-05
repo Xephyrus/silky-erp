@@ -1,8 +1,18 @@
-import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import type {
   ApiSuccess,
   CreateOrganizationRequest,
   OrganizationDto,
+  OrganizationType,
   TenantDto,
   UpdateOrganizationRequest,
 } from '@silky/contracts';
@@ -24,10 +34,13 @@ export class OrganizationController {
 
   @Get('organizations')
   @RequirePermissions('organization:read')
-  async listOrganizations(): Promise<ApiSuccess<OrganizationDto[]>> {
+  async listOrganizations(
+    @Query('type') type?: OrganizationType,
+  ): Promise<ApiSuccess<OrganizationDto[]>> {
     return {
       data: await this.organizationService.listOrganizations(
         RequestContext.currentTenantId(),
+        type,
       ),
     };
   }
