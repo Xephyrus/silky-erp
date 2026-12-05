@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import type { OrganizationDto, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
@@ -146,7 +146,7 @@ export function RbacPanel() {
     setError(null);
   }
 
-  async function onCreateRole(e: FormEvent) {
+  async function onCreateRole(e: SubmitEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
@@ -169,7 +169,7 @@ export function RbacPanel() {
     }
   }
 
-  async function onSaveRolePermissions(e: FormEvent) {
+  async function onSaveRolePermissions(e: SubmitEvent) {
     e.preventDefault();
     if (!editingRoleId) return;
     setBusy(true);
@@ -189,7 +189,7 @@ export function RbacPanel() {
     }
   }
 
-  async function onSaveRoleMeta(e: FormEvent) {
+  async function onSaveRoleMeta(e: SubmitEvent) {
     e.preventDefault();
     if (!metaRoleId) return;
     const role = roles.find((r) => r.id === metaRoleId);
@@ -251,7 +251,7 @@ export function RbacPanel() {
     }
   }
 
-  async function onAssignRoles(e: FormEvent) {
+  async function onAssignRoles(e: SubmitEvent) {
     e.preventDefault();
     if (!assigningUserId) return;
     setBusy(true);
@@ -269,7 +269,7 @@ export function RbacPanel() {
     }
   }
 
-  async function onCreateUser(e: FormEvent) {
+  async function onCreateUser(e: SubmitEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
@@ -311,7 +311,7 @@ export function RbacPanel() {
     }
   }
 
-  async function onSetPassword(e: FormEvent) {
+  async function onSetPassword(e: SubmitEvent) {
     e.preventDefault();
     if (!passwordUserId) return;
     setBusy(true);
@@ -330,7 +330,7 @@ export function RbacPanel() {
     }
   }
 
-  async function onAssignOrg(e: FormEvent) {
+  async function onAssignOrg(e: SubmitEvent) {
     e.preventDefault();
     if (!orgUserId) return;
     setBusy(true);

@@ -1,9 +1,11 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import type { PurchaseInvoiceStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
 
 @Entity({ name: 'purchase_invoices' })
+@Index(['tenantId', 'number'], { unique: true })
+@Index(['tenantId', 'activeSourceKey'], { unique: true })
 export class PurchaseInvoiceEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;
@@ -13,6 +15,12 @@ export class PurchaseInvoiceEntity extends TenantBaseEntity {
 
   @Column({ name: 'purchase_order_id', type: 'varchar', length: 36 })
   purchaseOrderId!: string;
+
+  /**
+   * Equals purchaseOrderId while invoice is not CANCELLED; null when cancelled.
+   */
+  @Column({ name: 'active_source_key', type: 'varchar', length: 36, nullable: true })
+  activeSourceKey!: string | null;
 
   @Column({ type: 'varchar', length: 32 })
   status!: PurchaseInvoiceStatus;

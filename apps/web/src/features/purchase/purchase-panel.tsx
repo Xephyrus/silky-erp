@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import { InlineLoading } from '../../components/page-loading';
@@ -247,6 +247,9 @@ export function PurchasePanel() {
   }
 
   function startReceive(order: PurchaseOrderDto) {
+    if (order.warehouseId) {
+      setReceiveWarehouseId(order.warehouseId);
+    }
     const qtys: Record<string, string> = {};
     for (const line of order.lines) {
       const remaining = Math.max(0, line.quantity - line.receivedQuantity);
@@ -261,6 +264,9 @@ export function PurchasePanel() {
   }
 
   function startUnreceive(order: PurchaseOrderDto) {
+    if (order.warehouseId) {
+      setReceiveWarehouseId(order.warehouseId);
+    }
     const qtys: Record<string, string> = {};
     for (const line of order.lines) {
       qtys[line.id] = String(Math.max(0, line.receivedQuantity));
@@ -303,7 +309,7 @@ export function PurchasePanel() {
     setEditLines((prev) => (prev.length <= 1 ? prev : prev.filter((line) => line.key !== key)));
   }
 
-  async function onCreateVendor(event: FormEvent) {
+  async function onCreateVendor(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -329,7 +335,7 @@ export function PurchasePanel() {
     }
   }
 
-  async function onUpdateVendor(event: FormEvent) {
+  async function onUpdateVendor(event: SubmitEvent) {
     event.preventDefault();
     if (!editingVendorId) return;
     setError(null);
@@ -379,7 +385,7 @@ export function PurchasePanel() {
     }
   }
 
-  async function onCreateOrder(event: FormEvent) {
+  async function onCreateOrder(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -437,7 +443,7 @@ export function PurchasePanel() {
     }
   }
 
-  async function onUpdateOrder(event: FormEvent) {
+  async function onUpdateOrder(event: SubmitEvent) {
     event.preventDefault();
     if (!editingOrderId) return;
     const lines = editLines.map((line) => ({
@@ -468,7 +474,7 @@ export function PurchasePanel() {
     }
   }
 
-  async function onConfirmReceive(event: FormEvent) {
+  async function onConfirmReceive(event: SubmitEvent) {
     event.preventDefault();
     if (!receivingOrderId) return;
     const order = orders.find((row) => row.id === receivingOrderId);
@@ -513,7 +519,7 @@ export function PurchasePanel() {
     }
   }
 
-  async function onConfirmUnreceive(event: FormEvent) {
+  async function onConfirmUnreceive(event: SubmitEvent) {
     event.preventDefault();
     if (!unreceivingOrderId) return;
     const order = orders.find((row) => row.id === unreceivingOrderId);
@@ -562,7 +568,7 @@ export function PurchasePanel() {
   const unreceivingOrder = orders.find((order) => order.id === unreceivingOrderId) ?? null;
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
 
-  async function onCreatePurchaseInvoice(event: FormEvent) {
+  async function onCreatePurchaseInvoice(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -640,7 +646,7 @@ export function PurchasePanel() {
     }
   }
 
-  async function onCreateReturn(event: FormEvent) {
+  async function onCreateReturn(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -716,7 +722,7 @@ export function PurchasePanel() {
     if (doc.warehouseId) setReceiveWarehouseId(doc.warehouseId);
   }
 
-  async function onConfirmPostReturn(event: FormEvent) {
+  async function onConfirmPostReturn(event: SubmitEvent) {
     event.preventDefault();
     if (!postingReturnId) return;
     const doc = returns.find((row) => row.id === postingReturnId);

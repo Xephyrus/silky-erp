@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -38,10 +38,13 @@ import {
   SalesOrderLineEntity,
   SalesPaymentEntity,
 } from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
 
 @Injectable()
 export class FinanceService {
   constructor(
+    private readonly dataSource: DataSource,
     @InjectRepository(SalesInvoiceEntity)
     private readonly salesInvoices: Repository<SalesInvoiceEntity>,
     @InjectRepository(SalesPaymentEntity)
@@ -138,38 +141,52 @@ export class FinanceService {
     tenantId: string,
     input: CreateSalesInvoiceRequest,
   ): Promise<SalesInvoiceDto> {
-    const order = await this.salesOrders.findOne({
-      where: { id: input.salesOrderId, tenantId },
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const orders = manager.getRepository(SalesOrderEntity);
+      const orderLines = manager.getRepository(SalesOrderLineEntity);
+
+      const order = await findOneForUpdate(manager, orders, { id: input.salesOrderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Sales order not found');
+      }
+      this.assertSalesOrderBillable(order);
+
+      const existing = await findOneForUpdate(manager, invoices, {
+          tenantId,
+          salesOrderId: order.id,
+          status: Not(SalesInvoiceStatus.CANCELLED),
+        });
+      if (existing) {
+        throw new BadRequestException(
+          'Sales order already has an active sales invoice',
+        );
+      }
+
+      const lines = await orderLines.find({
+        where: { salesOrderId: order.id, tenantId },
+      });
+      const totalAmount = this.sumSalesShippedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Sales order has no shipped amount to invoice');
+      }
+
+      const saved = await invoices.save(
+        invoices.create({
+          tenantId,
+          number: nextDocumentNumber('INV'),
+          customerId: order.customerId,
+          salesOrderId: order.id,
+          activeSourceKey: order.id,
+          status: SalesInvoiceStatus.DRAFT,
+          totalAmount: String(totalAmount),
+          paidAmount: '0',
+          notes: this.normalizeNotes(input.notes),
+          issuedAt: null,
+        }),
+      );
+      return this.toSalesInvoiceDto(saved, []);
     });
-    if (!order) {
-      throw new NotFoundException('Sales order not found');
-    }
-    this.assertSalesOrderBillable(order);
-
-    await this.assertNoOpenSalesInvoice(tenantId, order.id);
-
-    const lines = await this.salesOrderLines.find({
-      where: { salesOrderId: order.id, tenantId },
-    });
-    const totalAmount = this.sumSalesShippedAmount(lines);
-    if (totalAmount <= 0) {
-      throw new BadRequestException('Sales order has no shipped amount to invoice');
-    }
-
-    const saved = await this.salesInvoices.save(
-      this.salesInvoices.create({
-        tenantId,
-        number: `INV-${Date.now()}`,
-        customerId: order.customerId,
-        salesOrderId: order.id,
-        status: SalesInvoiceStatus.DRAFT,
-        totalAmount: String(totalAmount),
-        paidAmount: '0',
-        notes: this.normalizeNotes(input.notes),
-        issuedAt: null,
-      }),
-    );
-    return this.toSalesInvoiceDto(saved, []);
   }
 
   async updateSalesInvoice(
@@ -192,64 +209,77 @@ export class FinanceService {
   }
 
   async deleteSalesInvoice(tenantId: string, id: string): Promise<void> {
-    const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Sales invoice not found');
-    }
-    if (row.status !== SalesInvoiceStatus.DRAFT) {
-      throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
-    }
-    await this.salesPayments.delete({ salesInvoiceId: row.id, tenantId });
-    await this.salesInvoices.remove(row);
+    await this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const payments = manager.getRepository(SalesPaymentEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales invoice not found');
+      }
+      if (row.status !== SalesInvoiceStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
+      }
+      await payments.delete({ salesInvoiceId: row.id, tenantId });
+      await invoices.remove(row);
+    });
   }
 
   async issueSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
-    const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Sales invoice not found');
-    }
-    if (row.status !== SalesInvoiceStatus.DRAFT) {
-      throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const orders = manager.getRepository(SalesOrderEntity);
+      const orderLines = manager.getRepository(SalesOrderLineEntity);
 
-    const order = await this.salesOrders.findOne({
-      where: { id: row.salesOrderId, tenantId },
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales invoice not found');
+      }
+      if (row.status !== SalesInvoiceStatus.DRAFT) {
+        throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
+      }
+
+      const order = await findOneForUpdate(manager, orders, { id: row.salesOrderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Sales order not found');
+      }
+      this.assertSalesOrderBillable(order);
+
+      const lines = await orderLines.find({
+        where: { salesOrderId: order.id, tenantId },
+      });
+      const totalAmount = this.sumSalesShippedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Sales order has no shipped amount to invoice');
+      }
+
+      row.totalAmount = String(totalAmount);
+      row.status = SalesInvoiceStatus.ISSUED;
+      row.activeSourceKey = order.id;
+      row.issuedAt = new Date();
+      return this.toSalesInvoiceDto(await invoices.save(row));
     });
-    if (!order) {
-      throw new NotFoundException('Sales order not found');
-    }
-    this.assertSalesOrderBillable(order);
-
-    const lines = await this.salesOrderLines.find({
-      where: { salesOrderId: order.id, tenantId },
-    });
-    const totalAmount = this.sumSalesShippedAmount(lines);
-    if (totalAmount <= 0) {
-      throw new BadRequestException('Sales order has no shipped amount to invoice');
-    }
-
-    row.totalAmount = String(totalAmount);
-    row.status = SalesInvoiceStatus.ISSUED;
-    row.issuedAt = new Date();
-    return this.toSalesInvoiceDto(await this.salesInvoices.save(row));
   }
 
   async cancelSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
-    const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Sales invoice not found');
-    }
-    if (
-      row.status !== SalesInvoiceStatus.DRAFT &&
-      row.status !== SalesInvoiceStatus.ISSUED
-    ) {
-      throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
-    }
-    if (Number(row.paidAmount) > 0) {
-      throw new BadRequestException('Cannot cancel invoice with payments');
-    }
-    row.status = SalesInvoiceStatus.CANCELLED;
-    return this.toSalesInvoiceDto(await this.salesInvoices.save(row));
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales invoice not found');
+      }
+      if (
+        row.status !== SalesInvoiceStatus.DRAFT &&
+        row.status !== SalesInvoiceStatus.ISSUED
+      ) {
+        throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('Cannot cancel invoice with payments');
+      }
+      row.status = SalesInvoiceStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toSalesInvoiceDto(await invoices.save(row));
+    });
   }
 
   async recordSalesPayment(
@@ -261,39 +291,44 @@ export class FinanceService {
       throw new BadRequestException('Payment amount must be positive');
     }
 
-    const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Sales invoice not found');
-    }
-    if (
-      row.status !== SalesInvoiceStatus.ISSUED &&
-      row.status !== SalesInvoiceStatus.PARTIALLY_PAID
-    ) {
-      throw new BadRequestException(`Cannot record payment in status ${row.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const payments = manager.getRepository(SalesPaymentEntity);
 
-    const total = Number(row.totalAmount);
-    const paid = Number(row.paidAmount);
-    const nextPaid = paid + input.amount;
-    if (nextPaid > total + 1e-9) {
-      throw new BadRequestException(
-        `Payment ${input.amount} exceeds open balance ${total - paid}`,
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales invoice not found');
+      }
+      if (
+        row.status !== SalesInvoiceStatus.ISSUED &&
+        row.status !== SalesInvoiceStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+      }
+
+      const total = Number(row.totalAmount);
+      const paid = Number(row.paidAmount);
+      const nextPaid = paid + input.amount;
+      if (nextPaid > total + 1e-9) {
+        throw new BadRequestException(
+          `Payment ${input.amount} exceeds open balance ${total - paid}`,
+        );
+      }
+
+      await payments.save(
+        payments.create({
+          tenantId,
+          salesInvoiceId: row.id,
+          amount: String(input.amount),
+          paidAt: new Date(),
+          notes: this.normalizeNotes(input.notes),
+        }),
       );
-    }
 
-    await this.salesPayments.save(
-      this.salesPayments.create({
-        tenantId,
-        salesInvoiceId: row.id,
-        amount: String(input.amount),
-        paidAt: new Date(),
-        notes: this.normalizeNotes(input.notes),
-      }),
-    );
-
-    row.paidAmount = String(nextPaid);
-    this.applySalesInvoicePaidStatus(row);
-    return this.toSalesInvoiceDto(await this.salesInvoices.save(row));
+      row.paidAmount = String(nextPaid);
+      this.applySalesInvoicePaidStatus(row);
+      return this.toSalesInvoiceDto(await invoices.save(row));
+    });
   }
 
   async listPurchaseInvoices(
@@ -374,37 +409,52 @@ export class FinanceService {
     tenantId: string,
     input: CreatePurchaseInvoiceRequest,
   ): Promise<PurchaseInvoiceDto> {
-    const order = await this.purchaseOrders.findOne({
-      where: { id: input.purchaseOrderId, tenantId },
-    });
-    if (!order) {
-      throw new NotFoundException('Purchase order not found');
-    }
-    this.assertPurchaseOrderBillable(order);
-    await this.assertNoOpenPurchaseInvoice(tenantId, order.id);
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const orderLines = manager.getRepository(PurchaseOrderLineEntity);
 
-    const lines = await this.purchaseOrderLines.find({
-      where: { purchaseOrderId: order.id, tenantId },
-    });
-    const totalAmount = this.sumPurchaseReceivedAmount(lines);
-    if (totalAmount <= 0) {
-      throw new BadRequestException('Purchase order has no received amount to invoice');
-    }
+      const order = await findOneForUpdate(manager, orders, { id: input.purchaseOrderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      this.assertPurchaseOrderBillable(order);
 
-    const saved = await this.purchaseInvoices.save(
-      this.purchaseInvoices.create({
-        tenantId,
-        number: `PINV-${Date.now()}`,
-        vendorId: order.vendorId,
-        purchaseOrderId: order.id,
-        status: PurchaseInvoiceStatus.DRAFT,
-        totalAmount: String(totalAmount),
-        paidAmount: '0',
-        notes: this.normalizeNotes(input.notes),
-        issuedAt: null,
-      }),
-    );
-    return this.toPurchaseInvoiceDto(saved, []);
+      const existing = await findOneForUpdate(manager, invoices, {
+          tenantId,
+          purchaseOrderId: order.id,
+          status: Not(PurchaseInvoiceStatus.CANCELLED),
+        });
+      if (existing) {
+        throw new BadRequestException(
+          'Purchase order already has an active purchase invoice',
+        );
+      }
+
+      const lines = await orderLines.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReceivedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase order has no received amount to invoice');
+      }
+
+      const saved = await invoices.save(
+        invoices.create({
+          tenantId,
+          number: nextDocumentNumber('PINV'),
+          vendorId: order.vendorId,
+          purchaseOrderId: order.id,
+          activeSourceKey: order.id,
+          status: PurchaseInvoiceStatus.DRAFT,
+          totalAmount: String(totalAmount),
+          paidAmount: '0',
+          notes: this.normalizeNotes(input.notes),
+          issuedAt: null,
+        }),
+      );
+      return this.toPurchaseInvoiceDto(saved, []);
+    });
   }
 
   async updatePurchaseInvoice(
@@ -427,67 +477,80 @@ export class FinanceService {
   }
 
   async deletePurchaseInvoice(tenantId: string, id: string): Promise<void> {
-    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Purchase invoice not found');
-    }
-    if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-      throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
-    }
-    await this.purchasePayments.delete({ purchaseInvoiceId: row.id, tenantId });
-    await this.purchaseInvoices.remove(row);
+    await this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchasePaymentEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (row.status !== PurchaseInvoiceStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
+      }
+      await payments.delete({ purchaseInvoiceId: row.id, tenantId });
+      await invoices.remove(row);
+    });
   }
 
   async issuePurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
-    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Purchase invoice not found');
-    }
-    if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-      throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const orderLines = manager.getRepository(PurchaseOrderLineEntity);
 
-    const order = await this.purchaseOrders.findOne({
-      where: { id: row.purchaseOrderId, tenantId },
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (row.status !== PurchaseInvoiceStatus.DRAFT) {
+        throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
+      }
+
+      const order = await findOneForUpdate(manager, orders, { id: row.purchaseOrderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      this.assertPurchaseOrderBillable(order);
+
+      const lines = await orderLines.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReceivedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase order has no received amount to invoice');
+      }
+
+      row.totalAmount = String(totalAmount);
+      row.status = PurchaseInvoiceStatus.ISSUED;
+      row.activeSourceKey = order.id;
+      row.issuedAt = new Date();
+      return this.toPurchaseInvoiceDto(await invoices.save(row));
     });
-    if (!order) {
-      throw new NotFoundException('Purchase order not found');
-    }
-    this.assertPurchaseOrderBillable(order);
-
-    const lines = await this.purchaseOrderLines.find({
-      where: { purchaseOrderId: order.id, tenantId },
-    });
-    const totalAmount = this.sumPurchaseReceivedAmount(lines);
-    if (totalAmount <= 0) {
-      throw new BadRequestException('Purchase order has no received amount to invoice');
-    }
-
-    row.totalAmount = String(totalAmount);
-    row.status = PurchaseInvoiceStatus.ISSUED;
-    row.issuedAt = new Date();
-    return this.toPurchaseInvoiceDto(await this.purchaseInvoices.save(row));
   }
 
   async cancelPurchaseInvoice(
     tenantId: string,
     id: string,
   ): Promise<PurchaseInvoiceDto> {
-    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Purchase invoice not found');
-    }
-    if (
-      row.status !== PurchaseInvoiceStatus.DRAFT &&
-      row.status !== PurchaseInvoiceStatus.ISSUED
-    ) {
-      throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
-    }
-    if (Number(row.paidAmount) > 0) {
-      throw new BadRequestException('Cannot cancel invoice with payments');
-    }
-    row.status = PurchaseInvoiceStatus.CANCELLED;
-    return this.toPurchaseInvoiceDto(await this.purchaseInvoices.save(row));
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (
+        row.status !== PurchaseInvoiceStatus.DRAFT &&
+        row.status !== PurchaseInvoiceStatus.ISSUED
+      ) {
+        throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('Cannot cancel invoice with payments');
+      }
+      row.status = PurchaseInvoiceStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toPurchaseInvoiceDto(await invoices.save(row));
+    });
   }
 
   async recordPurchasePayment(
@@ -499,39 +562,44 @@ export class FinanceService {
       throw new BadRequestException('Payment amount must be positive');
     }
 
-    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Purchase invoice not found');
-    }
-    if (
-      row.status !== PurchaseInvoiceStatus.ISSUED &&
-      row.status !== PurchaseInvoiceStatus.PARTIALLY_PAID
-    ) {
-      throw new BadRequestException(`Cannot record payment in status ${row.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchasePaymentEntity);
 
-    const total = Number(row.totalAmount);
-    const paid = Number(row.paidAmount);
-    const nextPaid = paid + input.amount;
-    if (nextPaid > total + 1e-9) {
-      throw new BadRequestException(
-        `Payment ${input.amount} exceeds open balance ${total - paid}`,
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (
+        row.status !== PurchaseInvoiceStatus.ISSUED &&
+        row.status !== PurchaseInvoiceStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+      }
+
+      const total = Number(row.totalAmount);
+      const paid = Number(row.paidAmount);
+      const nextPaid = paid + input.amount;
+      if (nextPaid > total + 1e-9) {
+        throw new BadRequestException(
+          `Payment ${input.amount} exceeds open balance ${total - paid}`,
+        );
+      }
+
+      await payments.save(
+        payments.create({
+          tenantId,
+          purchaseInvoiceId: row.id,
+          amount: String(input.amount),
+          paidAt: new Date(),
+          notes: this.normalizeNotes(input.notes),
+        }),
       );
-    }
 
-    await this.purchasePayments.save(
-      this.purchasePayments.create({
-        tenantId,
-        purchaseInvoiceId: row.id,
-        amount: String(input.amount),
-        paidAt: new Date(),
-        notes: this.normalizeNotes(input.notes),
-      }),
-    );
-
-    row.paidAmount = String(nextPaid);
-    this.applyPurchaseInvoicePaidStatus(row);
-    return this.toPurchaseInvoiceDto(await this.purchaseInvoices.save(row));
+      row.paidAmount = String(nextPaid);
+      this.applyPurchaseInvoicePaidStatus(row);
+      return this.toPurchaseInvoiceDto(await invoices.save(row));
+    });
   }
 
   private assertSalesOrderBillable(order: SalesOrderEntity): void {

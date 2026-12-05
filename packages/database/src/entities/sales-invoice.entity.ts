@@ -1,9 +1,11 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import type { SalesInvoiceStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
 
 @Entity({ name: 'sales_invoices' })
+@Index(['tenantId', 'number'], { unique: true })
+@Index(['tenantId', 'activeSourceKey'], { unique: true })
 export class SalesInvoiceEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;
@@ -13,6 +15,13 @@ export class SalesInvoiceEntity extends TenantBaseEntity {
 
   @Column({ name: 'sales_order_id', type: 'varchar', length: 36 })
   salesOrderId!: string;
+
+  /**
+   * Equals salesOrderId while invoice is not CANCELLED; null when cancelled.
+   * Enforces at most one active invoice per SO (NULLs are distinct in UNIQUE).
+   */
+  @Column({ name: 'active_source_key', type: 'varchar', length: 36, nullable: true })
+  activeSourceKey!: string | null;
 
   @Column({ type: 'varchar', length: 32 })
   status!: SalesInvoiceStatus;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Badge, Button } from '@silky/ui';
 import type { OrganizationDto, OrganizationType } from '@silky/contracts';
 import { ApiError, organizationApi } from '../../lib/api';
@@ -100,7 +100,7 @@ export function OrgTreePanel() {
     setError(null);
   }
 
-  async function onCreate(e: FormEvent) {
+  async function onCreate(e: SubmitEvent) {
     e.preventDefault();
     if (type === 'DEPARTMENT' && !parentId) {
       setError('部门必须选择父级');
@@ -129,7 +129,7 @@ export function OrgTreePanel() {
     }
   }
 
-  async function onUpdate(e: FormEvent) {
+  async function onUpdate(e: SubmitEvent) {
     e.preventDefault();
     if (!editingId) return;
     if (editType === 'DEPARTMENT' && !editParentId) {

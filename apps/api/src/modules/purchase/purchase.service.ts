@@ -8,6 +8,7 @@ import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  PurchaseInvoiceStatus,
   PurchaseOrderStatus,
   PurchaseReturnStatus,
   StockMovementType,
@@ -31,12 +32,14 @@ import type {
   VendorDto,
 } from '@silky/contracts';
 import {
+  PurchaseInvoiceEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
   VendorEntity,
 } from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -46,6 +49,8 @@ export class PurchaseService {
     private readonly inventoryService: InventoryService,
     @InjectRepository(VendorEntity)
     private readonly vendors: Repository<VendorEntity>,
+    @InjectRepository(PurchaseInvoiceEntity)
+    private readonly purchaseInvoices: Repository<PurchaseInvoiceEntity>,
     @InjectRepository(PurchaseOrderEntity)
     private readonly purchaseOrders: Repository<PurchaseOrderEntity>,
     @InjectRepository(PurchaseOrderLineEntity)
@@ -326,6 +331,11 @@ export class PurchaseService {
     if (!vendor) {
       throw new NotFoundException('Vendor not found');
     }
+    for (const line of input.lines) {
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
+    }
 
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(PurchaseOrderEntity);
@@ -334,8 +344,9 @@ export class PurchaseService {
       const order = await orders.save(
         orders.create({
           tenantId,
-          number: `PO-${Date.now()}`,
+          number: nextDocumentNumber('PO'),
           vendorId: input.vendorId,
+          warehouseId: null,
           status: PurchaseOrderStatus.DRAFT,
           orderedAt: null,
         }),
@@ -354,7 +365,10 @@ export class PurchaseService {
         ),
       );
 
-      return this.toDto(order, await lines.find({ where: { purchaseOrderId: order.id } }));
+      return this.toDto(
+        order,
+        await lines.find({ where: { purchaseOrderId: order.id, tenantId } }),
+      );
     });
   }
 
@@ -410,6 +424,11 @@ export class PurchaseService {
       }
 
       if (input.lines !== undefined) {
+        for (const line of input.lines) {
+          await this.inventoryService.assertItem(tenantId, line.itemId, {
+            requireActive: true,
+          });
+        }
         await lines.delete({ purchaseOrderId: order.id, tenantId });
         await lines.save(
           input.lines.map((line) =>
@@ -493,6 +512,11 @@ export class PurchaseService {
       ) {
         throw new BadRequestException(`Cannot receive order in status ${order.status}`);
       }
+      if (order.warehouseId && order.warehouseId !== input.warehouseId) {
+        throw new BadRequestException(
+          'Receive warehouse must match the warehouse locked on first receive',
+        );
+      }
 
       const lines = await linesRepo.find({ where: { purchaseOrderId: order.id, tenantId } });
       const receiveMap = new Map(
@@ -530,7 +554,13 @@ export class PurchaseService {
         });
       }
 
-      const refreshed = await linesRepo.find({ where: { purchaseOrderId: order.id } });
+      if (!order.warehouseId) {
+        order.warehouseId = input.warehouseId;
+      }
+
+      const refreshed = await linesRepo.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
       this.applyReceiveStatus(order, refreshed);
       await orders.save(order);
 
@@ -558,6 +588,27 @@ export class PurchaseService {
         order.status !== PurchaseOrderStatus.RECEIVED
       ) {
         throw new BadRequestException(`Cannot unreceive order in status ${order.status}`);
+      }
+      if (!order.warehouseId) {
+        throw new BadRequestException('Purchase order has no locked receive warehouse');
+      }
+      if (input.warehouseId !== order.warehouseId) {
+        throw new BadRequestException(
+          'Unreceive warehouse must match the warehouse locked on first receive',
+        );
+      }
+
+      const openInvoice = await manager.getRepository(PurchaseInvoiceEntity).findOne({
+        where: {
+          tenantId,
+          purchaseOrderId: order.id,
+          status: Not(PurchaseInvoiceStatus.CANCELLED),
+        },
+      });
+      if (openInvoice) {
+        throw new BadRequestException(
+          'Cannot unreceive purchase order with an active purchase invoice; cancel the invoice first',
+        );
       }
 
       const lines = await linesRepo.find({ where: { purchaseOrderId: order.id, tenantId } });
@@ -598,8 +649,14 @@ export class PurchaseService {
         await linesRepo.save(line);
       }
 
-      const refreshed = await linesRepo.find({ where: { purchaseOrderId: order.id } });
+      const refreshed = await linesRepo.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
       this.applyReceiveStatus(order, refreshed);
+      const fullyReversed = refreshed.every((line) => Number(line.receivedQuantity) <= 0);
+      if (fullyReversed) {
+        order.warehouseId = null;
+      }
       await orders.save(order);
 
       return this.toDto(order, refreshed);
@@ -636,6 +693,7 @@ export class PurchaseService {
       tenantId: row.tenantId,
       number: row.number,
       vendorId: row.vendorId,
+      warehouseId: row.warehouseId ?? null,
       status: row.status,
       orderedAt: row.orderedAt?.toISOString() ?? null,
       lines: resolvedLines.map((line) => ({
@@ -745,7 +803,9 @@ export class PurchaseService {
     await this.assertPurchaseReturnSource(tenantId, input.vendorId, input.purchaseOrderId, input.lines);
 
     for (const line of input.lines) {
-      await this.inventoryService.assertItem(tenantId, line.itemId);
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
       if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
         throw new BadRequestException('Line quantity must be positive');
       }
@@ -763,7 +823,7 @@ export class PurchaseService {
       const doc = await returns.save(
         returns.create({
           tenantId,
-          number: `PR-${Date.now()}`,
+          number: nextDocumentNumber('PR'),
           vendorId: input.vendorId,
           purchaseOrderId: input.purchaseOrderId?.trim() || null,
           warehouseId: null,
@@ -865,7 +925,9 @@ export class PurchaseService {
 
       if (input.lines !== undefined) {
         for (const line of input.lines) {
-          await this.inventoryService.assertItem(tenantId, line.itemId);
+          await this.inventoryService.assertItem(tenantId, line.itemId, {
+            requireActive: true,
+          });
           if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
             throw new BadRequestException('Line quantity must be positive');
           }

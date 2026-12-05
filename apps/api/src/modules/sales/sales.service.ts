@@ -8,6 +8,7 @@ import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  SalesInvoiceStatus,
   SalesOrderStatus,
   SalesQuoteStatus,
   SalesReturnStatus,
@@ -40,6 +41,7 @@ import type {
 } from '@silky/contracts';
 import {
   CustomerEntity,
+  SalesInvoiceEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
   SalesQuoteEntity,
@@ -47,6 +49,7 @@ import {
   SalesReturnEntity,
   SalesReturnLineEntity,
 } from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -56,6 +59,8 @@ export class SalesService {
     private readonly inventoryService: InventoryService,
     @InjectRepository(CustomerEntity)
     private readonly customers: Repository<CustomerEntity>,
+    @InjectRepository(SalesInvoiceEntity)
+    private readonly salesInvoices: Repository<SalesInvoiceEntity>,
     @InjectRepository(SalesOrderEntity)
     private readonly salesOrders: Repository<SalesOrderEntity>,
     @InjectRepository(SalesOrderLineEntity)
@@ -343,6 +348,11 @@ export class SalesService {
     if (!customer) {
       throw new NotFoundException('Customer not found');
     }
+    for (const line of input.lines) {
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
+    }
 
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(SalesOrderEntity);
@@ -351,7 +361,7 @@ export class SalesService {
       const order = await orders.save(
         orders.create({
           tenantId,
-          number: `SO-${Date.now()}`,
+          number: nextDocumentNumber('SO'),
           customerId: input.customerId,
           warehouseId: null,
           status: SalesOrderStatus.DRAFT,
@@ -372,7 +382,10 @@ export class SalesService {
         ),
       );
 
-      return this.toDto(order, await lines.find({ where: { salesOrderId: order.id } }));
+      return this.toDto(
+        order,
+        await lines.find({ where: { salesOrderId: order.id, tenantId } }),
+      );
     });
   }
 
@@ -428,6 +441,11 @@ export class SalesService {
       }
 
       if (input.lines !== undefined) {
+        for (const line of input.lines) {
+          await this.inventoryService.assertItem(tenantId, line.itemId, {
+            requireActive: true,
+          });
+        }
         await lines.delete({ salesOrderId: order.id, tenantId });
         await lines.save(
           input.lines.map((line) =>
@@ -618,7 +636,9 @@ export class SalesService {
         await linesRepo.save(line);
       }
 
-      const refreshed = await linesRepo.find({ where: { salesOrderId: order.id } });
+      const refreshed = await linesRepo.find({
+        where: { salesOrderId: order.id, tenantId },
+      });
       this.applyShipStatus(order, refreshed);
       await orders.save(order);
 
@@ -653,6 +673,19 @@ export class SalesService {
       if (input.warehouseId !== order.warehouseId) {
         throw new BadRequestException(
           'Unship warehouse must match the warehouse reserved at confirm',
+        );
+      }
+
+      const openInvoice = await manager.getRepository(SalesInvoiceEntity).findOne({
+        where: {
+          tenantId,
+          salesOrderId: order.id,
+          status: Not(SalesInvoiceStatus.CANCELLED),
+        },
+      });
+      if (openInvoice) {
+        throw new BadRequestException(
+          'Cannot unship sales order with an active sales invoice; cancel the invoice first',
         );
       }
 
@@ -703,7 +736,9 @@ export class SalesService {
         await linesRepo.save(line);
       }
 
-      const refreshed = await linesRepo.find({ where: { salesOrderId: order.id } });
+      const refreshed = await linesRepo.find({
+        where: { salesOrderId: order.id, tenantId },
+      });
       this.applyShipStatus(order, refreshed);
       await orders.save(order);
 
@@ -848,7 +883,9 @@ export class SalesService {
     await this.assertSalesReturnSource(tenantId, input.customerId, input.salesOrderId, input.lines);
 
     for (const line of input.lines) {
-      await this.inventoryService.assertItem(tenantId, line.itemId);
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
       if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
         throw new BadRequestException('Line quantity must be positive');
       }
@@ -866,7 +903,7 @@ export class SalesService {
       const doc = await returns.save(
         returns.create({
           tenantId,
-          number: `SR-${Date.now()}`,
+          number: nextDocumentNumber('SR'),
           customerId: input.customerId,
           salesOrderId: input.salesOrderId?.trim() || null,
           warehouseId: null,
@@ -968,7 +1005,9 @@ export class SalesService {
 
       if (input.lines !== undefined) {
         for (const line of input.lines) {
-          await this.inventoryService.assertItem(tenantId, line.itemId);
+          await this.inventoryService.assertItem(tenantId, line.itemId, {
+            requireActive: true,
+          });
           if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
             throw new BadRequestException('Line quantity must be positive');
           }
@@ -1329,6 +1368,11 @@ export class SalesService {
     if (!customer) {
       throw new NotFoundException('Customer not found');
     }
+    for (const line of input.lines) {
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
+    }
 
     return this.dataSource.transaction(async (manager) => {
       const quotes = manager.getRepository(SalesQuoteEntity);
@@ -1337,7 +1381,7 @@ export class SalesService {
       const quote = await quotes.save(
         quotes.create({
           tenantId,
-          number: `QT-${Date.now()}`,
+          number: nextDocumentNumber('QT'),
           customerId: input.customerId,
           status: SalesQuoteStatus.DRAFT,
           notes: this.normalizeOptionalText(input.notes, 500),
@@ -1415,6 +1459,11 @@ export class SalesService {
       await quotes.save(quote);
 
       if (input.lines !== undefined) {
+        for (const line of input.lines) {
+          await this.inventoryService.assertItem(tenantId, line.itemId, {
+            requireActive: true,
+          });
+        }
         await linesRepo.delete({ salesQuoteId: quote.id, tenantId });
         await linesRepo.save(
           input.lines.map((line) =>
@@ -1538,11 +1587,16 @@ export class SalesService {
       if (!lines.length) {
         throw new BadRequestException('Sales quote has no lines');
       }
+      for (const line of lines) {
+        await this.inventoryService.assertItem(tenantId, line.itemId, {
+          requireActive: true,
+        });
+      }
 
       const order = await orders.save(
         orders.create({
           tenantId,
-          number: `SO-${Date.now()}`,
+          number: nextDocumentNumber('SO'),
           customerId: quote.customerId,
           warehouseId: null,
           status: SalesOrderStatus.DRAFT,

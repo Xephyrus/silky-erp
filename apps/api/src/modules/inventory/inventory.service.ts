@@ -49,6 +49,8 @@ import {
   StocktakeLineEntity,
   WarehouseEntity,
 } from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
 
 export interface StockAdjustInput {
   tenantId: string;
@@ -470,10 +472,17 @@ export class InventoryService {
     return warehouse;
   }
 
-  async assertItem(tenantId: string, itemId: string): Promise<ItemEntity> {
+  async assertItem(
+    tenantId: string,
+    itemId: string,
+    options?: { requireActive?: boolean },
+  ): Promise<ItemEntity> {
     const item = await this.items.findOne({ where: { id: itemId, tenantId } });
     if (!item) {
       throw new NotFoundException('Item not found');
+    }
+    if (options?.requireActive && !item.isActive) {
+      throw new BadRequestException(`Item ${item.sku} is inactive`);
     }
     return item;
   }
@@ -675,7 +684,7 @@ export class InventoryService {
         throw new BadRequestException('Duplicate item on stocktake lines');
       }
       itemIds.add(line.itemId);
-      await this.assertItem(tenantId, line.itemId);
+      await this.assertItem(tenantId, line.itemId, { requireActive: true });
       if (
         line.countedQuantity !== undefined &&
         (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
@@ -697,7 +706,7 @@ export class InventoryService {
       const doc = await headers.save(
         headers.create({
           tenantId,
-          number: `STK-${Date.now()}`,
+          number: nextDocumentNumber('STK'),
           warehouseId: input.warehouseId,
           status: StocktakeStatus.DRAFT,
           reason,
@@ -776,7 +785,7 @@ export class InventoryService {
             throw new BadRequestException('Duplicate item on stocktake lines');
           }
           itemIds.add(line.itemId);
-          await this.assertItem(tenantId, line.itemId);
+          await this.assertItem(tenantId, line.itemId, { requireActive: true });
           if (
             line.countedQuantity !== undefined &&
             (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
@@ -929,11 +938,18 @@ export class InventoryService {
         doc.reason?.trim() ||
         `Stocktake ${doc.number}`.slice(0, 200);
 
+      // Refresh system qty from current on-hand so post is not based on a stale COUNTED snapshot.
       for (const line of lines) {
         if (line.countedQuantity == null) {
           throw new BadRequestException('Counted quantity is required on every line');
         }
-        const systemQuantity = Number(line.systemQuantity);
+        const level = await this.findStockLevelLocked(manager, {
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: doc.warehouseId,
+        });
+        const systemQuantity = level ? Number(level.quantity) : 0;
+        line.systemQuantity = String(systemQuantity);
         const countedQuantity = Number(line.countedQuantity);
         const variance = countedQuantity - systemQuantity;
         if (Math.abs(variance) <= 1e-9) {
@@ -951,6 +967,7 @@ export class InventoryService {
           reason,
         });
       }
+      await linesRepo.save(lines);
 
       doc.status = StocktakeStatus.POSTED;
       doc.postedAt = new Date();
@@ -1009,12 +1026,10 @@ export class InventoryService {
     }
 
     const levels = input.manager.getRepository(StockLevelEntity);
-    let level = await levels.findOne({
-      where: {
-        tenantId: input.tenantId,
-        itemId: input.itemId,
-        warehouseId: input.warehouseId,
-      },
+    let level = await this.findStockLevelLocked(input.manager, {
+      tenantId: input.tenantId,
+      itemId: input.itemId,
+      warehouseId: input.warehouseId,
     });
 
     const onHand = level ? Number(level.quantity) : 0;
@@ -1060,13 +1075,10 @@ export class InventoryService {
       throw new BadRequestException('Release quantity must be positive');
     }
 
-    const levels = input.manager.getRepository(StockLevelEntity);
-    const level = await levels.findOne({
-      where: {
-        tenantId: input.tenantId,
-        itemId: input.itemId,
-        warehouseId: input.warehouseId,
-      },
+    const level = await this.findStockLevelLocked(input.manager, {
+      tenantId: input.tenantId,
+      itemId: input.itemId,
+      warehouseId: input.warehouseId,
     });
 
     const reserved = level ? Number(level.reservedQuantity) : 0;
@@ -1077,7 +1089,15 @@ export class InventoryService {
     }
 
     level.reservedQuantity = String(reserved - input.quantity);
-    return levels.save(level);
+    return input.manager.getRepository(StockLevelEntity).save(level);
+  }
+
+  /** Lock stock level row when the driver supports it (postgres); sql.js relies on single-writer. */
+  private async findStockLevelLocked(
+    manager: EntityManager,
+    where: { tenantId: string; itemId: string; warehouseId: string },
+  ): Promise<StockLevelEntity | null> {
+    return findOneForUpdate(manager, manager.getRepository(StockLevelEntity), where);
   }
 
   private async applyLevelDelta(
@@ -1096,12 +1116,10 @@ export class InventoryService {
     const levels = manager.getRepository(StockLevelEntity);
     const movements = manager.getRepository(StockMovementEntity);
 
-    let level = await levels.findOne({
-      where: {
-        tenantId: params.tenantId,
-        itemId: params.itemId,
-        warehouseId: params.warehouseId,
-      },
+    let level = await this.findStockLevelLocked(manager, {
+      tenantId: params.tenantId,
+      itemId: params.itemId,
+      warehouseId: params.warehouseId,
     });
 
     const current = level ? Number(level.quantity) : 0;

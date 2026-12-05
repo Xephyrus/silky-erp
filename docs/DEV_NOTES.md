@@ -107,8 +107,8 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 采购改行 | `PUT /api/v1/purchase-orders/:id` | 仅 **DRAFT**；可改 vendorId，lines 整表替换 |
 | 采购提交 | `POST /api/v1/purchase-orders/:id/submit` | `DRAFT` → `SUBMITTED` |
 | 采购取消 | `POST /api/v1/purchase-orders/:id/cancel` | 仅 `DRAFT` / `SUBMITTED`，已收货则拒 |
-| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`/`CANCELLED`/`RECEIVED`；`{ warehouseId, lines? }` → 入库 + 水位 ↑；`referenceType=purchase_order` |
-| 采购冲回 | `POST /api/v1/purchase-orders/:id/unreceive` | 仅 `PARTIALLY_RECEIVED`/`RECEIVED`；减 `receivedQuantity` + `OUTBOUND`（`purchase_order_unreceive`）；全冲回 → `SUBMITTED`；仓内库存不足 `409` |
+| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`/`CANCELLED`/`RECEIVED`；`{ warehouseId, lines? }` → 入库 + 水位 ↑；首次收货锁定 `warehouseId`，后续必须同仓；`referenceType=purchase_order` |
+| 采购冲回 | `POST /api/v1/purchase-orders/:id/unreceive` | 仅 `PARTIALLY_RECEIVED`/`RECEIVED`；仓须与锁定收货仓一致；减 `receivedQuantity` + `OUTBOUND`（`purchase_order_unreceive`）；全冲回 → `SUBMITTED` 并清空锁仓；有未取消采购账单则 400；仓内库存不足 `409` |
 | 采购退货 | `GET/POST /purchase-returns`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|return` | 独立单据；可选 `purchaseOrderId`；`return` body `{ warehouseId, lines? }` → `OUTBOUND` + `purchase_return`；**不改** PO `receivedQuantity`；已过账不可 cancel |
 | 销售报价 | `GET/POST /sales-quotes`、`PUT/DELETE /:id`、`POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`；仅 ACCEPTED 可 convert 为 DRAFT SO（拷贝行价）；同一报价不可重复转换；不自动 confirm/预留 |
 | 销售订单 | `POST /api/v1/sales-orders` | 创建为 **DRAFT** |
@@ -116,13 +116,13 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售确认 | `POST /api/v1/sales-orders/:id/confirm` | body `{ warehouseId }` 必填；`DRAFT` → `CONFIRMED`；按行预留未发数量（`stock_levels.reserved_quantity` ↑，无流水）；可用不足 `409`；订单写入 `warehouseId` |
 | 销售取消 | `POST /api/v1/sales-orders/:id/cancel` | 仅 `DRAFT` / `CONFIRMED`，已出货则拒；`CONFIRMED` 时释放预留 |
 | 销售出货 | `POST /api/v1/sales-orders/:id/ship` | 拒 `DRAFT`/`CANCELLED`/`SHIPPED`；`warehouseId` 必须与确认仓一致；先释放预留再 `OUTBOUND`；不足则 `409` |
-| 销售冲回 | `POST /api/v1/sales-orders/:id/unship` | 仅 `PARTIALLY_SHIPPED`/`SHIPPED`；仓须一致；`INBOUND` 后按冲回数量重新预留；全冲回 → `CONFIRMED` |
+| 销售冲回 | `POST /api/v1/sales-orders/:id/unship` | 仅 `PARTIALLY_SHIPPED`/`SHIPPED`；仓须一致；有未取消销售发票则 400；`INBOUND` 后按冲回数量重新预留；全冲回 → `CONFIRMED` |
 | 销售退货 | `GET/POST /sales-returns`、`PUT/DELETE /:id`、`POST .../confirm\|cancel\|receive` | 独立单据；可选 `salesOrderId`；confirm 锁仓；`receive` → `INBOUND` + `sales_return`；**不改** SO `shippedQuantity`；不介入预留 |
-| 销售发票 | `GET/POST /sales-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 SO 须 `PARTIALLY_SHIPPED`/`SHIPPED`；金额快照 Σ(shipped×price)；一 SO 至多一张未取消发票；`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；`paidAmount=0` 可 cancel；收款不动库存 |
-| 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一 PO 至多一张未取消账单；规则对称销售发票 |
+| 销售发票 | `GET/POST /sales-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 SO 须 `PARTIALLY_SHIPPED`/`SHIPPED`；金额快照 Σ(shipped×price)；`active_source_key` + 事务防重；`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；`paidAmount=0` 可 cancel；收款不动库存 |
+| 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；防重与事务规则对称销售发票 |
 | 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId` | 等值筛选可组合；无分页；DTO 含 `quantity` / `reservedQuantity` / `availableQuantity` |
 | 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`；`quantity` 有符号；`reason` 必填（trim 非空，≤200），写入对应 `ADJUSTMENT` 流水 |
-| 盘点 | `GET/POST /stocktakes`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`；行含 `systemQuantity`/`countedQuantity`；过账写 `ADJUSTMENT` + `referenceType=stocktake`；不改预留；负差异不得使在手 &lt; 预留 |
+| 盘点 | `GET/POST /stocktakes`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`；行含 `systemQuantity`/`countedQuantity`；**过账前按当前在手刷新 system** 再算差异；写 `ADJUSTMENT` + `referenceType=stocktake`；不改预留；负差异不得使在手 &lt; 预留 |
 | 仓间调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
 | 库存流水 | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | 返回 `{ data, meta }`；DTO 含 `reason`（手工调整有值，收发/调拨多为 `null`）；按 `occurredAt` 倒序；`from`/`to` 为 ISO；非法 `type`/日期 400 |
 
@@ -145,7 +145,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 ```bash
 pnpm smoke:neon        # 仅测 DATABASE_URL 连通（不打印密钥）
-pnpm smoke:business    # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、采购/销售退货、应收/应付开票收款与防重复开票、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨/流水与库存断言
+pnpm smoke:business    # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、PO 错仓收/冲回拦截、活跃发票阻断 unship/unreceive、采购/销售退货、应收/应付开票收款与防重复开票、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨/流水与库存断言
 ```
 
 
@@ -269,6 +269,7 @@ pull access denied for silky-erp-nginx ... exit 125
 - 双份 `components.json`（`apps/web` + `packages/ui`）走 monorepo 安装：在 `apps/web` 执行 `pnpm dlx shadcn@latest add <component>`。
 - 官方 Cursor skill 已入库：`.cursor/skills/shadcn/`（同步自 [shadcn-ui/ui](https://github.com/shadcn-ui/ui)）。另有一份在 `.agents/skills/shadcn/`。
 - tsconfig 的 `@silky/ui/*` → `packages/ui/src/*` 会覆盖 package exports；CSS 请用相对路径或保证 `src/styles.css` / `src/globals.css` 转发文件存在。
+- **React 19.3 事件类型**：`@types/react` 已弃用 `FormEvent`（类型上并不对应真实 DOM 事件）。表单 `onSubmit` 处理器请用 `SubmitEvent`（`import { type SubmitEvent } from 'react'`）；按场景也可改用 `ChangeEvent` / `InputEvent` / `SyntheticEvent`。面板与登录页已统一为 `SubmitEvent`。
 
 ---
 

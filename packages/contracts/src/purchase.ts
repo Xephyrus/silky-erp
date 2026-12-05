@@ -42,6 +42,8 @@ export interface PurchaseOrderDto extends TenantScoped {
   id: string;
   number: string;
   vendorId: string;
+  /** Locked on first receive; subsequent receive/unreceive must match. */
+  warehouseId: string | null;
   status: PurchaseOrderStatus;
   lines: PurchaseOrderLineDto[];
   orderedAt: string | null;

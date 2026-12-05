@@ -1,9 +1,10 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import type { SalesQuoteStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
 
 @Entity({ name: 'sales_quotes' })
+@Index(['tenantId', 'number'], { unique: true })
 export class SalesQuoteEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;

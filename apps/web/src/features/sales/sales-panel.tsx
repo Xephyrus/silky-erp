@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import { InlineLoading } from '../../components/page-loading';
@@ -333,7 +333,7 @@ export function SalesPanel() {
     setEditLines((prev) => (prev.length <= 1 ? prev : prev.filter((line) => line.key !== key)));
   }
 
-  async function onCreateCustomer(event: FormEvent) {
+  async function onCreateCustomer(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -359,7 +359,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onUpdateCustomer(event: FormEvent) {
+  async function onUpdateCustomer(event: SubmitEvent) {
     event.preventDefault();
     if (!editingCustomerId) return;
     setError(null);
@@ -409,7 +409,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onCreateOrder(event: FormEvent) {
+  async function onCreateOrder(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -473,7 +473,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onUpdateOrder(event: FormEvent) {
+  async function onUpdateOrder(event: SubmitEvent) {
     event.preventDefault();
     if (!editingOrderId) return;
     const lines = editLines.map((line) => ({
@@ -504,7 +504,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onConfirmShip(event: FormEvent) {
+  async function onConfirmShip(event: SubmitEvent) {
     event.preventDefault();
     if (!shippingOrderId) return;
     const order = orders.find((row) => row.id === shippingOrderId);
@@ -549,7 +549,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onConfirmUnship(event: FormEvent) {
+  async function onConfirmUnship(event: SubmitEvent) {
     event.preventDefault();
     if (!unshippingOrderId) return;
     const order = orders.find((row) => row.id === unshippingOrderId);
@@ -598,7 +598,7 @@ export function SalesPanel() {
   const unshippingOrder = orders.find((order) => order.id === unshippingOrderId) ?? null;
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
 
-  async function onCreateSalesQuote(event: FormEvent) {
+  async function onCreateSalesQuote(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -670,7 +670,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onCreateSalesInvoice(event: FormEvent) {
+  async function onCreateSalesInvoice(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -748,7 +748,7 @@ export function SalesPanel() {
     }
   }
 
-  async function onCreateSalesReturn(event: FormEvent) {
+  async function onCreateSalesReturn(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
@@ -828,7 +828,7 @@ export function SalesPanel() {
     if (doc.warehouseId) setShipWarehouseId(doc.warehouseId);
   }
 
-  async function onConfirmReceiveReturn(event: FormEvent) {
+  async function onConfirmReceiveReturn(event: SubmitEvent) {
     event.preventDefault();
     if (!receivingReturnId) return;
     const doc = returns.find((row) => row.id === receivingReturnId);

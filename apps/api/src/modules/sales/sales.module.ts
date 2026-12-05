@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CustomerEntity,
+  SalesInvoiceEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
   SalesQuoteEntity,
@@ -18,6 +19,7 @@ import { SalesService } from './sales.service.js';
     InventoryModule,
     TypeOrmModule.forFeature([
       CustomerEntity,
+      SalesInvoiceEntity,
       SalesOrderEntity,
       SalesOrderLineEntity,
       SalesQuoteEntity,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import { InlineLoading } from '../../components/page-loading';
@@ -255,7 +255,7 @@ export function InventoryPanel() {
     setEditWhName(warehouse.name);
   }
 
-  async function onCreateItem(event: FormEvent) {
+  async function onCreateItem(event: SubmitEvent) {
     event.preventDefault();
     setMessage(null);
     setError(null);
@@ -280,7 +280,7 @@ export function InventoryPanel() {
     }
   }
 
-  async function onUpdateItem(event: FormEvent) {
+  async function onUpdateItem(event: SubmitEvent) {
     event.preventDefault();
     if (!editingItemId) return;
     setMessage(null);
@@ -303,7 +303,7 @@ export function InventoryPanel() {
     }
   }
 
-  async function onCreateWarehouse(event: FormEvent) {
+  async function onCreateWarehouse(event: SubmitEvent) {
     event.preventDefault();
     setMessage(null);
     setError(null);
@@ -321,7 +321,7 @@ export function InventoryPanel() {
     }
   }
 
-  async function onUpdateWarehouse(event: FormEvent) {
+  async function onUpdateWarehouse(event: SubmitEvent) {
     event.preventDefault();
     if (!editingWhId) return;
     setMessage(null);
@@ -396,7 +396,7 @@ export function InventoryPanel() {
     }
   }
 
-  async function onCreateStocktake(event: FormEvent) {
+  async function onCreateStocktake(event: SubmitEvent) {
     event.preventDefault();
     setMessage(null);
     setError(null);
@@ -474,7 +474,7 @@ export function InventoryPanel() {
     setEditCounted(qtys);
   }
 
-  async function onSaveStocktakeCounts(event: FormEvent) {
+  async function onSaveStocktakeCounts(event: SubmitEvent) {
     event.preventDefault();
     if (!editingStocktakeId) return;
     const doc = stocktakes.find((row) => row.id === editingStocktakeId);
@@ -505,7 +505,7 @@ export function InventoryPanel() {
     }
   }
 
-  async function onAdjust(event: FormEvent) {
+  async function onAdjust(event: SubmitEvent) {
     event.preventDefault();
     setMessage(null);
     setError(null);
@@ -534,7 +534,7 @@ export function InventoryPanel() {
     }
   }
 
-  async function onTransfer(event: FormEvent) {
+  async function onTransfer(event: SubmitEvent) {
     event.preventDefault();
     setMessage(null);
     setError(null);

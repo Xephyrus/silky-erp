@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
+  PurchaseInvoiceEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
   PurchaseReturnEntity,
@@ -16,6 +17,7 @@ import { PurchaseService } from './purchase.service.js';
     InventoryModule,
     TypeOrmModule.forFeature([
       VendorEntity,
+      PurchaseInvoiceEntity,
       PurchaseOrderEntity,
       PurchaseOrderLineEntity,
       PurchaseReturnEntity,

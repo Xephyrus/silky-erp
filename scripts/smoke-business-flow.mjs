@@ -1102,6 +1102,36 @@ try {
     quantity: level?.quantity,
   });
 
+  let receiveWrongWarehouseBlocked = false;
+  try {
+    await req(`/purchase-orders/${po.id}/receive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: secondary.id },
+    });
+  } catch (error) {
+    receiveWrongWarehouseBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'receive-po-wrong-warehouse-blocked',
+    ok: receiveWrongWarehouseBlocked && received.warehouseId === warehouse.id,
+  });
+
+  let unreceiveWrongWarehouseBlocked = false;
+  try {
+    await req(`/purchase-orders/${po.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: secondary.id },
+    });
+  } catch (error) {
+    unreceiveWrongWarehouseBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unreceive-po-wrong-warehouse-blocked',
+    ok: unreceiveWrongWarehouseBlocked,
+  });
+
   const poLineId = received.lines?.[0]?.id;
   const partialUnreceive = await req(`/purchase-orders/${po.id}/unreceive`, {
     method: 'POST',
@@ -2234,6 +2264,21 @@ try {
     status: issuedSalesInvoice.status,
   });
 
+  let unshipWithActiveInvoiceBlocked = false;
+  try {
+    await req(`/sales-orders/${completeSo.id}/unship`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    unshipWithActiveInvoiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unship-with-active-invoice-blocked',
+    ok: unshipWithActiveInvoiceBlocked,
+  });
+
   let duplicateSalesInvoiceBlocked = false;
   try {
     await req('/sales-invoices', {
@@ -2316,6 +2361,21 @@ try {
       Boolean(issuedPurchaseInvoice.issuedAt),
     status: issuedPurchaseInvoice.status,
     totalAmount: issuedPurchaseInvoice.totalAmount,
+  });
+
+  let unreceiveWithActiveInvoiceBlocked = false;
+  try {
+    await req(`/purchase-orders/${completePo.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    unreceiveWithActiveInvoiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unreceive-with-active-invoice-blocked',
+    ok: unreceiveWithActiveInvoiceBlocked,
   });
 
   let duplicatePurchaseInvoiceBlocked = false;

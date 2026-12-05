@@ -104,20 +104,20 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Customers | same pattern + contact/address fields | Open SOs → delete 400 |
 | Create PO | `POST /api/v1/purchase-orders` | Starts **DRAFT** |
 | Edit PO lines | `PUT /api/v1/purchase-orders/:id` | DRAFT only; replace lines |
-| Submit / cancel / receive / unreceive | `POST .../submit\|cancel\|receive\|unreceive` | Unreceive: `PARTIALLY_RECEIVED`/`RECEIVED` only; posts `OUTBOUND` (`purchase_order_unreceive`); full reverse → `SUBMITTED`; insufficient stock → `409` |
+| Submit / cancel / receive / unreceive | `POST .../submit\|cancel\|receive\|unreceive` | First receive locks `warehouseId`; later receive/unreceive must match; unreceive blocked when an active purchase invoice exists; full reverse → `SUBMITTED` and clears warehouse lock; insufficient stock → `409` |
 | Purchase returns | `GET/POST /purchase-returns`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|return` | Independent doc; optional `purchaseOrderId`; `return` → `OUTBOUND` + `purchase_return`; **does not** change PO `receivedQuantity` |
 | Sales quotes | `GET/POST /sales-quotes`, `PUT/DELETE /:id`, `POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`; only ACCEPTED converts to DRAFT SO (copies line prices); no double convert; does not auto-confirm/reserve |
 | Create SO | `POST /api/v1/sales-orders` | Starts **DRAFT** |
 | Edit SO lines | `PUT /api/v1/sales-orders/:id` | DRAFT only |
 | Confirm | `POST .../confirm` | Body `{ warehouseId }` required; reserves open qty (`reserved_quantity`); ATP shortfall → `409`; stores order `warehouseId` |
 | Cancel | `POST .../cancel` | `DRAFT` / `CONFIRMED` only; releases reservation when confirmed |
-| Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
+| Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; active sales invoice blocks unship; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
 | Sales returns | `GET/POST /sales-returns`, `PUT/DELETE /:id`, `POST .../confirm\|cancel\|receive` | Independent doc; optional `salesOrderId`; confirm locks warehouse; `receive` → `INBOUND` + `sales_return`; **does not** change SO `shippedQuantity` |
-| Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price); one active invoice per SO; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel only when `paidAmount=0`; payments do not touch stock |
-| Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active bill per PO; same status rules as sales invoices |
+| Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price); `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel only when `paidAmount=0`; payments do not touch stock |
+| Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); same uniqueness/txn rules as sales invoices |
 | Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId` | Equality filters; DTO includes `quantity` / `reservedQuantity` / `availableQuantity` |
 | Adjust stock | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`; signed qty; `reason` required (trim nonempty, ≤200) → `ADJUSTMENT` movement |
-| Stocktake | `GET/POST /stocktakes`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`; posts `ADJUSTMENT` + `referenceType=stocktake`; does not change reserved; negative variance cannot drive on-hand below reserved |
+| Stocktake | `GET/POST /stocktakes`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`; **post refreshes system qty from current on-hand** then posts `ADJUSTMENT` + `referenceType=stocktake`; does not change reserved; negative variance cannot drive on-hand below reserved |
 | Transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }` |
 | Movements | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | `{ data, meta }`; DTO includes `reason` (set for manual adjust; usually `null` elsewhere) |
 
@@ -136,7 +136,7 @@ Smoke:
 
 ```bash
 pnpm smoke:neon        # DATABASE_URL connectivity only (never prints secrets)
-pnpm smoke:business    # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, purchase/sales returns, AR/AP issue+pay + duplicate blocked, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
+pnpm smoke:business    # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
 ```
 
 ---
@@ -217,6 +217,7 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 - Theme/components in `packages/ui`; `apps/web` imports CSS via relative path + PostCSS/`@tailwindcss/postcss`.
 - Dual `components.json` (`apps/web` + `packages/ui`): run `pnpm dlx shadcn@latest add <component>` from `apps/web`.
 - Official Cursor skill checked in: `.cursor/skills/shadcn/` (also `.agents/skills/shadcn/`).
+- **React 19.3 event types**: `@types/react` deprecates `FormEvent` (it does not map to a real DOM event). Use `SubmitEvent` for form `onSubmit` handlers (`import { type SubmitEvent } from 'react'`); use `ChangeEvent` / `InputEvent` / `SyntheticEvent` when those fit better. Panels and the login page already use `SubmitEvent`.
 
 ---
 

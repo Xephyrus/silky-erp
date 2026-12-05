@@ -1,15 +1,20 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import type { PurchaseOrderStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
 
 @Entity({ name: 'purchase_orders' })
+@Index(['tenantId', 'number'], { unique: true })
 export class PurchaseOrderEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;
 
   @Column({ name: 'vendor_id', type: 'varchar', length: 36 })
   vendorId!: string;
+
+  /** Receiving warehouse locked on first receive. */
+  @Column({ name: 'warehouse_id', type: 'varchar', length: 36, nullable: true })
+  warehouseId!: string | null;
 
   @Column({ type: 'varchar', length: 32 })
   status!: PurchaseOrderStatus;
