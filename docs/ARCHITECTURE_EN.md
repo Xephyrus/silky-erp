@@ -85,7 +85,7 @@ flowchart TB
 | `inventory` | Item/warehouse master (soft-delete + restore), levels (on-hand / reserved / available), reorder suggestions, stocktake, manual adjust (required `reason`), transfer orders (DRAFT→issue→receive) + instant transfer wrapper, movement ledger |
 | `purchase` | Vendors (soft-delete + restore), purchase RFQs (convert → DRAFT PO), PO search (optional `salesOrderId`), submit / receive / unreceive / cancel, purchase returns |
 | `sales` | Customers (soft-delete + restore), SO search, DRAFT shortage → linked PO, confirm (ATP reserve) / ship / unship / cancel, quotes, sales returns |
-| `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments; return credit/debit notes + refunds (no GL/tax; Web hosted on sales/purchase panels) |
+| `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments; return credit/debit notes + refunds; AR/AP aging by issuedAt; no GL/tax (create docs on sales/purchase panels; finance console for aging + pay) |
 
 Later modules (HR, etc.) plug in as Nest modules under the same patterns.
 

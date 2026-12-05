@@ -16,7 +16,7 @@ Authoritative docs (Chinese default; English as sibling `*_EN.md`): `ARCHITECTUR
 | Frontend | React + Next.js App Router (`apps/web`) |
 | Backend | NestJS + TypeORM + CQRS reserved (`apps/api`) |
 | Package manager | **pnpm** workspaces (`packageManager` pinned) |
-| Phase 1 modules | Organization/RBAC, inventory, purchase, sales, lite AR/AP (`finance`; UI on sales/purchase panels) |
+| Phase 1 modules | Organization/RBAC, inventory, purchase, sales, lite AR/AP (`finance`; create on sales/purchase panels; finance console for aging) |
 | Multi-tenant | Shared schema + `tenantId`; tenant from JWT — never trust bare `x-tenant-id` |
 | Database | Neon PostgreSQL (`DB_TYPE=postgres`) + sql.js SQLite for local fast boot |
 
@@ -116,6 +116,7 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; active sales invoice blocks unship; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
 | Sales returns | `GET/POST /sales-returns`, `PUT/DELETE /:id`, `POST .../confirm\|cancel\|receive` | Independent doc; optional `salesOrderId`; confirm locks warehouse; `receive` → `INBOUND` + `sales_return`; **does not** change SO `shippedQuantity` |
 | Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price); `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel only when `paidAmount=0`; payments do not touch stock |
+| Finance aging | `GET /finance/ar-aging?asOf`, `GET /finance/ap-aging?asOf` | Open `ISSUED`/`PARTIALLY_PAID` (invoices + credit/debit notes); `openAmount=total-paid`; buckets by `issuedAt`: `0_30/31_60/61_90/90_plus`; AR needs `sales_invoice:read`, AP `purchase_invoice:read` |
 | Sales credit notes | `GET/POST /sales-credit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active CN per return; `paidAmount` = refunded; does not mutate invoice totals or stock |
 | Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); same uniqueness/txn rules as sales invoices |
 | Purchase debit notes | `GET/POST /purchase-debit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RETURNED`/`RETURNED`; amount = Σ(returned×price); one active DN per return; `paidAmount` = vendor credit applied; does not mutate bill totals or stock |
@@ -136,14 +137,14 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
-- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, org tree + RBAC provisioning
+- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, finance console aging + open-doc pay, org tree + RBAC provisioning
 
 Smoke:
 
 ```bash
 pnpm smoke:neon           # DATABASE_URL connectivity only (never prints secrets)
 pnpm smoke:neon:latency   # Neon real RTT (connect + repeated SELECT 1; never prints secrets)
-pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, purchase RFQ→PO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer-order two-step + instant transfer, reorder suggestions → DRAFT PO / movements/stock asserts
+pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, purchase RFQ→PO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, AR/AP aging updates with issue/pay, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer-order two-step + instant transfer, reorder suggestions → DRAFT PO / movements/stock asserts
 ```
 
 ### Neon region & latency (local dev)

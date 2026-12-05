@@ -11,6 +11,7 @@ import type {
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  FinanceAgingSummaryDto,
   PageMeta,
   PurchaseDebitNoteDto,
   PurchaseInvoiceDto,
@@ -32,6 +33,30 @@ import { FinanceService } from './finance.service.js';
 @Controller()
 export class FinanceController {
   constructor(private readonly financeService: FinanceService) {}
+
+  @Get('finance/ar-aging')
+  @RequirePermissions('sales_invoice:read')
+  async getArAging(
+    @Query('asOf') asOf?: string,
+  ): Promise<ApiSuccess<FinanceAgingSummaryDto>> {
+    return {
+      data: await this.financeService.getArAging(RequestContext.currentTenantId(), {
+        asOf: asOf || undefined,
+      }),
+    };
+  }
+
+  @Get('finance/ap-aging')
+  @RequirePermissions('purchase_invoice:read')
+  async getApAging(
+    @Query('asOf') asOf?: string,
+  ): Promise<ApiSuccess<FinanceAgingSummaryDto>> {
+    return {
+      data: await this.financeService.getApAging(RequestContext.currentTenantId(), {
+        asOf: asOf || undefined,
+      }),
+    };
+  }
 
   @Get('sales-invoices')
   @RequirePermissions('sales_invoice:read')

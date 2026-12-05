@@ -12,6 +12,7 @@ const nav = [
   { href: '/inventory', label: '库存' },
   { href: '/purchase', label: '采购' },
   { href: '/sales', label: '销售' },
+  { href: '/finance', label: '财务' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

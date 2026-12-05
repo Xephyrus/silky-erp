@@ -193,3 +193,45 @@ export interface RecordPurchaseDebitNotePaymentRequest {
   amount: number;
   notes?: string;
 }
+
+/** Days-since-issuedAt buckets for open AR/AP. */
+export type FinanceAgingBucket = '0_30' | '31_60' | '61_90' | '90_plus';
+
+export type FinanceAgingDocType =
+  | 'sales_invoice'
+  | 'sales_credit_note'
+  | 'purchase_invoice'
+  | 'purchase_debit_note';
+
+export interface FinanceAgingLineDto {
+  docType: FinanceAgingDocType;
+  id: string;
+  number: string;
+  /** customerId (AR) or vendorId (AP). */
+  partnerId: string;
+  status: string;
+  issuedAt: string;
+  totalAmount: number;
+  paidAmount: number;
+  openAmount: number;
+  daysOutstanding: number;
+  bucket: FinanceAgingBucket;
+}
+
+export interface FinanceAgingBucketTotalDto {
+  bucket: FinanceAgingBucket;
+  openAmount: number;
+  count: number;
+}
+
+export interface FinanceAgingSummaryDto {
+  asOf: string;
+  buckets: FinanceAgingBucketTotalDto[];
+  lines: FinanceAgingLineDto[];
+  totalOpenAmount: number;
+}
+
+export interface FinanceAgingQuery {
+  /** ISO datetime; defaults to now. */
+  asOf?: string;
+}

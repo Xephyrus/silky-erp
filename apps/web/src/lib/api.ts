@@ -25,6 +25,8 @@ import type {
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  FinanceAgingQuery,
+  FinanceAgingSummaryDto,
   ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListPurchaseReturnsQuery,
@@ -817,6 +819,18 @@ export const purchaseDebitNoteApi = {
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordPurchaseDebitNotePaymentRequest) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/payments`, body),
+};
+
+function financeAgingQuery(params?: FinanceAgingQuery): string {
+  if (!params?.asOf) return '';
+  return `?asOf=${encodeURIComponent(params.asOf)}`;
+}
+
+export const financeAgingApi = {
+  ar: (params?: FinanceAgingQuery) =>
+    apiGet<FinanceAgingSummaryDto>(`/finance/ar-aging${financeAgingQuery(params)}`),
+  ap: (params?: FinanceAgingQuery) =>
+    apiGet<FinanceAgingSummaryDto>(`/finance/ap-aging${financeAgingQuery(params)}`),
 };
 
 export const salesApi = {

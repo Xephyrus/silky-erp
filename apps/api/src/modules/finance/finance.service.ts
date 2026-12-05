@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Not, Repository } from 'typeorm';
+import { DataSource, In, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -22,6 +22,11 @@ import type {
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  FinanceAgingBucket,
+  FinanceAgingDocType,
+  FinanceAgingLineDto,
+  FinanceAgingQuery,
+  FinanceAgingSummaryDto,
   ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListSalesCreditNotesQuery,
@@ -1548,6 +1553,202 @@ export class FinanceService {
       amount: Number(row.amount),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
+    };
+  }
+
+  async getArAging(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): Promise<FinanceAgingSummaryDto> {
+    const asOf = this.parseAsOf(query.asOf);
+    const openStatuses = [SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID];
+    const [invoices, creditNotes] = await Promise.all([
+      this.salesInvoices.find({
+        where: { tenantId, status: In(openStatuses) },
+        order: { issuedAt: 'ASC' },
+      }),
+      this.salesCreditNotes.find({
+        where: {
+          tenantId,
+          status: In([
+            SalesCreditNoteStatus.ISSUED,
+            SalesCreditNoteStatus.PARTIALLY_PAID,
+          ]),
+        },
+        order: { issuedAt: 'ASC' },
+      }),
+    ]);
+
+    const lines: FinanceAgingLineDto[] = [];
+    for (const row of invoices) {
+      const line = this.toAgingLine({
+        docType: 'sales_invoice',
+        id: row.id,
+        number: row.number,
+        partnerId: row.customerId,
+        status: row.status,
+        issuedAt: row.issuedAt,
+        totalAmount: Number(row.totalAmount),
+        paidAmount: Number(row.paidAmount),
+        asOf,
+      });
+      if (line) lines.push(line);
+    }
+    for (const row of creditNotes) {
+      const line = this.toAgingLine({
+        docType: 'sales_credit_note',
+        id: row.id,
+        number: row.number,
+        partnerId: row.customerId,
+        status: row.status,
+        issuedAt: row.issuedAt,
+        totalAmount: Number(row.totalAmount),
+        paidAmount: Number(row.paidAmount),
+        asOf,
+      });
+      if (line) lines.push(line);
+    }
+
+    return this.buildAgingSummary(asOf, lines);
+  }
+
+  async getApAging(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): Promise<FinanceAgingSummaryDto> {
+    const asOf = this.parseAsOf(query.asOf);
+    const openStatuses = [
+      PurchaseInvoiceStatus.ISSUED,
+      PurchaseInvoiceStatus.PARTIALLY_PAID,
+    ];
+    const [invoices, debitNotes] = await Promise.all([
+      this.purchaseInvoices.find({
+        where: { tenantId, status: In(openStatuses) },
+        order: { issuedAt: 'ASC' },
+      }),
+      this.purchaseDebitNotes.find({
+        where: {
+          tenantId,
+          status: In([
+            PurchaseDebitNoteStatus.ISSUED,
+            PurchaseDebitNoteStatus.PARTIALLY_PAID,
+          ]),
+        },
+        order: { issuedAt: 'ASC' },
+      }),
+    ]);
+
+    const lines: FinanceAgingLineDto[] = [];
+    for (const row of invoices) {
+      const line = this.toAgingLine({
+        docType: 'purchase_invoice',
+        id: row.id,
+        number: row.number,
+        partnerId: row.vendorId,
+        status: row.status,
+        issuedAt: row.issuedAt,
+        totalAmount: Number(row.totalAmount),
+        paidAmount: Number(row.paidAmount),
+        asOf,
+      });
+      if (line) lines.push(line);
+    }
+    for (const row of debitNotes) {
+      const line = this.toAgingLine({
+        docType: 'purchase_debit_note',
+        id: row.id,
+        number: row.number,
+        partnerId: row.vendorId,
+        status: row.status,
+        issuedAt: row.issuedAt,
+        totalAmount: Number(row.totalAmount),
+        paidAmount: Number(row.paidAmount),
+        asOf,
+      });
+      if (line) lines.push(line);
+    }
+
+    return this.buildAgingSummary(asOf, lines);
+  }
+
+  private parseAsOf(value?: string): Date {
+    if (!value) return new Date();
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException(`Invalid asOf datetime: ${value}`);
+    }
+    return date;
+  }
+
+  private toAgingLine(input: {
+    docType: FinanceAgingDocType;
+    id: string;
+    number: string;
+    partnerId: string;
+    status: string;
+    issuedAt: Date | null;
+    totalAmount: number;
+    paidAmount: number;
+    asOf: Date;
+  }): FinanceAgingLineDto | null {
+    if (!input.issuedAt) return null;
+    const openAmount = input.totalAmount - input.paidAmount;
+    if (openAmount <= 1e-9) return null;
+    const ms = input.asOf.getTime() - input.issuedAt.getTime();
+    const daysOutstanding = Math.max(0, Math.floor(ms / 86_400_000));
+    return {
+      docType: input.docType,
+      id: input.id,
+      number: input.number,
+      partnerId: input.partnerId,
+      status: input.status,
+      issuedAt: input.issuedAt.toISOString(),
+      totalAmount: input.totalAmount,
+      paidAmount: input.paidAmount,
+      openAmount,
+      daysOutstanding,
+      bucket: this.agingBucket(daysOutstanding),
+    };
+  }
+
+  private agingBucket(days: number): FinanceAgingBucket {
+    if (days <= 30) return '0_30';
+    if (days <= 60) return '31_60';
+    if (days <= 90) return '61_90';
+    return '90_plus';
+  }
+
+  private buildAgingSummary(
+    asOf: Date,
+    lines: FinanceAgingLineDto[],
+  ): FinanceAgingSummaryDto {
+    const bucketOrder: FinanceAgingBucket[] = ['0_30', '31_60', '61_90', '90_plus'];
+    const totals = new Map<FinanceAgingBucket, { openAmount: number; count: number }>();
+    for (const bucket of bucketOrder) {
+      totals.set(bucket, { openAmount: 0, count: 0 });
+    }
+    let totalOpenAmount = 0;
+    for (const line of lines) {
+      totalOpenAmount += line.openAmount;
+      const slot = totals.get(line.bucket)!;
+      slot.openAmount += line.openAmount;
+      slot.count += 1;
+    }
+    lines.sort((a, b) => {
+      if (b.daysOutstanding !== a.daysOutstanding) {
+        return b.daysOutstanding - a.daysOutstanding;
+      }
+      return a.number.localeCompare(b.number);
+    });
+    return {
+      asOf: asOf.toISOString(),
+      buckets: bucketOrder.map((bucket) => ({
+        bucket,
+        openAmount: totals.get(bucket)!.openAmount,
+        count: totals.get(bucket)!.count,
+      })),
+      lines,
+      totalOpenAmount,
     };
   }
 }

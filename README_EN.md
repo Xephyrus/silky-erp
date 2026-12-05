@@ -4,7 +4,7 @@
 
 Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork; do not copy Gauzy source).
 
-Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**, plus **lite AR/AP** hosted on the sales/purchase panels (no dedicated finance nav / GL).
+Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**, plus **lite AR/AP** (create on sales/purchase panels; finance console for aging; no GL).
 
 ## Stack
 
@@ -54,7 +54,7 @@ Never commit `.env` or paste credentials into chat/docs.
 # API  http://localhost:3333/api/v1  (SWC register — required for TypeORM decorators)
 pnpm dev:api
 
-# Web  http://localhost:3000/login → inventory / purchase / sales / organization
+# Web  http://localhost:3000/login → inventory / purchase / sales / finance / organization
 pnpm dev:web
 ```
 
@@ -89,7 +89,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive; debit notes after return |
 | Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship; credit notes after return |
 | Inventory | Levels (on-hand / reserved / available); reorder suggestions → DRAFT PO; stocktake docs (post ADJUSTMENT variances); manual adjust (**required `reason`**); transfer orders (DRAFT→issue→receive) + instant transfer; movement ledger |
-| Finance (lite) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; no GL/tax |
+| Finance (lite) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; finance console AR/AP aging by issuedAt + open-doc pay; no GL/tax |
 
 Order lifecycle / stock:
 

@@ -24,6 +24,9 @@ export default function HomePage() {
         <Link href="/inventory">
           <Button variant="secondary">库存水位</Button>
         </Link>
+        <Link href="/finance">
+          <Button variant="secondary">财务账龄</Button>
+        </Link>
         <Link href="/organization">
           <Button variant="ghost">组织权限（可管理角色）</Button>
         </Link>

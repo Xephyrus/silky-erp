@@ -4,7 +4,7 @@
 
 借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 架构思路的**全新**多租户 ERP 单体仓库（非 fork，不拷贝其源码）。
 
-Phase 1 模块：**组织 / RBAC**、**库存**、**采购**、**销售**，以及挂在采销面板上的**简易应收/应付**（无总账导航）。
+Phase 1 模块：**组织 / RBAC**、**库存**、**采购**、**销售**，以及**简易应收/应付**（开票在采销面板；另有财务台账龄；无总账）。
 
 ## 技术栈
 
@@ -54,7 +54,7 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
 # API  http://localhost:3333/api/v1  （必须用 SWC，TypeORM 装饰器需要）
 pnpm dev:api
 
-# Web  http://localhost:3000/login → 库存 / 采购 / 销售 / 组织权限
+# Web  http://localhost:3000/login → 库存 / 采购 / 销售 / 财务 / 组织权限
 pnpm dev:web
 ```
 
@@ -89,7 +89,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 采购 | 询价单转 DRAFT PO；多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
 | 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款） |
 | 库存 | 水位（在手/预留/可用）；补货建议（再订货点 → DRAFT PO）；盘点单（实盘过账 ADJUSTMENT）；手工调整（**必填 reason**）；调拨单（DRAFT→发出→接收）与即时调拨；库存流水分页筛选（含原因列） |
-| 财务（简易） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；无总账/税务 |
+| 财务（简易） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；财务台 AR/AP 账龄（按签发日）与开放单据收付；无总账/税务 |
 
 订单 / 库存主路径：
 

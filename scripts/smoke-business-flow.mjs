@@ -2612,6 +2612,21 @@ try {
     status: issuedSalesInvoice.status,
   });
 
+  const arAgingAfterIssue = await req('/finance/ar-aging', { token });
+  const arLineAfterIssue = (arAgingAfterIssue.lines ?? []).find(
+    (row) => row.docType === 'sales_invoice' && row.id === salesInvoice.id,
+  );
+  results.push({
+    step: 'finance-ar-aging-after-issue',
+    ok:
+      Boolean(arLineAfterIssue) &&
+      Number(arLineAfterIssue.openAmount) === expectedSalesInvoiceTotal &&
+      ['0_30', '31_60', '61_90', '90_plus'].includes(arLineAfterIssue.bucket) &&
+      Number(arAgingAfterIssue.totalOpenAmount) >= expectedSalesInvoiceTotal,
+    openAmount: arLineAfterIssue?.openAmount,
+    bucket: arLineAfterIssue?.bucket,
+  });
+
   let unshipWithActiveInvoiceBlocked = false;
   try {
     await req(`/sales-orders/${completeSo.id}/unship`, {
@@ -2663,6 +2678,19 @@ try {
     paidAmount: partiallyPaidSalesInvoice.paidAmount,
   });
 
+  const arAgingAfterPartial = await req('/finance/ar-aging', { token });
+  const arLineAfterPartial = (arAgingAfterPartial.lines ?? []).find(
+    (row) => row.docType === 'sales_invoice' && row.id === salesInvoice.id,
+  );
+  results.push({
+    step: 'finance-ar-aging-after-partial-pay',
+    ok:
+      Boolean(arLineAfterPartial) &&
+      Number(arLineAfterPartial.openAmount) === remainderPayAmount &&
+      arLineAfterPartial.status === 'PARTIALLY_PAID',
+    openAmount: arLineAfterPartial?.openAmount,
+  });
+
   const paidSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/payments`, {
     method: 'POST',
     token,
@@ -2675,6 +2703,15 @@ try {
       Number(paidSalesInvoice.paidAmount) === expectedSalesInvoiceTotal,
     status: paidSalesInvoice.status,
     paidAmount: paidSalesInvoice.paidAmount,
+  });
+
+  const arAgingAfterPaid = await req('/finance/ar-aging', { token });
+  const arLineAfterPaid = (arAgingAfterPaid.lines ?? []).find(
+    (row) => row.docType === 'sales_invoice' && row.id === salesInvoice.id,
+  );
+  results.push({
+    step: 'finance-ar-aging-after-paid-cleared',
+    ok: !arLineAfterPaid,
   });
 
   let cancelPaidSalesInvoiceBlocked = false;
@@ -2819,6 +2856,21 @@ try {
       Boolean(issuedPurchaseInvoice.issuedAt),
     status: issuedPurchaseInvoice.status,
     totalAmount: issuedPurchaseInvoice.totalAmount,
+  });
+
+  const apAgingAfterIssue = await req('/finance/ap-aging', { token });
+  const apLineAfterIssue = (apAgingAfterIssue.lines ?? []).find(
+    (row) =>
+      row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
+  );
+  results.push({
+    step: 'finance-ap-aging-after-issue',
+    ok:
+      Boolean(apLineAfterIssue) &&
+      Number(apLineAfterIssue.openAmount) === expectedPurchaseInvoiceTotal &&
+      ['0_30', '31_60', '61_90', '90_plus'].includes(apLineAfterIssue.bucket),
+    openAmount: apLineAfterIssue?.openAmount,
+    bucket: apLineAfterIssue?.bucket,
   });
 
   let unreceiveWithActiveInvoiceBlocked = false;
