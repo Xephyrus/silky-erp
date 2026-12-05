@@ -72,6 +72,8 @@ try {
   const me = await req('/auth/me', { token });
   results.push({ step: 'me', ok: me.email === 'admin@silky.local' });
 
+  // JWT `iat` is second-granularity; wait so a rotated access token differs.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
   const refreshed = await req('/auth/refresh', {
     method: 'POST',
     body: { refreshToken: login.refreshToken },
@@ -512,20 +514,55 @@ try {
   const item = await req('/items', {
     method: 'POST',
     token,
-    body: { sku: `SKU-${Date.now()}`, name: 'Smoke Yarn', unit: 'kg' },
+    body: {
+      sku: `SKU-${Date.now()}`,
+      name: 'Smoke Yarn',
+      unit: 'kg',
+      category: 'yarn',
+      safetyStock: 2,
+      reorderPoint: 5,
+    },
   });
-  results.push({ step: 'create-item', ok: Boolean(item.id), id: item.id });
+  results.push({
+    step: 'create-item',
+    ok:
+      Boolean(item.id) &&
+      item.category === 'yarn' &&
+      Number(item.safetyStock) === 2 &&
+      Number(item.reorderPoint) === 5,
+    id: item.id,
+  });
 
   const updatedItem = await req(`/items/${item.id}`, {
     method: 'PUT',
     token,
-    body: { name: 'Smoke Yarn Updated' },
+    body: { name: 'Smoke Yarn Updated', category: 'fiber', reorderPoint: 8 },
   });
   const fetchedItem = await req(`/items/${item.id}`, { token });
   results.push({
     step: 'update-get-item',
-    ok: updatedItem.name === 'Smoke Yarn Updated' && fetchedItem.name === 'Smoke Yarn Updated',
+    ok:
+      updatedItem.name === 'Smoke Yarn Updated' &&
+      fetchedItem.name === 'Smoke Yarn Updated' &&
+      fetchedItem.category === 'fiber' &&
+      Number(fetchedItem.safetyStock) === 2 &&
+      Number(fetchedItem.reorderPoint) === 8,
     name: fetchedItem.name,
+  });
+
+  let itemReorderInvalidBlocked = false;
+  try {
+    await req(`/items/${item.id}`, {
+      method: 'PUT',
+      token,
+      body: { safetyStock: 10, reorderPoint: 3 },
+    });
+  } catch (error) {
+    itemReorderInvalidBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'update-item-reorder-lt-safety-blocked',
+    ok: itemReorderInvalidBlocked,
   });
 
   const warehouses = await req('/warehouses', { token });
@@ -701,33 +738,166 @@ try {
   const vendor = await req('/vendors', {
     method: 'POST',
     token,
-    body: { code: `V-${Date.now()}`, name: 'Smoke Vendor' },
+    body: {
+      code: `V-${Date.now()}`,
+      name: 'Smoke Vendor',
+      contactName: 'Vendor Contact',
+      contactPhone: '10086',
+      address: 'Vendor Street 1',
+    },
   });
   const updatedVendor = await req(`/vendors/${vendor.id}`, {
     method: 'PUT',
     token,
-    body: { name: 'Smoke Vendor Updated' },
+    body: {
+      name: 'Smoke Vendor Updated',
+      contactEmail: 'vendor@smoke.local',
+      address: 'Vendor Street 2',
+    },
   });
+  const fetchedVendor = await req(`/vendors/${vendor.id}`, { token });
   results.push({
     step: 'update-vendor',
-    ok: updatedVendor.name === 'Smoke Vendor Updated',
+    ok:
+      updatedVendor.name === 'Smoke Vendor Updated' &&
+      fetchedVendor.contactName === 'Vendor Contact' &&
+      fetchedVendor.contactEmail === 'vendor@smoke.local' &&
+      fetchedVendor.address === 'Vendor Street 2',
     name: updatedVendor.name,
   });
 
   const customer = await req('/customers', {
     method: 'POST',
     token,
-    body: { code: `C-${Date.now()}`, name: 'Smoke Customer' },
+    body: {
+      code: `C-${Date.now()}`,
+      name: 'Smoke Customer',
+      contactName: 'Customer Contact',
+      contactPhone: '10010',
+      address: 'Customer Ave 1',
+    },
   });
   const updatedCustomer = await req(`/customers/${customer.id}`, {
     method: 'PUT',
     token,
-    body: { name: 'Smoke Customer Updated' },
+    body: {
+      name: 'Smoke Customer Updated',
+      contactEmail: 'customer@smoke.local',
+      address: 'Customer Ave 2',
+    },
   });
+  const fetchedCustomer = await req(`/customers/${customer.id}`, { token });
   results.push({
     step: 'update-customer',
-    ok: updatedCustomer.name === 'Smoke Customer Updated',
+    ok:
+      updatedCustomer.name === 'Smoke Customer Updated' &&
+      fetchedCustomer.contactName === 'Customer Contact' &&
+      fetchedCustomer.contactEmail === 'customer@smoke.local' &&
+      fetchedCustomer.address === 'Customer Ave 2',
     name: updatedCustomer.name,
+  });
+
+  const quote = await req('/sales-quotes', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      notes: 'smoke quote',
+      lines: [{ itemId: item.id, quantity: 3, unitPrice: 17.5 }],
+    },
+  });
+  results.push({
+    step: 'create-sales-quote',
+    ok: quote.status === 'DRAFT' && quote.lines?.length === 1,
+    status: quote.status,
+  });
+  const sentQuote = await req(`/sales-quotes/${quote.id}/send`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'send-sales-quote',
+    ok: sentQuote.status === 'SENT',
+    status: sentQuote.status,
+  });
+  const acceptedQuote = await req(`/sales-quotes/${quote.id}/accept`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'accept-sales-quote',
+    ok: acceptedQuote.status === 'ACCEPTED',
+    status: acceptedQuote.status,
+  });
+  const converted = await req(`/sales-quotes/${quote.id}/convert`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'convert-sales-quote',
+    ok:
+      converted.quote?.salesOrderId === converted.salesOrder?.id &&
+      converted.salesOrder?.status === 'DRAFT' &&
+      converted.salesOrder?.customerId === customer.id &&
+      Number(converted.salesOrder?.lines?.[0]?.quantity) === 3 &&
+      Number(converted.salesOrder?.lines?.[0]?.unitPrice) === 17.5,
+    soStatus: converted.salesOrder?.status,
+    unitPrice: converted.salesOrder?.lines?.[0]?.unitPrice,
+  });
+  let convertTwiceBlocked = false;
+  try {
+    await req(`/sales-quotes/${quote.id}/convert`, { method: 'POST', token });
+  } catch (error) {
+    convertTwiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'convert-sales-quote-twice-blocked',
+    ok: convertTwiceBlocked,
+  });
+
+  const rejectQuote = await req('/sales-quotes', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/sales-quotes/${rejectQuote.id}/send`, { method: 'POST', token });
+  const rejected = await req(`/sales-quotes/${rejectQuote.id}/reject`, {
+    method: 'POST',
+    token,
+  });
+  let convertRejectedBlocked = false;
+  try {
+    await req(`/sales-quotes/${rejectQuote.id}/convert`, { method: 'POST', token });
+  } catch (error) {
+    convertRejectedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'reject-sales-quote-convert-blocked',
+    ok: rejected.status === 'REJECTED' && convertRejectedBlocked,
+    status: rejected.status,
+  });
+
+  const draftQuoteDelete = await req('/sales-quotes', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/sales-quotes/${draftQuoteDelete.id}`, { method: 'DELETE', token });
+  let deletedQuoteGone = false;
+  try {
+    await req(`/sales-quotes/${draftQuoteDelete.id}`, { token });
+  } catch (error) {
+    deletedQuoteGone = error.status === 404;
+  }
+  results.push({
+    step: 'delete-draft-sales-quote',
+    ok: deletedQuoteGone,
   });
 
   const draftCancelPo = await req('/purchase-orders', {
@@ -1017,6 +1187,173 @@ try {
     status: rereceived.status,
   });
 
+  const poReceivedBeforePr = Number(rereceived.lines?.[0]?.receivedQuantity);
+  const stockBeforePr = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const onHandBeforePr = Number(stockBeforePr[0]?.quantity ?? 0);
+
+  const purchaseReturn = await req('/purchase-returns', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      purchaseOrderId: po.id,
+      reason: 'smoke vendor return',
+      lines: [
+        {
+          itemId: item.id,
+          quantity: 3,
+          unitPrice: 12.5,
+          purchaseOrderLineId: rereceived.lines?.[0]?.id,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'create-purchase-return',
+    ok: purchaseReturn.status === 'DRAFT' && purchaseReturn.purchaseOrderId === po.id,
+    status: purchaseReturn.status,
+  });
+
+  const submittedPr = await req(`/purchase-returns/${purchaseReturn.id}/submit`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'submit-purchase-return',
+    ok: submittedPr.status === 'SUBMITTED',
+    status: submittedPr.status,
+  });
+
+  const partialPr = await req(`/purchase-returns/${purchaseReturn.id}/return`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: purchaseReturn.lines[0].id, quantity: 1 }],
+    },
+  });
+  const stockAfterPartialPr = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const movementsAfterPr = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
+    { token },
+  );
+  const prMovement = movementsAfterPr.items.find(
+    (row) =>
+      row.referenceType === 'purchase_return' &&
+      row.referenceId === purchaseReturn.id &&
+      row.type === 'OUTBOUND',
+  );
+  const poAfterPartialPr = await req(`/purchase-orders/${po.id}`, { token });
+  results.push({
+    step: 'post-purchase-return-partial',
+    ok:
+      partialPr.status === 'PARTIALLY_RETURNED' &&
+      Number(partialPr.lines?.[0]?.returnedQuantity) === 1 &&
+      Number(stockAfterPartialPr[0]?.quantity) === onHandBeforePr - 1 &&
+      Boolean(prMovement) &&
+      Number(poAfterPartialPr.lines?.[0]?.receivedQuantity) === poReceivedBeforePr &&
+      poAfterPartialPr.status === 'RECEIVED',
+    status: partialPr.status,
+    quantity: stockAfterPartialPr[0]?.quantity,
+    poReceived: poAfterPartialPr.lines?.[0]?.receivedQuantity,
+  });
+
+  let overReturnBlocked = false;
+  try {
+    await req(`/purchase-returns/${purchaseReturn.id}/return`, {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        lines: [{ lineId: purchaseReturn.lines[0].id, quantity: 99 }],
+      },
+    });
+  } catch (error) {
+    overReturnBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'post-purchase-return-over-blocked',
+    ok: overReturnBlocked,
+  });
+
+  let cancelPostedPrBlocked = false;
+  try {
+    await req(`/purchase-returns/${purchaseReturn.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelPostedPrBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-posted-purchase-return-blocked',
+    ok: cancelPostedPrBlocked,
+  });
+
+  const completePr = await req(`/purchase-returns/${purchaseReturn.id}/return`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'post-purchase-return-complete',
+    ok:
+      completePr.status === 'RETURNED' &&
+      Number(completePr.lines?.[0]?.returnedQuantity) === 3,
+    status: completePr.status,
+  });
+
+  const standalonePr = await req('/purchase-returns', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      reason: 'standalone',
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/purchase-returns/${standalonePr.id}/submit`, { method: 'POST', token });
+  const postedStandalonePr = await req(`/purchase-returns/${standalonePr.id}/return`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'standalone-purchase-return',
+    ok: postedStandalonePr.status === 'RETURNED' && !postedStandalonePr.purchaseOrderId,
+    status: postedStandalonePr.status,
+  });
+
+  let prInsufficientBlocked = false;
+  try {
+    const hugePr = await req('/purchase-returns', {
+      method: 'POST',
+      token,
+      body: {
+        vendorId: vendor.id,
+        lines: [{ itemId: item.id, quantity: 99999, unitPrice: 1 }],
+      },
+    });
+    await req(`/purchase-returns/${hugePr.id}/submit`, { method: 'POST', token });
+    await req(`/purchase-returns/${hugePr.id}/return`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    prInsufficientBlocked = error.status === 409;
+  }
+  results.push({
+    step: 'purchase-return-insufficient-stock',
+    ok: prInsufficientBlocked,
+  });
+
   let deleteItemWithStockBlocked = false;
   try {
     await req(`/items/${item.id}`, { method: 'DELETE', token });
@@ -1049,6 +1386,11 @@ try {
     ok: adjustMissingReasonBlocked,
   });
 
+  const stockBeforeAdjust = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const onHandBeforeAdjust = Number(stockBeforeAdjust[0]?.quantity ?? 0);
   const adjustReason = 'smoke cycle count';
   const adjusted = await req('/stock-adjustments', {
     method: 'POST',
@@ -1062,7 +1404,7 @@ try {
   });
   results.push({
     step: 'stock-adjust-plus',
-    ok: Number(adjusted.quantity) === 15,
+    ok: Number(adjusted.quantity) === onHandBeforeAdjust + 5,
     quantity: adjusted.quantity,
   });
 
@@ -1077,7 +1419,7 @@ try {
       levelsFiltered.length === 1 &&
       levelsFiltered[0]?.itemId === item.id &&
       levelsFiltered[0]?.warehouseId === warehouse.id &&
-      Number(levelsFiltered[0]?.quantity) === 15,
+      Number(levelsFiltered[0]?.quantity) === onHandBeforeAdjust + 5,
     quantity: levelsFiltered[0]?.quantity,
   });
 
@@ -1132,6 +1474,119 @@ try {
     ok: invalidMovementTypeBlocked,
   });
 
+  const stockBeforeStk = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const onHandBeforeStk = Number(stockBeforeStk[0]?.quantity ?? 0);
+  const stocktakePlus = await req('/stocktakes', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      reason: 'smoke stocktake plus',
+      lines: [{ itemId: item.id, countedQuantity: onHandBeforeStk + 2 }],
+    },
+  });
+  results.push({
+    step: 'create-stocktake',
+    ok:
+      stocktakePlus.status === 'DRAFT' &&
+      Number(stocktakePlus.lines?.[0]?.systemQuantity) === onHandBeforeStk &&
+      Number(stocktakePlus.lines?.[0]?.variance) === 2,
+    status: stocktakePlus.status,
+  });
+  const submittedStk = await req(`/stocktakes/${stocktakePlus.id}/submit`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'submit-stocktake',
+    ok: submittedStk.status === 'COUNTED',
+    status: submittedStk.status,
+  });
+  const postedStk = await req(`/stocktakes/${stocktakePlus.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterStkPlus = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const stkMovements = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
+    { token },
+  );
+  const stkMovement = stkMovements.items.find(
+    (row) =>
+      row.referenceType === 'stocktake' &&
+      row.referenceId === stocktakePlus.id &&
+      row.type === 'ADJUSTMENT',
+  );
+  results.push({
+    step: 'post-stocktake-plus',
+    ok:
+      postedStk.status === 'POSTED' &&
+      Number(stockAfterStkPlus[0]?.quantity) === onHandBeforeStk + 2 &&
+      Boolean(stkMovement) &&
+      stkMovement?.reason === 'smoke stocktake plus',
+    status: postedStk.status,
+    quantity: stockAfterStkPlus[0]?.quantity,
+  });
+
+  let cancelPostedStkBlocked = false;
+  try {
+    await req(`/stocktakes/${stocktakePlus.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelPostedStkBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-posted-stocktake-blocked',
+    ok: cancelPostedStkBlocked,
+  });
+
+  const onHandBeforeZeroStk = Number(stockAfterStkPlus[0]?.quantity ?? 0);
+  const movementsBeforeZero = stkMovements.meta?.total ?? stkMovements.items.length;
+  const stocktakeZero = await req('/stocktakes', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      reason: 'smoke stocktake zero',
+      lines: [{ itemId: item.id, countedQuantity: onHandBeforeZeroStk }],
+    },
+  });
+  await req(`/stocktakes/${stocktakeZero.id}/submit`, { method: 'POST', token });
+  const postedZero = await req(`/stocktakes/${stocktakeZero.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const movementsAfterZero = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
+    { token },
+  );
+  const zeroStkMovement = movementsAfterZero.items.find(
+    (row) =>
+      row.referenceType === 'stocktake' && row.referenceId === stocktakeZero.id,
+  );
+  results.push({
+    step: 'post-stocktake-zero-variance',
+    ok:
+      postedZero.status === 'POSTED' &&
+      !zeroStkMovement &&
+      Number(movementsAfterZero.meta?.total ?? movementsAfterZero.items.length) ===
+        Number(movementsBeforeZero),
+    status: postedZero.status,
+  });
+
+  const onHandBeforeTransfer = Number(
+    (
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+        { token },
+      )
+    )[0]?.quantity ?? 0,
+  );
   const transferred = await req('/stock-transfers', {
     method: 'POST',
     token,
@@ -1145,7 +1600,7 @@ try {
   results.push({
     step: 'stock-transfer',
     ok:
-      Number(transferred.from?.quantity) === 12 &&
+      Number(transferred.from?.quantity) === onHandBeforeTransfer - 3 &&
       Number(transferred.to?.quantity) === 3,
     from: transferred.from?.quantity,
     to: transferred.to?.quantity,
@@ -1233,14 +1688,172 @@ try {
     lines: updatedDraftSo.lines?.length,
   });
 
+  const stockBeforeConfirm = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const levelBeforeConfirm = stockBeforeConfirm[0];
+  const onHandBeforeConfirm = Number(levelBeforeConfirm?.quantity ?? 0);
+  const reservedBeforeConfirm = Number(levelBeforeConfirm?.reservedQuantity ?? 0);
+  /** Baseline on-hand for later ship/unship asserts (may drop after stocktake minus). */
+  let onHandForSoCycle = onHandBeforeConfirm;
+
   const confirmed = await req(`/sales-orders/${so.id}/confirm`, {
     method: 'POST',
     token,
+    body: { warehouseId: warehouse.id },
   });
+  const stockAfterConfirm = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const levelAfterConfirm = stockAfterConfirm[0];
+  const openConfirmQty = confirmed.lines.reduce(
+    (sum, line) => sum + Number(line.quantity) - Number(line.shippedQuantity),
+    0,
+  );
   results.push({
     step: 'confirm-so',
-    ok: confirmed.status === 'CONFIRMED',
+    ok:
+      confirmed.status === 'CONFIRMED' &&
+      confirmed.warehouseId === warehouse.id &&
+      Number(levelAfterConfirm?.quantity) === onHandBeforeConfirm &&
+      Number(levelAfterConfirm?.reservedQuantity) ===
+        reservedBeforeConfirm + openConfirmQty &&
+      Number(levelAfterConfirm?.availableQuantity) ===
+        onHandBeforeConfirm - (reservedBeforeConfirm + openConfirmQty),
     status: confirmed.status,
+    reserved: levelAfterConfirm?.reservedQuantity,
+    available: levelAfterConfirm?.availableQuantity,
+  });
+
+  let overReserveBlocked = false;
+  try {
+    const soOver = await req('/sales-orders', {
+      method: 'POST',
+      token,
+      body: {
+        customerId: customer.id,
+        lines: [{ itemId: item.id, quantity: 9999, unitPrice: 1 }],
+      },
+    });
+    await req(`/sales-orders/${soOver.id}/confirm`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    overReserveBlocked = error.status === 409;
+  }
+  results.push({
+    step: 'confirm-so-over-atp-blocked',
+    ok: overReserveBlocked,
+  });
+
+  const onHandAfterConfirm = Number(levelAfterConfirm?.quantity ?? 0);
+  const reservedAfterConfirm = Number(levelAfterConfirm?.reservedQuantity ?? 0);
+  const stocktakeMinus = await req('/stocktakes', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      reason: 'smoke stocktake minus',
+      lines: [{ itemId: item.id, countedQuantity: onHandAfterConfirm - 1 }],
+    },
+  });
+  await req(`/stocktakes/${stocktakeMinus.id}/submit`, { method: 'POST', token });
+  const postedMinus = await req(`/stocktakes/${stocktakeMinus.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterMinus = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'post-stocktake-minus-ok',
+    ok:
+      postedMinus.status === 'POSTED' &&
+      Number(stockAfterMinus[0]?.quantity) === onHandAfterConfirm - 1 &&
+      Number(stockAfterMinus[0]?.reservedQuantity) === reservedAfterConfirm &&
+      onHandAfterConfirm - 1 >= reservedAfterConfirm,
+    quantity: stockAfterMinus[0]?.quantity,
+    reserved: stockAfterMinus[0]?.reservedQuantity,
+  });
+  onHandForSoCycle = Number(stockAfterMinus[0]?.quantity ?? onHandForSoCycle);
+
+  let stocktakeBelowReservedBlocked = false;
+  let belowReservedStkStatus = null;
+  try {
+    const belowReserved = await req('/stocktakes', {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        reason: 'smoke stocktake below reserved',
+        lines: [
+          {
+            itemId: item.id,
+            countedQuantity: Math.max(0, reservedAfterConfirm - 1),
+          },
+        ],
+      },
+    });
+    await req(`/stocktakes/${belowReserved.id}/submit`, { method: 'POST', token });
+    await req(`/stocktakes/${belowReserved.id}/post`, { method: 'POST', token });
+  } catch (error) {
+    stocktakeBelowReservedBlocked = error.status === 409;
+    try {
+      const listed = await reqPaged('/stocktakes?page=1&pageSize=50', { token });
+      const stuck = listed.items.find(
+        (row) => row.reason === 'smoke stocktake below reserved',
+      );
+      belowReservedStkStatus = stuck?.status ?? null;
+    } catch {
+      belowReservedStkStatus = null;
+    }
+  }
+  results.push({
+    step: 'post-stocktake-below-reserved-blocked',
+    ok: stocktakeBelowReservedBlocked && belowReservedStkStatus === 'COUNTED',
+    status: belowReservedStkStatus,
+  });
+
+  const soCancel = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/sales-orders/${soCancel.id}/confirm`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const stockAfterCancelConfirm = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const reservedAfterCancelConfirm = Number(
+    stockAfterCancelConfirm[0]?.reservedQuantity ?? 0,
+  );
+  const cancelledReserveSo = await req(`/sales-orders/${soCancel.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterCancelRelease = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'cancel-confirmed-so-releases-reservation',
+    ok:
+      cancelledReserveSo.status === 'CANCELLED' &&
+      Number(stockAfterCancelRelease[0]?.reservedQuantity) ===
+        reservedAfterCancelConfirm - 1,
+    reserved: stockAfterCancelRelease[0]?.reservedQuantity,
   });
 
   let updateConfirmedSoBlocked = false;
@@ -1263,20 +1876,23 @@ try {
     token,
     body: { warehouseId: warehouse.id },
   });
+  const stockAfterShip = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const level2 = stockAfterShip[0];
   results.push({
     step: 'ship-so',
     ok: shipped.status === 'SHIPPED',
     status: shipped.status,
   });
-
-  const stockAfterShip = await req('/stock-levels', { token });
-  const level2 = stockAfterShip.find(
-    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
-  );
   results.push({
     step: 'stock-after-ship',
-    ok: Number(level2?.quantity) === 8,
+    ok:
+      Number(level2?.quantity) === onHandForSoCycle - openConfirmQty &&
+      Number(level2?.reservedQuantity) === reservedBeforeConfirm,
     quantity: level2?.quantity,
+    reserved: level2?.reservedQuantity,
   });
 
   const soLineId = shipped.lines?.[0]?.id;
@@ -1288,18 +1904,22 @@ try {
       lines: [{ lineId: soLineId, quantity: 2 }],
     },
   });
-  const stockAfterPartialUnship = await req('/stock-levels', { token });
-  const levelAfterPartialUnship = stockAfterPartialUnship.find(
-    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  const stockAfterPartialUnship = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
   );
+  const levelAfterPartialUnship = stockAfterPartialUnship[0];
   results.push({
     step: 'unship-so-partial',
     ok:
       partialUnship.status === 'PARTIALLY_SHIPPED' &&
       Number(partialUnship.lines?.find((line) => line.id === soLineId)?.shippedQuantity) === 0 &&
-      Number(levelAfterPartialUnship?.quantity) === 10,
+      Number(levelAfterPartialUnship?.quantity) ===
+        onHandForSoCycle - openConfirmQty + 2 &&
+      Number(levelAfterPartialUnship?.reservedQuantity) === reservedBeforeConfirm + 2,
     status: partialUnship.status,
     quantity: levelAfterPartialUnship?.quantity,
+    reserved: levelAfterPartialUnship?.reservedQuantity,
   });
 
   let unshipOverBlocked = false;
@@ -1325,17 +1945,21 @@ try {
     token,
     body: { warehouseId: warehouse.id },
   });
-  const stockAfterFullUnship = await req('/stock-levels', { token });
-  const levelAfterFullUnship = stockAfterFullUnship.find(
-    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  const stockAfterFullUnship = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
   );
+  const levelAfterFullUnship = stockAfterFullUnship[0];
   results.push({
     step: 'unship-so-full',
     ok:
       fullUnship.status === 'CONFIRMED' &&
-      Number(fullUnship.lines?.[0]?.shippedQuantity) === 0 &&
-      Number(levelAfterFullUnship?.quantity) === 12,
+      fullUnship.lines?.every((line) => Number(line.shippedQuantity) === 0) &&
+      Number(levelAfterFullUnship?.quantity) === onHandForSoCycle &&
+      Number(levelAfterFullUnship?.reservedQuantity) ===
+        reservedBeforeConfirm + openConfirmQty,
     status: fullUnship.status,
+    reserved: levelAfterFullUnship?.reservedQuantity,
   });
 
   let unshipConfirmedBlocked = false;
@@ -1366,6 +1990,96 @@ try {
         (line) => Number(line.shippedQuantity) === Number(line.quantity),
       ),
     status: reshipped.status,
+  });
+
+  const soShippedBeforeSr = reshipped.lines.map((line) => ({
+    id: line.id,
+    shippedQuantity: Number(line.shippedQuantity),
+  }));
+  const stockBeforeSr = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const onHandBeforeSr = Number(stockBeforeSr[0]?.quantity ?? 0);
+
+  const salesReturn = await req('/sales-returns', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      salesOrderId: so.id,
+      reason: 'smoke customer return',
+      lines: [
+        {
+          itemId: item.id,
+          quantity: 2,
+          unitPrice: 18,
+          salesOrderLineId: reshipped.lines?.[0]?.id,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'create-sales-return',
+    ok: salesReturn.status === 'DRAFT' && salesReturn.salesOrderId === so.id,
+    status: salesReturn.status,
+  });
+
+  const confirmedSr = await req(`/sales-returns/${salesReturn.id}/confirm`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'confirm-sales-return',
+    ok: confirmedSr.status === 'CONFIRMED' && confirmedSr.warehouseId === warehouse.id,
+    status: confirmedSr.status,
+  });
+
+  const receivedSr = await req(`/sales-returns/${salesReturn.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const stockAfterSr = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const movementsAfterSr = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
+    { token },
+  );
+  const srMovement = movementsAfterSr.items.find(
+    (row) =>
+      row.referenceType === 'sales_return' &&
+      row.referenceId === salesReturn.id &&
+      row.type === 'INBOUND',
+  );
+  const soAfterSr = await req(`/sales-orders/${so.id}`, { token });
+  results.push({
+    step: 'receive-sales-return',
+    ok:
+      receivedSr.status === 'RECEIVED' &&
+      Number(receivedSr.lines?.[0]?.receivedQuantity) === 2 &&
+      Number(stockAfterSr[0]?.quantity) === onHandBeforeSr + 2 &&
+      Boolean(srMovement) &&
+      soAfterSr.lines?.every((line) => {
+        const before = soShippedBeforeSr.find((row) => row.id === line.id);
+        return before && Number(line.shippedQuantity) === before.shippedQuantity;
+      }),
+    status: receivedSr.status,
+    quantity: stockAfterSr[0]?.quantity,
+  });
+
+  let cancelReceivedSrBlocked = false;
+  try {
+    await req(`/sales-returns/${salesReturn.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelReceivedSrBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-received-sales-return-blocked',
+    ok: cancelReceivedSrBlocked,
   });
 
   const itemB = await req('/items', {
@@ -1435,9 +2149,13 @@ try {
       ],
     },
   });
-  await req(`/sales-orders/${multiSo.id}/confirm`, { method: 'POST', token });
-  const soLineA = multiSo.lines[0];
-  const soLineB = multiSo.lines[1];
+  const confirmedMultiSo = await req(`/sales-orders/${multiSo.id}/confirm`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const soLineA = confirmedMultiSo.lines[0];
+  const soLineB = confirmedMultiSo.lines[1];
   const partialSo = await req(`/sales-orders/${multiSo.id}/ship`, {
     method: 'POST',
     token,
@@ -1470,6 +2188,182 @@ try {
     status: completeSo.status,
   });
 
+  const expectedSalesInvoiceTotal = completeSo.lines.reduce(
+    (sum, line) => sum + Number(line.shippedQuantity) * Number(line.unitPrice),
+    0,
+  );
+  const salesInvoiceDraft = await req('/sales-invoices', {
+    method: 'POST',
+    token,
+    body: { salesOrderId: completeSo.id, notes: 'smoke AR' },
+  });
+  results.push({
+    step: 'create-sales-invoice-draft',
+    ok:
+      salesInvoiceDraft.status === 'DRAFT' &&
+      salesInvoiceDraft.salesOrderId === completeSo.id &&
+      Number(salesInvoiceDraft.totalAmount) === expectedSalesInvoiceTotal,
+    status: salesInvoiceDraft.status,
+    totalAmount: salesInvoiceDraft.totalAmount,
+  });
+
+  const salesInvoiceDeleted = await req(`/sales-invoices/${salesInvoiceDraft.id}`, {
+    method: 'DELETE',
+    token,
+  });
+  results.push({
+    step: 'delete-sales-invoice-draft',
+    ok: salesInvoiceDeleted?.ok === true,
+  });
+
+  const salesInvoice = await req('/sales-invoices', {
+    method: 'POST',
+    token,
+    body: { salesOrderId: completeSo.id },
+  });
+  const issuedSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/issue`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'issue-sales-invoice',
+    ok:
+      issuedSalesInvoice.status === 'ISSUED' &&
+      Number(issuedSalesInvoice.totalAmount) === expectedSalesInvoiceTotal &&
+      Boolean(issuedSalesInvoice.issuedAt),
+    status: issuedSalesInvoice.status,
+  });
+
+  let duplicateSalesInvoiceBlocked = false;
+  try {
+    await req('/sales-invoices', {
+      method: 'POST',
+      token,
+      body: { salesOrderId: completeSo.id },
+    });
+  } catch (error) {
+    duplicateSalesInvoiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'duplicate-sales-invoice-blocked',
+    ok: duplicateSalesInvoiceBlocked,
+  });
+
+  const partialPayAmount = Number((expectedSalesInvoiceTotal / 2).toFixed(4));
+  const remainderPayAmount = Number(
+    (expectedSalesInvoiceTotal - partialPayAmount).toFixed(4),
+  );
+  const partiallyPaidSalesInvoice = await req(
+    `/sales-invoices/${salesInvoice.id}/payments`,
+    {
+      method: 'POST',
+      token,
+      body: { amount: partialPayAmount, notes: 'partial AR' },
+    },
+  );
+  results.push({
+    step: 'partial-pay-sales-invoice',
+    ok:
+      partiallyPaidSalesInvoice.status === 'PARTIALLY_PAID' &&
+      Number(partiallyPaidSalesInvoice.paidAmount) === partialPayAmount,
+    status: partiallyPaidSalesInvoice.status,
+    paidAmount: partiallyPaidSalesInvoice.paidAmount,
+  });
+
+  const paidSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/payments`, {
+    method: 'POST',
+    token,
+    body: { amount: remainderPayAmount },
+  });
+  results.push({
+    step: 'pay-sales-invoice',
+    ok:
+      paidSalesInvoice.status === 'PAID' &&
+      Number(paidSalesInvoice.paidAmount) === expectedSalesInvoiceTotal,
+    status: paidSalesInvoice.status,
+    paidAmount: paidSalesInvoice.paidAmount,
+  });
+
+  let cancelPaidSalesInvoiceBlocked = false;
+  try {
+    await req(`/sales-invoices/${salesInvoice.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelPaidSalesInvoiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-paid-sales-invoice-blocked',
+    ok: cancelPaidSalesInvoiceBlocked,
+  });
+
+  const expectedPurchaseInvoiceTotal = completePo.lines.reduce(
+    (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
+    0,
+  );
+  const purchaseInvoice = await req('/purchase-invoices', {
+    method: 'POST',
+    token,
+    body: { purchaseOrderId: completePo.id, notes: 'smoke AP' },
+  });
+  const issuedPurchaseInvoice = await req(
+    `/purchase-invoices/${purchaseInvoice.id}/issue`,
+    { method: 'POST', token },
+  );
+  results.push({
+    step: 'issue-purchase-invoice',
+    ok:
+      issuedPurchaseInvoice.status === 'ISSUED' &&
+      Number(issuedPurchaseInvoice.totalAmount) === expectedPurchaseInvoiceTotal &&
+      Boolean(issuedPurchaseInvoice.issuedAt),
+    status: issuedPurchaseInvoice.status,
+    totalAmount: issuedPurchaseInvoice.totalAmount,
+  });
+
+  let duplicatePurchaseInvoiceBlocked = false;
+  try {
+    await req('/purchase-invoices', {
+      method: 'POST',
+      token,
+      body: { purchaseOrderId: completePo.id },
+    });
+  } catch (error) {
+    duplicatePurchaseInvoiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'duplicate-purchase-invoice-blocked',
+    ok: duplicatePurchaseInvoiceBlocked,
+  });
+
+  const paidPurchaseInvoice = await req(
+    `/purchase-invoices/${purchaseInvoice.id}/payments`,
+    {
+      method: 'POST',
+      token,
+      body: { amount: expectedPurchaseInvoiceTotal },
+    },
+  );
+  results.push({
+    step: 'pay-purchase-invoice',
+    ok:
+      paidPurchaseInvoice.status === 'PAID' &&
+      Number(paidPurchaseInvoice.paidAmount) === expectedPurchaseInvoiceTotal,
+    status: paidPurchaseInvoice.status,
+    paidAmount: paidPurchaseInvoice.paidAmount,
+  });
+
+  let cancelPaidPurchaseInvoiceBlocked = false;
+  try {
+    await req(`/purchase-invoices/${purchaseInvoice.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelPaidPurchaseInvoiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-paid-purchase-invoice-blocked',
+    ok: cancelPaidPurchaseInvoiceBlocked,
+  });
+
   let overshipBlocked = false;
   try {
     const so2 = await req('/sales-orders', {
@@ -1480,7 +2374,11 @@ try {
         lines: [{ itemId: item.id, quantity: 100, unitPrice: 1 }],
       },
     });
-    await req(`/sales-orders/${so2.id}/confirm`, { method: 'POST', token });
+    await req(`/sales-orders/${so2.id}/confirm`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
     await req(`/sales-orders/${so2.id}/ship`, {
       method: 'POST',
       token,

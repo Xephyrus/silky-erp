@@ -27,6 +27,7 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 ## Components
 
 - Built on **Tailwind CSS v4 + shadcn/ui** (`base-nova`); component source lives in `@silky/ui` (`packages/ui/src/components`).
+- Prefer Tailwind scale utilities over rewriteable arbitrary values (e.g. `min-w-[220px]` → `min-w-55`); see [CODING_STANDARDS_EN.md](./CODING_STANDARDS_EN.md) “Tailwind class names”.
 - Add components from `apps/web` with `pnpm dlx shadcn@latest add <name>` (dual `components.json` routes UI into `packages/ui`).
 - Compatibility Button: `import { Button } from '@silky/ui'` still accepts `primary|secondary|ghost|destructive` (mapped to shadcn `default|outline|ghost|destructive`).
 - Semantic color: `--primary` = Silky teal `#1f6f7a`; theme in `packages/ui/src/styles/globals.css`.

@@ -8,7 +8,7 @@ Confirmed choices:
 
 - Path **1B**: architecture-inspired rewrite
 - Frontend: **React / Next.js**
-- Phase 1: organization/RBAC, inventory, purchase, sales
+- Phase 1: organization/RBAC, inventory, purchase, sales, lite AR/AP (finance module; UI on sales/purchase panels)
 - Package manager: **pnpm**
 - DB: Neon PostgreSQL + SQLite for fast local boot
 
@@ -42,4 +42,4 @@ pnpm smoke:business   # API must be running (prefer DB_TYPE=sqlite on 127.0.0.1:
 
 Default `DB_TYPE=sqlite` (sql.js). For Neon, set `DB_TYPE=postgres` and `DATABASE_URL` in local `.env` only.
 
-Phase 1 console covers org/RBAC, master soft-delete+restore, PO/SO search + reverse receive/ship, stock level filters, and adjust `reason`. Details: `docs/DEV_NOTES.md` / `README.md`.
+Phase 1 console covers org/RBAC, master soft-delete+restore, PO/SO search + reverse receive/ship, returns, quotes→SO, stocktake, stock level filters / reserved ATP, adjust `reason`, and lite AR/AP invoices on sales/purchase panels. Details: `docs/DEV_NOTES.md` / `README.md`.

@@ -30,6 +30,13 @@
 - Prefer modern React patterns already in the codebase; do not add `useMemo` / `useCallback` by default.
 - Colocate feature UI under `src/features/<domain>/`.
 
+### Tailwind class names
+
+- Use **Tailwind CSS v4** scale utilities; follow IntelliSense `suggestCanonicalClasses` when offered.
+- If an arbitrary spacing/sizing value matches the default scale (`1` = `0.25rem` = `4px`), write the scale class: e.g. `min-w-[220px]` → `min-w-55`, `min-w-[96px]` → `min-w-24`.
+- Keep arbitrary values only when the scale cannot express them: viewport units (e.g. `min-h-[40vh]`), `calc(...)`, one-off exact colors.
+- Prefer semantic color tokens (`bg-primary`, `text-muted-foreground`) over raw colors.
+
 ## Shared packages
 
 - `@silky/contracts`: types and DTO interfaces only — **no Nest or React imports**.

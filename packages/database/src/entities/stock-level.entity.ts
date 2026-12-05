@@ -11,4 +11,7 @@ export class StockLevelEntity extends TenantBaseEntity {
 
   @Column({ type: 'decimal', precision: 18, scale: 4, default: 0 })
   quantity!: string;
+
+  @Column({ name: 'reserved_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  reservedQuantity!: string;
 }

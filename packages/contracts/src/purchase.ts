@@ -1,21 +1,33 @@
-import type { PurchaseOrderStatus } from '@silky/common';
+import type { PurchaseOrderStatus, PurchaseReturnStatus } from '@silky/common';
 import type { TenantScoped } from './common.js';
 
 export interface VendorDto extends TenantScoped {
   id: string;
   code: string;
   name: string;
+  contactName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  address: string | null;
 }
 
 export interface CreateVendorRequest {
   code: string;
   name: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  address?: string;
 }
 
 /** At least one field required. code must stay unique within tenant. */
 export interface UpdateVendorRequest {
   code?: string;
   name?: string;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  address?: string | null;
 }
 
 export interface PurchaseOrderLineDto {
@@ -78,6 +90,72 @@ export interface ReceivePurchaseOrderRequest {
 
 /** Reverse a prior receive; omit lines to unreceive all received qty. */
 export interface UnreceivePurchaseOrderRequest {
+  warehouseId: string;
+  lines?: Array<{
+    lineId: string;
+    quantity: number;
+  }>;
+}
+
+export interface PurchaseReturnLineDto {
+  id: string;
+  itemId: string;
+  quantity: number;
+  returnedQuantity: number;
+  unitPrice: number;
+  purchaseOrderLineId: string | null;
+}
+
+export interface PurchaseReturnDto extends TenantScoped {
+  id: string;
+  number: string;
+  vendorId: string;
+  purchaseOrderId: string | null;
+  warehouseId: string | null;
+  status: PurchaseReturnStatus;
+  reason: string | null;
+  lines: PurchaseReturnLineDto[];
+  returnedAt: string | null;
+}
+
+export interface ListPurchaseReturnsQuery {
+  page?: number;
+  pageSize?: number;
+  status?: PurchaseReturnStatus;
+  number?: string;
+  vendorId?: string;
+  purchaseOrderId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface CreatePurchaseReturnRequest {
+  vendorId: string;
+  purchaseOrderId?: string;
+  reason?: string;
+  lines: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+    purchaseOrderLineId?: string;
+  }>;
+}
+
+/** DRAFT only. At least one field required; if lines provided must be non-empty (full replace). */
+export interface UpdatePurchaseReturnRequest {
+  vendorId?: string;
+  purchaseOrderId?: string | null;
+  reason?: string | null;
+  lines?: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+    purchaseOrderLineId?: string;
+  }>;
+}
+
+/** Post remaining or selected return qty against warehouse (OUTBOUND). */
+export interface PostPurchaseReturnRequest {
   warehouseId: string;
   lines?: Array<{
     lineId: string;

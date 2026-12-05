@@ -1,14 +1,18 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type { PurchaseOrderStatus } from '@silky/common';
+import type { PurchaseOrderStatus, PurchaseReturnStatus } from '@silky/common';
 import type {
   ApiSuccess,
   CreatePurchaseOrderRequest,
+  CreatePurchaseReturnRequest,
   CreateVendorRequest,
   PageMeta,
+  PostPurchaseReturnRequest,
   PurchaseOrderDto,
+  PurchaseReturnDto,
   ReceivePurchaseOrderRequest,
   UnreceivePurchaseOrderRequest,
   UpdatePurchaseOrderRequest,
+  UpdatePurchaseReturnRequest,
   UpdateVendorRequest,
   VendorDto,
 } from '@silky/contracts';
@@ -207,6 +211,126 @@ export class PurchaseController {
   ): Promise<ApiSuccess<PurchaseOrderDto>> {
     return {
       data: await this.purchaseService.unreceivePurchaseOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Get('purchase-returns')
+  @RequirePermissions('purchase_return:read')
+  async listPurchaseReturns(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('vendorId') vendorId?: string,
+    @Query('purchaseOrderId') purchaseOrderId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: PurchaseReturnDto[]; meta: PageMeta }> {
+    const result = await this.purchaseService.listPurchaseReturns(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as PurchaseReturnStatus) || undefined,
+        number: number || undefined,
+        vendorId: vendorId || undefined,
+        purchaseOrderId: purchaseOrderId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('purchase-returns/:id')
+  @RequirePermissions('purchase_return:read')
+  async getPurchaseReturn(@Param('id') id: string): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.getPurchaseReturn(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-returns')
+  @RequirePermissions('purchase_return:create')
+  async createPurchaseReturn(
+    @Body() body: CreatePurchaseReturnRequest,
+  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.createPurchaseReturn(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('purchase-returns/:id')
+  @RequirePermissions('purchase_return:update')
+  async updatePurchaseReturn(
+    @Param('id') id: string,
+    @Body() body: UpdatePurchaseReturnRequest,
+  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.updatePurchaseReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('purchase-returns/:id')
+  @RequirePermissions('purchase_return:delete')
+  async deletePurchaseReturn(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.purchaseService.deletePurchaseReturn(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('purchase-returns/:id/submit')
+  @RequirePermissions('purchase_return:update')
+  async submitPurchaseReturn(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.submitPurchaseReturn(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-returns/:id/cancel')
+  @RequirePermissions('purchase_return:update')
+  async cancelPurchaseReturn(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.cancelPurchaseReturn(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-returns/:id/return')
+  @RequirePermissions('purchase_return:update')
+  async postPurchaseReturn(
+    @Param('id') id: string,
+    @Body() body: PostPurchaseReturnRequest,
+  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.postPurchaseReturn(
         RequestContext.currentTenantId(),
         id,
         body,

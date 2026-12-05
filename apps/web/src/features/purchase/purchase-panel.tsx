@@ -9,11 +9,19 @@ import type {
   ItemDto,
   ListPurchaseOrdersQuery,
   PageMeta,
+  PurchaseInvoiceDto,
   PurchaseOrderDto,
+  PurchaseReturnDto,
   VendorDto,
   WarehouseDto,
 } from '@silky/contracts';
-import { ApiError, inventoryApi, purchaseApi } from '../../lib/api';
+import {
+  ApiError,
+  inventoryApi,
+  purchaseApi,
+  purchaseInvoiceApi,
+  purchaseReturnApi,
+} from '../../lib/api';
 
 const PO_STATUSES = [
   'DRAFT',
@@ -69,9 +77,17 @@ export function PurchasePanel() {
   const [showDeletedVendors, setShowDeletedVendors] = useState(false);
   const [vendorCode, setVendorCode] = useState('');
   const [vendorName, setVendorName] = useState('');
+  const [vendorContactName, setVendorContactName] = useState('');
+  const [vendorContactPhone, setVendorContactPhone] = useState('');
+  const [vendorContactEmail, setVendorContactEmail] = useState('');
+  const [vendorAddress, setVendorAddress] = useState('');
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
   const [editVendorCode, setEditVendorCode] = useState('');
   const [editVendorName, setEditVendorName] = useState('');
+  const [editVendorContactName, setEditVendorContactName] = useState('');
+  const [editVendorContactPhone, setEditVendorContactPhone] = useState('');
+  const [editVendorContactEmail, setEditVendorContactEmail] = useState('');
+  const [editVendorAddress, setEditVendorAddress] = useState('');
 
   const [poVendorId, setPoVendorId] = useState('');
   const [draftLines, setDraftLines] = useState<DraftLine[]>([newDraftLine('')]);
@@ -85,36 +101,94 @@ export function PurchasePanel() {
   const [editVendorId, setEditVendorId] = useState('');
   const [editLines, setEditLines] = useState<DraftLine[]>([]);
 
+  const [returns, setReturns] = useState<PurchaseReturnDto[]>([]);
+  const [returnMeta, setReturnMeta] = useState<PageMeta | null>(null);
+  const [prVendorId, setPrVendorId] = useState('');
+  const [prSourcePoId, setPrSourcePoId] = useState('');
+  const [prQty, setPrQty] = useState('1');
+  const [prReason, setPrReason] = useState('');
+  const [prItemId, setPrItemId] = useState('');
+  const [postingReturnId, setPostingReturnId] = useState<string | null>(null);
+  const [postQtys, setPostQtys] = useState<Record<string, string>>({});
+
+  const [invoices, setInvoices] = useState<PurchaseInvoiceDto[]>([]);
+  const [invPoId, setInvPoId] = useState('');
+  const [invNotes, setInvNotes] = useState('');
+  const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+
   const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
+  const receivablePos = useMemo(
+    () =>
+      orders.filter(
+        (order) =>
+          order.status === 'RECEIVED' ||
+          order.status === 'PARTIALLY_RECEIVED' ||
+          order.status === 'SUBMITTED',
+      ),
+    [orders],
+  );
+  const billablePos = useMemo(
+    () =>
+      orders.filter(
+        (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
+      ),
+    [orders],
+  );
+  const orderNumberById = useMemo(
+    () => new Map(orders.map((order) => [order.id, order.number])),
+    [orders],
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextVendors, nextItems, nextWarehouses, pagedOrders] = await Promise.all([
-        purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
-        inventoryApi.listItems(),
-        inventoryApi.listWarehouses(),
-        purchaseApi.listOrders({
-          page: orderPage,
-          pageSize: 20,
-          status: orderStatus
-            ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
-            : undefined,
-          number: orderNumber.trim() || undefined,
-          vendorId: filterVendorId || undefined,
-          from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
-          to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
-        }),
-      ]);
+      const [nextVendors, nextItems, nextWarehouses, pagedOrders, pagedReturns, pagedInvoices] =
+        await Promise.all([
+          purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
+          inventoryApi.listItems(),
+          inventoryApi.listWarehouses(),
+          purchaseApi.listOrders({
+            page: orderPage,
+            pageSize: 20,
+            status: orderStatus
+              ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
+              : undefined,
+            number: orderNumber.trim() || undefined,
+            vendorId: filterVendorId || undefined,
+            from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
+            to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
+          }),
+          purchaseReturnApi.list({ page: 1, pageSize: 20 }),
+          purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
+        ]);
       setVendors(nextVendors);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
+      setReturns(pagedReturns.items);
+      setReturnMeta(pagedReturns.meta);
+      setInvoices(pagedInvoices.items);
       if (!poVendorId && nextVendors[0]) setPoVendorId(nextVendors[0].id);
+      if (!prVendorId && nextVendors[0]) setPrVendorId(nextVendors[0].id);
+      if (
+        !invPoId &&
+        pagedOrders.items.find(
+          (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
+        )
+      ) {
+        const firstBillable = pagedOrders.items.find(
+          (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
+        );
+        if (firstBillable) setInvPoId(firstBillable.id);
+      }
+      if (!prItemId) {
+        const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
+        if (firstActive) setPrItemId(firstActive.id);
+      }
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       setDraftLines((prev) => {
         if (prev.length === 1 && !prev[0].itemId && firstActive) {
@@ -134,10 +208,13 @@ export function PurchasePanel() {
     filterFrom,
     filterTo,
     filterVendorId,
+    invPoId,
     orderNumber,
     orderPage,
     orderStatus,
     poVendorId,
+    prItemId,
+    prVendorId,
     receiveWarehouseId,
     showDeletedVendors,
   ]);
@@ -150,6 +227,10 @@ export function PurchasePanel() {
     setEditingVendorId(vendor.id);
     setEditVendorCode(vendor.code);
     setEditVendorName(vendor.name);
+    setEditVendorContactName(vendor.contactName ?? '');
+    setEditVendorContactPhone(vendor.contactPhone ?? '');
+    setEditVendorContactEmail(vendor.contactEmail ?? '');
+    setEditVendorAddress(vendor.address ?? '');
   }
 
   function updateDraftLine(key: string, patch: Partial<DraftLine>) {
@@ -230,9 +311,17 @@ export function PurchasePanel() {
       await purchaseApi.createVendor({
         code: vendorCode.trim(),
         name: vendorName.trim(),
+        contactName: vendorContactName.trim() || undefined,
+        contactPhone: vendorContactPhone.trim() || undefined,
+        contactEmail: vendorContactEmail.trim() || undefined,
+        address: vendorAddress.trim() || undefined,
       });
       setVendorCode('');
       setVendorName('');
+      setVendorContactName('');
+      setVendorContactPhone('');
+      setVendorContactEmail('');
+      setVendorAddress('');
       setMessage('供应商已创建');
       await refresh();
     } catch (err) {
@@ -249,6 +338,10 @@ export function PurchasePanel() {
       await purchaseApi.updateVendor(editingVendorId, {
         code: editVendorCode.trim(),
         name: editVendorName.trim(),
+        contactName: editVendorContactName.trim() || null,
+        contactPhone: editVendorContactPhone.trim() || null,
+        contactEmail: editVendorContactEmail.trim() || null,
+        address: editVendorAddress.trim() || null,
       });
       setEditingVendorId(null);
       setMessage('供应商已更新');
@@ -469,10 +562,208 @@ export function PurchasePanel() {
   const unreceivingOrder = orders.find((order) => order.id === unreceivingOrderId) ?? null;
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
 
+  async function onCreatePurchaseInvoice(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!invPoId) {
+      setError('请选择已收货采购单');
+      return;
+    }
+    setBusyId('create-pinv');
+    try {
+      const created = await purchaseInvoiceApi.create({
+        purchaseOrderId: invPoId,
+        notes: invNotes.trim() || undefined,
+      });
+      setMessage(`采购账单 ${created.number} 已创建（DRAFT）`);
+      setInvNotes('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runPurchaseInvoiceAction(
+    doc: PurchaseInvoiceDto,
+    action: 'issue' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await purchaseInvoiceApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'issue') {
+        const issued = await purchaseInvoiceApi.issue(doc.id);
+        setMessage(`${issued.number} 已开票，金额 ${issued.totalAmount}`);
+      } else {
+        await purchaseInvoiceApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onRecordPurchasePayment(doc: PurchaseInvoiceDto) {
+    setError(null);
+    setMessage(null);
+    const amount = Number(payAmounts[doc.id] ?? '');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('请填写正数付款金额');
+      return;
+    }
+    setBusyId(`pay-${doc.id}`);
+    try {
+      const updated = await purchaseInvoiceApi.recordPayment(doc.id, { amount });
+      setMessage(
+        `${updated.number} 已付款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+      );
+      setPayAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateReturn(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    const qty = Number(prQty);
+    if (!prVendorId || !prItemId || !Number.isFinite(qty) || qty <= 0) {
+      setError('请选择供应商、物料并填写正数退货数量');
+      return;
+    }
+    setBusyId('create-pr');
+    try {
+      const sourcePo = prSourcePoId
+        ? orders.find((order) => order.id === prSourcePoId)
+        : undefined;
+      const sourceLine = sourcePo?.lines.find((line) => line.itemId === prItemId);
+      const created = await purchaseReturnApi.create({
+        vendorId: prVendorId,
+        purchaseOrderId: prSourcePoId || undefined,
+        reason: prReason.trim() || undefined,
+        lines: [
+          {
+            itemId: prItemId,
+            quantity: qty,
+            unitPrice: sourceLine ? sourceLine.unitPrice : 0,
+            purchaseOrderLineId: sourceLine?.id,
+          },
+        ],
+      });
+      setMessage(`退货单 ${created.number} 已创建（DRAFT）`);
+      setPrQty('1');
+      setPrReason('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runReturnAction(
+    doc: PurchaseReturnDto,
+    action: 'submit' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await purchaseReturnApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'submit') {
+        await purchaseReturnApi.submit(doc.id);
+        setMessage(`${doc.number} 已提交`);
+      } else {
+        await purchaseReturnApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function startPostReturn(doc: PurchaseReturnDto) {
+    const qtys: Record<string, string> = {};
+    for (const line of doc.lines) {
+      qtys[line.id] = String(Math.max(0, line.quantity - line.returnedQuantity));
+    }
+    setPostingReturnId(doc.id);
+    setPostQtys(qtys);
+    if (doc.warehouseId) setReceiveWarehouseId(doc.warehouseId);
+  }
+
+  async function onConfirmPostReturn(event: FormEvent) {
+    event.preventDefault();
+    if (!postingReturnId) return;
+    const doc = returns.find((row) => row.id === postingReturnId);
+    if (!doc) return;
+    const lines = doc.lines
+      .map((line) => ({
+        lineId: line.id,
+        quantity: Number(postQtys[line.id] ?? '0'),
+      }))
+      .filter((line) => line.quantity > 0);
+    if (lines.length === 0) {
+      setError('请至少填写一行大于 0 的退货数量');
+      return;
+    }
+    if (!receiveWarehouseId) {
+      setError('请选择仓库');
+      return;
+    }
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await purchaseReturnApi.postReturn(doc.id, {
+        warehouseId: receiveWarehouseId,
+        lines,
+      });
+      setPostingReturnId(null);
+      setPostQtys({});
+      setMessage(
+        updated.status === 'PARTIALLY_RETURNED'
+          ? `${doc.number} 部分退货出库`
+          : `${doc.number} 已退货出库`,
+      );
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="page">
       <h1>采购</h1>
-      <p>多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。</p>
+      <p>
+        多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。退货单独立记账，不改采购单已收数量。
+      </p>
       <StatusBanner error={error} message={message} />
 
       <div className="panel">
@@ -492,6 +783,9 @@ export function PurchasePanel() {
             <tr>
               <th>编码</th>
               <th>名称</th>
+              <th>联系人</th>
+              <th>电话</th>
+              <th>地址</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -500,6 +794,9 @@ export function PurchasePanel() {
               <tr key={vendor.id}>
                 <td className="mono">{vendor.code}</td>
                 <td>{vendor.name}</td>
+                <td>{vendor.contactName ?? '—'}</td>
+                <td>{vendor.contactPhone ?? '—'}</td>
+                <td>{vendor.address ?? '—'}</td>
                 <td className="flex flex-wrap gap-2">
                   {showDeletedVendors ? (
                     <Button variant="secondary" onClick={() => void onRestoreVendor(vendor)}>
@@ -541,6 +838,42 @@ export function PurchasePanel() {
               required
             />
           </label>
+          <label>
+            联系人
+            <input
+              className="field"
+              value={vendorContactName}
+              onChange={(e) => setVendorContactName(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            电话
+            <input
+              className="field"
+              value={vendorContactPhone}
+              onChange={(e) => setVendorContactPhone(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            邮箱
+            <input
+              className="field"
+              value={vendorContactEmail}
+              onChange={(e) => setVendorContactEmail(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            地址
+            <input
+              className="field"
+              value={vendorAddress}
+              onChange={(e) => setVendorAddress(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
           <div className="form-actions">
             <Button type="submit">新建供应商</Button>
           </div>
@@ -563,6 +896,42 @@ export function PurchasePanel() {
                 value={editVendorName}
                 onChange={(e) => setEditVendorName(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              联系人
+              <input
+                className="field"
+                value={editVendorContactName}
+                onChange={(e) => setEditVendorContactName(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              电话
+              <input
+                className="field"
+                value={editVendorContactPhone}
+                onChange={(e) => setEditVendorContactPhone(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              邮箱
+              <input
+                className="field"
+                value={editVendorContactEmail}
+                onChange={(e) => setEditVendorContactEmail(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              地址
+              <input
+                className="field"
+                value={editVendorAddress}
+                onChange={(e) => setEditVendorAddress(e.target.value)}
+                placeholder="可选"
               />
             </label>
             <div className="form-actions">
@@ -736,7 +1105,7 @@ export function PurchasePanel() {
                 }}
               />
             </label>
-            <label className="min-w-[220px]">
+            <label className="min-w-55">
               收货仓库
               <select
                 className="field"
@@ -1102,6 +1471,386 @@ export function PurchasePanel() {
                 onClick={() => {
                   setUnreceivingOrderId(null);
                   setUnreceiveQtys({});
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">应付账单</h2>
+        <p className="status-msg mt-0">
+          仅已收货/部分收货采购单可开账；金额 = Σ(已收货数量 × 单价)；同一 PO 至多一张未取消账单。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreatePurchaseInvoice}>
+          <label>
+            采购单
+            <select
+              className="field"
+              value={invPoId}
+              onChange={(e) => setInvPoId(e.target.value)}
+              required
+            >
+              <option value="">选择采购单</option>
+              {billablePos.map((order) => (
+                <option key={order.id} value={order.id}>
+                  {order.number} · {order.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            备注
+            <input
+              className="field"
+              value={invNotes}
+              onChange={(e) => setInvNotes(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-pinv'}>
+              新建账单草稿
+            </Button>
+          </div>
+        </form>
+
+        {invoices.length === 0 ? (
+          <p className="status-msg">暂无采购账单</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>供应商</th>
+                <th>采购单</th>
+                <th>状态</th>
+                <th className="num">金额</th>
+                <th className="num">已付</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((doc) => {
+                const vendor = vendorMap.get(doc.vendorId);
+                const canPay =
+                  doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+                const openBalance = Math.max(0, Number(doc.totalAmount) - Number(doc.paidAmount));
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
+                    <td className="mono">
+                      {orderNumberById.get(doc.purchaseOrderId) ??
+                        doc.purchaseOrderId.slice(0, 8)}
+                    </td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td className="num">{doc.totalAmount}</td>
+                    <td className="num">{doc.paidAmount}</td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'issue')}
+                            >
+                              开票
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'ISSUED' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                        {canPay ? (
+                          <>
+                            <input
+                              className="field max-w-28"
+                              value={payAmounts[doc.id] ?? String(openBalance || '')}
+                              onChange={(e) =>
+                                setPayAmounts((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="付款"
+                            />
+                            <Button
+                              disabled={busyId === `pay-${doc.id}`}
+                              onClick={() => void onRecordPurchasePayment(doc)}
+                            >
+                              付款
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">采购退货单</h2>
+        <p className="status-msg mt-0">
+          可独立创建或关联已收货采购单；过账出库，不影响源单 receivedQuantity。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateReturn}>
+          <label>
+            供应商
+            <select
+              className="field"
+              value={prVendorId}
+              onChange={(e) => setPrVendorId(e.target.value)}
+              required
+            >
+              {vendors.map((vendor) => (
+                <option key={vendor.id} value={vendor.id}>
+                  {vendor.code} · {vendor.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            关联采购单（可选）
+            <select
+              className="field"
+              value={prSourcePoId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setPrSourcePoId(id);
+                const po = orders.find((row) => row.id === id);
+                if (po) {
+                  setPrVendorId(po.vendorId);
+                  const line = po.lines.find((row) => row.receivedQuantity > 0) ?? po.lines[0];
+                  if (line) {
+                    setPrItemId(line.itemId);
+                    setPrQty(String(Math.max(1, line.receivedQuantity)));
+                  }
+                }
+              }}
+            >
+              <option value="">不关联</option>
+              {receivablePos.map((order) => (
+                <option key={order.id} value={order.id}>
+                  {order.number} · {order.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            物料
+            <select
+              className="field"
+              value={prItemId}
+              onChange={(e) => setPrItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            数量
+            <input
+              className="field"
+              value={prQty}
+              onChange={(e) => setPrQty(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            原因
+            <input
+              className="field"
+              value={prReason}
+              onChange={(e) => setPrReason(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-pr'}>
+              新建退货单
+            </Button>
+          </div>
+        </form>
+
+        {returns.length === 0 ? (
+          <p className="status-msg">暂无退货单{returnMeta ? `（共 ${returnMeta.total}）` : ''}</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>供应商</th>
+                <th>状态</th>
+                <th>行摘要</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {returns.map((doc) => {
+                const vendor = vendorMap.get(doc.vendorId);
+                const summary = doc.lines
+                  .map((line) => {
+                    const item = itemMap.get(line.itemId);
+                    return `${item?.sku ?? 'item'}×${line.returnedQuantity}/${line.quantity}`;
+                  })
+                  .join(', ');
+                const canSubmit = doc.status === 'DRAFT';
+                const canPost =
+                  doc.status === 'SUBMITTED' || doc.status === 'PARTIALLY_RETURNED';
+                const canCancel =
+                  (doc.status === 'DRAFT' || doc.status === 'SUBMITTED') &&
+                  doc.lines.every((line) => line.returnedQuantity === 0);
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td>{summary || '—'}</td>
+                    <td>
+                      <div className="form-actions">
+                        {canSubmit ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runReturnAction(doc, 'submit')}
+                          >
+                            提交
+                          </Button>
+                        ) : null}
+                        {canPost ? (
+                          <Button
+                            disabled={busyId === doc.id}
+                            onClick={() => startPostReturn(doc)}
+                          >
+                            退货出库
+                          </Button>
+                        ) : null}
+                        {canCancel ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runReturnAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                        {canSubmit ? (
+                          <Button
+                            variant="ghost"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runReturnAction(doc, 'delete')}
+                          >
+                            删除
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+
+        {postingReturnId ? (
+          <form className="mt-4" onSubmit={onConfirmPostReturn}>
+            <h3 className="mb-2 text-sm font-medium">
+              退货出库 · {returns.find((row) => row.id === postingReturnId)?.number}
+            </h3>
+            <label className="mb-3 block max-w-55">
+              仓库
+              <select
+                className="field"
+                value={receiveWarehouseId}
+                disabled={Boolean(
+                  returns.find((row) => row.id === postingReturnId)?.warehouseId,
+                )}
+                onChange={(e) => setReceiveWarehouseId(e.target.value)}
+              >
+                {warehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.code} · {warehouse.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>物料</th>
+                  <th className="num">已退/应退</th>
+                  <th className="num">本次</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(returns.find((row) => row.id === postingReturnId)?.lines ?? []).map((line) => {
+                  const item = itemMap.get(line.itemId);
+                  return (
+                    <tr key={line.id}>
+                      <td>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</td>
+                      <td className="num">
+                        {line.returnedQuantity}/{line.quantity}
+                      </td>
+                      <td className="num">
+                        <input
+                          className="field"
+                          value={postQtys[line.id] ?? '0'}
+                          onChange={(e) =>
+                            setPostQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
+                          }
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="form-actions">
+              <Button type="submit" disabled={busyId === postingReturnId}>
+                确认出库
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setPostingReturnId(null);
+                  setPostQtys({});
                 }}
               >
                 取消

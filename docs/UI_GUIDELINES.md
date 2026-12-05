@@ -27,6 +27,7 @@
 ## 组件
 
 - 基于 **Tailwind CSS v4 + shadcn/ui**（`base-nova`），组件源码落在 `@silky/ui`（`packages/ui/src/components`）。
+- Tailwind 类名用标准刻度，避免可改写的任意值（如 `min-w-[220px]` → `min-w-55`）；详见 [CODING_STANDARDS.md](./CODING_STANDARDS.md)「Tailwind 类名」。
 - 新增组件：在 `apps/web` 下执行 `pnpm dlx shadcn@latest add <name>`（双份 `components.json` 会把 UI 写入 `packages/ui`）。
 - 兼容 Button：`import { Button } from '@silky/ui'` 仍支持 `primary|secondary|ghost|destructive`（映射到 shadcn `default|outline|ghost|destructive`）。
 - 语义色：`--primary` = Silky teal `#1f6f7a`；主题在 `packages/ui/src/styles/globals.css`。

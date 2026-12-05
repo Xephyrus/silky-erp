@@ -14,21 +14,26 @@ import {
   SalesOrderStatus,
   SilkyError,
   StockMovementType,
+  StocktakeStatus,
 } from '@silky/common';
 import type {
   AdjustStockRequest,
   CreateItemRequest,
+  CreateStocktakeRequest,
   CreateWarehouseRequest,
   ItemDto,
   ListMasterQuery,
   ListStockLevelsQuery,
   ListStockMovementsQuery,
+  ListStocktakesQuery,
   PageMeta,
   StockLevelDto,
   StockMovementDto,
+  StocktakeDto,
   TransferStockRequest,
   TransferStockResult,
   UpdateItemRequest,
+  UpdateStocktakeRequest,
   UpdateWarehouseRequest,
   WarehouseDto,
 } from '@silky/contracts';
@@ -40,6 +45,8 @@ import {
   SalesOrderLineEntity,
   StockLevelEntity,
   StockMovementEntity,
+  StocktakeEntity,
+  StocktakeLineEntity,
   WarehouseEntity,
 } from '@silky/database';
 
@@ -67,6 +74,10 @@ export class InventoryService {
     private readonly stockLevels: Repository<StockLevelEntity>,
     @InjectRepository(StockMovementEntity)
     private readonly stockMovements: Repository<StockMovementEntity>,
+    @InjectRepository(StocktakeEntity)
+    private readonly stocktakes: Repository<StocktakeEntity>,
+    @InjectRepository(StocktakeLineEntity)
+    private readonly stocktakeLines: Repository<StocktakeLineEntity>,
   ) {}
 
   async listItems(
@@ -94,11 +105,18 @@ export class InventoryService {
   async createItem(tenantId: string, input: CreateItemRequest): Promise<ItemDto> {
     const sku = input.sku.trim();
     await this.assertUniqueItemSku(tenantId, sku);
+    const planning = this.normalizeItemPlanning({
+      safetyStock: input.safetyStock,
+      reorderPoint: input.reorderPoint,
+    });
     const entity = this.items.create({
       tenantId,
       sku,
       name: input.name.trim(),
       unit: input.unit.trim(),
+      category: this.normalizeOptionalText(input.category, 64),
+      safetyStock: planning.safetyStock,
+      reorderPoint: planning.reorderPoint,
       isActive: true,
     });
     return this.toItemDto(await this.items.save(entity));
@@ -117,6 +135,9 @@ export class InventoryService {
       input.sku === undefined &&
       input.name === undefined &&
       input.unit === undefined &&
+      input.category === undefined &&
+      input.safetyStock === undefined &&
+      input.reorderPoint === undefined &&
       input.isActive === undefined
     ) {
       throw new BadRequestException('At least one field is required');
@@ -131,6 +152,36 @@ export class InventoryService {
     }
     if (input.unit !== undefined) {
       row.unit = input.unit.trim();
+    }
+    if (input.category !== undefined) {
+      row.category = this.normalizeOptionalText(input.category, 64);
+    }
+    if (input.safetyStock !== undefined || input.reorderPoint !== undefined) {
+      const planning = this.normalizeItemPlanning({
+        safetyStock:
+          input.safetyStock !== undefined
+            ? input.safetyStock
+            : row.safetyStock == null
+              ? null
+              : Number(row.safetyStock),
+        reorderPoint:
+          input.reorderPoint !== undefined
+            ? input.reorderPoint
+            : row.reorderPoint == null
+              ? null
+              : Number(row.reorderPoint),
+      });
+      if (input.safetyStock !== undefined) {
+        row.safetyStock = planning.safetyStock;
+      }
+      if (input.reorderPoint !== undefined) {
+        row.reorderPoint = planning.reorderPoint;
+      }
+      // Re-validate pair when only one side is patched against existing other.
+      this.normalizeItemPlanning({
+        safetyStock: row.safetyStock == null ? null : Number(row.safetyStock),
+        reorderPoint: row.reorderPoint == null ? null : Number(row.reorderPoint),
+      });
     }
     if (input.isActive !== undefined) {
       row.isActive = input.isActive;
@@ -536,6 +587,499 @@ export class InventoryService {
     });
   }
 
+  async listStocktakes(
+    tenantId: string,
+    query: ListStocktakesQuery = {},
+  ): Promise<{ items: StocktakeDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.stocktakes
+      .createQueryBuilder('st')
+      .where('st.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(StocktakeStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('st.status = :status', { status: query.status });
+    }
+
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(st.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+
+    if (query.warehouseId) {
+      qb.andWhere('st.warehouseId = :warehouseId', { warehouseId: query.warehouseId });
+    }
+
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('st.createdAt >= :from', { from });
+    }
+
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('st.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('st.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    const items = await Promise.all(rows.map((row) => this.toStocktakeDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
+    const row = await this.stocktakes.findOne({ where: { id: stocktakeId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Stocktake not found');
+    }
+    return this.toStocktakeDto(row);
+  }
+
+  async createStocktake(
+    tenantId: string,
+    input: CreateStocktakeRequest,
+  ): Promise<StocktakeDto> {
+    if (!input.lines?.length) {
+      throw new BadRequestException('Stocktake requires at least one line');
+    }
+    await this.assertWarehouse(tenantId, input.warehouseId);
+
+    const itemIds = new Set<string>();
+    for (const line of input.lines) {
+      if (itemIds.has(line.itemId)) {
+        throw new BadRequestException('Duplicate item on stocktake lines');
+      }
+      itemIds.add(line.itemId);
+      await this.assertItem(tenantId, line.itemId);
+      if (
+        line.countedQuantity !== undefined &&
+        (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
+      ) {
+        throw new BadRequestException('Counted quantity must be a non-negative number');
+      }
+    }
+
+    const reason = input.reason?.trim() || null;
+    if (reason && reason.length > 200) {
+      throw new BadRequestException('Reason must be at most 200 characters');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StocktakeEntity);
+      const linesRepo = manager.getRepository(StocktakeLineEntity);
+      const levels = manager.getRepository(StockLevelEntity);
+
+      const doc = await headers.save(
+        headers.create({
+          tenantId,
+          number: `STK-${Date.now()}`,
+          warehouseId: input.warehouseId,
+          status: StocktakeStatus.DRAFT,
+          reason,
+          postedAt: null,
+        }),
+      );
+
+      const lineRows = [];
+      for (const line of input.lines) {
+        const level = await levels.findOne({
+          where: {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: input.warehouseId,
+          },
+        });
+        const systemQuantity = level ? Number(level.quantity) : 0;
+        lineRows.push(
+          linesRepo.create({
+            tenantId,
+            stocktakeId: doc.id,
+            itemId: line.itemId,
+            systemQuantity: String(systemQuantity),
+            countedQuantity:
+              line.countedQuantity === undefined ? null : String(line.countedQuantity),
+          }),
+        );
+      }
+      await linesRepo.save(lineRows);
+
+      return this.toStocktakeDto(
+        doc,
+        await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } }),
+      );
+    });
+  }
+
+  async updateStocktake(
+    tenantId: string,
+    stocktakeId: string,
+    input: UpdateStocktakeRequest,
+  ): Promise<StocktakeDto> {
+    if (input.reason === undefined && input.lines === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.lines !== undefined && input.lines.length === 0) {
+      throw new BadRequestException('Stocktake requires at least one line');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StocktakeEntity);
+      const linesRepo = manager.getRepository(StocktakeLineEntity);
+      const levels = manager.getRepository(StockLevelEntity);
+
+      const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
+      if (!doc) {
+        throw new NotFoundException('Stocktake not found');
+      }
+      if (doc.status !== StocktakeStatus.DRAFT) {
+        throw new BadRequestException(`Cannot update stocktake in status ${doc.status}`);
+      }
+
+      if (input.reason !== undefined) {
+        const reason = input.reason?.trim() || null;
+        if (reason && reason.length > 200) {
+          throw new BadRequestException('Reason must be at most 200 characters');
+        }
+        doc.reason = reason;
+        await headers.save(doc);
+      }
+
+      if (input.lines !== undefined) {
+        const itemIds = new Set<string>();
+        for (const line of input.lines) {
+          if (itemIds.has(line.itemId)) {
+            throw new BadRequestException('Duplicate item on stocktake lines');
+          }
+          itemIds.add(line.itemId);
+          await this.assertItem(tenantId, line.itemId);
+          if (
+            line.countedQuantity !== undefined &&
+            (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
+          ) {
+            throw new BadRequestException('Counted quantity must be a non-negative number');
+          }
+        }
+
+        await linesRepo.delete({ stocktakeId: doc.id, tenantId });
+        const lineRows = [];
+        for (const line of input.lines) {
+          const level = await levels.findOne({
+            where: {
+              tenantId,
+              itemId: line.itemId,
+              warehouseId: doc.warehouseId,
+            },
+          });
+          const systemQuantity = level ? Number(level.quantity) : 0;
+          lineRows.push(
+            linesRepo.create({
+              tenantId,
+              stocktakeId: doc.id,
+              itemId: line.itemId,
+              systemQuantity: String(systemQuantity),
+              countedQuantity:
+                line.countedQuantity === undefined ? null : String(line.countedQuantity),
+            }),
+          );
+        }
+        await linesRepo.save(lineRows);
+      }
+
+      return this.toStocktakeDto(
+        doc,
+        await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } }),
+      );
+    });
+  }
+
+  async deleteStocktake(tenantId: string, stocktakeId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StocktakeEntity);
+      const linesRepo = manager.getRepository(StocktakeLineEntity);
+      const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
+      if (!doc) {
+        throw new NotFoundException('Stocktake not found');
+      }
+      if (doc.status !== StocktakeStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete stocktake in status ${doc.status}`);
+      }
+      await linesRepo.delete({ stocktakeId: doc.id, tenantId });
+      await headers.remove(doc);
+    });
+  }
+
+  async submitStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
+    const doc = await this.stocktakes.findOne({ where: { id: stocktakeId, tenantId } });
+    if (!doc) {
+      throw new NotFoundException('Stocktake not found');
+    }
+    if (doc.status !== StocktakeStatus.DRAFT) {
+      throw new BadRequestException(`Cannot submit stocktake in status ${doc.status}`);
+    }
+
+    const lines = await this.stocktakeLines.find({
+      where: { stocktakeId: doc.id, tenantId },
+    });
+    if (!lines.length) {
+      throw new BadRequestException('Stocktake has no lines');
+    }
+    for (const line of lines) {
+      if (line.countedQuantity == null) {
+        throw new BadRequestException('All lines must have a counted quantity before submit');
+      }
+    }
+
+    doc.status = StocktakeStatus.COUNTED;
+    await this.stocktakes.save(doc);
+    return this.toStocktakeDto(doc, lines);
+  }
+
+  async cancelStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
+    const doc = await this.stocktakes.findOne({ where: { id: stocktakeId, tenantId } });
+    if (!doc) {
+      throw new NotFoundException('Stocktake not found');
+    }
+    if (
+      doc.status !== StocktakeStatus.DRAFT &&
+      doc.status !== StocktakeStatus.COUNTED
+    ) {
+      throw new BadRequestException(`Cannot cancel stocktake in status ${doc.status}`);
+    }
+
+    doc.status = StocktakeStatus.CANCELLED;
+    await this.stocktakes.save(doc);
+    return this.toStocktakeDto(doc);
+  }
+
+  async refreshStocktakeSystem(
+    tenantId: string,
+    stocktakeId: string,
+  ): Promise<StocktakeDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StocktakeEntity);
+      const linesRepo = manager.getRepository(StocktakeLineEntity);
+      const levels = manager.getRepository(StockLevelEntity);
+
+      const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
+      if (!doc) {
+        throw new NotFoundException('Stocktake not found');
+      }
+      if (doc.status !== StocktakeStatus.DRAFT) {
+        throw new BadRequestException(
+          `Cannot refresh system quantities in status ${doc.status}`,
+        );
+      }
+
+      const lines = await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } });
+      for (const line of lines) {
+        const level = await levels.findOne({
+          where: {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: doc.warehouseId,
+          },
+        });
+        line.systemQuantity = String(level ? Number(level.quantity) : 0);
+      }
+      await linesRepo.save(lines);
+      return this.toStocktakeDto(doc, lines);
+    });
+  }
+
+  async postStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StocktakeEntity);
+      const linesRepo = manager.getRepository(StocktakeLineEntity);
+
+      const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
+      if (!doc) {
+        throw new NotFoundException('Stocktake not found');
+      }
+      if (doc.status !== StocktakeStatus.COUNTED) {
+        throw new BadRequestException(`Cannot post stocktake in status ${doc.status}`);
+      }
+
+      const lines = await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } });
+      const reason =
+        doc.reason?.trim() ||
+        `Stocktake ${doc.number}`.slice(0, 200);
+
+      for (const line of lines) {
+        if (line.countedQuantity == null) {
+          throw new BadRequestException('Counted quantity is required on every line');
+        }
+        const systemQuantity = Number(line.systemQuantity);
+        const countedQuantity = Number(line.countedQuantity);
+        const variance = countedQuantity - systemQuantity;
+        if (Math.abs(variance) <= 1e-9) {
+          continue;
+        }
+
+        await this.applyLevelDelta(manager, {
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: doc.warehouseId,
+          delta: variance,
+          movementType: StockMovementType.ADJUSTMENT,
+          referenceType: 'stocktake',
+          referenceId: doc.id,
+          reason,
+        });
+      }
+
+      doc.status = StocktakeStatus.POSTED;
+      doc.postedAt = new Date();
+      await headers.save(doc);
+      return this.toStocktakeDto(doc, lines);
+    });
+  }
+
+  private async toStocktakeDto(
+    row: StocktakeEntity,
+    lines?: StocktakeLineEntity[],
+  ): Promise<StocktakeDto> {
+    const resolvedLines =
+      lines ??
+      (await this.stocktakeLines.find({
+        where: { stocktakeId: row.id, tenantId: row.tenantId },
+      }));
+
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      warehouseId: row.warehouseId,
+      status: row.status,
+      reason: row.reason ?? null,
+      postedAt: row.postedAt?.toISOString() ?? null,
+      lines: resolvedLines.map((line) => {
+        const systemQuantity = Number(line.systemQuantity);
+        const countedQuantity =
+          line.countedQuantity == null ? null : Number(line.countedQuantity);
+        return {
+          id: line.id,
+          itemId: line.itemId,
+          systemQuantity,
+          countedQuantity,
+          variance:
+            countedQuantity == null ? 0 : countedQuantity - systemQuantity,
+        };
+      }),
+    };
+  }
+
+  /**
+   * Reserve available stock for a confirmed sales order (no stock_movements row).
+   * Must run inside the caller's transaction when `manager` is provided.
+   */
+  async reserveStock(input: {
+    tenantId: string;
+    itemId: string;
+    warehouseId: string;
+    quantity: number;
+    manager: EntityManager;
+  }): Promise<StockLevelEntity> {
+    if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+      throw new BadRequestException('Reserve quantity must be positive');
+    }
+
+    const levels = input.manager.getRepository(StockLevelEntity);
+    let level = await levels.findOne({
+      where: {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+      },
+    });
+
+    const onHand = level ? Number(level.quantity) : 0;
+    const reserved = level ? Number(level.reservedQuantity) : 0;
+    const available = onHand - reserved;
+
+    if (input.quantity > available + 1e-9) {
+      throw new SilkyError(
+        ErrorCode.INSUFFICIENT_STOCK,
+        `Insufficient available stock for item ${input.itemId}`,
+        {
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          available,
+          requested: input.quantity,
+        },
+      );
+    }
+
+    if (!level) {
+      level = levels.create({
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        quantity: '0',
+        reservedQuantity: String(input.quantity),
+      });
+    } else {
+      level.reservedQuantity = String(reserved + input.quantity);
+    }
+    return levels.save(level);
+  }
+
+  /** Release previously reserved qty (no stock_movements row). */
+  async releaseReservation(input: {
+    tenantId: string;
+    itemId: string;
+    warehouseId: string;
+    quantity: number;
+    manager: EntityManager;
+  }): Promise<StockLevelEntity> {
+    if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+      throw new BadRequestException('Release quantity must be positive');
+    }
+
+    const levels = input.manager.getRepository(StockLevelEntity);
+    const level = await levels.findOne({
+      where: {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+      },
+    });
+
+    const reserved = level ? Number(level.reservedQuantity) : 0;
+    if (!level || input.quantity > reserved + 1e-9) {
+      throw new BadRequestException(
+        `Cannot release reservation ${input.quantity}; reserved is ${reserved}`,
+      );
+    }
+
+    level.reservedQuantity = String(reserved - input.quantity);
+    return levels.save(level);
+  }
+
   private async applyLevelDelta(
     manager: EntityManager,
     params: {
@@ -561,16 +1105,20 @@ export class InventoryService {
     });
 
     const current = level ? Number(level.quantity) : 0;
+    const reserved = level ? Number(level.reservedQuantity) : 0;
     const next = current + params.delta;
 
-    if (next < 0) {
+    if (next < 0 || next + 1e-9 < reserved) {
+      const available = current - reserved;
       throw new SilkyError(
         ErrorCode.INSUFFICIENT_STOCK,
         `Insufficient stock for item ${params.itemId}`,
         {
           itemId: params.itemId,
           warehouseId: params.warehouseId,
-          available: current,
+          available: Math.max(0, available),
+          onHand: current,
+          reserved,
           requested: Math.abs(params.delta),
         },
       );
@@ -582,6 +1130,7 @@ export class InventoryService {
         itemId: params.itemId,
         warehouseId: params.warehouseId,
         quantity: String(next),
+        reservedQuantity: '0',
       });
     } else {
       level.quantity = String(next);
@@ -605,6 +1154,49 @@ export class InventoryService {
     return level;
   }
 
+  private normalizeOptionalText(
+    value: string | null | undefined,
+    maxLen: number,
+  ): string | null {
+    if (value == null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    if (trimmed.length > maxLen) {
+      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+    }
+    return trimmed;
+  }
+
+  private normalizeItemPlanning(input: {
+    safetyStock?: number | null;
+    reorderPoint?: number | null;
+  }): { safetyStock: string | null; reorderPoint: string | null } {
+    const toQty = (value: number | null | undefined, label: string): string | null => {
+      if (value == null) {
+        return null;
+      }
+      if (!Number.isFinite(value) || value < 0) {
+        throw new BadRequestException(`${label} must be a non-negative number`);
+      }
+      return String(value);
+    };
+
+    const safetyStock = toQty(input.safetyStock, 'safetyStock');
+    const reorderPoint = toQty(input.reorderPoint, 'reorderPoint');
+    if (
+      safetyStock != null &&
+      reorderPoint != null &&
+      Number(reorderPoint) + 1e-9 < Number(safetyStock)
+    ) {
+      throw new BadRequestException('reorderPoint must be >= safetyStock');
+    }
+    return { safetyStock, reorderPoint };
+  }
+
   private toItemDto(row: ItemEntity): ItemDto {
     return {
       id: row.id,
@@ -612,6 +1204,9 @@ export class InventoryService {
       sku: row.sku,
       name: row.name,
       unit: row.unit,
+      category: row.category ?? null,
+      safetyStock: row.safetyStock == null ? null : Number(row.safetyStock),
+      reorderPoint: row.reorderPoint == null ? null : Number(row.reorderPoint),
       isActive: row.isActive,
     };
   }
@@ -626,12 +1221,16 @@ export class InventoryService {
   }
 
   private toStockLevelDto(row: StockLevelEntity): StockLevelDto {
+    const quantity = Number(row.quantity);
+    const reservedQuantity = Number(row.reservedQuantity ?? 0);
     return {
       id: row.id,
       tenantId: row.tenantId,
       itemId: row.itemId,
       warehouseId: row.warehouseId,
-      quantity: Number(row.quantity),
+      quantity,
+      reservedQuantity,
+      availableQuantity: quantity - reservedQuantity,
     };
   }
 }

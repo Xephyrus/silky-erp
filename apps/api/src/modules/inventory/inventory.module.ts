@@ -4,6 +4,8 @@ import {
   ItemEntity,
   StockLevelEntity,
   StockMovementEntity,
+  StocktakeEntity,
+  StocktakeLineEntity,
   WarehouseEntity,
 } from '@silky/database';
 import { InventoryController } from './inventory.controller.js';
@@ -16,6 +18,8 @@ import { InventoryService } from './inventory.service.js';
       WarehouseEntity,
       StockLevelEntity,
       StockMovementEntity,
+      StocktakeEntity,
+      StocktakeLineEntity,
     ]),
   ],
   controllers: [InventoryController],

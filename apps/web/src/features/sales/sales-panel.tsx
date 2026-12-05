@@ -10,10 +10,20 @@ import type {
   ItemDto,
   ListSalesOrdersQuery,
   PageMeta,
+  SalesInvoiceDto,
   SalesOrderDto,
+  SalesQuoteDto,
+  SalesReturnDto,
   WarehouseDto,
 } from '@silky/contracts';
-import { ApiError, inventoryApi, salesApi } from '../../lib/api';
+import {
+  ApiError,
+  inventoryApi,
+  salesApi,
+  salesInvoiceApi,
+  salesQuoteApi,
+  salesReturnApi,
+} from '../../lib/api';
 
 const SO_STATUSES = [
   'DRAFT',
@@ -69,9 +79,17 @@ export function SalesPanel() {
   const [showDeletedCustomers, setShowDeletedCustomers] = useState(false);
   const [customerCode, setCustomerCode] = useState('');
   const [customerName, setCustomerName] = useState('');
+  const [customerContactName, setCustomerContactName] = useState('');
+  const [customerContactPhone, setCustomerContactPhone] = useState('');
+  const [customerContactEmail, setCustomerContactEmail] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [editCustomerCode, setEditCustomerCode] = useState('');
   const [editCustomerName, setEditCustomerName] = useState('');
+  const [editCustomerContactName, setEditCustomerContactName] = useState('');
+  const [editCustomerContactPhone, setEditCustomerContactPhone] = useState('');
+  const [editCustomerContactEmail, setEditCustomerContactEmail] = useState('');
+  const [editCustomerAddress, setEditCustomerAddress] = useState('');
 
   const [soCustomerId, setSoCustomerId] = useState('');
   const [draftLines, setDraftLines] = useState<DraftLine[]>([newDraftLine('')]);
@@ -85,18 +103,72 @@ export function SalesPanel() {
   const [editCustomerId, setEditCustomerId] = useState('');
   const [editLines, setEditLines] = useState<DraftLine[]>([]);
 
+  const [returns, setReturns] = useState<SalesReturnDto[]>([]);
+  const [srCustomerId, setSrCustomerId] = useState('');
+  const [srSourceSoId, setSrSourceSoId] = useState('');
+  const [srQty, setSrQty] = useState('1');
+  const [srReason, setSrReason] = useState('');
+  const [srItemId, setSrItemId] = useState('');
+  const [receivingReturnId, setReceivingReturnId] = useState<string | null>(null);
+  const [srReceiveQtys, setSrReceiveQtys] = useState<Record<string, string>>({});
+
+  const [quotes, setQuotes] = useState<SalesQuoteDto[]>([]);
+  const [qtCustomerId, setQtCustomerId] = useState('');
+  const [qtItemId, setQtItemId] = useState('');
+  const [qtQty, setQtQty] = useState('4');
+  const [qtUnitPrice, setQtUnitPrice] = useState('20');
+  const [qtNotes, setQtNotes] = useState('');
+
+  const [invoices, setInvoices] = useState<SalesInvoiceDto[]>([]);
+  const [invSoId, setInvSoId] = useState('');
+  const [invNotes, setInvNotes] = useState('');
+  const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+
   const customerMap = useMemo(
     () => new Map(customers.map((customer) => [customer.id, customer])),
     [customers],
   );
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const warehouseMap = useMemo(
+    () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
+    [warehouses],
+  );
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
+  const returnableSos = useMemo(
+    () =>
+      orders.filter(
+        (order) =>
+          order.status === 'SHIPPED' ||
+          order.status === 'PARTIALLY_SHIPPED' ||
+          order.status === 'CONFIRMED',
+      ),
+    [orders],
+  );
+  const invoiceableSos = useMemo(
+    () =>
+      orders.filter(
+        (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
+      ),
+    [orders],
+  );
+  const orderNumberById = useMemo(
+    () => new Map(orders.map((order) => [order.id, order.number])),
+    [orders],
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextCustomers, nextItems, nextWarehouses, pagedOrders] = await Promise.all([
+      const [
+        nextCustomers,
+        nextItems,
+        nextWarehouses,
+        pagedOrders,
+        pagedReturns,
+        pagedQuotes,
+        pagedInvoices,
+      ] = await Promise.all([
         salesApi.listCustomers({ deletedOnly: showDeletedCustomers || undefined }),
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
@@ -111,14 +183,35 @@ export function SalesPanel() {
           from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
           to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
         }),
+        salesReturnApi.list({ page: 1, pageSize: 20 }),
+        salesQuoteApi.list({ page: 1, pageSize: 20 }),
+        salesInvoiceApi.list({ page: 1, pageSize: 20 }),
       ]);
       setCustomers(nextCustomers);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
+      setReturns(pagedReturns.items);
+      setQuotes(pagedQuotes.items);
+      setInvoices(pagedInvoices.items);
       if (!soCustomerId && nextCustomers[0]) setSoCustomerId(nextCustomers[0].id);
+      if (!srCustomerId && nextCustomers[0]) setSrCustomerId(nextCustomers[0].id);
+      if (!qtCustomerId && nextCustomers[0]) setQtCustomerId(nextCustomers[0].id);
+      if (
+        !invSoId &&
+        pagedOrders.items.find(
+          (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
+        )
+      ) {
+        const firstBillable = pagedOrders.items.find(
+          (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
+        );
+        if (firstBillable) setInvSoId(firstBillable.id);
+      }
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
+      if (!srItemId && firstActive) setSrItemId(firstActive.id);
+      if (!qtItemId && firstActive) setQtItemId(firstActive.id);
       setDraftLines((prev) => {
         if (prev.length === 1 && !prev[0].itemId && firstActive) {
           return [{ ...prev[0], itemId: firstActive.id }];
@@ -137,12 +230,17 @@ export function SalesPanel() {
     filterCustomerId,
     filterFrom,
     filterTo,
+    invSoId,
     orderNumber,
     orderPage,
     orderStatus,
     shipWarehouseId,
     showDeletedCustomers,
     soCustomerId,
+    srCustomerId,
+    srItemId,
+    qtCustomerId,
+    qtItemId,
   ]);
 
   useEffect(() => {
@@ -153,6 +251,10 @@ export function SalesPanel() {
     setEditingCustomerId(customer.id);
     setEditCustomerCode(customer.code);
     setEditCustomerName(customer.name);
+    setEditCustomerContactName(customer.contactName ?? '');
+    setEditCustomerContactPhone(customer.contactPhone ?? '');
+    setEditCustomerContactEmail(customer.contactEmail ?? '');
+    setEditCustomerAddress(customer.address ?? '');
   }
 
   function updateDraftLine(key: string, patch: Partial<DraftLine>) {
@@ -174,6 +276,9 @@ export function SalesPanel() {
       const remaining = Math.max(0, line.quantity - line.shippedQuantity);
       qtys[line.id] = String(remaining);
     }
+    if (order.warehouseId) {
+      setShipWarehouseId(order.warehouseId);
+    }
     setShippingOrderId(order.id);
     setShipQtys(qtys);
     setUnshippingOrderId(null);
@@ -186,6 +291,9 @@ export function SalesPanel() {
     const qtys: Record<string, string> = {};
     for (const line of order.lines) {
       qtys[line.id] = String(Math.max(0, line.shippedQuantity));
+    }
+    if (order.warehouseId) {
+      setShipWarehouseId(order.warehouseId);
     }
     setUnshippingOrderId(order.id);
     setUnshipQtys(qtys);
@@ -233,9 +341,17 @@ export function SalesPanel() {
       await salesApi.createCustomer({
         code: customerCode.trim(),
         name: customerName.trim(),
+        contactName: customerContactName.trim() || undefined,
+        contactPhone: customerContactPhone.trim() || undefined,
+        contactEmail: customerContactEmail.trim() || undefined,
+        address: customerAddress.trim() || undefined,
       });
       setCustomerCode('');
       setCustomerName('');
+      setCustomerContactName('');
+      setCustomerContactPhone('');
+      setCustomerContactEmail('');
+      setCustomerAddress('');
       setMessage('客户已创建');
       await refresh();
     } catch (err) {
@@ -252,6 +368,10 @@ export function SalesPanel() {
       await salesApi.updateCustomer(editingCustomerId, {
         code: editCustomerCode.trim(),
         name: editCustomerName.trim(),
+        contactName: editCustomerContactName.trim() || null,
+        contactPhone: editCustomerContactPhone.trim() || null,
+        contactEmail: editCustomerContactEmail.trim() || null,
+        address: editCustomerAddress.trim() || null,
       });
       setEditingCustomerId(null);
       setMessage('客户已更新');
@@ -323,11 +443,17 @@ export function SalesPanel() {
       const ok = window.confirm(`确认删除草稿 ${order.number}？`);
       if (!ok) return;
     }
+    if (action === 'confirm') {
+      if (!shipWarehouseId) {
+        setError('确认前请选择履约仓库（将按该仓预留库存）');
+        return;
+      }
+    }
     setBusyId(order.id);
     try {
       if (action === 'confirm') {
-        await salesApi.confirmOrder(order.id);
-        setMessage(`${order.number} 已确认`);
+        await salesApi.confirmOrder(order.id, { warehouseId: shipWarehouseId });
+        setMessage(`${order.number} 已确认并预留库存`);
       } else if (action === 'cancel') {
         await salesApi.cancelOrder(order.id);
         setMessage(`${order.number} 已取消`);
@@ -472,10 +598,284 @@ export function SalesPanel() {
   const unshippingOrder = orders.find((order) => order.id === unshippingOrderId) ?? null;
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
 
+  async function onCreateSalesQuote(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    const qty = Number(qtQty);
+    const unitPrice = Number(qtUnitPrice);
+    if (
+      !qtCustomerId ||
+      !qtItemId ||
+      !Number.isFinite(qty) ||
+      qty <= 0 ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice < 0
+    ) {
+      setError('请选择客户、物料并填写正数数量与非负单价');
+      return;
+    }
+    setBusyId('create-qt');
+    try {
+      const created = await salesQuoteApi.create({
+        customerId: qtCustomerId,
+        notes: qtNotes.trim() || undefined,
+        lines: [{ itemId: qtItemId, quantity: qty, unitPrice }],
+      });
+      setMessage(`报价单 ${created.number} 已创建（DRAFT）`);
+      setQtNotes('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runSalesQuoteAction(
+    doc: SalesQuoteDto,
+    action: 'send' | 'accept' | 'reject' | 'cancel' | 'convert' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await salesQuoteApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'send') {
+        await salesQuoteApi.send(doc.id);
+        setMessage(`${doc.number} 已发送`);
+      } else if (action === 'accept') {
+        await salesQuoteApi.accept(doc.id);
+        setMessage(`${doc.number} 已接受`);
+      } else if (action === 'reject') {
+        await salesQuoteApi.reject(doc.id);
+        setMessage(`${doc.number} 已拒绝`);
+      } else if (action === 'cancel') {
+        await salesQuoteApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      } else {
+        const result = await salesQuoteApi.convert(doc.id);
+        setMessage(
+          `${doc.number} 已转销售单 ${result.salesOrder.number}（DRAFT，价格已带入）`,
+        );
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateSalesInvoice(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!invSoId) {
+      setError('请选择已出货销售单');
+      return;
+    }
+    setBusyId('create-inv');
+    try {
+      const created = await salesInvoiceApi.create({
+        salesOrderId: invSoId,
+        notes: invNotes.trim() || undefined,
+      });
+      setMessage(`销售发票 ${created.number} 已创建（DRAFT）`);
+      setInvNotes('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runSalesInvoiceAction(
+    doc: SalesInvoiceDto,
+    action: 'issue' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await salesInvoiceApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'issue') {
+        const issued = await salesInvoiceApi.issue(doc.id);
+        setMessage(`${issued.number} 已开票，金额 ${issued.totalAmount}`);
+      } else {
+        await salesInvoiceApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onRecordSalesPayment(doc: SalesInvoiceDto) {
+    setError(null);
+    setMessage(null);
+    const amount = Number(payAmounts[doc.id] ?? '');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('请填写正数收款金额');
+      return;
+    }
+    setBusyId(`pay-${doc.id}`);
+    try {
+      const updated = await salesInvoiceApi.recordPayment(doc.id, { amount });
+      setMessage(
+        `${updated.number} 已收款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+      );
+      setPayAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateSalesReturn(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    const qty = Number(srQty);
+    if (!srCustomerId || !srItemId || !Number.isFinite(qty) || qty <= 0) {
+      setError('请选择客户、物料并填写正数退货数量');
+      return;
+    }
+    setBusyId('create-sr');
+    try {
+      const sourceSo = srSourceSoId
+        ? orders.find((order) => order.id === srSourceSoId)
+        : undefined;
+      const sourceLine = sourceSo?.lines.find((line) => line.itemId === srItemId);
+      const created = await salesReturnApi.create({
+        customerId: srCustomerId,
+        salesOrderId: srSourceSoId || undefined,
+        reason: srReason.trim() || undefined,
+        lines: [
+          {
+            itemId: srItemId,
+            quantity: qty,
+            unitPrice: sourceLine ? sourceLine.unitPrice : 0,
+            salesOrderLineId: sourceLine?.id,
+          },
+        ],
+      });
+      setMessage(`退货单 ${created.number} 已创建（DRAFT）`);
+      setSrQty('1');
+      setSrReason('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runSalesReturnAction(
+    doc: SalesReturnDto,
+    action: 'confirm' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await salesReturnApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'confirm') {
+        if (!shipWarehouseId) {
+          setError('确认前请选择履约仓库');
+          return;
+        }
+        await salesReturnApi.confirm(doc.id, { warehouseId: shipWarehouseId });
+        setMessage(`${doc.number} 已确认`);
+      } else {
+        await salesReturnApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function startReceiveReturn(doc: SalesReturnDto) {
+    const qtys: Record<string, string> = {};
+    for (const line of doc.lines) {
+      qtys[line.id] = String(Math.max(0, line.quantity - line.receivedQuantity));
+    }
+    setReceivingReturnId(doc.id);
+    setSrReceiveQtys(qtys);
+    if (doc.warehouseId) setShipWarehouseId(doc.warehouseId);
+  }
+
+  async function onConfirmReceiveReturn(event: FormEvent) {
+    event.preventDefault();
+    if (!receivingReturnId) return;
+    const doc = returns.find((row) => row.id === receivingReturnId);
+    if (!doc) return;
+    const lines = doc.lines
+      .map((line) => ({
+        lineId: line.id,
+        quantity: Number(srReceiveQtys[line.id] ?? '0'),
+      }))
+      .filter((line) => line.quantity > 0);
+    if (lines.length === 0) {
+      setError('请至少填写一行大于 0 的收货数量');
+      return;
+    }
+    if (!doc.warehouseId && !shipWarehouseId) {
+      setError('请选择仓库');
+      return;
+    }
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await salesReturnApi.receive(doc.id, {
+        warehouseId: doc.warehouseId ?? shipWarehouseId,
+        lines,
+      });
+      setReceivingReturnId(null);
+      setSrReceiveQtys({});
+      setMessage(
+        updated.status === 'PARTIALLY_RECEIVED'
+          ? `${doc.number} 部分收货入库`
+          : `${doc.number} 已收货入库`,
+      );
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="page">
       <h1>销售</h1>
-      <p>多行草稿销售单可编辑明细；确认后可按行数量部分出货扣减库存。</p>
+      <p>
+        多行草稿可编辑；确认时选择履约仓并预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
+      </p>
       <StatusBanner error={error} message={message} />
 
       <div className="panel">
@@ -495,6 +895,9 @@ export function SalesPanel() {
             <tr>
               <th>编码</th>
               <th>名称</th>
+              <th>联系人</th>
+              <th>电话</th>
+              <th>地址</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -503,6 +906,9 @@ export function SalesPanel() {
               <tr key={customer.id}>
                 <td className="mono">{customer.code}</td>
                 <td>{customer.name}</td>
+                <td>{customer.contactName ?? '—'}</td>
+                <td>{customer.contactPhone ?? '—'}</td>
+                <td>{customer.address ?? '—'}</td>
                 <td className="flex flex-wrap gap-2">
                   {showDeletedCustomers ? (
                     <Button variant="secondary" onClick={() => void onRestoreCustomer(customer)}>
@@ -544,6 +950,42 @@ export function SalesPanel() {
               required
             />
           </label>
+          <label>
+            联系人
+            <input
+              className="field"
+              value={customerContactName}
+              onChange={(e) => setCustomerContactName(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            电话
+            <input
+              className="field"
+              value={customerContactPhone}
+              onChange={(e) => setCustomerContactPhone(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            邮箱
+            <input
+              className="field"
+              value={customerContactEmail}
+              onChange={(e) => setCustomerContactEmail(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            地址
+            <input
+              className="field"
+              value={customerAddress}
+              onChange={(e) => setCustomerAddress(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
           <div className="form-actions">
             <Button type="submit">新建客户</Button>
           </div>
@@ -566,6 +1008,42 @@ export function SalesPanel() {
                 value={editCustomerName}
                 onChange={(e) => setEditCustomerName(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              联系人
+              <input
+                className="field"
+                value={editCustomerContactName}
+                onChange={(e) => setEditCustomerContactName(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              电话
+              <input
+                className="field"
+                value={editCustomerContactPhone}
+                onChange={(e) => setEditCustomerContactPhone(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              邮箱
+              <input
+                className="field"
+                value={editCustomerContactEmail}
+                onChange={(e) => setEditCustomerContactEmail(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              地址
+              <input
+                className="field"
+                value={editCustomerAddress}
+                onChange={(e) => setEditCustomerAddress(e.target.value)}
+                placeholder="可选"
               />
             </label>
             <div className="form-actions">
@@ -739,11 +1217,17 @@ export function SalesPanel() {
                 }}
               />
             </label>
-            <label className="min-w-[220px]">
-              出货仓库
+            <label className="min-w-55">
+              履约仓库
               <select
                 className="field"
                 value={shipWarehouseId}
+                disabled={Boolean(
+                  (shippingOrderId &&
+                    orders.find((o) => o.id === shippingOrderId)?.warehouseId) ||
+                    (unshippingOrderId &&
+                      orders.find((o) => o.id === unshippingOrderId)?.warehouseId),
+                )}
                 onChange={(e) => setShipWarehouseId(e.target.value)}
               >
                 {warehouses.map((warehouse) => (
@@ -766,6 +1250,7 @@ export function SalesPanel() {
                 <th>单号</th>
                 <th>客户</th>
                 <th>状态</th>
+                <th>履约仓</th>
                 <th>行摘要</th>
                 <th>操作</th>
               </tr>
@@ -773,6 +1258,9 @@ export function SalesPanel() {
             <tbody>
               {orders.map((order) => {
                 const customer = customerMap.get(order.customerId);
+                const reservedWh = order.warehouseId
+                  ? warehouseMap.get(order.warehouseId)
+                  : undefined;
                 const lineSummary = order.lines
                   .map((line) => {
                     const item = itemMap.get(line.itemId);
@@ -790,6 +1278,13 @@ export function SalesPanel() {
                     <td className="mono">{order.number}</td>
                     <td>{customer ? customer.code : order.customerId.slice(0, 8)}</td>
                     <td><StatusBadge status={order.status} /></td>
+                    <td>
+                      {reservedWh
+                        ? `${reservedWh.code}`
+                        : order.warehouseId
+                          ? order.warehouseId.slice(0, 8)
+                          : '—'}
+                    </td>
                     <td>{lineSummary || '—'}</td>
                     <td>
                       <div className="form-actions">
@@ -814,7 +1309,7 @@ export function SalesPanel() {
                         {canConfirm ? (
                           <Button
                             variant="secondary"
-                            disabled={busyId === order.id}
+                            disabled={busyId === order.id || !shipWarehouseId}
                             onClick={() => void runOrderAction(order, 'confirm')}
                           >
                             确认
@@ -822,7 +1317,7 @@ export function SalesPanel() {
                         ) : null}
                         {canShip ? (
                           <Button
-                            disabled={busyId === order.id || !shipWarehouseId}
+                            disabled={busyId === order.id || !order.warehouseId}
                             onClick={() => startShip(order)}
                           >
                             出货
@@ -831,7 +1326,7 @@ export function SalesPanel() {
                         {canUnship ? (
                           <Button
                             variant="secondary"
-                            disabled={busyId === order.id || !shipWarehouseId}
+                            disabled={busyId === order.id || !order.warehouseId}
                             onClick={() => startUnship(order)}
                           >
                             冲回
@@ -1105,6 +1600,537 @@ export function SalesPanel() {
                 onClick={() => {
                   setUnshippingOrderId(null);
                   setUnshipQtys({});
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">销售报价单</h2>
+        <p className="status-msg mt-0">
+          DRAFT → 发送 → 接受后可转为 DRAFT 销售单（行价原样带入，不自动确认/预留）。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateSalesQuote}>
+          <label>
+            客户
+            <select
+              className="field"
+              value={qtCustomerId}
+              onChange={(e) => setQtCustomerId(e.target.value)}
+              required
+            >
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.code} · {customer.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            物料
+            <select
+              className="field"
+              value={qtItemId}
+              onChange={(e) => setQtItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            数量
+            <input
+              className="field"
+              value={qtQty}
+              onChange={(e) => setQtQty(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            单价
+            <input
+              className="field"
+              value={qtUnitPrice}
+              onChange={(e) => setQtUnitPrice(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            备注
+            <input
+              className="field"
+              value={qtNotes}
+              onChange={(e) => setQtNotes(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-qt'}>
+              新建报价
+            </Button>
+          </div>
+        </form>
+
+        {quotes.length === 0 ? (
+          <p className="status-msg">暂无报价单</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>客户</th>
+                <th>状态</th>
+                <th>行摘要</th>
+                <th>销售单</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quotes.map((doc) => {
+                const customer = customerMap.get(doc.customerId);
+                const lineSummary = doc.lines
+                  .map((line) => {
+                    const item = itemMap.get(line.itemId);
+                    return `${item?.sku ?? 'item'}×${line.quantity}@${line.unitPrice}`;
+                  })
+                  .join(', ');
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{customer ? customer.code : doc.customerId.slice(0, 8)}</td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td>{lineSummary || '—'}</td>
+                    <td className="mono">
+                      {doc.salesOrderId ? doc.salesOrderId.slice(0, 8) : '—'}
+                    </td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesQuoteAction(doc, 'send')}
+                            >
+                              发送
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesQuoteAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'SENT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesQuoteAction(doc, 'accept')}
+                            >
+                              接受
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesQuoteAction(doc, 'reject')}
+                            >
+                              拒绝
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesQuoteAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'ACCEPTED' && !doc.salesOrderId ? (
+                          <Button
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesQuoteAction(doc, 'convert')}
+                          >
+                            转销售单
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">应收发票</h2>
+        <p className="status-msg mt-0">
+          仅已出货/部分出货销售单可开票；金额 = Σ(已出货数量 × 单价)；同一 SO 至多一张未取消发票。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateSalesInvoice}>
+          <label>
+            销售单
+            <select
+              className="field"
+              value={invSoId}
+              onChange={(e) => setInvSoId(e.target.value)}
+              required
+            >
+              <option value="">选择销售单</option>
+              {invoiceableSos.map((order) => (
+                <option key={order.id} value={order.id}>
+                  {order.number} · {order.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            备注
+            <input
+              className="field"
+              value={invNotes}
+              onChange={(e) => setInvNotes(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-inv'}>
+              新建发票草稿
+            </Button>
+          </div>
+        </form>
+
+        {invoices.length === 0 ? (
+          <p className="status-msg">暂无销售发票</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>客户</th>
+                <th>销售单</th>
+                <th>状态</th>
+                <th className="num">金额</th>
+                <th className="num">已收</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((doc) => {
+                const customer = customerMap.get(doc.customerId);
+                const canPay =
+                  doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+                const openBalance = Math.max(0, Number(doc.totalAmount) - Number(doc.paidAmount));
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{customer ? customer.code : doc.customerId.slice(0, 8)}</td>
+                    <td className="mono">
+                      {orderNumberById.get(doc.salesOrderId) ?? doc.salesOrderId.slice(0, 8)}
+                    </td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td className="num">{doc.totalAmount}</td>
+                    <td className="num">{doc.paidAmount}</td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesInvoiceAction(doc, 'issue')}
+                            >
+                              开票
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesInvoiceAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesInvoiceAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'ISSUED' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesInvoiceAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                        {canPay ? (
+                          <>
+                            <input
+                              className="field max-w-28"
+                              value={payAmounts[doc.id] ?? String(openBalance || '')}
+                              onChange={(e) =>
+                                setPayAmounts((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="收款"
+                            />
+                            <Button
+                              disabled={busyId === `pay-${doc.id}`}
+                              onClick={() => void onRecordSalesPayment(doc)}
+                            >
+                              收款
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">销售退货单</h2>
+        <p className="status-msg mt-0">
+          可独立创建或关联已出货销售单；确认锁仓后收货入库，不影响源单 shippedQuantity。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateSalesReturn}>
+          <label>
+            客户
+            <select
+              className="field"
+              value={srCustomerId}
+              onChange={(e) => setSrCustomerId(e.target.value)}
+              required
+            >
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.code} · {customer.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            关联销售单（可选）
+            <select
+              className="field"
+              value={srSourceSoId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSrSourceSoId(id);
+                const so = orders.find((row) => row.id === id);
+                if (so) {
+                  setSrCustomerId(so.customerId);
+                  const line = so.lines.find((row) => row.shippedQuantity > 0) ?? so.lines[0];
+                  if (line) {
+                    setSrItemId(line.itemId);
+                    setSrQty(String(Math.max(1, line.shippedQuantity)));
+                  }
+                }
+              }}
+            >
+              <option value="">不关联</option>
+              {returnableSos.map((order) => (
+                <option key={order.id} value={order.id}>
+                  {order.number} · {order.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            物料
+            <select
+              className="field"
+              value={srItemId}
+              onChange={(e) => setSrItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            数量
+            <input
+              className="field"
+              value={srQty}
+              onChange={(e) => setSrQty(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            原因
+            <input
+              className="field"
+              value={srReason}
+              onChange={(e) => setSrReason(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-sr'}>
+              新建退货单
+            </Button>
+          </div>
+        </form>
+
+        {returns.length === 0 ? (
+          <p className="status-msg">暂无退货单</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>客户</th>
+                <th>状态</th>
+                <th>履约仓</th>
+                <th>行摘要</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {returns.map((doc) => {
+                const customer = customerMap.get(doc.customerId);
+                const wh = doc.warehouseId ? warehouseMap.get(doc.warehouseId) : undefined;
+                const summary = doc.lines
+                  .map((line) => {
+                    const item = itemMap.get(line.itemId);
+                    return `${item?.sku ?? 'item'}×${line.receivedQuantity}/${line.quantity}`;
+                  })
+                  .join(', ');
+                const canConfirm = doc.status === 'DRAFT';
+                const canReceive =
+                  doc.status === 'CONFIRMED' || doc.status === 'PARTIALLY_RECEIVED';
+                const canCancel =
+                  (doc.status === 'DRAFT' || doc.status === 'CONFIRMED') &&
+                  doc.lines.every((line) => line.receivedQuantity === 0);
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{customer ? customer.code : doc.customerId.slice(0, 8)}</td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td>{wh ? wh.code : doc.warehouseId ? doc.warehouseId.slice(0, 8) : '—'}</td>
+                    <td>{summary || '—'}</td>
+                    <td>
+                      <div className="form-actions">
+                        {canConfirm ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id || !shipWarehouseId}
+                            onClick={() => void runSalesReturnAction(doc, 'confirm')}
+                          >
+                            确认
+                          </Button>
+                        ) : null}
+                        {canReceive ? (
+                          <Button
+                            disabled={busyId === doc.id}
+                            onClick={() => startReceiveReturn(doc)}
+                          >
+                            收货
+                          </Button>
+                        ) : null}
+                        {canCancel ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesReturnAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                        {canConfirm ? (
+                          <Button
+                            variant="ghost"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesReturnAction(doc, 'delete')}
+                          >
+                            删除
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+
+        {receivingReturnId ? (
+          <form className="mt-4" onSubmit={onConfirmReceiveReturn}>
+            <h3 className="mb-2 text-sm font-medium">
+              退货收货 · {returns.find((row) => row.id === receivingReturnId)?.number}
+            </h3>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>物料</th>
+                  <th className="num">已收/应退</th>
+                  <th className="num">本次</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(returns.find((row) => row.id === receivingReturnId)?.lines ?? []).map((line) => {
+                  const item = itemMap.get(line.itemId);
+                  return (
+                    <tr key={line.id}>
+                      <td>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</td>
+                      <td className="num">
+                        {line.receivedQuantity}/{line.quantity}
+                      </td>
+                      <td className="num">
+                        <input
+                          className="field"
+                          value={srReceiveQtys[line.id] ?? '0'}
+                          onChange={(e) =>
+                            setSrReceiveQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
+                          }
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="form-actions">
+              <Button type="submit" disabled={busyId === receivingReturnId}>
+                确认入库
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setReceivingReturnId(null);
+                  setSrReceiveQtys({});
                 }}
               >
                 取消

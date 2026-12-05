@@ -11,6 +11,10 @@ export class SalesOrderEntity extends TenantBaseEntity {
   @Column({ name: 'customer_id', type: 'varchar', length: 36 })
   customerId!: string;
 
+  /** Fulfillment warehouse locked at confirm (reservation target). */
+  @Column({ name: 'warehouse_id', type: 'varchar', length: 36, nullable: true })
+  warehouseId!: string | null;
+
   @Column({ type: 'varchar', length: 32 })
   status!: SalesOrderStatus;
 

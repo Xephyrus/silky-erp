@@ -21,6 +21,59 @@ export enum SalesOrderStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Independent vendor return doc (does not mutate PO received qty). */
+export enum PurchaseReturnStatus {
+  DRAFT = 'DRAFT',
+  SUBMITTED = 'SUBMITTED',
+  PARTIALLY_RETURNED = 'PARTIALLY_RETURNED',
+  RETURNED = 'RETURNED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Independent customer return doc (does not mutate SO shipped qty). */
+export enum SalesReturnStatus {
+  DRAFT = 'DRAFT',
+  CONFIRMED = 'CONFIRMED',
+  PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
+  RECEIVED = 'RECEIVED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Cycle count / stocktake document. */
+export enum StocktakeStatus {
+  DRAFT = 'DRAFT',
+  COUNTED = 'COUNTED',
+  POSTED = 'POSTED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Sales quote; convert ACCEPTED → DRAFT sales order. */
+export enum SalesQuoteStatus {
+  DRAFT = 'DRAFT',
+  SENT = 'SENT',
+  ACCEPTED = 'ACCEPTED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** AR sales invoice (from shipped SO). */
+export enum SalesInvoiceStatus {
+  DRAFT = 'DRAFT',
+  ISSUED = 'ISSUED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
+/** AP purchase invoice / bill (from received PO). */
+export enum PurchaseInvoiceStatus {
+  DRAFT = 'DRAFT',
+  ISSUED = 'ISSUED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
 export enum PermissionAction {
   CREATE = 'create',
   READ = 'read',
@@ -38,6 +91,12 @@ export enum PermissionResource {
   STOCK = 'stock',
   VENDOR = 'vendor',
   PURCHASE_ORDER = 'purchase_order',
+  PURCHASE_RETURN = 'purchase_return',
   CUSTOMER = 'customer',
   SALES_ORDER = 'sales_order',
+  SALES_QUOTE = 'sales_quote',
+  SALES_RETURN = 'sales_return',
+  SALES_INVOICE = 'sales_invoice',
+  PURCHASE_INVOICE = 'purchase_invoice',
+  STOCKTAKE = 'stocktake',
 }

@@ -14,6 +14,7 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
 import { PurchaseModule } from './modules/purchase/purchase.module.js';
 import { RbacModule } from './modules/rbac/rbac.module.js';
+import { FinanceModule } from './modules/finance/finance.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 
 @Module({
@@ -31,6 +32,7 @@ import { SalesModule } from './modules/sales/sales.module.js';
     InventoryModule,
     PurchaseModule,
     SalesModule,
+    FinanceModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

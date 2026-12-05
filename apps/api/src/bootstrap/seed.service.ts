@@ -64,25 +64,34 @@ export class SeedService implements OnModuleInit {
 
   private async ensurePermissions(): Promise<PermissionEntity[]> {
     const existing = await this.permissions.find();
-    if (existing.length > 0) {
-      return existing;
-    }
+    const have = new Set(existing.map((row) => `${row.resource}:${row.action}`));
+    const missing: Array<{ resource: PermissionResource; action: PermissionAction }> = [];
 
-    const rows: Array<{ resource: PermissionResource; action: PermissionAction }> = [];
     for (const resource of Object.values(PermissionResource)) {
       for (const action of Object.values(PermissionAction)) {
-        rows.push({ resource, action });
+        const key = `${resource}:${action}`;
+        if (!have.has(key)) {
+          missing.push({ resource, action });
+        }
       }
     }
 
-    return this.permissions.save(rows.map((row) => this.permissions.create(row)));
+    if (missing.length > 0) {
+      await this.permissions.save(missing.map((row) => this.permissions.create(row)));
+      this.logger.log(`Seeded ${missing.length} missing permission(s)`);
+    }
+
+    return this.permissions.find();
   }
 
   private async ensureAdminRole(
     tenantId: string,
     permissionRows: PermissionEntity[],
   ): Promise<RoleEntity> {
-    let role = await this.roles.findOne({ where: { tenantId, code: 'admin' } });
+    let role = await this.roles.findOne({
+      where: { tenantId, code: 'admin' },
+      relations: ['permissions'],
+    });
     if (!role) {
       role = await this.roles.save(
         this.roles.create({
@@ -96,9 +105,12 @@ export class SeedService implements OnModuleInit {
       return role;
     }
 
-    if (!role.permissions?.length) {
+    const haveIds = new Set((role.permissions ?? []).map((permission) => permission.id));
+    const missing = permissionRows.filter((permission) => !haveIds.has(permission.id));
+    if (missing.length > 0 || !(role.permissions?.length)) {
       role.permissions = permissionRows;
       role = await this.roles.save(role);
+      this.logger.log(`Synced admin role permissions (+${missing.length})`);
     }
     return role;
   }
@@ -111,7 +123,10 @@ export class SeedService implements OnModuleInit {
       (permission) => permission.action === PermissionAction.READ,
     );
 
-    let role = await this.roles.findOne({ where: { tenantId, code: 'viewer' } });
+    let role = await this.roles.findOne({
+      where: { tenantId, code: 'viewer' },
+      relations: ['permissions'],
+    });
     if (!role) {
       role = await this.roles.save(
         this.roles.create({
@@ -125,9 +140,12 @@ export class SeedService implements OnModuleInit {
       return role;
     }
 
-    if (!role.permissions?.length) {
+    const haveIds = new Set((role.permissions ?? []).map((permission) => permission.id));
+    const missing = readOnly.filter((permission) => !haveIds.has(permission.id));
+    if (missing.length > 0 || !(role.permissions?.length)) {
       role.permissions = readOnly;
       role = await this.roles.save(role);
+      this.logger.log(`Synced viewer role permissions (+${missing.length})`);
     }
     return role;
   }

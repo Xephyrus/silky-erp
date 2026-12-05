@@ -30,6 +30,13 @@
 - 遵循仓库已有 React 写法；不要默认堆 `useMemo` / `useCallback`。
 - 功能 UI 按域放在 `src/features/<domain>/`。
 
+### Tailwind 类名
+
+- 使用 **Tailwind CSS v4** 标准刻度类，优先采纳 IntelliSense `suggestCanonicalClasses` 建议。
+- 间距/尺寸任意值若等于默认刻度（`1` = `0.25rem` = `4px`），写成刻度类：例如 `min-w-[220px]` → `min-w-55`，`min-w-[96px]` → `min-w-24`。
+- 仅当刻度无法表达时才用任意值：视口单位（如 `min-h-[40vh]`）、`calc(...)`、一次性精确色值等。
+- 颜色与主题优先语义 token（`bg-primary`、`text-muted-foreground`），避免散落原始色。
+
 ## 共享包
 
 - `@silky/contracts`：仅类型与 DTO — **禁止** Nest / React import。

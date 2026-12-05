@@ -4,6 +4,10 @@ import {
   CustomerEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
+  SalesQuoteEntity,
+  SalesQuoteLineEntity,
+  SalesReturnEntity,
+  SalesReturnLineEntity,
 } from '@silky/database';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { SalesController } from './sales.controller.js';
@@ -12,7 +16,15 @@ import { SalesService } from './sales.service.js';
 @Module({
   imports: [
     InventoryModule,
-    TypeOrmModule.forFeature([CustomerEntity, SalesOrderEntity, SalesOrderLineEntity]),
+    TypeOrmModule.forFeature([
+      CustomerEntity,
+      SalesOrderEntity,
+      SalesOrderLineEntity,
+      SalesQuoteEntity,
+      SalesQuoteLineEntity,
+      SalesReturnEntity,
+      SalesReturnLineEntity,
+    ]),
   ],
   controllers: [SalesController],
   providers: [SalesService],

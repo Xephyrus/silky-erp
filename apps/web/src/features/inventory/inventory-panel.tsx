@@ -10,9 +10,11 @@ import type {
   PageMeta,
   StockLevelDto,
   StockMovementDto,
+  StocktakeDto,
   WarehouseDto,
 } from '@silky/contracts';
-import { ApiError, inventoryApi } from '../../lib/api';
+import { ApiError, inventoryApi, stocktakeApi } from '../../lib/api';
+import { StatusBadge } from '../../components/status-badge';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
 type MovementTypeFilter = (typeof MOVEMENT_TYPES)[number] | '';
@@ -67,11 +69,17 @@ export function InventoryPanel() {
   const [sku, setSku] = useState('');
   const [itemName, setItemName] = useState('');
   const [unit, setUnit] = useState('kg');
+  const [category, setCategory] = useState('');
+  const [safetyStock, setSafetyStock] = useState('');
+  const [reorderPoint, setReorderPoint] = useState('');
 
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editSku, setEditSku] = useState('');
   const [editName, setEditName] = useState('');
   const [editUnit, setEditUnit] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editSafetyStock, setEditSafetyStock] = useState('');
+  const [editReorderPoint, setEditReorderPoint] = useState('');
   const [editActive, setEditActive] = useState(true);
 
   const [whCode, setWhCode] = useState('');
@@ -92,6 +100,15 @@ export function InventoryPanel() {
   const [fromWarehouseId, setFromWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [transferQty, setTransferQty] = useState('1');
+
+  const [stocktakes, setStocktakes] = useState<StocktakeDto[]>([]);
+  const [stkWarehouseId, setStkWarehouseId] = useState('');
+  const [stkItemId, setStkItemId] = useState('');
+  const [stkCounted, setStkCounted] = useState('');
+  const [stkReason, setStkReason] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingStocktakeId, setEditingStocktakeId] = useState<string | null>(null);
+  const [editCounted, setEditCounted] = useState<Record<string, string>>({});
 
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
@@ -156,6 +173,8 @@ export function InventoryPanel() {
       if (!adjustItemId && firstActive) setAdjustItemId(firstActive.id);
       if (!transferItemId && firstActive) setTransferItemId(firstActive.id);
       if (!adjustWarehouseId && nextWarehouses[0]) setAdjustWarehouseId(nextWarehouses[0].id);
+      if (!stkWarehouseId && nextWarehouses[0]) setStkWarehouseId(nextWarehouses[0].id);
+      if (!stkItemId && firstActive) setStkItemId(firstActive.id);
       if (!fromWarehouseId && nextWarehouses[0]) setFromWarehouseId(nextWarehouses[0].id);
       if (!toWarehouseId && nextWarehouses[1]) setToWarehouseId(nextWarehouses[1].id);
       else if (!toWarehouseId && nextWarehouses[0]) setToWarehouseId(nextWarehouses[0].id);
@@ -170,15 +189,27 @@ export function InventoryPanel() {
     fromWarehouseId,
     showDeletedItems,
     showDeletedWarehouses,
+    stkItemId,
+    stkWarehouseId,
     toWarehouseId,
     transferItemId,
   ]);
+
+  const loadStocktakes = useCallback(async () => {
+    try {
+      const paged = await stocktakeApi.list({ page: 1, pageSize: 20 });
+      setStocktakes(paged.items);
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     await refreshMasters();
     await loadLevels();
     await loadMovements();
-  }, [loadLevels, loadMovements, refreshMasters]);
+    await loadStocktakes();
+  }, [loadLevels, loadMovements, loadStocktakes, refreshMasters]);
 
   useEffect(() => {
     void refreshMasters();
@@ -192,6 +223,10 @@ export function InventoryPanel() {
     void loadLevels();
   }, [loadLevels]);
 
+  useEffect(() => {
+    void loadStocktakes();
+  }, [loadStocktakes]);
+
   function setMovementFilter<T>(setter: (value: T) => void, value: T) {
     setter(value);
     setMovementPage(1);
@@ -202,7 +237,16 @@ export function InventoryPanel() {
     setEditSku(item.sku);
     setEditName(item.name);
     setEditUnit(item.unit);
+    setEditCategory(item.category ?? '');
+    setEditSafetyStock(item.safetyStock == null ? '' : String(item.safetyStock));
+    setEditReorderPoint(item.reorderPoint == null ? '' : String(item.reorderPoint));
     setEditActive(item.isActive);
+  }
+
+  function parseOptionalQty(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    return Number(trimmed);
   }
 
   function startEditWarehouse(warehouse: WarehouseDto) {
@@ -220,9 +264,15 @@ export function InventoryPanel() {
         sku: sku.trim(),
         name: itemName.trim(),
         unit: unit.trim() || 'kg',
+        category: category.trim() || undefined,
+        safetyStock: parseOptionalQty(safetyStock),
+        reorderPoint: parseOptionalQty(reorderPoint),
       });
       setSku('');
       setItemName('');
+      setCategory('');
+      setSafetyStock('');
+      setReorderPoint('');
       setMessage('物料已创建');
       await refresh();
     } catch (err) {
@@ -240,6 +290,9 @@ export function InventoryPanel() {
         sku: editSku.trim(),
         name: editName.trim(),
         unit: editUnit.trim(),
+        category: editCategory.trim() || null,
+        safetyStock: parseOptionalQty(editSafetyStock),
+        reorderPoint: parseOptionalQty(editReorderPoint),
         isActive: editActive,
       });
       setEditingItemId(null);
@@ -343,6 +396,115 @@ export function InventoryPanel() {
     }
   }
 
+  async function onCreateStocktake(event: FormEvent) {
+    event.preventDefault();
+    setMessage(null);
+    setError(null);
+    if (!stkWarehouseId || !stkItemId) {
+      setError('请选择盘点仓库与物料');
+      return;
+    }
+    const counted =
+      stkCounted.trim() === '' ? undefined : Number(stkCounted);
+    if (
+      counted !== undefined &&
+      (!Number.isFinite(counted) || counted < 0)
+    ) {
+      setError('实盘数量须为非负数字');
+      return;
+    }
+    setBusyId('create-stk');
+    try {
+      const created = await stocktakeApi.create({
+        warehouseId: stkWarehouseId,
+        reason: stkReason.trim() || undefined,
+        lines: [{ itemId: stkItemId, countedQuantity: counted }],
+      });
+      setMessage(`盘点单 ${created.number} 已创建`);
+      setStkCounted('');
+      setStkReason('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runStocktakeAction(
+    doc: StocktakeDto,
+    action: 'submit' | 'post' | 'cancel' | 'delete' | 'refresh',
+  ) {
+    setBusyId(doc.id);
+    setMessage(null);
+    setError(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await stocktakeApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'submit') {
+        await stocktakeApi.submit(doc.id);
+        setMessage(`${doc.number} 已提交（COUNTED）`);
+      } else if (action === 'post') {
+        await stocktakeApi.post(doc.id);
+        setMessage(`${doc.number} 已过账`);
+      } else if (action === 'refresh') {
+        await stocktakeApi.refreshSystem(doc.id);
+        setMessage(`${doc.number} 系统数量已刷新`);
+      } else {
+        await stocktakeApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      setEditingStocktakeId(null);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function startEditStocktakeCounts(doc: StocktakeDto) {
+    const qtys: Record<string, string> = {};
+    for (const line of doc.lines) {
+      qtys[line.id] = line.countedQuantity == null ? '' : String(line.countedQuantity);
+    }
+    setEditingStocktakeId(doc.id);
+    setEditCounted(qtys);
+  }
+
+  async function onSaveStocktakeCounts(event: FormEvent) {
+    event.preventDefault();
+    if (!editingStocktakeId) return;
+    const doc = stocktakes.find((row) => row.id === editingStocktakeId);
+    if (!doc) return;
+    setBusyId(doc.id);
+    setMessage(null);
+    setError(null);
+    try {
+      const lines = doc.lines.map((line) => {
+        const raw = editCounted[line.id]?.trim() ?? '';
+        const countedQuantity = raw === '' ? undefined : Number(raw);
+        if (
+          countedQuantity !== undefined &&
+          (!Number.isFinite(countedQuantity) || countedQuantity < 0)
+        ) {
+          throw new Error('实盘数量须为非负数字');
+        }
+        return { itemId: line.itemId, countedQuantity };
+      });
+      await stocktakeApi.update(doc.id, { lines });
+      setEditingStocktakeId(null);
+      setMessage(`${doc.number} 实盘已保存`);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onAdjust(event: FormEvent) {
     event.preventDefault();
     setMessage(null);
@@ -398,7 +560,7 @@ export function InventoryPanel() {
   return (
     <div className="page">
       <h1>库存</h1>
-      <p>主数据维护、水位查看、手工调整与仓间调拨。</p>
+      <p>主数据维护、水位查看、盘点单、手工调整与仓间调拨。</p>
       <StatusBanner error={error} message={message} />
 
       <div className="panel">
@@ -422,6 +584,9 @@ export function InventoryPanel() {
                 <th>SKU</th>
                 <th>名称</th>
                 <th>单位</th>
+                <th>分类</th>
+                <th className="num">安全库存</th>
+                <th className="num">再订货点</th>
                 <th>状态</th>
                 <th>操作</th>
               </tr>
@@ -432,6 +597,9 @@ export function InventoryPanel() {
                   <td className="mono">{item.sku}</td>
                   <td>{item.name}</td>
                   <td>{item.unit}</td>
+                  <td>{item.category ?? '—'}</td>
+                  <td className="num">{item.safetyStock ?? '—'}</td>
+                  <td className="num">{item.reorderPoint ?? '—'}</td>
                   <td>{item.isActive ? '启用' : '停用'}</td>
                   <td className="flex flex-wrap gap-2">
                     {showDeletedItems ? (
@@ -474,6 +642,39 @@ export function InventoryPanel() {
             单位
             <input className="field" value={unit} onChange={(e) => setUnit(e.target.value)} required />
           </label>
+          <label>
+            分类
+            <input
+              className="field"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            安全库存
+            <input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={safetyStock}
+              onChange={(e) => setSafetyStock(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <label>
+            再订货点
+            <input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={reorderPoint}
+              onChange={(e) => setReorderPoint(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
           <div className="form-actions">
             <Button type="submit">新建物料</Button>
           </div>
@@ -505,6 +706,39 @@ export function InventoryPanel() {
                 value={editUnit}
                 onChange={(e) => setEditUnit(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              分类
+              <input
+                className="field"
+                value={editCategory}
+                onChange={(e) => setEditCategory(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              安全库存
+              <input
+                className="field"
+                type="number"
+                min="0"
+                step="any"
+                value={editSafetyStock}
+                onChange={(e) => setEditSafetyStock(e.target.value)}
+                placeholder="可选"
+              />
+            </label>
+            <label>
+              再订货点
+              <input
+                className="field"
+                type="number"
+                min="0"
+                step="any"
+                value={editReorderPoint}
+                onChange={(e) => setEditReorderPoint(e.target.value)}
+                placeholder="可选"
               />
             </label>
             <label className="flex items-center gap-2">
@@ -683,15 +917,21 @@ export function InventoryPanel() {
                 <th>SKU</th>
                 <th>物料</th>
                 <th>仓库</th>
-                <th className="num">数量</th>
+                <th className="num">在手</th>
+                <th className="num">预留</th>
+                <th className="num">可用</th>
+                <th>补货提示</th>
               </tr>
             </thead>
             <tbody>
               {levels.map((level) => {
                 const item = itemMap.get(level.itemId);
                 const warehouse = warehouseMap.get(level.warehouseId);
+                const belowReorder =
+                  item?.reorderPoint != null &&
+                  level.availableQuantity < item.reorderPoint;
                 return (
-                  <tr key={level.id}>
+                  <tr key={level.id} className={belowReorder ? 'text-destructive' : undefined}>
                     <td className="mono">{item?.sku ?? level.itemId.slice(0, 8)}</td>
                     <td>{item?.name ?? '—'}</td>
                     <td>
@@ -700,6 +940,13 @@ export function InventoryPanel() {
                         : level.warehouseId.slice(0, 8)}
                     </td>
                     <td className="num">{level.quantity}</td>
+                    <td className="num">{level.reservedQuantity}</td>
+                    <td className="num">{level.availableQuantity}</td>
+                    <td>
+                      {belowReorder
+                        ? `低于再订货点 ${item?.reorderPoint}`
+                        : '—'}
+                    </td>
                   </tr>
                 );
               })}
@@ -857,6 +1104,194 @@ export function InventoryPanel() {
               下一页
             </Button>
           </div>
+        ) : null}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">盘点</h2>
+        <p className="status-msg mt-0">
+          按仓建单并录入实盘；提交后过账生成 ADJUSTMENT（不改预留）。负差异不得低于预留量。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateStocktake}>
+          <label>
+            仓库
+            <select
+              className="field"
+              value={stkWarehouseId}
+              onChange={(e) => setStkWarehouseId(e.target.value)}
+              required
+            >
+              {warehouses.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.code} · {warehouse.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            物料
+            <select
+              className="field"
+              value={stkItemId}
+              onChange={(e) => setStkItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            实盘数量（可空）
+            <input
+              className="field"
+              value={stkCounted}
+              onChange={(e) => setStkCounted(e.target.value)}
+              placeholder="创建后可再填"
+            />
+          </label>
+          <label>
+            原因
+            <input
+              className="field"
+              value={stkReason}
+              onChange={(e) => setStkReason(e.target.value)}
+              maxLength={200}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-stk'}>
+              新建盘点单
+            </Button>
+          </div>
+        </form>
+        {stocktakes.length === 0 ? (
+          <p className="status-msg">暂无盘点单</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>仓库</th>
+                <th>状态</th>
+                <th>行摘要</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stocktakes.map((doc) => {
+                const warehouse = warehouseMap.get(doc.warehouseId);
+                const summary = doc.lines
+                  .map((line) => {
+                    const item = itemMap.get(line.itemId);
+                    const counted =
+                      line.countedQuantity == null ? '—' : String(line.countedQuantity);
+                    return `${item?.sku ?? 'item'} 系统${line.systemQuantity}/实盘${counted}(Δ${line.variance})`;
+                  })
+                  .join(', ');
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{warehouse ? warehouse.code : shortId(doc.warehouseId)}</td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td>{summary || '—'}</td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => startEditStocktakeCounts(doc)}
+                            >
+                              录实盘
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runStocktakeAction(doc, 'refresh')}
+                            >
+                              刷新系统数
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runStocktakeAction(doc, 'submit')}
+                            >
+                              提交
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runStocktakeAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'COUNTED' ? (
+                          <Button
+                            disabled={busyId === doc.id}
+                            onClick={() => void runStocktakeAction(doc, 'post')}
+                          >
+                            过账
+                          </Button>
+                        ) : null}
+                        {doc.status === 'DRAFT' || doc.status === 'COUNTED' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runStocktakeAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {editingStocktakeId ? (
+          <form className="form-grid mt-4" onSubmit={onSaveStocktakeCounts}>
+            <p className="status-msg m-0">编辑实盘数量（草稿）</p>
+            {(stocktakes.find((row) => row.id === editingStocktakeId)?.lines ?? []).map(
+              (line) => {
+                const item = itemMap.get(line.itemId);
+                return (
+                  <label key={line.id}>
+                    {item?.sku ?? shortId(line.itemId)}（系统 {line.systemQuantity}）
+                    <input
+                      className="field"
+                      value={editCounted[line.id] ?? ''}
+                      onChange={(e) =>
+                        setEditCounted((prev) => ({ ...prev, [line.id]: e.target.value }))
+                      }
+                    />
+                  </label>
+                );
+              },
+            )}
+            <div className="form-actions">
+              <Button type="submit" disabled={busyId === editingStocktakeId}>
+                保存实盘
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setEditingStocktakeId(null)}
+              >
+                关闭
+              </Button>
+            </div>
+          </form>
         ) : null}
       </div>
 

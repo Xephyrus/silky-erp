@@ -1,4 +1,4 @@
-import type { StockMovementType } from '@silky/common';
+import type { StockMovementType, StocktakeStatus } from '@silky/common';
 import type { TenantScoped } from './common.js';
 
 export interface ItemDto extends TenantScoped {
@@ -6,6 +6,9 @@ export interface ItemDto extends TenantScoped {
   sku: string;
   name: string;
   unit: string;
+  category: string | null;
+  safetyStock: number | null;
+  reorderPoint: number | null;
   isActive: boolean;
 }
 
@@ -13,6 +16,9 @@ export interface CreateItemRequest {
   sku: string;
   name: string;
   unit: string;
+  category?: string;
+  safetyStock?: number | null;
+  reorderPoint?: number | null;
 }
 
 /** At least one field required. sku must stay unique within tenant. */
@@ -20,6 +26,9 @@ export interface UpdateItemRequest {
   sku?: string;
   name?: string;
   unit?: string;
+  category?: string | null;
+  safetyStock?: number | null;
+  reorderPoint?: number | null;
   isActive?: boolean;
 }
 
@@ -44,7 +53,12 @@ export interface StockLevelDto extends TenantScoped {
   id: string;
   itemId: string;
   warehouseId: string;
+  /** On-hand physical quantity. */
   quantity: number;
+  /** Qty reserved by confirmed sales orders. */
+  reservedQuantity: number;
+  /** Available to promise: quantity - reservedQuantity. */
+  availableQuantity: number;
 }
 
 export interface StockMovementDto extends TenantScoped {
@@ -95,4 +109,51 @@ export interface TransferStockRequest {
 export interface TransferStockResult {
   from: StockLevelDto;
   to: StockLevelDto;
+}
+
+export interface StocktakeLineDto {
+  id: string;
+  itemId: string;
+  systemQuantity: number;
+  countedQuantity: number | null;
+  /** countedQuantity - systemQuantity when counted; else 0. */
+  variance: number;
+}
+
+export interface StocktakeDto extends TenantScoped {
+  id: string;
+  number: string;
+  warehouseId: string;
+  status: StocktakeStatus;
+  reason: string | null;
+  lines: StocktakeLineDto[];
+  postedAt: string | null;
+}
+
+export interface ListStocktakesQuery {
+  page?: number;
+  pageSize?: number;
+  status?: StocktakeStatus;
+  number?: string;
+  warehouseId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface CreateStocktakeRequest {
+  warehouseId: string;
+  reason?: string;
+  lines: Array<{
+    itemId: string;
+    countedQuantity?: number;
+  }>;
+}
+
+/** DRAFT only. At least one field required; if lines provided must be non-empty (full replace). */
+export interface UpdateStocktakeRequest {
+  reason?: string | null;
+  lines?: Array<{
+    itemId: string;
+    countedQuantity?: number;
+  }>;
 }

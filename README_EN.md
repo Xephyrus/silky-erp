@@ -4,7 +4,7 @@
 
 Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork; do not copy Gauzy source).
 
-Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**.
+Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**, plus **lite AR/AP** hosted on the sales/purchase panels (no dedicated finance nav / GL).
 
 ## Stack
 
@@ -85,15 +85,16 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | Domain | Capabilities |
 | --- | --- |
 | Org / RBAC | Org tree (org/dept), role CRUD + permission overwrite, user provision/disable/org+role binding; system-role guards |
-| Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; codes unique with deleted; ref guards |
-| Purchase | Multi-line PO; list search (number/vendor/status/date); DRAFT edit/delete; submit / receive / unreceive / cancel |
-| Sales | Multi-line SO; list search (number/customer/status/date); DRAFT edit/delete; confirm / ship / unship / cancel |
-| Inventory | Stock levels (filter by item/warehouse); manual adjust (**required `reason`**); transfer; movement ledger with filters + reason column |
+| Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; item category + safety/reorder; partner contact/address; codes unique with deleted; ref guards |
+| Purchase | Multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive |
+| Sales | Multi-line SO; list search; DRAFT edit/delete; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship |
+| Inventory | Levels (on-hand / reserved / available); stocktake docs (post ADJUSTMENT variances); manual adjust (**required `reason`**); transfer; movement ledger |
+| Finance (lite) | Sales/purchase invoices: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active invoice per source order; payments do not touch stock; no GL/tax |
 
 Order lifecycle / stock:
 
-- PO: create (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`)
-- SO: create (DRAFT) → `POST .../confirm` → `POST .../ship` (optional `.../unship`)
+- PO: create (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`); returns via `POST /purchase-returns/.../return`; bills via `POST /purchase-invoices` → issue → payments
+- SO: create (DRAFT) → `POST .../confirm` `{ warehouseId }` (reserve) → `POST .../ship` (optional `.../unship`); returns via `POST /sales-returns/.../receive`; invoices via `POST /sales-invoices` → issue → payments
 - `POST /api/v1/stock-adjustments` (signed qty + required `reason`)
 - `POST /api/v1/stock-transfers`
 - `GET /api/v1/stock-levels?itemId&warehouseId`, `GET /api/v1/stock-movements?...`

@@ -8,7 +8,7 @@ alwaysApply: true
 - Greenfield ERP inspired by Ever Gauzy patterns only — do not vendor or paste Gauzy source.
 - Monorepo with pnpm workspaces; scope packages as `@silky/*`.
 - Stack: NestJS API + Next.js React web + TypeORM; DB via `DB_TYPE=sqlite|postgres`.
-- Phase 1 domains: organization/RBAC, inventory, purchase, sales.
+- Phase 1 domains: organization/RBAC, inventory, purchase, sales, lite AR/AP (`finance` module; UI on sales/purchase panels).
 - Never commit `.env` or real database credentials. Use `.env.example` placeholders only.
 - Follow `docs/ARCHITECTURE.md`, `docs/CODING_STANDARDS.md`, `docs/NAMING_CONVENTIONS.md`, `docs/UI_GUIDELINES.md`, `docs/DEPLOYMENT.md`.
 - Docker nginx reverse proxy must stay pinned to a patched tag (currently `nginx:1.30.8-alpine`); never use floating `latest`/`alpine`/`stable`.

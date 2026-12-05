@@ -1,17 +1,20 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type { StockMovementType } from '@silky/common';
+import type { StockMovementType, StocktakeStatus } from '@silky/common';
 import type {
   AdjustStockRequest,
   ApiSuccess,
   CreateItemRequest,
+  CreateStocktakeRequest,
   CreateWarehouseRequest,
   ItemDto,
   PageMeta,
   StockLevelDto,
   StockMovementDto,
+  StocktakeDto,
   TransferStockRequest,
   TransferStockResult,
   UpdateItemRequest,
+  UpdateStocktakeRequest,
   UpdateWarehouseRequest,
   WarehouseDto,
 } from '@silky/contracts';
@@ -218,6 +221,124 @@ export class InventoryController {
       data: await this.inventoryService.transferStock(
         RequestContext.currentTenantId(),
         body,
+      ),
+    };
+  }
+
+  @Get('stocktakes')
+  @RequirePermissions('stocktake:read')
+  async listStocktakes(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('warehouseId') warehouseId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: StocktakeDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listStocktakes(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as StocktakeStatus) || undefined,
+        number: number || undefined,
+        warehouseId: warehouseId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('stocktakes/:id')
+  @RequirePermissions('stocktake:read')
+  async getStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.getStocktake(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('stocktakes')
+  @RequirePermissions('stocktake:create')
+  async createStocktake(
+    @Body() body: CreateStocktakeRequest,
+  ): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.createStocktake(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('stocktakes/:id')
+  @RequirePermissions('stocktake:update')
+  async updateStocktake(
+    @Param('id') id: string,
+    @Body() body: UpdateStocktakeRequest,
+  ): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.updateStocktake(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('stocktakes/:id')
+  @RequirePermissions('stocktake:delete')
+  async deleteStocktake(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteStocktake(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('stocktakes/:id/submit')
+  @RequirePermissions('stocktake:update')
+  async submitStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.submitStocktake(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('stocktakes/:id/cancel')
+  @RequirePermissions('stocktake:update')
+  async cancelStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.cancelStocktake(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('stocktakes/:id/refresh-system')
+  @RequirePermissions('stocktake:update')
+  async refreshStocktakeSystem(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.refreshStocktakeSystem(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('stocktakes/:id/post')
+  @RequirePermissions('stocktake:update')
+  async postStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.postStocktake(
+        RequestContext.currentTenantId(),
+        id,
       ),
     };
   }

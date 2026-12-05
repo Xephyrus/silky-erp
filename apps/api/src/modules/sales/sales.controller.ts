@@ -1,16 +1,30 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type { SalesOrderStatus } from '@silky/common';
+import type {
+  SalesOrderStatus,
+  SalesQuoteStatus,
+  SalesReturnStatus,
+} from '@silky/common';
 import type {
   ApiSuccess,
+  ConfirmSalesOrderRequest,
+  ConfirmSalesReturnRequest,
+  ConvertSalesQuoteResult,
   CreateCustomerRequest,
   CreateSalesOrderRequest,
+  CreateSalesQuoteRequest,
+  CreateSalesReturnRequest,
   CustomerDto,
   PageMeta,
+  ReceiveSalesReturnRequest,
   SalesOrderDto,
+  SalesQuoteDto,
+  SalesReturnDto,
   ShipSalesOrderRequest,
   UnshipSalesOrderRequest,
   UpdateCustomerRequest,
   UpdateSalesOrderRequest,
+  UpdateSalesQuoteRequest,
+  UpdateSalesReturnRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
@@ -151,11 +165,15 @@ export class SalesController {
 
   @Post('sales-orders/:id/confirm')
   @RequirePermissions('sales_order:update')
-  async confirmSalesOrder(@Param('id') id: string): Promise<ApiSuccess<SalesOrderDto>> {
+  async confirmSalesOrder(
+    @Param('id') id: string,
+    @Body() body: ConfirmSalesOrderRequest,
+  ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
       data: await this.salesService.confirmSalesOrder(
         RequestContext.currentTenantId(),
         id,
+        body,
       ),
     };
   }
@@ -194,6 +212,241 @@ export class SalesController {
         RequestContext.currentTenantId(),
         id,
         body,
+      ),
+    };
+  }
+
+  @Get('sales-returns')
+  @RequirePermissions('sales_return:read')
+  async listSalesReturns(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('customerId') customerId?: string,
+    @Query('salesOrderId') salesOrderId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: SalesReturnDto[]; meta: PageMeta }> {
+    const result = await this.salesService.listSalesReturns(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as SalesReturnStatus) || undefined,
+        number: number || undefined,
+        customerId: customerId || undefined,
+        salesOrderId: salesOrderId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('sales-returns/:id')
+  @RequirePermissions('sales_return:read')
+  async getSalesReturn(@Param('id') id: string): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.getSalesReturn(RequestContext.currentTenantId(), id),
+    };
+  }
+
+  @Post('sales-returns')
+  @RequirePermissions('sales_return:create')
+  async createSalesReturn(
+    @Body() body: CreateSalesReturnRequest,
+  ): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.createSalesReturn(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('sales-returns/:id')
+  @RequirePermissions('sales_return:update')
+  async updateSalesReturn(
+    @Param('id') id: string,
+    @Body() body: UpdateSalesReturnRequest,
+  ): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.updateSalesReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('sales-returns/:id')
+  @RequirePermissions('sales_return:delete')
+  async deleteSalesReturn(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.salesService.deleteSalesReturn(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('sales-returns/:id/confirm')
+  @RequirePermissions('sales_return:update')
+  async confirmSalesReturn(
+    @Param('id') id: string,
+    @Body() body: ConfirmSalesReturnRequest,
+  ): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.confirmSalesReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('sales-returns/:id/cancel')
+  @RequirePermissions('sales_return:update')
+  async cancelSalesReturn(@Param('id') id: string): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.cancelSalesReturn(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('sales-returns/:id/receive')
+  @RequirePermissions('sales_return:update')
+  async receiveSalesReturn(
+    @Param('id') id: string,
+    @Body() body: ReceiveSalesReturnRequest,
+  ): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.receiveSalesReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Get('sales-quotes')
+  @RequirePermissions('sales_quote:read')
+  async listSalesQuotes(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('customerId') customerId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: SalesQuoteDto[]; meta: PageMeta }> {
+    const result = await this.salesService.listSalesQuotes(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as SalesQuoteStatus) || undefined,
+        number: number || undefined,
+        customerId: customerId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('sales-quotes/:id')
+  @RequirePermissions('sales_quote:read')
+  async getSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.getSalesQuote(RequestContext.currentTenantId(), id),
+    };
+  }
+
+  @Post('sales-quotes')
+  @RequirePermissions('sales_quote:create')
+  async createSalesQuote(
+    @Body() body: CreateSalesQuoteRequest,
+  ): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.createSalesQuote(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('sales-quotes/:id')
+  @RequirePermissions('sales_quote:update')
+  async updateSalesQuote(
+    @Param('id') id: string,
+    @Body() body: UpdateSalesQuoteRequest,
+  ): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.updateSalesQuote(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('sales-quotes/:id')
+  @RequirePermissions('sales_quote:delete')
+  async deleteSalesQuote(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.salesService.deleteSalesQuote(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('sales-quotes/:id/send')
+  @RequirePermissions('sales_quote:update')
+  async sendSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.sendSalesQuote(RequestContext.currentTenantId(), id),
+    };
+  }
+
+  @Post('sales-quotes/:id/accept')
+  @RequirePermissions('sales_quote:update')
+  async acceptSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.acceptSalesQuote(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('sales-quotes/:id/reject')
+  @RequirePermissions('sales_quote:update')
+  async rejectSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.rejectSalesQuote(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('sales-quotes/:id/cancel')
+  @RequirePermissions('sales_quote:update')
+  async cancelSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
+    return {
+      data: await this.salesService.cancelSalesQuote(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('sales-quotes/:id/convert')
+  @RequirePermissions('sales_quote:update')
+  async convertSalesQuote(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<ConvertSalesQuoteResult>> {
+    return {
+      data: await this.salesService.convertSalesQuote(
+        RequestContext.currentTenantId(),
+        id,
       ),
     };
   }

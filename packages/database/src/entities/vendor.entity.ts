@@ -8,4 +8,16 @@ export class VendorEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 200 })
   name!: string;
+
+  @Column({ name: 'contact_name', type: 'varchar', length: 120, nullable: true })
+  contactName!: string | null;
+
+  @Column({ name: 'contact_phone', type: 'varchar', length: 64, nullable: true })
+  contactPhone!: string | null;
+
+  @Column({ name: 'contact_email', type: 'varchar', length: 320, nullable: true })
+  contactEmail!: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  address!: string | null;
 }

@@ -11,6 +11,7 @@ alwaysApply: false
 - Use `@silky/ui` tokens and primitives (`@silky/ui/components/*`); keep brand name **Silky** visible in the shell.
 - Add / update UI via `pnpm dlx shadcn@latest add …` from `apps/web` (monorepo `components.json` installs into `packages/ui`). Follow `.cursor/skills/shadcn` when composing shadcn UI.
 - Prefer semantic Tailwind tokens (`bg-primary`, `text-muted-foreground`) over raw colors; do not invent parallel CSS frameworks.
+- Prefer Tailwind v4 scale classes over rewriteable arbitrary values (`min-w-[220px]` → `min-w-55`); keep `vh`/`calc` arbitrary values only when needed. Follow `docs/CODING_STANDARDS.md` Tailwind section.
 - Transactional screens: tables + filters, not card walls.
 - Avoid purple gradients, cream+terracotta poster looks, glow stacks, and emoji decoration.
 - API calls go through a typed client (`src/lib/api.ts` or successor); do not hardcode secrets.

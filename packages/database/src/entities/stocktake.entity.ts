@@ -1,0 +1,39 @@
+import { Column, Entity } from 'typeorm';
+import type { StocktakeStatus } from '@silky/common';
+import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+import { dateTimeType } from '../column-types.js';
+
+@Entity({ name: 'stocktakes' })
+export class StocktakeEntity extends TenantBaseEntity {
+  @Column({ type: 'varchar', length: 64 })
+  number!: string;
+
+  @Column({ name: 'warehouse_id', type: 'varchar', length: 36 })
+  warehouseId!: string;
+
+  @Column({ type: 'varchar', length: 32 })
+  status!: StocktakeStatus;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  reason!: string | null;
+
+  @Column({ name: 'posted_at', type: dateTimeType(), nullable: true })
+  postedAt!: Date | null;
+}
+
+@Entity({ name: 'stocktake_lines' })
+export class StocktakeLineEntity extends TenantBaseEntity {
+  @Column({ name: 'stocktake_id', type: 'varchar', length: 36 })
+  stocktakeId!: string;
+
+  @Column({ name: 'item_id', type: 'varchar', length: 36 })
+  itemId!: string;
+
+  /** On-hand snapshot when the line was added / refreshed. */
+  @Column({ name: 'system_quantity', type: 'decimal', precision: 18, scale: 4 })
+  systemQuantity!: string;
+
+  /** Physical counted qty; null until entered. */
+  @Column({ name: 'counted_quantity', type: 'decimal', precision: 18, scale: 4, nullable: true })
+  countedQuantity!: string | null;
+}

@@ -6,10 +6,36 @@ import type {
   CreateOrganizationRequest,
   CreateUserRequest,
   CreateItemRequest,
+  CreateStocktakeRequest,
   CreatePurchaseOrderRequest,
   CreateRoleRequest,
   UpdateRoleRequest,
+  ConfirmSalesOrderRequest,
+  ConfirmSalesReturnRequest,
+  CreatePurchaseReturnRequest,
+  ConvertSalesQuoteResult,
   CreateSalesOrderRequest,
+  CreateSalesQuoteRequest,
+  CreateSalesReturnRequest,
+  CreatePurchaseInvoiceRequest,
+  CreateSalesInvoiceRequest,
+  ListPurchaseInvoicesQuery,
+  ListPurchaseReturnsQuery,
+  ListSalesInvoicesQuery,
+  ListSalesQuotesQuery,
+  ListSalesReturnsQuery,
+  PostPurchaseReturnRequest,
+  PurchaseInvoiceDto,
+  PurchaseReturnDto,
+  RecordPurchasePaymentRequest,
+  RecordSalesPaymentRequest,
+  ReceiveSalesReturnRequest,
+  SalesInvoiceDto,
+  SalesQuoteDto,
+  SalesReturnDto,
+  UpdatePurchaseInvoiceRequest,
+  UpdateSalesInvoiceRequest,
+  UpdateSalesQuoteRequest,
   CreateVendorRequest,
   CreateWarehouseRequest,
   CustomerDto,
@@ -19,6 +45,7 @@ import type {
   ListSalesOrdersQuery,
   ListStockLevelsQuery,
   ListStockMovementsQuery,
+  ListStocktakesQuery,
   LoginResponse,
   OrganizationDto,
   PageMeta,
@@ -37,8 +64,10 @@ import type {
   UnshipSalesOrderRequest,
   StockLevelDto,
   StockMovementDto,
+  StocktakeDto,
   TransferStockRequest,
   TransferStockResult,
+  UpdateStocktakeRequest,
   UpdateCustomerRequest,
   UpdateItemRequest,
   UpdatePurchaseOrderRequest,
@@ -378,6 +407,33 @@ export const inventoryApi = {
     apiPost<TransferStockResult>('/stock-transfers', body),
 };
 
+function stocktakeListQuery(params?: ListStocktakesQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params?.status) q.set('status', params.status);
+  if (params?.number) q.set('number', params.number);
+  if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const stocktakeApi = {
+  list: (params?: ListStocktakesQuery) =>
+    requestPaged<StocktakeDto>(`/stocktakes${stocktakeListQuery(params)}`),
+  create: (body: CreateStocktakeRequest) => apiPost<StocktakeDto>('/stocktakes', body),
+  update: (id: string, body: UpdateStocktakeRequest) =>
+    apiPut<StocktakeDto>(`/stocktakes/${id}`, body),
+  delete: (id: string) => apiDelete(`/stocktakes/${id}`),
+  submit: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/submit`, {}),
+  cancel: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/cancel`, {}),
+  refreshSystem: (id: string) =>
+    apiPost<StocktakeDto>(`/stocktakes/${id}/refresh-system`, {}),
+  post: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/post`, {}),
+};
+
 function masterListQuery(params?: ListMasterQuery): string {
   if (!params?.deletedOnly) return '';
   return '?deletedOnly=true';
@@ -454,6 +510,153 @@ export const purchaseApi = {
     apiPost<PurchaseOrderDto>(`/purchase-orders/${id}/unreceive`, body),
 };
 
+function purchaseReturnListQuery(params?: ListPurchaseReturnsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.vendorId) q.set('vendorId', params.vendorId);
+  if (params.purchaseOrderId) q.set('purchaseOrderId', params.purchaseOrderId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const purchaseReturnApi = {
+  list: (params?: ListPurchaseReturnsQuery) =>
+    requestPaged<PurchaseReturnDto>(`/purchase-returns${purchaseReturnListQuery(params)}`),
+  create: (body: CreatePurchaseReturnRequest) =>
+    apiPost<PurchaseReturnDto>('/purchase-returns', body),
+  submit: (id: string) => apiPost<PurchaseReturnDto>(`/purchase-returns/${id}/submit`, {}),
+  cancel: (id: string) => apiPost<PurchaseReturnDto>(`/purchase-returns/${id}/cancel`, {}),
+  delete: (id: string) => apiDelete(`/purchase-returns/${id}`),
+  postReturn: (id: string, body: PostPurchaseReturnRequest) =>
+    apiPost<PurchaseReturnDto>(`/purchase-returns/${id}/return`, body),
+};
+
+function salesReturnListQuery(params?: ListSalesReturnsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.customerId) q.set('customerId', params.customerId);
+  if (params.salesOrderId) q.set('salesOrderId', params.salesOrderId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const salesReturnApi = {
+  list: (params?: ListSalesReturnsQuery) =>
+    requestPaged<SalesReturnDto>(`/sales-returns${salesReturnListQuery(params)}`),
+  create: (body: CreateSalesReturnRequest) =>
+    apiPost<SalesReturnDto>('/sales-returns', body),
+  confirm: (id: string, body: ConfirmSalesReturnRequest) =>
+    apiPost<SalesReturnDto>(`/sales-returns/${id}/confirm`, body),
+  cancel: (id: string) => apiPost<SalesReturnDto>(`/sales-returns/${id}/cancel`, {}),
+  delete: (id: string) => apiDelete(`/sales-returns/${id}`),
+  receive: (id: string, body: ReceiveSalesReturnRequest) =>
+    apiPost<SalesReturnDto>(`/sales-returns/${id}/receive`, body),
+};
+
+function salesQuoteListQuery(params?: ListSalesQuotesQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.customerId) q.set('customerId', params.customerId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const salesQuoteApi = {
+  list: (params?: ListSalesQuotesQuery) =>
+    requestPaged<SalesQuoteDto>(`/sales-quotes${salesQuoteListQuery(params)}`),
+  create: (body: CreateSalesQuoteRequest) =>
+    apiPost<SalesQuoteDto>('/sales-quotes', body),
+  update: (id: string, body: UpdateSalesQuoteRequest) =>
+    apiPut<SalesQuoteDto>(`/sales-quotes/${id}`, body),
+  delete: (id: string) => apiDelete(`/sales-quotes/${id}`),
+  send: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/send`, {}),
+  accept: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/accept`, {}),
+  reject: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/reject`, {}),
+  cancel: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/cancel`, {}),
+  convert: (id: string) =>
+    apiPost<ConvertSalesQuoteResult>(`/sales-quotes/${id}/convert`, {}),
+};
+
+function salesInvoiceListQuery(params?: ListSalesInvoicesQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.customerId) q.set('customerId', params.customerId);
+  if (params.salesOrderId) q.set('salesOrderId', params.salesOrderId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const salesInvoiceApi = {
+  list: (params?: ListSalesInvoicesQuery) =>
+    requestPaged<SalesInvoiceDto>(`/sales-invoices${salesInvoiceListQuery(params)}`),
+  create: (body: CreateSalesInvoiceRequest) =>
+    apiPost<SalesInvoiceDto>('/sales-invoices', body),
+  update: (id: string, body: UpdateSalesInvoiceRequest) =>
+    apiPut<SalesInvoiceDto>(`/sales-invoices/${id}`, body),
+  delete: (id: string) => apiDelete(`/sales-invoices/${id}`),
+  issue: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/issue`, {}),
+  cancel: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/cancel`, {}),
+  recordPayment: (id: string, body: RecordSalesPaymentRequest) =>
+    apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/payments`, body),
+};
+
+function purchaseInvoiceListQuery(params?: ListPurchaseInvoicesQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.vendorId) q.set('vendorId', params.vendorId);
+  if (params.purchaseOrderId) q.set('purchaseOrderId', params.purchaseOrderId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const purchaseInvoiceApi = {
+  list: (params?: ListPurchaseInvoicesQuery) =>
+    requestPaged<PurchaseInvoiceDto>(
+      `/purchase-invoices${purchaseInvoiceListQuery(params)}`,
+    ),
+  create: (body: CreatePurchaseInvoiceRequest) =>
+    apiPost<PurchaseInvoiceDto>('/purchase-invoices', body),
+  update: (id: string, body: UpdatePurchaseInvoiceRequest) =>
+    apiPut<PurchaseInvoiceDto>(`/purchase-invoices/${id}`, body),
+  delete: (id: string) => apiDelete(`/purchase-invoices/${id}`),
+  issue: (id: string) =>
+    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/issue`, {}),
+  cancel: (id: string) =>
+    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/cancel`, {}),
+  recordPayment: (id: string, body: RecordPurchasePaymentRequest) =>
+    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/payments`, body),
+};
+
 export const salesApi = {
   listCustomers: (params?: ListMasterQuery) =>
     apiGet<CustomerDto[]>(`/customers${masterListQuery(params)}`),
@@ -472,7 +675,8 @@ export const salesApi = {
   updateOrder: (id: string, body: UpdateSalesOrderRequest) =>
     apiPut<SalesOrderDto>(`/sales-orders/${id}`, body),
   deleteOrder: (id: string) => apiDelete(`/sales-orders/${id}`),
-  confirmOrder: (id: string) => apiPost<SalesOrderDto>(`/sales-orders/${id}/confirm`, {}),
+  confirmOrder: (id: string, body: ConfirmSalesOrderRequest) =>
+    apiPost<SalesOrderDto>(`/sales-orders/${id}/confirm`, body),
   cancelOrder: (id: string) => apiPost<SalesOrderDto>(`/sales-orders/${id}/cancel`, {}),
   shipOrder: (id: string, body: ShipSalesOrderRequest) =>
     apiPost<SalesOrderDto>(`/sales-orders/${id}/ship`, body),

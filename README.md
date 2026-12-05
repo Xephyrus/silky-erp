@@ -4,7 +4,7 @@
 
 借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 架构思路的**全新**多租户 ERP 单体仓库（非 fork，不拷贝其源码）。
 
-Phase 1 模块：**组织 / RBAC**、**库存**、**采购**、**销售**。
+Phase 1 模块：**组织 / RBAC**、**库存**、**采购**、**销售**，以及挂在采销面板上的**简易应收/应付**（无总账导航）。
 
 ## 技术栈
 
@@ -85,15 +85,16 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 域 | 能力 |
 | --- | --- |
 | 组织 / RBAC | 组织树（组织/部门）、角色 CRUD 与权限覆盖、用户开通/停用/挂组织与角色；系统角色保护 |
-| 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；编码含已删仍唯一；引用守卫 |
-| 采购 | 多行 PO；列表检索（单号/供应商/状态/日期）；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消 |
-| 销售 | 多行 SO；列表检索（单号/客户/状态/日期）；DRAFT 改行/删除；确认 / 出货 / 冲回出货 / 取消 |
-| 库存 | 水位（可按物料/仓筛选）；手工调整（**必填 reason**）；仓间调拨；库存流水分页筛选（含原因列） |
+| 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；物料分类与安全库存/再订货点；伙伴联系人地址；编码含已删仍唯一；引用守卫 |
+| 采购 | 多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，不改已收数量）；应付账单（收货后开票/付款） |
+| 销售 | 多行 SO；列表检索；DRAFT 改行/删除；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，不改已发数量）；应收发票（出货后开票/收款） |
+| 库存 | 水位（在手/预留/可用）；盘点单（实盘过账 ADJUSTMENT）；手工调整（**必填 reason**）；仓间调拨；库存流水分页筛选（含原因列） |
+| 财务（简易） | 销售发票 / 采购账单：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消发票；收付款不改库存；无总账/税务 |
 
 订单 / 库存主路径：
 
-- 采购：创建（DRAFT）→ `POST .../submit` → `POST .../receive`（可选 `.../unreceive` 冲回）
-- 销售：创建（DRAFT）→ `POST .../confirm` → `POST .../ship`（可选 `.../unship` 冲回）
+- 采购：创建（DRAFT）→ `POST .../submit` → `POST .../receive`（可选 `.../unreceive` 冲回）；退货 `POST /purchase-returns/.../return`；账单 `POST /purchase-invoices` → issue → payments
+- 销售：创建（DRAFT）→ `POST .../confirm` `{ warehouseId }`（预留）→ `POST .../ship`（可选 `.../unship` 冲回）；退货 `POST /sales-returns/.../receive`；发票 `POST /sales-invoices` → issue → payments
 - `POST /api/v1/stock-adjustments`（有符号数量 + 必填 `reason`）
 - `POST /api/v1/stock-transfers`（仓间调拨）
 - `GET /api/v1/stock-levels?itemId&warehouseId`、`GET /api/v1/stock-movements?...`

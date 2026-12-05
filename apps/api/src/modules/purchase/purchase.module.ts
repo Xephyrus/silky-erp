@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
+  PurchaseReturnEntity,
+  PurchaseReturnLineEntity,
   VendorEntity,
 } from '@silky/database';
 import { InventoryModule } from '../inventory/inventory.module.js';
@@ -16,6 +18,8 @@ import { PurchaseService } from './purchase.service.js';
       VendorEntity,
       PurchaseOrderEntity,
       PurchaseOrderLineEntity,
+      PurchaseReturnEntity,
+      PurchaseReturnLineEntity,
     ]),
   ],
   controllers: [PurchaseController],
