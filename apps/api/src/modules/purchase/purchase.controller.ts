@@ -1,18 +1,26 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type { PurchaseOrderStatus, PurchaseReturnStatus } from '@silky/common';
+import type {
+  PurchaseOrderStatus,
+  PurchaseReturnStatus,
+  PurchaseRfqStatus,
+} from '@silky/common';
 import type {
   ApiSuccess,
+  ConvertPurchaseRfqResult,
   CreatePurchaseOrderRequest,
   CreatePurchaseReturnRequest,
+  CreatePurchaseRfqRequest,
   CreateVendorRequest,
   PageMeta,
   PostPurchaseReturnRequest,
   PurchaseOrderDto,
   PurchaseReturnDto,
+  PurchaseRfqDto,
   ReceivePurchaseOrderRequest,
   UnreceivePurchaseOrderRequest,
   UpdatePurchaseOrderRequest,
   UpdatePurchaseReturnRequest,
+  UpdatePurchaseRfqRequest,
   UpdateVendorRequest,
   VendorDto,
 } from '@silky/contracts';
@@ -216,6 +224,135 @@ export class PurchaseController {
         RequestContext.currentTenantId(),
         id,
         body,
+      ),
+    };
+  }
+
+  @Get('purchase-rfqs')
+  @RequirePermissions('purchase_rfq:read')
+  async listPurchaseRfqs(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('number') number?: string,
+    @Query('vendorId') vendorId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: PurchaseRfqDto[]; meta: PageMeta }> {
+    const result = await this.purchaseService.listPurchaseRfqs(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as PurchaseRfqStatus) || undefined,
+        number: number || undefined,
+        vendorId: vendorId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('purchase-rfqs/:id')
+  @RequirePermissions('purchase_rfq:read')
+  async getPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.getPurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-rfqs')
+  @RequirePermissions('purchase_rfq:create')
+  async createPurchaseRfq(
+    @Body() body: CreatePurchaseRfqRequest,
+  ): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.createPurchaseRfq(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('purchase-rfqs/:id')
+  @RequirePermissions('purchase_rfq:update')
+  async updatePurchaseRfq(
+    @Param('id') id: string,
+    @Body() body: UpdatePurchaseRfqRequest,
+  ): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.updatePurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('purchase-rfqs/:id')
+  @RequirePermissions('purchase_rfq:delete')
+  async deletePurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.purchaseService.deletePurchaseRfq(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('purchase-rfqs/:id/send')
+  @RequirePermissions('purchase_rfq:update')
+  async sendPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.sendPurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-rfqs/:id/accept')
+  @RequirePermissions('purchase_rfq:update')
+  async acceptPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.acceptPurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-rfqs/:id/reject')
+  @RequirePermissions('purchase_rfq:update')
+  async rejectPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.rejectPurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-rfqs/:id/cancel')
+  @RequirePermissions('purchase_rfq:update')
+  async cancelPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
+    return {
+      data: await this.purchaseService.cancelPurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-rfqs/:id/convert')
+  @RequirePermissions('purchase_rfq:update')
+  async convertPurchaseRfq(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<ConvertPurchaseRfqResult>> {
+    return {
+      data: await this.purchaseService.convertPurchaseRfq(
+        RequestContext.currentTenantId(),
+        id,
       ),
     };
   }

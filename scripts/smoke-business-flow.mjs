@@ -900,6 +900,113 @@ try {
     ok: deletedQuoteGone,
   });
 
+  const rfq = await req('/purchase-rfqs', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      notes: 'smoke rfq',
+      lines: [{ itemId: item.id, quantity: 4, unitPrice: 11.25 }],
+    },
+  });
+  results.push({
+    step: 'create-purchase-rfq',
+    ok:
+      rfq.status === 'DRAFT' &&
+      String(rfq.number).startsWith('RFQ-') &&
+      rfq.lines?.length === 1,
+    status: rfq.status,
+  });
+  const sentRfq = await req(`/purchase-rfqs/${rfq.id}/send`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'send-purchase-rfq',
+    ok: sentRfq.status === 'SENT',
+    status: sentRfq.status,
+  });
+  const acceptedRfq = await req(`/purchase-rfqs/${rfq.id}/accept`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'accept-purchase-rfq',
+    ok: acceptedRfq.status === 'ACCEPTED',
+    status: acceptedRfq.status,
+  });
+  const convertedRfq = await req(`/purchase-rfqs/${rfq.id}/convert`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'convert-purchase-rfq',
+    ok:
+      convertedRfq.rfq?.purchaseOrderId === convertedRfq.purchaseOrder?.id &&
+      convertedRfq.rfq?.status === 'ACCEPTED' &&
+      convertedRfq.purchaseOrder?.status === 'DRAFT' &&
+      convertedRfq.purchaseOrder?.vendorId === vendor.id &&
+      Number(convertedRfq.purchaseOrder?.lines?.[0]?.quantity) === 4 &&
+      Number(convertedRfq.purchaseOrder?.lines?.[0]?.unitPrice) === 11.25,
+    poStatus: convertedRfq.purchaseOrder?.status,
+    unitPrice: convertedRfq.purchaseOrder?.lines?.[0]?.unitPrice,
+  });
+  let convertRfqTwiceBlocked = false;
+  try {
+    await req(`/purchase-rfqs/${rfq.id}/convert`, { method: 'POST', token });
+  } catch (error) {
+    convertRfqTwiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'convert-purchase-rfq-twice-blocked',
+    ok: convertRfqTwiceBlocked,
+  });
+
+  const rejectRfq = await req('/purchase-rfqs', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/purchase-rfqs/${rejectRfq.id}/send`, { method: 'POST', token });
+  const rejectedRfq = await req(`/purchase-rfqs/${rejectRfq.id}/reject`, {
+    method: 'POST',
+    token,
+  });
+  let convertRejectedRfqBlocked = false;
+  try {
+    await req(`/purchase-rfqs/${rejectRfq.id}/convert`, { method: 'POST', token });
+  } catch (error) {
+    convertRejectedRfqBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'reject-purchase-rfq-convert-blocked',
+    ok: rejectedRfq.status === 'REJECTED' && convertRejectedRfqBlocked,
+    status: rejectedRfq.status,
+  });
+
+  const draftRfqDelete = await req('/purchase-rfqs', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/purchase-rfqs/${draftRfqDelete.id}`, { method: 'DELETE', token });
+  let deletedRfqGone = false;
+  try {
+    await req(`/purchase-rfqs/${draftRfqDelete.id}`, { token });
+  } catch (error) {
+    deletedRfqGone = error.status === 404;
+  }
+  results.push({
+    step: 'delete-draft-purchase-rfq',
+    ok: deletedRfqGone,
+  });
+
   const draftCancelPo = await req('/purchase-orders', {
     method: 'POST',
     token,

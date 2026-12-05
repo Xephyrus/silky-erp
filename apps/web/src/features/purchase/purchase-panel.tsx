@@ -13,6 +13,7 @@ import type {
   PurchaseInvoiceDto,
   PurchaseOrderDto,
   PurchaseReturnDto,
+  PurchaseRfqDto,
   VendorDto,
   WarehouseDto,
 } from '@silky/contracts';
@@ -23,6 +24,7 @@ import {
   purchaseDebitNoteApi,
   purchaseInvoiceApi,
   purchaseReturnApi,
+  purchaseRfqApi,
   salesApi,
 } from '../../lib/api';
 
@@ -91,6 +93,13 @@ export function PurchasePanel() {
   const [editVendorContactPhone, setEditVendorContactPhone] = useState('');
   const [editVendorContactEmail, setEditVendorContactEmail] = useState('');
   const [editVendorAddress, setEditVendorAddress] = useState('');
+
+  const [rfqs, setRfqs] = useState<PurchaseRfqDto[]>([]);
+  const [rfqVendorId, setRfqVendorId] = useState('');
+  const [rfqItemId, setRfqItemId] = useState('');
+  const [rfqQty, setRfqQty] = useState('10');
+  const [rfqUnitPrice, setRfqUnitPrice] = useState('12.5');
+  const [rfqNotes, setRfqNotes] = useState('');
 
   const [poVendorId, setPoVendorId] = useState('');
   const [draftLines, setDraftLines] = useState<DraftLine[]>([newDraftLine('')]);
@@ -172,6 +181,7 @@ export function PurchasePanel() {
         nextItems,
         nextWarehouses,
         pagedOrders,
+        pagedRfqs,
         pagedReturns,
         pagedInvoices,
         pagedDebitNotes,
@@ -190,6 +200,7 @@ export function PurchasePanel() {
           from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
           to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
         }),
+        purchaseRfqApi.list({ page: 1, pageSize: 20 }),
         purchaseReturnApi.list({ page: 1, pageSize: 20 }),
         purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
         purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
@@ -199,6 +210,7 @@ export function PurchasePanel() {
       setWarehouses(nextWarehouses);
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
+      setRfqs(pagedRfqs.items);
       setReturns(pagedReturns.items);
       setReturnMeta(pagedReturns.meta);
       setInvoices(pagedInvoices.items);
@@ -220,6 +232,7 @@ export function PurchasePanel() {
         setSalesOrderNumberById(new Map());
       }
       if (!poVendorId && nextVendors[0]) setPoVendorId(nextVendors[0].id);
+      if (!rfqVendorId && nextVendors[0]) setRfqVendorId(nextVendors[0].id);
       if (!prVendorId && nextVendors[0]) setPrVendorId(nextVendors[0].id);
       if (
         !invPoId &&
@@ -243,6 +256,7 @@ export function PurchasePanel() {
         if (firstActive) setPrItemId(firstActive.id);
       }
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
+      if (!rfqItemId && firstActive) setRfqItemId(firstActive.id);
       setDraftLines((prev) => {
         if (prev.length === 1 && !prev[0].itemId && firstActive) {
           return [{ ...prev[0], itemId: firstActive.id }];
@@ -269,6 +283,8 @@ export function PurchasePanel() {
     prItemId,
     prVendorId,
     receiveWarehouseId,
+    rfqItemId,
+    rfqVendorId,
     showDeletedVendors,
   ]);
 
@@ -435,6 +451,78 @@ export function PurchasePanel() {
       await refresh();
     } catch (err) {
       setError(errMessage(err));
+    }
+  }
+
+  async function onCreatePurchaseRfq(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    const qty = Number(rfqQty);
+    const unitPrice = Number(rfqUnitPrice);
+    if (
+      !rfqVendorId ||
+      !rfqItemId ||
+      !Number.isFinite(qty) ||
+      qty <= 0 ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice < 0
+    ) {
+      setError('请选择供应商、物料并填写正数数量与非负单价');
+      return;
+    }
+    setBusyId('create-rfq');
+    try {
+      const created = await purchaseRfqApi.create({
+        vendorId: rfqVendorId,
+        notes: rfqNotes.trim() || undefined,
+        lines: [{ itemId: rfqItemId, quantity: qty, unitPrice }],
+      });
+      setMessage(`询价单 ${created.number} 已创建（DRAFT）`);
+      setRfqNotes('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runPurchaseRfqAction(
+    doc: PurchaseRfqDto,
+    action: 'send' | 'accept' | 'reject' | 'cancel' | 'convert' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await purchaseRfqApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'send') {
+        await purchaseRfqApi.send(doc.id);
+        setMessage(`${doc.number} 已发送`);
+      } else if (action === 'accept') {
+        await purchaseRfqApi.accept(doc.id);
+        setMessage(`${doc.number} 已接受`);
+      } else if (action === 'reject') {
+        await purchaseRfqApi.reject(doc.id);
+        setMessage(`${doc.number} 已拒绝`);
+      } else if (action === 'cancel') {
+        await purchaseRfqApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      } else {
+        const result = await purchaseRfqApi.convert(doc.id);
+        setMessage(
+          `${doc.number} 已转采购单 ${result.purchaseOrder.number}（DRAFT，价格已带入）`,
+        );
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -1082,6 +1170,175 @@ export function PurchasePanel() {
         ) : null}
           </>
         ) : null}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">采购询价单</h2>
+        <p className="status-msg mt-0">
+          DRAFT → 发送 → 接受后可转为 DRAFT 采购单（行价原样带入，不自动提交/收货）。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreatePurchaseRfq}>
+          <label>
+            供应商
+            <select
+              className="field"
+              value={rfqVendorId}
+              onChange={(e) => setRfqVendorId(e.target.value)}
+              required
+            >
+              {vendors.map((vendor) => (
+                <option key={vendor.id} value={vendor.id}>
+                  {vendor.code} · {vendor.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            物料
+            <select
+              className="field"
+              value={rfqItemId}
+              onChange={(e) => setRfqItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            数量
+            <input
+              className="field"
+              value={rfqQty}
+              onChange={(e) => setRfqQty(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            单价
+            <input
+              className="field"
+              value={rfqUnitPrice}
+              onChange={(e) => setRfqUnitPrice(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            备注
+            <input
+              className="field"
+              value={rfqNotes}
+              onChange={(e) => setRfqNotes(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-rfq'}>
+              新建询价
+            </Button>
+          </div>
+        </form>
+
+        {rfqs.length === 0 ? (
+          <p className="status-msg">暂无询价单</p>
+        ) : (
+          <table className="table mb-6">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>供应商</th>
+                <th>状态</th>
+                <th>行摘要</th>
+                <th>采购单</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rfqs.map((doc) => {
+                const vendor = vendorMap.get(doc.vendorId);
+                const lineSummary = doc.lines
+                  .map((line) => {
+                    const item = itemMap.get(line.itemId);
+                    return `${item?.sku ?? 'item'}×${line.quantity}@${line.unitPrice}`;
+                  })
+                  .join(', ');
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td>{lineSummary || '—'}</td>
+                    <td className="mono">
+                      {doc.purchaseOrderId
+                        ? (orderNumberById.get(doc.purchaseOrderId) ??
+                          doc.purchaseOrderId.slice(0, 8))
+                        : '—'}
+                    </td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseRfqAction(doc, 'send')}
+                            >
+                              发送
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseRfqAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'SENT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseRfqAction(doc, 'accept')}
+                            >
+                              接受
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseRfqAction(doc, 'reject')}
+                            >
+                              拒绝
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseRfqAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'ACCEPTED' && !doc.purchaseOrderId ? (
+                          <Button
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseRfqAction(doc, 'convert')}
+                          >
+                            转采购单
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <div className="panel">

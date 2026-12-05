@@ -8,7 +8,9 @@ import type {
   CreateItemRequest,
   CreateStocktakeRequest,
   CreateStockTransferRequest,
+  ConvertPurchaseRfqResult,
   CreatePurchaseOrderRequest,
+  CreatePurchaseRfqRequest,
   CreateRoleRequest,
   UpdateRoleRequest,
   ConfirmSalesOrderRequest,
@@ -55,6 +57,7 @@ import type {
   ItemDto,
   ListMasterQuery,
   ListPurchaseOrdersQuery,
+  ListPurchaseRfqsQuery,
   ListSalesOrdersQuery,
   ListReorderSuggestionsQuery,
   ListStockLevelsQuery,
@@ -70,6 +73,7 @@ import type {
   TenantDto,
   UpdateOrganizationRequest,
   PurchaseOrderDto,
+  PurchaseRfqDto,
   ReceivePurchaseOrderRequest,
   RefreshResponse,
   RoleDto,
@@ -90,6 +94,7 @@ import type {
   UpdateCustomerRequest,
   UpdateItemRequest,
   UpdatePurchaseOrderRequest,
+  UpdatePurchaseRfqRequest,
   UpdateSalesOrderRequest,
   UpdateUserRequest,
   UpdateVendorRequest,
@@ -569,6 +574,36 @@ export const purchaseApi = {
     apiPost<PurchaseOrderDto>(`/purchase-orders/${id}/receive`, body),
   unreceiveOrder: (id: string, body: UnreceivePurchaseOrderRequest) =>
     apiPost<PurchaseOrderDto>(`/purchase-orders/${id}/unreceive`, body),
+};
+
+function purchaseRfqListQuery(params?: ListPurchaseRfqsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.vendorId) q.set('vendorId', params.vendorId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const purchaseRfqApi = {
+  list: (params?: ListPurchaseRfqsQuery) =>
+    requestPaged<PurchaseRfqDto>(`/purchase-rfqs${purchaseRfqListQuery(params)}`),
+  create: (body: CreatePurchaseRfqRequest) =>
+    apiPost<PurchaseRfqDto>('/purchase-rfqs', body),
+  update: (id: string, body: UpdatePurchaseRfqRequest) =>
+    apiPut<PurchaseRfqDto>(`/purchase-rfqs/${id}`, body),
+  delete: (id: string) => apiDelete(`/purchase-rfqs/${id}`),
+  send: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/send`, {}),
+  accept: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/accept`, {}),
+  reject: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/reject`, {}),
+  cancel: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/cancel`, {}),
+  convert: (id: string) =>
+    apiPost<ConvertPurchaseRfqResult>(`/purchase-rfqs/${id}/convert`, {}),
 };
 
 function purchaseReturnListQuery(params?: ListPurchaseReturnsQuery): string {

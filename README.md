@@ -86,14 +86,14 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | --- | --- |
 | 组织 / RBAC | 组织树（组织/部门）、角色 CRUD 与权限覆盖、用户开通/停用/挂组织与角色；系统角色保护 |
 | 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；物料分类与安全库存/再订货点；伙伴联系人地址；编码含已删仍唯一；引用守卫 |
-| 采购 | 多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
+| 采购 | 询价单转 DRAFT PO；多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
 | 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款） |
 | 库存 | 水位（在手/预留/可用）；补货建议（再订货点 → DRAFT PO）；盘点单（实盘过账 ADJUSTMENT）；手工调整（**必填 reason**）；调拨单（DRAFT→发出→接收）与即时调拨；库存流水分页筛选（含原因列） |
 | 财务（简易） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；无总账/税务 |
 
 订单 / 库存主路径：
 
-- 采购：创建（DRAFT）→ `POST .../submit` → `POST .../receive`（可选 `.../unreceive` 冲回）；退货 `POST /purchase-returns/.../return`；账单 `POST /purchase-invoices` → issue → payments；借项 `POST /purchase-debit-notes` → issue → payments
+- 采购：询价 `POST /purchase-rfqs` → send/accept → convert（DRAFT PO）；或直接创建 PO（DRAFT）→ `POST .../submit` → `POST .../receive`（可选 `.../unreceive` 冲回）；退货 `POST /purchase-returns/.../return`；账单 `POST /purchase-invoices` → issue → payments；借项 `POST /purchase-debit-notes` → issue → payments
 - 销售：创建（DRAFT）→（缺料时 `POST .../purchase-orders` 生成关联 PO 并收货）→ `POST .../confirm` `{ warehouseId }`（预留）→ `POST .../ship`（可选 `.../unship` 冲回）；退货 `POST /sales-returns/.../receive`；发票 `POST /sales-invoices` → issue → payments；贷项 `POST /sales-credit-notes` → issue → payments
 - `POST /api/v1/stock-adjustments`（有符号数量 + 必填 `reason`）
 - `GET/POST /api/v1/stock-transfer-orders`（正式调拨单；issue/receive/cancel）

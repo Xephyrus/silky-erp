@@ -1,4 +1,8 @@
-import type { PurchaseOrderStatus, PurchaseReturnStatus } from '@silky/common';
+import type {
+  PurchaseOrderStatus,
+  PurchaseReturnStatus,
+  PurchaseRfqStatus,
+} from '@silky/common';
 import type { TenantScoped } from './common.js';
 
 export interface VendorDto extends TenantScoped {
@@ -82,6 +86,65 @@ export interface UpdatePurchaseOrderRequest {
     quantity: number;
     unitPrice: number;
   }>;
+}
+
+export interface PurchaseRfqLineDto {
+  id: string;
+  itemId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface PurchaseRfqDto extends TenantScoped {
+  id: string;
+  number: string;
+  vendorId: string;
+  status: PurchaseRfqStatus;
+  notes: string | null;
+  validUntil: string | null;
+  purchaseOrderId: string | null;
+  lines: PurchaseRfqLineDto[];
+  sentAt: string | null;
+  acceptedAt: string | null;
+}
+
+export interface ListPurchaseRfqsQuery {
+  page?: number;
+  pageSize?: number;
+  status?: PurchaseRfqStatus;
+  number?: string;
+  vendorId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface CreatePurchaseRfqRequest {
+  vendorId: string;
+  notes?: string;
+  validUntil?: string;
+  lines: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
+}
+
+/** DRAFT only. At least one field required; if lines provided must be non-empty (full replace). */
+export interface UpdatePurchaseRfqRequest {
+  vendorId?: string;
+  notes?: string | null;
+  validUntil?: string | null;
+  lines?: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
+}
+
+/** Convert ACCEPTED RFQ → DRAFT purchase order; returns updated RFQ with purchaseOrderId. */
+export interface ConvertPurchaseRfqResult {
+  rfq: PurchaseRfqDto;
+  purchaseOrder: PurchaseOrderDto;
 }
 
 /** Created orders start as DRAFT; call submit before receive. */

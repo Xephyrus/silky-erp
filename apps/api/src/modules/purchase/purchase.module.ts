@@ -6,6 +6,8 @@ import {
   PurchaseOrderLineEntity,
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
+  PurchaseRfqEntity,
+  PurchaseRfqLineEntity,
   VendorEntity,
 } from '@silky/database';
 import { InventoryModule } from '../inventory/inventory.module.js';
@@ -22,6 +24,8 @@ import { PurchaseService } from './purchase.service.js';
       PurchaseOrderLineEntity,
       PurchaseReturnEntity,
       PurchaseReturnLineEntity,
+      PurchaseRfqEntity,
+      PurchaseRfqLineEntity,
     ]),
   ],
   controllers: [PurchaseController],

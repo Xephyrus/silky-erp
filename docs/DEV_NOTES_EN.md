@@ -107,6 +107,7 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Submit / cancel / receive / unreceive | `POST .../submit\|cancel\|receive\|unreceive` | First receive locks `warehouseId`; later receive/unreceive must match; unreceive blocked when an active purchase invoice exists; full reverse → `SUBMITTED` and clears warehouse lock; insufficient stock → `409` |
 | Purchase returns | `GET/POST /purchase-returns`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|return` | Independent doc; optional `purchaseOrderId`; `return` → `OUTBOUND` + `purchase_return`; **does not** change PO `receivedQuantity` |
 | Sales quotes | `GET/POST /sales-quotes`, `PUT/DELETE /:id`, `POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`; only ACCEPTED converts to DRAFT SO (copies line prices); no double convert; does not auto-confirm/reserve |
+| Purchase RFQs | `GET/POST /purchase-rfqs`, `PUT/DELETE /:id`, `POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`; only ACCEPTED converts to DRAFT PO (copies line prices); no double convert; does not auto-submit/receive; permission `purchase_rfq` |
 | Create SO | `POST /api/v1/sales-orders` | Starts **DRAFT** |
 | Edit SO lines | `PUT /api/v1/sales-orders/:id` | DRAFT only |
 | Confirm | `POST .../confirm` | Body `{ warehouseId }` required; reserves open qty (`reserved_quantity`); ATP shortfall → `409`; stores order `warehouseId` |
@@ -135,14 +136,14 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
-- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, org tree + RBAC provisioning
+- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, org tree + RBAC provisioning
 
 Smoke:
 
 ```bash
 pnpm smoke:neon           # DATABASE_URL connectivity only (never prints secrets)
 pnpm smoke:neon:latency   # Neon real RTT (connect + repeated SELECT 1; never prints secrets)
-pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer-order two-step + instant transfer, reorder suggestions → DRAFT PO / movements/stock asserts
+pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, purchase RFQ→PO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer-order two-step + instant transfer, reorder suggestions → DRAFT PO / movements/stock asserts
 ```
 
 ### Neon region & latency (local dev)

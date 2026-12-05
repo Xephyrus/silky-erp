@@ -11,6 +11,7 @@ export * from './stocktake.entity.js';
 export * from './stock-transfer.entity.js';
 export * from './vendor.entity.js';
 export * from './purchase-order.entity.js';
+export * from './purchase-rfq.entity.js';
 export * from './purchase-return.entity.js';
 export * from './customer.entity.js';
 export * from './sales-order.entity.js';
@@ -38,6 +39,7 @@ import {
 } from './stock-transfer.entity.js';
 import { VendorEntity } from './vendor.entity.js';
 import { PurchaseOrderEntity, PurchaseOrderLineEntity } from './purchase-order.entity.js';
+import { PurchaseRfqEntity, PurchaseRfqLineEntity } from './purchase-rfq.entity.js';
 import {
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
@@ -78,6 +80,8 @@ export const ALL_ENTITIES = [
   VendorEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
+  PurchaseRfqEntity,
+  PurchaseRfqLineEntity,
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
   CustomerEntity,

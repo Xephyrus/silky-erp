@@ -86,14 +86,14 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | --- | --- |
 | Org / RBAC | Org tree (org/dept), role CRUD + permission overwrite, user provision/disable/org+role binding; system-role guards |
 | Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; item category + safety/reorder; partner contact/address; codes unique with deleted; ref guards |
-| Purchase | Multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive; debit notes after return |
+| Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive; debit notes after return |
 | Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship; credit notes after return |
 | Inventory | Levels (on-hand / reserved / available); reorder suggestions → DRAFT PO; stocktake docs (post ADJUSTMENT variances); manual adjust (**required `reason`**); transfer orders (DRAFT→issue→receive) + instant transfer; movement ledger |
 | Finance (lite) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; no GL/tax |
 
 Order lifecycle / stock:
 
-- PO: create (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`); returns via `POST /purchase-returns/.../return`; bills via `POST /purchase-invoices` → issue → payments; debit notes via `POST /purchase-debit-notes` → issue → payments
+- PO: RFQ `POST /purchase-rfqs` → send/accept → convert (DRAFT PO); or create PO (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`); returns via `POST /purchase-returns/.../return`; bills via `POST /purchase-invoices` → issue → payments; debit notes via `POST /purchase-debit-notes` → issue → payments
 - SO: create (DRAFT) → (optional `POST .../purchase-orders` for shortage, then receive) → `POST .../confirm` `{ warehouseId }` (reserve) → `POST .../ship` (optional `.../unship`); returns via `POST /sales-returns/.../receive`; invoices via `POST /sales-invoices` → issue → payments; credit notes via `POST /sales-credit-notes` → issue → payments
 - `POST /api/v1/stock-adjustments` (signed qty + required `reason`)
 - `GET/POST /api/v1/stock-transfer-orders` (formal transfer docs; issue/receive/cancel)

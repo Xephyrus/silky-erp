@@ -65,6 +65,15 @@ export enum SalesQuoteStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Purchase RFQ; convert ACCEPTED → DRAFT purchase order. */
+export enum PurchaseRfqStatus {
+  DRAFT = 'DRAFT',
+  SENT = 'SENT',
+  ACCEPTED = 'ACCEPTED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
 /** AR sales invoice (from shipped SO). */
 export enum SalesInvoiceStatus {
   DRAFT = 'DRAFT',
@@ -118,6 +127,7 @@ export enum PermissionResource {
   STOCK = 'stock',
   VENDOR = 'vendor',
   PURCHASE_ORDER = 'purchase_order',
+  PURCHASE_RFQ = 'purchase_rfq',
   PURCHASE_RETURN = 'purchase_return',
   CUSTOMER = 'customer',
   SALES_ORDER = 'sales_order',
