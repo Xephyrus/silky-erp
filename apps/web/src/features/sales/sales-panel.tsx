@@ -13,13 +13,16 @@ import type {
   SalesCreditNoteDto,
   SalesInvoiceDto,
   SalesOrderDto,
+  SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
   SalesReturnDto,
+  VendorDto,
   WarehouseDto,
 } from '@silky/contracts';
 import {
   ApiError,
   inventoryApi,
+  purchaseApi,
   salesApi,
   salesCreditNoteApi,
   salesInvoiceApi,
@@ -131,6 +134,11 @@ export function SalesPanel() {
   const [cnNotes, setCnNotes] = useState('');
   const [cnRefundAmounts, setCnRefundAmounts] = useState<Record<string, string>>({});
 
+  const [vendors, setVendors] = useState<VendorDto[]>([]);
+  const [shortageOrderId, setShortageOrderId] = useState<string | null>(null);
+  const [shortage, setShortage] = useState<SalesOrderPurchaseShortageDto | null>(null);
+  const [shortageVendorId, setShortageVendorId] = useState('');
+
   const customerMap = useMemo(
     () => new Map(customers.map((customer) => [customer.id, customer])),
     [customers],
@@ -182,6 +190,7 @@ export function SalesPanel() {
         nextCustomers,
         nextItems,
         nextWarehouses,
+        nextVendors,
         pagedOrders,
         pagedReturns,
         pagedQuotes,
@@ -191,6 +200,7 @@ export function SalesPanel() {
         salesApi.listCustomers({ deletedOnly: showDeletedCustomers || undefined }),
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
+        purchaseApi.listVendors(),
         salesApi.listOrders({
           page: orderPage,
           pageSize: 20,
@@ -210,6 +220,7 @@ export function SalesPanel() {
       setCustomers(nextCustomers);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
+      setVendors(nextVendors);
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
       setReturns(pagedReturns.items);
@@ -248,6 +259,7 @@ export function SalesPanel() {
         );
       });
       if (!shipWarehouseId && nextWarehouses[0]) setShipWarehouseId(nextWarehouses[0].id);
+      if (!shortageVendorId && nextVendors[0]) setShortageVendorId(nextVendors[0].id);
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -262,6 +274,7 @@ export function SalesPanel() {
     orderPage,
     orderStatus,
     shipWarehouseId,
+    shortageVendorId,
     showDeletedCustomers,
     soCustomerId,
     srCustomerId,
@@ -492,6 +505,69 @@ export function SalesPanel() {
         setEditingOrderId(null);
         setEditLines([]);
       }
+      if (shortageOrderId === order.id) {
+        setShortageOrderId(null);
+        setShortage(null);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function openShortagePurchase(order: SalesOrderDto) {
+    setError(null);
+    setMessage(null);
+    if (!shipWarehouseId) {
+      setError('缺料采购前请先选择履约仓库');
+      return;
+    }
+    setBusyId(order.id);
+    try {
+      const next = await salesApi.getPurchaseShortage(order.id, shipWarehouseId);
+      setShortageOrderId(order.id);
+      setShortage(next);
+      if (!shortageVendorId && vendors[0]) setShortageVendorId(vendors[0].id);
+      const shortCount = next.lines.filter((line) => line.shortageQuantity > 0).length;
+      if (!shortCount) {
+        setMessage(`${order.number} 在该仓无缺料（可用 + 已关联 PO 已覆盖）`);
+      }
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateShortagePurchase(event: SubmitEvent) {
+    event.preventDefault();
+    if (!shortageOrderId || !shortage) return;
+    if (!shortageVendorId) {
+      setError('请选择供应商');
+      return;
+    }
+    const shortLines = shortage.lines.filter((line) => line.shortageQuantity > 0);
+    if (!shortLines.length) {
+      setError('当前无缺料可采购');
+      return;
+    }
+    setBusyId(shortageOrderId);
+    setError(null);
+    setMessage(null);
+    try {
+      const created = await salesApi.createPurchaseFromOrder(shortageOrderId, {
+        vendorId: shortageVendorId,
+        warehouseId: shortage.warehouseId,
+      });
+      setMessage(
+        `已生成采购草稿 ${created.number}（关联 ${
+          orders.find((o) => o.id === shortageOrderId)?.number ?? shortageOrderId.slice(0, 8)
+        }）`,
+      );
+      setShortageOrderId(null);
+      setShortage(null);
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -624,6 +700,7 @@ export function SalesPanel() {
   const shippingOrder = orders.find((order) => order.id === shippingOrderId) ?? null;
   const unshippingOrder = orders.find((order) => order.id === unshippingOrderId) ?? null;
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
+  const shortageOrder = orders.find((order) => order.id === shortageOrderId) ?? null;
 
   async function onCreateSalesQuote(event: SubmitEvent) {
     event.preventDefault();
@@ -979,7 +1056,8 @@ export function SalesPanel() {
     <div className="page">
       <h1>销售</h1>
       <p>
-        多行草稿可编辑；确认时选择履约仓并预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
+        多行草稿可编辑；确认前可按履约仓做缺料采购生成关联 DRAFT
+        PO；确认时预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
       </p>
       <StatusBanner error={error} message={message} />
 
@@ -1374,10 +1452,12 @@ export function SalesPanel() {
                   .join(', ');
                 const canConfirm = order.status === 'DRAFT';
                 const canEdit = order.status === 'DRAFT';
+                const canShortagePurchase = order.status === 'DRAFT';
                 const canCancel = order.status === 'DRAFT' || order.status === 'CONFIRMED';
                 const canShip =
                   order.status === 'CONFIRMED' || order.status === 'PARTIALLY_SHIPPED';
                 const canUnship = order.lines.some((line) => line.shippedQuantity > 0);
+                const linkedPoCount = order.linkedPurchaseOrderIds?.length ?? 0;
                 return (
                   <tr key={order.id}>
                     <td className="mono">{order.number}</td>
@@ -1390,7 +1470,10 @@ export function SalesPanel() {
                           ? order.warehouseId.slice(0, 8)
                           : '—'}
                     </td>
-                    <td>{lineSummary || '—'}</td>
+                    <td>
+                      {lineSummary || '—'}
+                      {linkedPoCount > 0 ? ` · 关联 PO×${linkedPoCount}` : ''}
+                    </td>
                     <td>
                       <div className="form-actions">
                         {canEdit ? (
@@ -1409,6 +1492,15 @@ export function SalesPanel() {
                             onClick={() => void runOrderAction(order, 'delete')}
                           >
                             删除
+                          </Button>
+                        ) : null}
+                        {canShortagePurchase ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === order.id || !shipWarehouseId}
+                            onClick={() => void openShortagePurchase(order)}
+                          >
+                            缺料采购
                           </Button>
                         ) : null}
                         {canConfirm ? (
@@ -1476,6 +1568,90 @@ export function SalesPanel() {
               下一页
             </Button>
           </div>
+        ) : null}
+
+        {shortageOrder && shortage ? (
+          <form
+            onSubmit={(e) => void onCreateShortagePurchase(e)}
+            className="mt-4"
+          >
+            <h3>
+              缺料采购 — <span className="mono">{shortageOrder.number}</span>
+            </h3>
+            <p className="status-msg">
+              按履约仓 ATP 计算缺料（开放量 − 可用 − 已关联未取消
+              PO）；将生成 DRAFT 采购单，收货后再确认销售单。
+            </p>
+            <label>
+              供应商
+              <select
+                className="field"
+                value={shortageVendorId}
+                onChange={(e) => setShortageVendorId(e.target.value)}
+                required
+              >
+                {vendors.map((vendor) => (
+                  <option key={vendor.id} value={vendor.id}>
+                    {vendor.code} · {vendor.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {shortage.lines.filter((line) => line.shortageQuantity > 0).length === 0 ? (
+              <p className="status-msg">当前仓无缺料可采购。</p>
+            ) : (
+              <table className="table mt-3">
+                <thead>
+                  <tr>
+                    <th>物料</th>
+                    <th>开放量</th>
+                    <th>可用</th>
+                    <th>已覆盖</th>
+                    <th>缺料</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shortage.lines
+                    .filter((line) => line.shortageQuantity > 0)
+                    .map((line) => {
+                      const item = itemMap.get(line.itemId);
+                      return (
+                        <tr key={line.itemId}>
+                          <td>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</td>
+                          <td>{line.openQuantity}</td>
+                          <td>{line.availableQuantity}</td>
+                          <td>{line.coveredByPoQuantity}</td>
+                          <td>{line.shortageQuantity}</td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            )}
+            <div className="form-actions mt-3">
+              <Button
+                type="submit"
+                disabled={
+                  busyId === shortageOrder.id ||
+                  !shortageVendorId ||
+                  !shortage.lines.some((line) => line.shortageQuantity > 0)
+                }
+              >
+                {busyId === shortageOrder.id ? '生成中…' : '生成采购草稿'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busyId === shortageOrder.id}
+                onClick={() => {
+                  setShortageOrderId(null);
+                  setShortage(null);
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </form>
         ) : null}
 
         {editingOrder ? (

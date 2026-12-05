@@ -2601,6 +2601,131 @@ try {
     ok: cancelPaidDebitNoteBlocked,
   });
 
+  const levelsBeforeShortage = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const availableBeforeShortage = Number(
+    levelsBeforeShortage[0]?.availableQuantity ?? 0,
+  );
+  const shortageNeed = availableBeforeShortage + 3;
+  const shortageSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: shortageNeed, unitPrice: 9 }],
+    },
+  });
+  const shortagePreview = await req(
+    `/sales-orders/${shortageSo.id}/purchase-shortage?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const shortageLine = shortagePreview.lines?.find((line) => line.itemId === item.id);
+  results.push({
+    step: 'sales-order-purchase-shortage',
+    ok:
+      shortagePreview.salesOrderId === shortageSo.id &&
+      Number(shortageLine?.shortageQuantity) === 3 &&
+      Number(shortageLine?.openQuantity) === shortageNeed,
+    shortageQuantity: shortageLine?.shortageQuantity,
+    availableQuantity: shortageLine?.availableQuantity,
+  });
+
+  const linkedPo = await req(`/sales-orders/${shortageSo.id}/purchase-orders`, {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+    },
+  });
+  results.push({
+    step: 'create-po-from-sales-shortage',
+    ok:
+      linkedPo.status === 'DRAFT' &&
+      linkedPo.salesOrderId === shortageSo.id &&
+      Number(linkedPo.lines?.[0]?.quantity) === 3,
+    status: linkedPo.status,
+    salesOrderId: linkedPo.salesOrderId,
+    quantity: linkedPo.lines?.[0]?.quantity,
+  });
+
+  let duplicateShortagePoBlocked = false;
+  try {
+    await req(`/sales-orders/${shortageSo.id}/purchase-orders`, {
+      method: 'POST',
+      token,
+      body: { vendorId: vendor.id, warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    duplicateShortagePoBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'duplicate-shortage-po-blocked',
+    ok: duplicateShortagePoBlocked,
+  });
+
+  let cancelSoWithLinkedPoBlocked = false;
+  try {
+    await req(`/sales-orders/${shortageSo.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelSoWithLinkedPoBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-so-with-linked-po-blocked',
+    ok: cancelSoWithLinkedPoBlocked,
+  });
+
+  await req(`/purchase-orders/${linkedPo.id}/submit`, { method: 'POST', token });
+  const receivedLinkedPo = await req(`/purchase-orders/${linkedPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'receive-po-from-sales-shortage',
+    ok: receivedLinkedPo.status === 'RECEIVED',
+    status: receivedLinkedPo.status,
+  });
+
+  const confirmedAfterPurchase = await req(`/sales-orders/${shortageSo.id}/confirm`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'confirm-so-after-shortage-purchase',
+    ok:
+      confirmedAfterPurchase.status === 'CONFIRMED' &&
+      confirmedAfterPurchase.warehouseId === warehouse.id,
+    status: confirmedAfterPurchase.status,
+  });
+
+  const cancelGuardSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: availableBeforeShortage + 5, unitPrice: 1 }],
+    },
+  });
+  const cancelGuardPo = await req(`/sales-orders/${cancelGuardSo.id}/purchase-orders`, {
+    method: 'POST',
+    token,
+    body: { vendorId: vendor.id, warehouseId: warehouse.id },
+  });
+  await req(`/purchase-orders/${cancelGuardPo.id}/cancel`, { method: 'POST', token });
+  const cancelledGuardSo = await req(`/sales-orders/${cancelGuardSo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'cancel-so-after-linked-po-cancelled',
+    ok: cancelledGuardSo.status === 'CANCELLED',
+    status: cancelledGuardSo.status,
+  });
+
   let overshipBlocked = false;
   try {
     const so2 = await req('/sales-orders', {

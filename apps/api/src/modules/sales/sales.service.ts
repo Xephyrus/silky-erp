@@ -19,6 +19,7 @@ import type {
   ConfirmSalesReturnRequest,
   ConvertSalesQuoteResult,
   CreateCustomerRequest,
+  CreateSalesOrderPurchaseRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
   ListMasterQuery,
@@ -28,8 +29,10 @@ import type {
   ListSalesQuotesQuery,
   ListSalesReturnsQuery,
   PageMeta,
+  PurchaseOrderDto,
   ReceiveSalesReturnRequest,
   SalesOrderDto,
+  SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
   SalesReturnDto,
   ShipSalesOrderRequest,
@@ -51,12 +54,14 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { PurchaseService } from '../purchase/purchase.service.js';
 
 @Injectable()
 export class SalesService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly inventoryService: InventoryService,
+    private readonly purchaseService: PurchaseService,
     @InjectRepository(CustomerEntity)
     private readonly customers: Repository<CustomerEntity>,
     @InjectRepository(SalesInvoiceEntity)
@@ -390,6 +395,7 @@ export class SalesService {
   }
 
   async deleteSalesOrder(tenantId: string, orderId: string): Promise<void> {
+    await this.assertNoActiveLinkedPurchaseOrders(tenantId, orderId);
     await this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(SalesOrderEntity);
       const lines = manager.getRepository(SalesOrderLineEntity);
@@ -515,6 +521,7 @@ export class SalesService {
   }
 
   async cancelSalesOrder(tenantId: string, orderId: string): Promise<SalesOrderDto> {
+    await this.assertNoActiveLinkedPurchaseOrders(tenantId, orderId);
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(SalesOrderEntity);
       const linesRepo = manager.getRepository(SalesOrderLineEntity);
@@ -758,6 +765,202 @@ export class SalesService {
         : SalesOrderStatus.CONFIRMED;
   }
 
+  async getSalesOrderPurchaseShortage(
+    tenantId: string,
+    orderId: string,
+    warehouseIdRaw: string,
+  ): Promise<SalesOrderPurchaseShortageDto> {
+    const warehouseId = warehouseIdRaw?.trim();
+    if (!warehouseId) {
+      throw new BadRequestException('warehouseId is required');
+    }
+    await this.inventoryService.assertWarehouse(tenantId, warehouseId);
+
+    const order = await this.salesOrders.findOne({ where: { id: orderId, tenantId } });
+    if (!order) {
+      throw new NotFoundException('Sales order not found');
+    }
+    if (order.status !== SalesOrderStatus.DRAFT) {
+      throw new BadRequestException(
+        `Purchase shortage is only available for DRAFT sales orders (status ${order.status})`,
+      );
+    }
+
+    const lines = await this.salesOrderLines.find({
+      where: { salesOrderId: order.id, tenantId },
+    });
+    return this.buildPurchaseShortage(tenantId, order.id, warehouseId, lines);
+  }
+
+  async createPurchaseOrderFromSalesOrder(
+    tenantId: string,
+    orderId: string,
+    input: CreateSalesOrderPurchaseRequest,
+  ): Promise<PurchaseOrderDto> {
+    const warehouseId = input.warehouseId?.trim();
+    if (!warehouseId) {
+      throw new BadRequestException('warehouseId is required');
+    }
+    if (!input.vendorId?.trim()) {
+      throw new BadRequestException('vendorId is required');
+    }
+    await this.inventoryService.assertWarehouse(tenantId, warehouseId);
+
+    const order = await this.salesOrders.findOne({ where: { id: orderId, tenantId } });
+    if (!order) {
+      throw new NotFoundException('Sales order not found');
+    }
+    if (order.status !== SalesOrderStatus.DRAFT) {
+      throw new BadRequestException(
+        `Cannot create purchase from sales order in status ${order.status}`,
+      );
+    }
+
+    const soLines = await this.salesOrderLines.find({
+      where: { salesOrderId: order.id, tenantId },
+    });
+    const shortage = await this.buildPurchaseShortage(
+      tenantId,
+      order.id,
+      warehouseId,
+      soLines,
+    );
+    const shortageByItem = new Map(
+      shortage.lines
+        .filter((line) => line.shortageQuantity > 1e-9)
+        .map((line) => [line.itemId, line]),
+    );
+    if (!shortageByItem.size) {
+      throw new BadRequestException('Sales order has no purchase shortage at this warehouse');
+    }
+
+    const requested =
+      input.lines ??
+      [...shortageByItem.values()].map((line) => ({
+        itemId: line.itemId,
+        quantity: line.shortageQuantity,
+        unitPrice: 0,
+      }));
+
+    if (!requested.length) {
+      throw new BadRequestException('Purchase order requires at least one line');
+    }
+
+    const poLines: Array<{
+      itemId: string;
+      quantity: number;
+      unitPrice: number;
+      salesOrderLineId: string | null;
+    }> = [];
+    const seen = new Set<string>();
+    for (const line of requested) {
+      if (seen.has(line.itemId)) {
+        throw new BadRequestException('Duplicate item on purchase lines');
+      }
+      seen.add(line.itemId);
+      const short = shortageByItem.get(line.itemId);
+      if (!short) {
+        throw new BadRequestException(`Item ${line.itemId} has no shortage to purchase`);
+      }
+      if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
+        throw new BadRequestException('Line quantity must be positive');
+      }
+      if (line.quantity > short.shortageQuantity + 1e-9) {
+        throw new BadRequestException(
+          `Quantity ${line.quantity} exceeds shortage ${short.shortageQuantity} for item ${line.itemId}`,
+        );
+      }
+      const unitPrice = line.unitPrice === undefined ? 0 : line.unitPrice;
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        throw new BadRequestException('Line unit price must be >= 0');
+      }
+      poLines.push({
+        itemId: line.itemId,
+        quantity: line.quantity,
+        unitPrice,
+        salesOrderLineId: short.salesOrderLineId,
+      });
+    }
+
+    return this.purchaseService.createPurchaseOrderFromSalesOrder(tenantId, {
+      vendorId: input.vendorId,
+      salesOrderId: order.id,
+      lines: poLines,
+    });
+  }
+
+  private async buildPurchaseShortage(
+    tenantId: string,
+    salesOrderId: string,
+    warehouseId: string,
+    lines: SalesOrderLineEntity[],
+  ): Promise<SalesOrderPurchaseShortageDto> {
+    const openByItem = new Map<
+      string,
+      { openQuantity: number; salesOrderLineId: string | null }
+    >();
+    for (const line of lines) {
+      const openQty = Number(line.quantity) - Number(line.shippedQuantity);
+      if (openQty <= 1e-9) {
+        continue;
+      }
+      const existing = openByItem.get(line.itemId);
+      if (existing) {
+        existing.openQuantity += openQty;
+      } else {
+        openByItem.set(line.itemId, {
+          openQuantity: openQty,
+          salesOrderLineId: line.id,
+        });
+      }
+    }
+
+    const covered = await this.purchaseService.sumCoveredQuantityByItem(
+      tenantId,
+      salesOrderId,
+    );
+    const levels = await this.inventoryService.listStockLevels(tenantId, {
+      warehouseId,
+    });
+    const availableByItem = new Map(
+      levels.map((level) => [level.itemId, level.availableQuantity]),
+    );
+
+    const shortageLines = [...openByItem.entries()].map(([itemId, open]) => {
+      const availableQuantity = availableByItem.get(itemId) ?? 0;
+      const coveredByPoQuantity = covered.get(itemId) ?? 0;
+      const shortageQuantity = Math.max(
+        0,
+        open.openQuantity - availableQuantity - coveredByPoQuantity,
+      );
+      return {
+        itemId,
+        salesOrderLineId: open.salesOrderLineId,
+        openQuantity: open.openQuantity,
+        availableQuantity,
+        coveredByPoQuantity,
+        shortageQuantity,
+      };
+    });
+
+    return {
+      salesOrderId,
+      warehouseId,
+      lines: shortageLines,
+    };
+  }
+
+  private async assertNoActiveLinkedPurchaseOrders(
+    tenantId: string,
+    salesOrderId: string,
+  ): Promise<void> {
+    if (await this.purchaseService.hasActiveLinkedPurchaseOrders(tenantId, salesOrderId)) {
+      throw new BadRequestException(
+        'Cannot cancel or delete sales order with active linked purchase orders; cancel or delete those POs first',
+      );
+    }
+  }
+
   private async toDto(
     row: SalesOrderEntity,
     lines?: SalesOrderLineEntity[],
@@ -767,6 +970,10 @@ export class SalesService {
       (await this.salesOrderLines.find({
         where: { salesOrderId: row.id, tenantId: row.tenantId },
       }));
+    const linkedPurchaseOrderIds = await this.purchaseService.listLinkedPurchaseOrderIds(
+      row.tenantId,
+      row.id,
+    );
 
     return {
       id: row.id,
@@ -776,6 +983,7 @@ export class SalesService {
       warehouseId: row.warehouseId ?? null,
       status: row.status,
       orderedAt: row.orderedAt?.toISOString() ?? null,
+      linkedPurchaseOrderIds,
       lines: resolvedLines.map((line) => ({
         id: line.id,
         itemId: line.itemId,

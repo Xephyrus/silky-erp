@@ -51,6 +51,35 @@ export interface SalesOrderDto extends TenantScoped {
   status: SalesOrderStatus;
   lines: SalesOrderLineDto[];
   orderedAt: string | null;
+  /** Non-cancelled purchase orders created from this SO shortage flow. */
+  linkedPurchaseOrderIds: string[];
+}
+
+export interface SalesOrderPurchaseShortageLineDto {
+  itemId: string;
+  salesOrderLineId: string | null;
+  openQuantity: number;
+  availableQuantity: number;
+  coveredByPoQuantity: number;
+  shortageQuantity: number;
+}
+
+export interface SalesOrderPurchaseShortageDto {
+  salesOrderId: string;
+  warehouseId: string;
+  lines: SalesOrderPurchaseShortageLineDto[];
+}
+
+/** Create a DRAFT PO covering ATP shortage on a DRAFT sales order. */
+export interface CreateSalesOrderPurchaseRequest {
+  vendorId: string;
+  warehouseId: string;
+  /** Omit to purchase full remaining shortage for every short item. */
+  lines?: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice?: number;
+  }>;
 }
 
 export interface ListSalesOrdersQuery {

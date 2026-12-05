@@ -36,12 +36,15 @@ export interface PurchaseOrderLineDto {
   quantity: number;
   receivedQuantity: number;
   unitPrice: number;
+  salesOrderLineId: string | null;
 }
 
 export interface PurchaseOrderDto extends TenantScoped {
   id: string;
   number: string;
   vendorId: string;
+  /** Set when created from a sales-order shortage flow. */
+  salesOrderId: string | null;
   /** Locked on first receive; subsequent receive/unreceive must match. */
   warehouseId: string | null;
   status: PurchaseOrderStatus;
@@ -55,6 +58,7 @@ export interface ListPurchaseOrdersQuery {
   status?: PurchaseOrderStatus;
   number?: string;
   vendorId?: string;
+  salesOrderId?: string;
   /** ISO datetime; filter createdAt >= from */
   from?: string;
   /** ISO datetime; filter createdAt <= to */

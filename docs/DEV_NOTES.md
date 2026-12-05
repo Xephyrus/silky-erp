@@ -55,7 +55,7 @@ import { AuthModule } from './auth/auth.module.js';
 
 sql.js 不支持 Postgres 的 `timestamp` / `uuid` 列类型声明；Postgres 不支持 `datetime`。统一用：
 
-- ID 外键：`varchar(36)`
+- 主键与外键：`varchar(36)`（`TenantBaseEntity` 用 `@PrimaryColumn` + `@BeforeInsert` 写 UUID；避免 Postgres 原生 `uuid` 与 `varchar` FK 无法 join）
 - 时间：`dateTimeType()` → postgres=`timestamptz`，sqlite=`datetime`
 
 见 `packages/database/src/column-types.ts`。
@@ -103,7 +103,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 仓库 | `GET/POST /warehouses`、`GET/PUT/DELETE /warehouses/:id`、`POST /warehouses/:id/restore` | 同上模式；`?deletedOnly=`；有正库存则删 400 |
 | 供应商 | `GET/POST /vendors`、`GET/PUT/DELETE /vendors/:id`、`POST /vendors/:id/restore` | 可含 `contactName`/`contactPhone`/`contactEmail`/`address`；有未结采购单则删 400 |
 | 客户 | `GET/POST /customers`、`GET/PUT/DELETE /customers/:id`、`POST /customers/:id/restore` | 同上联系人字段；有未结销售单则删 400 |
-| 采购订单 | `POST /api/v1/purchase-orders` | 创建为 **DRAFT** |
+| 采购订单 | `POST /api/v1/purchase-orders`、`GET ?salesOrderId=` | 创建为 **DRAFT**；列表可按关联销售单过滤；缺料生成的 PO 带 `salesOrderId` |
 | 采购改行 | `PUT /api/v1/purchase-orders/:id` | 仅 **DRAFT**；可改 vendorId，lines 整表替换 |
 | 采购提交 | `POST /api/v1/purchase-orders/:id/submit` | `DRAFT` → `SUBMITTED` |
 | 采购取消 | `POST /api/v1/purchase-orders/:id/cancel` | 仅 `DRAFT` / `SUBMITTED`，已收货则拒 |
@@ -114,7 +114,8 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售订单 | `POST /api/v1/sales-orders` | 创建为 **DRAFT** |
 | 销售改行 | `PUT /api/v1/sales-orders/:id` | 仅 **DRAFT**；可改 customerId，lines 整表替换 |
 | 销售确认 | `POST /api/v1/sales-orders/:id/confirm` | body `{ warehouseId }` 必填；`DRAFT` → `CONFIRMED`；按行预留未发数量（`stock_levels.reserved_quantity` ↑，无流水）；可用不足 `409`；订单写入 `warehouseId` |
-| 销售取消 | `POST /api/v1/sales-orders/:id/cancel` | 仅 `DRAFT` / `CONFIRMED`，已出货则拒；`CONFIRMED` 时释放预留 |
+| 销售缺料采购 | `GET /sales-orders/:id/purchase-shortage?warehouseId=`、`POST /sales-orders/:id/purchase-orders` | 仅 **DRAFT** SO；缺料 = 开放量 − 可用 − 已关联未取消 PO 量；生成 **DRAFT** PO 并写 `salesOrderId`；一 SO 可多 PO；不自动 submit、不改 SO 状态；有活跃关联 PO 时不可 cancel/delete SO |
+| 销售取消 | `POST /api/v1/sales-orders/:id/cancel` | 仅 `DRAFT` / `CONFIRMED`，已出货则拒；`CONFIRMED` 时释放预留；有活跃关联 PO 则 400 |
 | 销售出货 | `POST /api/v1/sales-orders/:id/ship` | 拒 `DRAFT`/`CANCELLED`/`SHIPPED`；`warehouseId` 必须与确认仓一致；先释放预留再 `OUTBOUND`；不足则 `409` |
 | 销售冲回 | `POST /api/v1/sales-orders/:id/unship` | 仅 `PARTIALLY_SHIPPED`/`SHIPPED`；仓须一致；有未取消销售发票则 400；`INBOUND` 后按冲回数量重新预留；全冲回 → `CONFIRMED` |
 | 销售退货 | `GET/POST /sales-returns`、`PUT/DELETE /:id`、`POST .../confirm\|cancel\|receive` | 独立单据；可选 `salesOrderId`；confirm 锁仓；`receive` → `INBOUND` + `sales_return`；**不改** SO `shippedQuantity`；不介入预留 |
@@ -137,7 +138,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - 会话存在浏览器 `localStorage`（键 `silky.auth`）
 - 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
-- 可操作：主数据编辑/软删/恢复（物料/仓库/供应商/客户，面板「显示已删除」）、库存水位（在手/预留/可用 + 物料/仓筛选）、盘点单、库存调整（必填原因）/调拨、库存流水（服务端分页 + 物料/仓库/类型/日期筛选，含原因列）、采购提交收货/采购退货/应付账单/借项通知、销售报价转单/确认（选仓预留）/出货/冲回/销售退货/应收发票/贷项通知
+- 可操作：主数据编辑/软删/恢复（物料/仓库/供应商/客户，面板「显示已删除」）、库存水位（在手/预留/可用 + 物料/仓筛选）、盘点单、库存调整（必填原因）/调拨、库存流水（服务端分页 + 物料/仓库/类型/日期筛选，含原因列）、采购提交收货/采购退货/应付账单/借项通知、销售报价转单/缺料采购（DRAFT SO→DRAFT PO）/确认（选仓预留）/出货/冲回/销售退货/应收发票/贷项通知
 - 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在确认时锁定
 - 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
 - `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
@@ -146,9 +147,21 @@ pnpm dev:web   # http://localhost:3000 → /login
 冒烟脚本：
 
 ```bash
-pnpm smoke:neon        # 仅测 DATABASE_URL 连通（不打印密钥）
-pnpm smoke:business    # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、PO 错仓收/冲回拦截、活跃发票阻断 unship/unreceive、采购/销售退货、应收/应付开票收款与防重复开票、贷项/借项签发退款与防重、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨/流水与库存断言
+pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
+pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
+pnpm smoke:business       # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、PO 错仓收/冲回拦截、活跃发票阻断 unship/unreceive、采购/销售退货、应收/应付开票收款与防重复开票、贷项/借项签发退款与防重、DRAFT SO 缺料→关联 PO→收货后确认、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨/流水与库存断言
 ```
+
+### Neon 区域与延迟（本地开发）
+
+美国区域到国内/东亚办公网延迟常到数百毫秒～秒级，业务冒烟会明显变慢。团队已改用 **新加坡** Neon（host 含 `ap-southeast-1`）。测延迟：
+
+```bash
+pnpm smoke:neon:latency
+# 或指定采样次数：node scripts/bench-neon-latency.mjs --rounds=20
+```
+
+脚本输出 `connectMs`（含 TLS/鉴权）与暖机后 `select1` 的 min/avg/p50/p95/max，**从不打印** `DATABASE_URL`。参考样例（2026-03，办公网 → `ap-southeast-1` pooler）：`connectMs ≈ 370`，暖机 `SELECT 1` `avg ≈ 56ms`（`p95 ≈ 56ms`）。若 `connectMs` 长期 >1s 或 RTT `avg` >200ms，优先检查是否连错区域 / 是否走了非 pooler 主机。
 
 
 ---
@@ -302,6 +315,8 @@ pull access denied for silky-erp-nginx ... exit 125
 | `apps/api/src/bootstrap/seed.service.ts` | 演示种子 |
 | `scripts/smoke-business-flow.mjs` | 业务冒烟 |
 | `scripts/test-neon-connection.mjs` | Neon 连通性 |
+| `scripts/bench-neon-latency.mjs` | Neon 真实 RTT（`pnpm smoke:neon:latency`） |
+| `scripts/reinit-postgres.mjs` | 清空 Neon `public` schema（危险；再 `pnpm dev:api` 同步+种子） |
 | `deploy/nginx/Dockerfile` | nginx **1.30.8-alpine** 安全钉扎 |
 | `docs/DEPLOYMENT.md` | 容器部署说明 |
 | `.github/workflows/ci.yml` | CI |

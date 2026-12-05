@@ -14,6 +14,7 @@ import type {
   ConfirmSalesReturnRequest,
   CreatePurchaseReturnRequest,
   ConvertSalesQuoteResult,
+  CreateSalesOrderPurchaseRequest,
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
@@ -39,6 +40,7 @@ import type {
   ReceiveSalesReturnRequest,
   SalesCreditNoteDto,
   SalesInvoiceDto,
+  SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
   SalesReturnDto,
   UpdatePurchaseDebitNoteRequest,
@@ -477,6 +479,7 @@ function purchaseOrderListQuery(params?: ListPurchaseOrdersQuery): string {
   if (params?.status) q.set('status', params.status);
   if (params?.number) q.set('number', params.number);
   if (params?.vendorId) q.set('vendorId', params.vendorId);
+  if (params?.salesOrderId) q.set('salesOrderId', params.salesOrderId);
   if (params?.from) q.set('from', params.from);
   if (params?.to) q.set('to', params.to);
   const s = q.toString();
@@ -758,6 +761,12 @@ export const salesApi = {
     apiPost<SalesOrderDto>(`/sales-orders/${id}/ship`, body),
   unshipOrder: (id: string, body: UnshipSalesOrderRequest) =>
     apiPost<SalesOrderDto>(`/sales-orders/${id}/unship`, body),
+  getPurchaseShortage: (id: string, warehouseId: string) =>
+    apiGet<SalesOrderPurchaseShortageDto>(
+      `/sales-orders/${id}/purchase-shortage?warehouseId=${encodeURIComponent(warehouseId)}`,
+    ),
+  createPurchaseFromOrder: (id: string, body: CreateSalesOrderPurchaseRequest) =>
+    apiPost<PurchaseOrderDto>(`/sales-orders/${id}/purchase-orders`, body),
 };
 
 export const organizationApi = {

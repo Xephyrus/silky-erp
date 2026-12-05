@@ -18,6 +18,7 @@
     "test": "pnpm -r run test",
     "smoke:business": "node scripts/smoke-business-flow.mjs",
     "smoke:neon": "node scripts/test-neon-connection.mjs",
+    "smoke:neon:latency": "node scripts/bench-neon-latency.mjs",
     "docker:up": "docker compose --env-file .env.docker up --build",
     "docker:down": "docker compose --env-file .env.docker down"
   },

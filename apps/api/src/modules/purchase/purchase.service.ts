@@ -276,6 +276,12 @@ export class PurchaseService {
       qb.andWhere('po.vendorId = :vendorId', { vendorId: query.vendorId });
     }
 
+    if (query.salesOrderId) {
+      qb.andWhere('po.salesOrderId = :salesOrderId', {
+        salesOrderId: query.salesOrderId,
+      });
+    }
+
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
@@ -346,6 +352,7 @@ export class PurchaseService {
           tenantId,
           number: nextDocumentNumber('PO'),
           vendorId: input.vendorId,
+          salesOrderId: null,
           warehouseId: null,
           status: PurchaseOrderStatus.DRAFT,
           orderedAt: null,
@@ -358,6 +365,7 @@ export class PurchaseService {
             tenantId,
             purchaseOrderId: order.id,
             itemId: line.itemId,
+            salesOrderLineId: null,
             quantity: String(line.quantity),
             receivedQuantity: '0',
             unitPrice: String(line.unitPrice),
@@ -436,6 +444,7 @@ export class PurchaseService {
               tenantId,
               purchaseOrderId: order.id,
               itemId: line.itemId,
+              salesOrderLineId: null,
               quantity: String(line.quantity),
               receivedQuantity: '0',
               unitPrice: String(line.unitPrice),
@@ -449,6 +458,135 @@ export class PurchaseService {
         await lines.find({ where: { purchaseOrderId: order.id, tenantId } }),
       );
     });
+  }
+
+  /**
+   * Create a DRAFT PO linked to a sales order. Caller validates shortage lines.
+   */
+  async createPurchaseOrderFromSalesOrder(
+    tenantId: string,
+    input: {
+      vendorId: string;
+      salesOrderId: string;
+      lines: Array<{
+        itemId: string;
+        quantity: number;
+        unitPrice: number;
+        salesOrderLineId: string | null;
+      }>;
+    },
+  ): Promise<PurchaseOrderDto> {
+    if (!input.lines?.length) {
+      throw new BadRequestException('Purchase order requires at least one line');
+    }
+
+    const vendor = await this.vendors.findOne({
+      where: { id: input.vendorId, tenantId },
+    });
+    if (!vendor) {
+      throw new NotFoundException('Vendor not found');
+    }
+    for (const line of input.lines) {
+      if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
+        throw new BadRequestException('Line quantity must be positive');
+      }
+      if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0) {
+        throw new BadRequestException('Line unit price must be >= 0');
+      }
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const lines = manager.getRepository(PurchaseOrderLineEntity);
+
+      const order = await orders.save(
+        orders.create({
+          tenantId,
+          number: nextDocumentNumber('PO'),
+          vendorId: input.vendorId,
+          salesOrderId: input.salesOrderId,
+          warehouseId: null,
+          status: PurchaseOrderStatus.DRAFT,
+          orderedAt: null,
+        }),
+      );
+
+      await lines.save(
+        input.lines.map((line) =>
+          lines.create({
+            tenantId,
+            purchaseOrderId: order.id,
+            itemId: line.itemId,
+            salesOrderLineId: line.salesOrderLineId,
+            quantity: String(line.quantity),
+            receivedQuantity: '0',
+            unitPrice: String(line.unitPrice),
+          }),
+        ),
+      );
+
+      return this.toDto(
+        order,
+        await lines.find({ where: { purchaseOrderId: order.id, tenantId } }),
+      );
+    });
+  }
+
+  async listLinkedPurchaseOrderIds(
+    tenantId: string,
+    salesOrderId: string,
+    options?: { includeCancelled?: boolean },
+  ): Promise<string[]> {
+    const qb = this.purchaseOrders
+      .createQueryBuilder('po')
+      .select('po.id', 'id')
+      .where('po.tenantId = :tenantId', { tenantId })
+      .andWhere('po.salesOrderId = :salesOrderId', { salesOrderId });
+    if (!options?.includeCancelled) {
+      qb.andWhere('po.status != :cancelled', {
+        cancelled: PurchaseOrderStatus.CANCELLED,
+      });
+    }
+    const rows = await qb.getRawMany<{ id: string }>();
+    return rows.map((row) => row.id);
+  }
+
+  async hasActiveLinkedPurchaseOrders(
+    tenantId: string,
+    salesOrderId: string,
+  ): Promise<boolean> {
+    const ids = await this.listLinkedPurchaseOrderIds(tenantId, salesOrderId);
+    return ids.length > 0;
+  }
+
+  /** Sum open PO quantities by item for non-cancelled POs linked to an SO. */
+  async sumCoveredQuantityByItem(
+    tenantId: string,
+    salesOrderId: string,
+  ): Promise<Map<string, number>> {
+    const orders = await this.purchaseOrders.find({
+      where: { tenantId, salesOrderId },
+    });
+    const activeIds = orders
+      .filter((order) => order.status !== PurchaseOrderStatus.CANCELLED)
+      .map((order) => order.id);
+    const covered = new Map<string, number>();
+    if (!activeIds.length) {
+      return covered;
+    }
+    const lines = await this.purchaseOrderLines
+      .createQueryBuilder('line')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.purchaseOrderId IN (:...activeIds)', { activeIds })
+      .getMany();
+    for (const line of lines) {
+      const qty = Number(line.quantity);
+      covered.set(line.itemId, (covered.get(line.itemId) ?? 0) + qty);
+    }
+    return covered;
   }
 
   async submitPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
@@ -693,6 +831,7 @@ export class PurchaseService {
       tenantId: row.tenantId,
       number: row.number,
       vendorId: row.vendorId,
+      salesOrderId: row.salesOrderId ?? null,
       warehouseId: row.warehouseId ?? null,
       status: row.status,
       orderedAt: row.orderedAt?.toISOString() ?? null,
@@ -702,6 +841,7 @@ export class PurchaseService {
         quantity: Number(line.quantity),
         receivedQuantity: Number(line.receivedQuantity),
         unitPrice: Number(line.unitPrice),
+        salesOrderLineId: line.salesOrderLineId ?? null,
       })),
     };
   }

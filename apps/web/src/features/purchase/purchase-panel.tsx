@@ -23,6 +23,7 @@ import {
   purchaseDebitNoteApi,
   purchaseInvoiceApi,
   purchaseReturnApi,
+  salesApi,
 } from '../../lib/api';
 
 const PO_STATUSES = [
@@ -122,6 +123,9 @@ export function PurchasePanel() {
   const [dnReturnId, setDnReturnId] = useState('');
   const [dnNotes, setDnNotes] = useState('');
   const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
+  const [salesOrderNumberById, setSalesOrderNumberById] = useState<Map<string, string>>(
+    () => new Map(),
+  );
 
   const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
@@ -199,6 +203,22 @@ export function PurchasePanel() {
       setReturnMeta(pagedReturns.meta);
       setInvoices(pagedInvoices.items);
       setDebitNotes(pagedDebitNotes.items);
+      const linkedSoIds = [
+        ...new Set(
+          pagedOrders.items
+            .map((order) => order.salesOrderId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      if (linkedSoIds.length) {
+        const soPage = await salesApi.listOrders({ page: 1, pageSize: 100 });
+        const nextSoNumbers = new Map(
+          soPage.items.map((order) => [order.id, order.number] as const),
+        );
+        setSalesOrderNumberById(nextSoNumbers);
+      } else {
+        setSalesOrderNumberById(new Map());
+      }
       if (!poVendorId && nextVendors[0]) setPoVendorId(nextVendors[0].id);
       if (!prVendorId && nextVendors[0]) setPrVendorId(nextVendors[0].id);
       if (
@@ -879,7 +899,8 @@ export function PurchasePanel() {
     <div className="page">
       <h1>采购</h1>
       <p>
-        多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。退货单独立记账，不改采购单已收数量。
+        多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。由销售缺料生成的 PO
+        会显示关联销售单号。退货单独立记账，不改采购单已收数量。
       </p>
       <StatusBanner error={error} message={message} />
 
@@ -1248,6 +1269,7 @@ export function PurchasePanel() {
               <tr>
                 <th>单号</th>
                 <th>供应商</th>
+                <th>关联 SO</th>
                 <th>状态</th>
                 <th>行摘要</th>
                 <th>操作</th>
@@ -1268,10 +1290,15 @@ export function PurchasePanel() {
                 const canReceive =
                   order.status === 'SUBMITTED' || order.status === 'PARTIALLY_RECEIVED';
                 const canUnreceive = order.lines.some((line) => line.receivedQuantity > 0);
+                const linkedSoLabel = order.salesOrderId
+                  ? (salesOrderNumberById.get(order.salesOrderId) ??
+                    order.salesOrderId.slice(0, 8))
+                  : '—';
                 return (
                   <tr key={order.id}>
                     <td className="mono">{order.number}</td>
                     <td>{vendor ? `${vendor.code}` : order.vendorId.slice(0, 8)}</td>
+                    <td className="mono">{linkedSoLabel}</td>
                     <td><StatusBadge status={order.status} /></td>
                     <td>{lineSummary || '—'}</td>
                     <td>

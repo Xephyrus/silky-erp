@@ -10,13 +10,16 @@ import type {
   ConfirmSalesReturnRequest,
   ConvertSalesQuoteResult,
   CreateCustomerRequest,
+  CreateSalesOrderPurchaseRequest,
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
   CustomerDto,
   PageMeta,
+  PurchaseOrderDto,
   ReceiveSalesReturnRequest,
   SalesOrderDto,
+  SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
   SalesReturnDto,
   ShipSalesOrderRequest,
@@ -209,6 +212,36 @@ export class SalesController {
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
       data: await this.salesService.unshipSalesOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Get('sales-orders/:id/purchase-shortage')
+  @RequirePermissions('sales_order:read')
+  async getSalesOrderPurchaseShortage(
+    @Param('id') id: string,
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<ApiSuccess<SalesOrderPurchaseShortageDto>> {
+    return {
+      data: await this.salesService.getSalesOrderPurchaseShortage(
+        RequestContext.currentTenantId(),
+        id,
+        warehouseId ?? '',
+      ),
+    };
+  }
+
+  @Post('sales-orders/:id/purchase-orders')
+  @RequirePermissions('purchase_order:create')
+  async createPurchaseOrderFromSalesOrder(
+    @Param('id') id: string,
+    @Body() body: CreateSalesOrderPurchaseRequest,
+  ): Promise<ApiSuccess<PurchaseOrderDto>> {
+    return {
+      data: await this.salesService.createPurchaseOrderFromSalesOrder(
         RequestContext.currentTenantId(),
         id,
         body,

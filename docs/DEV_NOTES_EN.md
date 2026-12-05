@@ -55,7 +55,7 @@ Entity decorators read `DB_TYPE` at import time (`dateTimeType()`). `main.ts` mu
 
 sql.js does not support Postgres `timestamp` / `uuid` column declarations; Postgres does not support `datetime`. Use:
 
-- ID / FKs: `varchar(36)`
+- PK / FKs: `varchar(36)` (`TenantBaseEntity` uses `@PrimaryColumn` + `@BeforeInsert` UUID; avoids Postgres native `uuid` vs `varchar` join failures)
 - Time: `dateTimeType()` → postgres=`timestamptz`, sqlite=`datetime`
 
 See `packages/database/src/column-types.ts`.
@@ -102,7 +102,7 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Warehouses | same pattern | Positive stock → delete 400 |
 | Vendors | same pattern + `contactName`/`contactPhone`/`contactEmail`/`address` | Open POs → delete 400 |
 | Customers | same pattern + contact/address fields | Open SOs → delete 400 |
-| Create PO | `POST /api/v1/purchase-orders` | Starts **DRAFT** |
+| Create PO | `POST /api/v1/purchase-orders`, `GET ?salesOrderId=` | Starts **DRAFT**; list filter by linked sales order; shortage-generated POs set `salesOrderId` |
 | Edit PO lines | `PUT /api/v1/purchase-orders/:id` | DRAFT only; replace lines |
 | Submit / cancel / receive / unreceive | `POST .../submit\|cancel\|receive\|unreceive` | First receive locks `warehouseId`; later receive/unreceive must match; unreceive blocked when an active purchase invoice exists; full reverse → `SUBMITTED` and clears warehouse lock; insufficient stock → `409` |
 | Purchase returns | `GET/POST /purchase-returns`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|return` | Independent doc; optional `purchaseOrderId`; `return` → `OUTBOUND` + `purchase_return`; **does not** change PO `receivedQuantity` |
@@ -110,7 +110,8 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Create SO | `POST /api/v1/sales-orders` | Starts **DRAFT** |
 | Edit SO lines | `PUT /api/v1/sales-orders/:id` | DRAFT only |
 | Confirm | `POST .../confirm` | Body `{ warehouseId }` required; reserves open qty (`reserved_quantity`); ATP shortfall → `409`; stores order `warehouseId` |
-| Cancel | `POST .../cancel` | `DRAFT` / `CONFIRMED` only; releases reservation when confirmed |
+| SO shortage → PO | `GET /sales-orders/:id/purchase-shortage?warehouseId=`, `POST /sales-orders/:id/purchase-orders` | **DRAFT** SO only; shortage = open − available − covered by non-cancelled linked POs; creates **DRAFT** PO with `salesOrderId`; one SO → many POs; no auto-submit / no SO status change; active linked POs block SO cancel/delete |
+| Cancel | `POST .../cancel` | `DRAFT` / `CONFIRMED` only; releases reservation when confirmed; active linked POs → 400 |
 | Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; active sales invoice blocks unship; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
 | Sales returns | `GET/POST /sales-returns`, `PUT/DELETE /:id`, `POST .../confirm\|cancel\|receive` | Independent doc; optional `salesOrderId`; confirm locks warehouse; `receive` → `INBOUND` + `sales_return`; **does not** change SO `shippedQuantity` |
 | Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price); `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel only when `paidAmount=0`; payments do not touch stock |
@@ -137,9 +138,21 @@ pnpm dev:web   # http://localhost:3000 → /login
 Smoke:
 
 ```bash
-pnpm smoke:neon        # DATABASE_URL connectivity only (never prints secrets)
-pnpm smoke:business    # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
+pnpm smoke:neon           # DATABASE_URL connectivity only (never prints secrets)
+pnpm smoke:neon:latency   # Neon real RTT (connect + repeated SELECT 1; never prints secrets)
+pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
 ```
+
+### Neon region & latency (local dev)
+
+US-region Neon often adds hundreds of ms–seconds of RTT from East Asia offices and slows smoke runs. The team uses **Singapore** Neon (host contains `ap-southeast-1`). Measure latency:
+
+```bash
+pnpm smoke:neon:latency
+# or: node scripts/bench-neon-latency.mjs --rounds=20
+```
+
+Output includes `connectMs` (TLS/auth) and warm `select1` min/avg/p50/p95/max — **never** prints `DATABASE_URL`. Sample (2026-03, office net → `ap-southeast-1` pooler): `connectMs ≈ 370`, warm `SELECT 1` `avg ≈ 56ms` (`p95 ≈ 56ms`). If `connectMs` stays >1s or RTT `avg` >200ms, check region / non-pooler host first.
 
 ---
 
@@ -250,6 +263,8 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 | `apps/api/src/bootstrap/seed.service.ts` | demo seed |
 | `scripts/smoke-business-flow.mjs` | business smoke |
 | `scripts/test-neon-connection.mjs` | Neon connectivity |
+| `scripts/bench-neon-latency.mjs` | Neon real RTT (`pnpm smoke:neon:latency`) |
+| `scripts/reinit-postgres.mjs` | Wipe Neon `public` schema (destructive; then `pnpm dev:api` sync+seed) |
 | `deploy/nginx/Dockerfile` | nginx **1.30.8-alpine** pin |
 | `docs/DEPLOYMENT.md` | container deploy notes |
 | `.github/workflows/ci.yml` | CI |

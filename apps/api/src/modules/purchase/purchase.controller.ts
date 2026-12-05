@@ -93,6 +93,7 @@ export class PurchaseController {
     @Query('status') status?: string,
     @Query('number') number?: string,
     @Query('vendorId') vendorId?: string,
+    @Query('salesOrderId') salesOrderId?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: PurchaseOrderDto[]; meta: PageMeta }> {
@@ -104,6 +105,7 @@ export class PurchaseController {
         status: (status as PurchaseOrderStatus) || undefined,
         number: number || undefined,
         vendorId: vendorId || undefined,
+        salesOrderId: salesOrderId || undefined,
         from: from || undefined,
         to: to || undefined,
       },

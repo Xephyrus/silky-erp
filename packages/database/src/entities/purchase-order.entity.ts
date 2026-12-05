@@ -5,12 +5,17 @@ import { dateTimeType } from '../column-types.js';
 
 @Entity({ name: 'purchase_orders' })
 @Index(['tenantId', 'number'], { unique: true })
+@Index(['tenantId', 'salesOrderId'])
 export class PurchaseOrderEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;
 
   @Column({ name: 'vendor_id', type: 'varchar', length: 36 })
   vendorId!: string;
+
+  /** Optional link when created from a DRAFT sales order shortage. */
+  @Column({ name: 'sales_order_id', type: 'varchar', length: 36, nullable: true })
+  salesOrderId!: string | null;
 
   /** Receiving warehouse locked on first receive. */
   @Column({ name: 'warehouse_id', type: 'varchar', length: 36, nullable: true })
@@ -31,12 +36,16 @@ export class PurchaseOrderLineEntity extends TenantBaseEntity {
   @Column({ name: 'item_id', type: 'varchar', length: 36 })
   itemId!: string;
 
+  /** Optional audit link to the source sales order line. */
+  @Column({ name: 'sales_order_line_id', type: 'varchar', length: 36, nullable: true })
+  salesOrderLineId!: string | null;
+
   @Column({ type: 'decimal', precision: 18, scale: 4 })
   quantity!: string;
 
   @Column({ name: 'received_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
   receivedQuantity!: string;
 
-  @Column({ name: 'unit_price', type: 'decimal', precision: 18, scale: 4 })
+  @Column({ type: 'decimal', precision: 18, scale: 4 })
   unitPrice!: string;
 }

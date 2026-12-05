@@ -11,12 +11,14 @@ import {
   SalesReturnLineEntity,
 } from '@silky/database';
 import { InventoryModule } from '../inventory/inventory.module.js';
+import { PurchaseModule } from '../purchase/purchase.module.js';
 import { SalesController } from './sales.controller.js';
 import { SalesService } from './sales.service.js';
 
 @Module({
   imports: [
     InventoryModule,
+    PurchaseModule,
     TypeOrmModule.forFeature([
       CustomerEntity,
       SalesInvoiceEntity,
