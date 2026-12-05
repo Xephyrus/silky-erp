@@ -9,6 +9,7 @@ import type {
   ItemDto,
   ListPurchaseOrdersQuery,
   PageMeta,
+  PurchaseDebitNoteDto,
   PurchaseInvoiceDto,
   PurchaseOrderDto,
   PurchaseReturnDto,
@@ -19,6 +20,7 @@ import {
   ApiError,
   inventoryApi,
   purchaseApi,
+  purchaseDebitNoteApi,
   purchaseInvoiceApi,
   purchaseReturnApi,
 } from '../../lib/api';
@@ -116,6 +118,11 @@ export function PurchasePanel() {
   const [invNotes, setInvNotes] = useState('');
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
+  const [debitNotes, setDebitNotes] = useState<PurchaseDebitNoteDto[]>([]);
+  const [dnReturnId, setDnReturnId] = useState('');
+  const [dnNotes, setDnNotes] = useState('');
+  const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
+
   const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
@@ -136,34 +143,53 @@ export function PurchasePanel() {
       ),
     [orders],
   );
+  const debitableReturns = useMemo(
+    () =>
+      returns.filter(
+        (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
+      ),
+    [returns],
+  );
   const orderNumberById = useMemo(
     () => new Map(orders.map((order) => [order.id, order.number])),
     [orders],
+  );
+  const returnNumberById = useMemo(
+    () => new Map(returns.map((doc) => [doc.id, doc.number])),
+    [returns],
   );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextVendors, nextItems, nextWarehouses, pagedOrders, pagedReturns, pagedInvoices] =
-        await Promise.all([
-          purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
-          inventoryApi.listItems(),
-          inventoryApi.listWarehouses(),
-          purchaseApi.listOrders({
-            page: orderPage,
-            pageSize: 20,
-            status: orderStatus
-              ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
-              : undefined,
-            number: orderNumber.trim() || undefined,
-            vendorId: filterVendorId || undefined,
-            from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
-            to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
-          }),
-          purchaseReturnApi.list({ page: 1, pageSize: 20 }),
-          purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
-        ]);
+      const [
+        nextVendors,
+        nextItems,
+        nextWarehouses,
+        pagedOrders,
+        pagedReturns,
+        pagedInvoices,
+        pagedDebitNotes,
+      ] = await Promise.all([
+        purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
+        inventoryApi.listItems(),
+        inventoryApi.listWarehouses(),
+        purchaseApi.listOrders({
+          page: orderPage,
+          pageSize: 20,
+          status: orderStatus
+            ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
+            : undefined,
+          number: orderNumber.trim() || undefined,
+          vendorId: filterVendorId || undefined,
+          from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
+          to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
+        }),
+        purchaseReturnApi.list({ page: 1, pageSize: 20 }),
+        purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
+        purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
+      ]);
       setVendors(nextVendors);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
@@ -172,6 +198,7 @@ export function PurchasePanel() {
       setReturns(pagedReturns.items);
       setReturnMeta(pagedReturns.meta);
       setInvoices(pagedInvoices.items);
+      setDebitNotes(pagedDebitNotes.items);
       if (!poVendorId && nextVendors[0]) setPoVendorId(nextVendors[0].id);
       if (!prVendorId && nextVendors[0]) setPrVendorId(nextVendors[0].id);
       if (
@@ -184,6 +211,12 @@ export function PurchasePanel() {
           (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
         );
         if (firstBillable) setInvPoId(firstBillable.id);
+      }
+      if (!dnReturnId) {
+        const firstDebitable = pagedReturns.items.find(
+          (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
+        );
+        if (firstDebitable) setDnReturnId(firstDebitable.id);
       }
       if (!prItemId) {
         const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
@@ -634,6 +667,84 @@ export function PurchasePanel() {
         `${updated.number} 已付款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
       );
       setPayAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreatePurchaseDebitNote(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!dnReturnId) {
+      setError('请选择已过账采购退货单');
+      return;
+    }
+    setBusyId('create-dn');
+    try {
+      const created = await purchaseDebitNoteApi.create({
+        purchaseReturnId: dnReturnId,
+        notes: dnNotes.trim() || undefined,
+      });
+      setMessage(`借项通知 ${created.number} 已创建（DRAFT）`);
+      setDnNotes('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runPurchaseDebitNoteAction(
+    doc: PurchaseDebitNoteDto,
+    action: 'issue' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await purchaseDebitNoteApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'issue') {
+        const issued = await purchaseDebitNoteApi.issue(doc.id);
+        setMessage(`${issued.number} 已签发，金额 ${issued.totalAmount}`);
+      } else {
+        await purchaseDebitNoteApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onRecordPurchaseDebitRefund(doc: PurchaseDebitNoteDto) {
+    setError(null);
+    setMessage(null);
+    const amount = Number(dnRefundAmounts[doc.id] ?? '');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('请填写正数冲账金额');
+      return;
+    }
+    setBusyId(`dn-pay-${doc.id}`);
+    try {
+      const updated = await purchaseDebitNoteApi.recordPayment(doc.id, { amount });
+      setMessage(
+        `${updated.number} 已冲账 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+      );
+      setDnRefundAmounts((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -1864,6 +1975,147 @@ export function PurchasePanel() {
             </div>
           </form>
         ) : null}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">借项通知</h2>
+        <p className="status-msg mt-0">
+          已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreatePurchaseDebitNote}>
+          <label>
+            采购退货单
+            <select
+              className="field"
+              value={dnReturnId}
+              onChange={(e) => setDnReturnId(e.target.value)}
+              required
+            >
+              <option value="">选择退货单</option>
+              {debitableReturns.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.number} · {doc.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            备注
+            <input
+              className="field"
+              value={dnNotes}
+              onChange={(e) => setDnNotes(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-dn'}>
+              新建借项草稿
+            </Button>
+          </div>
+        </form>
+
+        {debitNotes.length === 0 ? (
+          <p className="status-msg">暂无借项通知</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>供应商</th>
+                <th>退货单</th>
+                <th>状态</th>
+                <th className="num">金额</th>
+                <th className="num">已冲</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {debitNotes.map((doc) => {
+                const vendor = vendorMap.get(doc.vendorId);
+                const canRefund =
+                  doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+                const openBalance = Math.max(
+                  0,
+                  Number(doc.totalAmount) - Number(doc.paidAmount),
+                );
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
+                    <td className="mono">
+                      {returnNumberById.get(doc.purchaseReturnId) ??
+                        doc.purchaseReturnId.slice(0, 8)}
+                    </td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td className="num">{doc.totalAmount}</td>
+                    <td className="num">{doc.paidAmount}</td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseDebitNoteAction(doc, 'issue')}
+                            >
+                              签发
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseDebitNoteAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'ISSUED' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                        {canRefund ? (
+                          <>
+                            <input
+                              className="field max-w-28"
+                              value={dnRefundAmounts[doc.id] ?? String(openBalance || '')}
+                              onChange={(e) =>
+                                setDnRefundAmounts((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="冲账"
+                            />
+                            <Button
+                              disabled={busyId === `dn-pay-${doc.id}`}
+                              onClick={() => void onRecordPurchaseDebitRefund(doc)}
+                            >
+                              冲账
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );

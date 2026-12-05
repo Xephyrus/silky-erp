@@ -74,6 +74,24 @@ export enum PurchaseInvoiceStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** AR credit note (from posted sales return); paidAmount = refunded. */
+export enum SalesCreditNoteStatus {
+  DRAFT = 'DRAFT',
+  ISSUED = 'ISSUED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
+/** AP debit note (from posted purchase return); paidAmount = vendor credit applied. */
+export enum PurchaseDebitNoteStatus {
+  DRAFT = 'DRAFT',
+  ISSUED = 'ISSUED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
 export enum PermissionAction {
   CREATE = 'create',
   READ = 'read',
@@ -98,5 +116,7 @@ export enum PermissionResource {
   SALES_RETURN = 'sales_return',
   SALES_INVOICE = 'sales_invoice',
   PURCHASE_INVOICE = 'purchase_invoice',
+  SALES_CREDIT_NOTE = 'sales_credit_note',
+  PURCHASE_DEBIT_NOTE = 'purchase_debit_note',
   STOCKTAKE = 'stocktake',
 }

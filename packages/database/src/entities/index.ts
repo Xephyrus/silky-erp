@@ -17,6 +17,8 @@ export * from './sales-quote.entity.js';
 export * from './sales-return.entity.js';
 export * from './sales-invoice.entity.js';
 export * from './purchase-invoice.entity.js';
+export * from './sales-credit-note.entity.js';
+export * from './purchase-debit-note.entity.js';
 export * from './refresh-token.entity.js';
 
 import { TenantEntity } from './tenant.entity.js';
@@ -44,6 +46,14 @@ import {
   PurchaseInvoiceEntity,
   PurchasePaymentEntity,
 } from './purchase-invoice.entity.js';
+import {
+  SalesCreditNoteEntity,
+  SalesCreditNotePaymentEntity,
+} from './sales-credit-note.entity.js';
+import {
+  PurchaseDebitNoteEntity,
+  PurchaseDebitNotePaymentEntity,
+} from './purchase-debit-note.entity.js';
 import { RefreshTokenEntity } from './refresh-token.entity.js';
 
 export const ALL_ENTITIES = [
@@ -74,5 +84,9 @@ export const ALL_ENTITIES = [
   SalesPaymentEntity,
   PurchaseInvoiceEntity,
   PurchasePaymentEntity,
+  SalesCreditNoteEntity,
+  SalesCreditNotePaymentEntity,
+  PurchaseDebitNoteEntity,
+  PurchaseDebitNotePaymentEntity,
   RefreshTokenEntity,
 ] as const;

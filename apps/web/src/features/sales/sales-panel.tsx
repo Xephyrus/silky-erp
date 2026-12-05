@@ -10,6 +10,7 @@ import type {
   ItemDto,
   ListSalesOrdersQuery,
   PageMeta,
+  SalesCreditNoteDto,
   SalesInvoiceDto,
   SalesOrderDto,
   SalesQuoteDto,
@@ -20,6 +21,7 @@ import {
   ApiError,
   inventoryApi,
   salesApi,
+  salesCreditNoteApi,
   salesInvoiceApi,
   salesQuoteApi,
   salesReturnApi,
@@ -124,6 +126,11 @@ export function SalesPanel() {
   const [invNotes, setInvNotes] = useState('');
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
+  const [creditNotes, setCreditNotes] = useState<SalesCreditNoteDto[]>([]);
+  const [cnReturnId, setCnReturnId] = useState('');
+  const [cnNotes, setCnNotes] = useState('');
+  const [cnRefundAmounts, setCnRefundAmounts] = useState<Record<string, string>>({});
+
   const customerMap = useMemo(
     () => new Map(customers.map((customer) => [customer.id, customer])),
     [customers],
@@ -151,9 +158,20 @@ export function SalesPanel() {
       ),
     [orders],
   );
+  const creditableReturns = useMemo(
+    () =>
+      returns.filter(
+        (doc) => doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED',
+      ),
+    [returns],
+  );
   const orderNumberById = useMemo(
     () => new Map(orders.map((order) => [order.id, order.number])),
     [orders],
+  );
+  const returnNumberById = useMemo(
+    () => new Map(returns.map((doc) => [doc.id, doc.number])),
+    [returns],
   );
 
   const refresh = useCallback(async () => {
@@ -168,6 +186,7 @@ export function SalesPanel() {
         pagedReturns,
         pagedQuotes,
         pagedInvoices,
+        pagedCreditNotes,
       ] = await Promise.all([
         salesApi.listCustomers({ deletedOnly: showDeletedCustomers || undefined }),
         inventoryApi.listItems(),
@@ -186,6 +205,7 @@ export function SalesPanel() {
         salesReturnApi.list({ page: 1, pageSize: 20 }),
         salesQuoteApi.list({ page: 1, pageSize: 20 }),
         salesInvoiceApi.list({ page: 1, pageSize: 20 }),
+        salesCreditNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
       setCustomers(nextCustomers);
       setItems(nextItems);
@@ -195,6 +215,7 @@ export function SalesPanel() {
       setReturns(pagedReturns.items);
       setQuotes(pagedQuotes.items);
       setInvoices(pagedInvoices.items);
+      setCreditNotes(pagedCreditNotes.items);
       if (!soCustomerId && nextCustomers[0]) setSoCustomerId(nextCustomers[0].id);
       if (!srCustomerId && nextCustomers[0]) setSrCustomerId(nextCustomers[0].id);
       if (!qtCustomerId && nextCustomers[0]) setQtCustomerId(nextCustomers[0].id);
@@ -208,6 +229,12 @@ export function SalesPanel() {
           (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
         );
         if (firstBillable) setInvSoId(firstBillable.id);
+      }
+      if (!cnReturnId) {
+        const firstCreditable = pagedReturns.items.find(
+          (doc) => doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED',
+        );
+        if (firstCreditable) setCnReturnId(firstCreditable.id);
       }
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       if (!srItemId && firstActive) setSrItemId(firstActive.id);
@@ -736,6 +763,84 @@ export function SalesPanel() {
         `${updated.number} 已收款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
       );
       setPayAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateSalesCreditNote(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!cnReturnId) {
+      setError('请选择已入库销售退货单');
+      return;
+    }
+    setBusyId('create-cn');
+    try {
+      const created = await salesCreditNoteApi.create({
+        salesReturnId: cnReturnId,
+        notes: cnNotes.trim() || undefined,
+      });
+      setMessage(`贷项通知 ${created.number} 已创建（DRAFT）`);
+      setCnNotes('');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runSalesCreditNoteAction(
+    doc: SalesCreditNoteDto,
+    action: 'issue' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        await salesCreditNoteApi.delete(doc.id);
+        setMessage(`${doc.number} 已删除`);
+      } else if (action === 'issue') {
+        const issued = await salesCreditNoteApi.issue(doc.id);
+        setMessage(`${issued.number} 已签发，金额 ${issued.totalAmount}`);
+      } else {
+        await salesCreditNoteApi.cancel(doc.id);
+        setMessage(`${doc.number} 已取消`);
+      }
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onRecordSalesCreditRefund(doc: SalesCreditNoteDto) {
+    setError(null);
+    setMessage(null);
+    const amount = Number(cnRefundAmounts[doc.id] ?? '');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('请填写正数退款金额');
+      return;
+    }
+    setBusyId(`cn-pay-${doc.id}`);
+    try {
+      const updated = await salesCreditNoteApi.recordPayment(doc.id, { amount });
+      setMessage(
+        `${updated.number} 已退款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+      );
+      setCnRefundAmounts((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -2138,6 +2243,147 @@ export function SalesPanel() {
             </div>
           </form>
         ) : null}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">贷项通知</h2>
+        <p className="status-msg mt-0">
+          已入库/部分入库退货可开贷项；金额 = Σ(已收数量 × 单价)；同一退货单至多一张未取消贷项；退款不改库存与原发票金额。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateSalesCreditNote}>
+          <label>
+            销售退货单
+            <select
+              className="field"
+              value={cnReturnId}
+              onChange={(e) => setCnReturnId(e.target.value)}
+              required
+            >
+              <option value="">选择退货单</option>
+              {creditableReturns.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.number} · {doc.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            备注
+            <input
+              className="field"
+              value={cnNotes}
+              onChange={(e) => setCnNotes(e.target.value)}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-cn'}>
+              新建贷项草稿
+            </Button>
+          </div>
+        </form>
+
+        {creditNotes.length === 0 ? (
+          <p className="status-msg">暂无贷项通知</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>客户</th>
+                <th>退货单</th>
+                <th>状态</th>
+                <th className="num">金额</th>
+                <th className="num">已退</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {creditNotes.map((doc) => {
+                const customer = customerMap.get(doc.customerId);
+                const canRefund =
+                  doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+                const openBalance = Math.max(
+                  0,
+                  Number(doc.totalAmount) - Number(doc.paidAmount),
+                );
+                return (
+                  <tr key={doc.id}>
+                    <td className="mono">{doc.number}</td>
+                    <td>{customer ? customer.code : doc.customerId.slice(0, 8)}</td>
+                    <td className="mono">
+                      {returnNumberById.get(doc.salesReturnId) ??
+                        doc.salesReturnId.slice(0, 8)}
+                    </td>
+                    <td>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td className="num">{doc.totalAmount}</td>
+                    <td className="num">{doc.paidAmount}</td>
+                    <td>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesCreditNoteAction(doc, 'issue')}
+                            >
+                              签发
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesCreditNoteAction(doc, 'cancel')}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runSalesCreditNoteAction(doc, 'delete')}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'ISSUED' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesCreditNoteAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
+                        ) : null}
+                        {canRefund ? (
+                          <>
+                            <input
+                              className="field max-w-28"
+                              value={cnRefundAmounts[doc.id] ?? String(openBalance || '')}
+                              onChange={(e) =>
+                                setCnRefundAmounts((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="退款"
+                            />
+                            <Button
+                              disabled={busyId === `cn-pay-${doc.id}`}
+                              onClick={() => void onRecordSalesCreditRefund(doc)}
+                            >
+                              退款
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );

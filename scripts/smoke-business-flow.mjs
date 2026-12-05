@@ -2340,6 +2340,116 @@ try {
     ok: cancelPaidSalesInvoiceBlocked,
   });
 
+  const expectedCreditNoteTotal = receivedSr.lines.reduce(
+    (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
+    0,
+  );
+  const creditNoteDraft = await req('/sales-credit-notes', {
+    method: 'POST',
+    token,
+    body: { salesReturnId: salesReturn.id, notes: 'smoke CN' },
+  });
+  results.push({
+    step: 'create-sales-credit-note-draft',
+    ok:
+      creditNoteDraft.status === 'DRAFT' &&
+      creditNoteDraft.salesReturnId === salesReturn.id &&
+      Number(creditNoteDraft.totalAmount) === expectedCreditNoteTotal,
+    status: creditNoteDraft.status,
+    totalAmount: creditNoteDraft.totalAmount,
+  });
+
+  const issuedCreditNote = await req(`/sales-credit-notes/${creditNoteDraft.id}/issue`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'issue-sales-credit-note',
+    ok:
+      issuedCreditNote.status === 'ISSUED' &&
+      Number(issuedCreditNote.totalAmount) === expectedCreditNoteTotal &&
+      Boolean(issuedCreditNote.issuedAt),
+    status: issuedCreditNote.status,
+  });
+
+  let duplicateCreditNoteBlocked = false;
+  try {
+    await req('/sales-credit-notes', {
+      method: 'POST',
+      token,
+      body: { salesReturnId: salesReturn.id },
+    });
+  } catch (error) {
+    duplicateCreditNoteBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'duplicate-sales-credit-note-blocked',
+    ok: duplicateCreditNoteBlocked,
+  });
+
+  const cancelledCreditNote = await req(`/sales-credit-notes/${creditNoteDraft.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'cancel-sales-credit-note',
+    ok: cancelledCreditNote.status === 'CANCELLED',
+    status: cancelledCreditNote.status,
+  });
+
+  const creditNote = await req('/sales-credit-notes', {
+    method: 'POST',
+    token,
+    body: { salesReturnId: salesReturn.id },
+  });
+  const reissuedCreditNote = await req(`/sales-credit-notes/${creditNote.id}/issue`, {
+    method: 'POST',
+    token,
+  });
+  const partialCnRefund = Number((expectedCreditNoteTotal / 2).toFixed(4));
+  const remainderCnRefund = Number(
+    (expectedCreditNoteTotal - partialCnRefund).toFixed(4),
+  );
+  const partiallyRefundedCn = await req(`/sales-credit-notes/${creditNote.id}/payments`, {
+    method: 'POST',
+    token,
+    body: { amount: partialCnRefund, notes: 'partial CN refund' },
+  });
+  results.push({
+    step: 'partial-refund-sales-credit-note',
+    ok:
+      reissuedCreditNote.status === 'ISSUED' &&
+      partiallyRefundedCn.status === 'PARTIALLY_PAID' &&
+      Number(partiallyRefundedCn.paidAmount) === partialCnRefund,
+    status: partiallyRefundedCn.status,
+    paidAmount: partiallyRefundedCn.paidAmount,
+  });
+
+  const paidCreditNote = await req(`/sales-credit-notes/${creditNote.id}/payments`, {
+    method: 'POST',
+    token,
+    body: { amount: remainderCnRefund },
+  });
+  results.push({
+    step: 'refund-sales-credit-note',
+    ok:
+      paidCreditNote.status === 'PAID' &&
+      Number(paidCreditNote.paidAmount) === expectedCreditNoteTotal,
+    status: paidCreditNote.status,
+    paidAmount: paidCreditNote.paidAmount,
+  });
+
+  let cancelPaidCreditNoteBlocked = false;
+  try {
+    await req(`/sales-credit-notes/${creditNote.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelPaidCreditNoteBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-paid-sales-credit-note-blocked',
+    ok: cancelPaidCreditNoteBlocked,
+  });
+
   const expectedPurchaseInvoiceTotal = completePo.lines.reduce(
     (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
     0,
@@ -2422,6 +2532,73 @@ try {
   results.push({
     step: 'cancel-paid-purchase-invoice-blocked',
     ok: cancelPaidPurchaseInvoiceBlocked,
+  });
+
+  const expectedDebitNoteTotal = completePr.lines.reduce(
+    (sum, line) => sum + Number(line.returnedQuantity) * Number(line.unitPrice),
+    0,
+  );
+  const debitNote = await req('/purchase-debit-notes', {
+    method: 'POST',
+    token,
+    body: { purchaseReturnId: purchaseReturn.id, notes: 'smoke DN' },
+  });
+  const issuedDebitNote = await req(`/purchase-debit-notes/${debitNote.id}/issue`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'issue-purchase-debit-note',
+    ok:
+      issuedDebitNote.status === 'ISSUED' &&
+      issuedDebitNote.purchaseReturnId === purchaseReturn.id &&
+      Number(issuedDebitNote.totalAmount) === expectedDebitNoteTotal &&
+      Boolean(issuedDebitNote.issuedAt),
+    status: issuedDebitNote.status,
+    totalAmount: issuedDebitNote.totalAmount,
+  });
+
+  let duplicateDebitNoteBlocked = false;
+  try {
+    await req('/purchase-debit-notes', {
+      method: 'POST',
+      token,
+      body: { purchaseReturnId: purchaseReturn.id },
+    });
+  } catch (error) {
+    duplicateDebitNoteBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'duplicate-purchase-debit-note-blocked',
+    ok: duplicateDebitNoteBlocked,
+  });
+
+  const paidDebitNote = await req(`/purchase-debit-notes/${debitNote.id}/payments`, {
+    method: 'POST',
+    token,
+    body: { amount: expectedDebitNoteTotal },
+  });
+  results.push({
+    step: 'pay-purchase-debit-note',
+    ok:
+      paidDebitNote.status === 'PAID' &&
+      Number(paidDebitNote.paidAmount) === expectedDebitNoteTotal,
+    status: paidDebitNote.status,
+    paidAmount: paidDebitNote.paidAmount,
+  });
+
+  let cancelPaidDebitNoteBlocked = false;
+  try {
+    await req(`/purchase-debit-notes/${debitNote.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelPaidDebitNoteBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-paid-purchase-debit-note-blocked',
+    ok: cancelPaidDebitNoteBlocked,
   });
 
   let overshipBlocked = false;

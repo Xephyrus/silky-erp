@@ -85,7 +85,7 @@ flowchart TB
 | `inventory` | Item/warehouse master (soft-delete + restore), levels (on-hand / reserved / available), stocktake, manual adjust (required `reason`), transfer, movement ledger |
 | `purchase` | Vendors (soft-delete + restore), PO search, submit / receive / unreceive / cancel, purchase returns |
 | `sales` | Customers (soft-delete + restore), SO search, confirm (ATP reserve) / ship / unship / cancel, quotes, sales returns |
-| `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments (no GL/tax; Web hosted on sales/purchase panels) |
+| `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments; return credit/debit notes + refunds (no GL/tax; Web hosted on sales/purchase panels) |
 
 Later modules (HR, etc.) plug in as Nest modules under the same patterns.
 
@@ -95,7 +95,7 @@ Later modules (HR, etc.) plug in as Nest modules under the same patterns.
 - Every stock change writes `stock_movements`; manual adjust / stocktake post set `reason` or `referenceType=stocktake` (receive/ship/transfer/reverse usually leave `reason` `null`).
 - SO confirm reserves by warehouse (`reserved_quantity`); available = on-hand − reserved; ship releases reservation then outbound.
 - PO/SO support per-line partial receive/ship; reverse flows reduce received/shipped qty and post opposite movements; independent returns do not change source received/shipped qty.
-- Quotes convert to DRAFT SO; lite invoices allow one active document per source order; payments do not touch stock.
+- Quotes convert to DRAFT SO; lite invoices allow one active document per source order; credit/debit notes allow one active document per return; payments and refunds do not touch stock or rewrite invoice totals.
 - Permission changes require refresh / re-login to update JWT claims (no force re-issue in this phase).
 
 ## Request flow

@@ -1,4 +1,9 @@
-import type { PurchaseInvoiceStatus, SalesInvoiceStatus } from '@silky/common';
+import type {
+  PurchaseDebitNoteStatus,
+  PurchaseInvoiceStatus,
+  SalesCreditNoteStatus,
+  SalesInvoiceStatus,
+} from '@silky/common';
 import type { TenantScoped } from './common.js';
 
 export interface SalesPaymentDto extends TenantScoped {
@@ -89,6 +94,102 @@ export interface UpdatePurchaseInvoiceRequest {
 }
 
 export interface RecordPurchasePaymentRequest {
+  amount: number;
+  notes?: string;
+}
+
+export interface SalesCreditNotePaymentDto extends TenantScoped {
+  id: string;
+  salesCreditNoteId: string;
+  amount: number;
+  paidAt: string;
+  notes: string | null;
+}
+
+export interface SalesCreditNoteDto extends TenantScoped {
+  id: string;
+  number: string;
+  customerId: string;
+  salesReturnId: string;
+  salesOrderId: string | null;
+  salesInvoiceId: string | null;
+  status: SalesCreditNoteStatus;
+  totalAmount: number;
+  paidAmount: number;
+  notes: string | null;
+  issuedAt: string | null;
+  payments: SalesCreditNotePaymentDto[];
+}
+
+export interface ListSalesCreditNotesQuery {
+  page?: number;
+  pageSize?: number;
+  status?: SalesCreditNoteStatus;
+  number?: string;
+  customerId?: string;
+  salesReturnId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface CreateSalesCreditNoteRequest {
+  salesReturnId: string;
+  notes?: string;
+}
+
+export interface UpdateSalesCreditNoteRequest {
+  notes?: string | null;
+}
+
+export interface RecordSalesCreditNotePaymentRequest {
+  amount: number;
+  notes?: string;
+}
+
+export interface PurchaseDebitNotePaymentDto extends TenantScoped {
+  id: string;
+  purchaseDebitNoteId: string;
+  amount: number;
+  paidAt: string;
+  notes: string | null;
+}
+
+export interface PurchaseDebitNoteDto extends TenantScoped {
+  id: string;
+  number: string;
+  vendorId: string;
+  purchaseReturnId: string;
+  purchaseOrderId: string | null;
+  purchaseInvoiceId: string | null;
+  status: PurchaseDebitNoteStatus;
+  totalAmount: number;
+  paidAmount: number;
+  notes: string | null;
+  issuedAt: string | null;
+  payments: PurchaseDebitNotePaymentDto[];
+}
+
+export interface ListPurchaseDebitNotesQuery {
+  page?: number;
+  pageSize?: number;
+  status?: PurchaseDebitNoteStatus;
+  number?: string;
+  vendorId?: string;
+  purchaseReturnId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface CreatePurchaseDebitNoteRequest {
+  purchaseReturnId: string;
+  notes?: string;
+}
+
+export interface UpdatePurchaseDebitNoteRequest {
+  notes?: string | null;
+}
+
+export interface RecordPurchaseDebitNotePaymentRequest {
   amount: number;
   notes?: string;
 }

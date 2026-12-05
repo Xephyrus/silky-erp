@@ -8,35 +8,59 @@ import { DataSource, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  PurchaseDebitNoteStatus,
   PurchaseInvoiceStatus,
   PurchaseOrderStatus,
+  PurchaseReturnStatus,
+  SalesCreditNoteStatus,
   SalesInvoiceStatus,
   SalesOrderStatus,
+  SalesReturnStatus,
 } from '@silky/common';
 import type {
+  CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
+  CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
+  ListSalesCreditNotesQuery,
   ListSalesInvoicesQuery,
   PageMeta,
+  PurchaseDebitNoteDto,
+  PurchaseDebitNotePaymentDto,
   PurchaseInvoiceDto,
   PurchasePaymentDto,
+  RecordPurchaseDebitNotePaymentRequest,
   RecordPurchasePaymentRequest,
+  RecordSalesCreditNotePaymentRequest,
   RecordSalesPaymentRequest,
+  SalesCreditNoteDto,
+  SalesCreditNotePaymentDto,
   SalesInvoiceDto,
   SalesPaymentDto,
+  UpdatePurchaseDebitNoteRequest,
   UpdatePurchaseInvoiceRequest,
+  UpdateSalesCreditNoteRequest,
   UpdateSalesInvoiceRequest,
 } from '@silky/contracts';
 import {
+  PurchaseDebitNoteEntity,
+  PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
   PurchasePaymentEntity,
+  PurchaseReturnEntity,
+  PurchaseReturnLineEntity,
+  SalesCreditNoteEntity,
+  SalesCreditNotePaymentEntity,
   SalesInvoiceEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
   SalesPaymentEntity,
+  SalesReturnEntity,
+  SalesReturnLineEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
@@ -53,6 +77,14 @@ export class FinanceService {
     private readonly salesOrders: Repository<SalesOrderEntity>,
     @InjectRepository(SalesOrderLineEntity)
     private readonly salesOrderLines: Repository<SalesOrderLineEntity>,
+    @InjectRepository(SalesReturnEntity)
+    private readonly salesReturns: Repository<SalesReturnEntity>,
+    @InjectRepository(SalesReturnLineEntity)
+    private readonly salesReturnLines: Repository<SalesReturnLineEntity>,
+    @InjectRepository(SalesCreditNoteEntity)
+    private readonly salesCreditNotes: Repository<SalesCreditNoteEntity>,
+    @InjectRepository(SalesCreditNotePaymentEntity)
+    private readonly salesCreditNotePayments: Repository<SalesCreditNotePaymentEntity>,
     @InjectRepository(PurchaseInvoiceEntity)
     private readonly purchaseInvoices: Repository<PurchaseInvoiceEntity>,
     @InjectRepository(PurchasePaymentEntity)
@@ -61,6 +93,14 @@ export class FinanceService {
     private readonly purchaseOrders: Repository<PurchaseOrderEntity>,
     @InjectRepository(PurchaseOrderLineEntity)
     private readonly purchaseOrderLines: Repository<PurchaseOrderLineEntity>,
+    @InjectRepository(PurchaseReturnEntity)
+    private readonly purchaseReturns: Repository<PurchaseReturnEntity>,
+    @InjectRepository(PurchaseReturnLineEntity)
+    private readonly purchaseReturnLines: Repository<PurchaseReturnLineEntity>,
+    @InjectRepository(PurchaseDebitNoteEntity)
+    private readonly purchaseDebitNotes: Repository<PurchaseDebitNoteEntity>,
+    @InjectRepository(PurchaseDebitNotePaymentEntity)
+    private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
   ) {}
 
   async listSalesInvoices(
@@ -602,6 +642,593 @@ export class FinanceService {
     });
   }
 
+  async listSalesCreditNotes(
+    tenantId: string,
+    query: ListSalesCreditNotesQuery = {},
+  ): Promise<{ items: SalesCreditNoteDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.salesCreditNotes
+      .createQueryBuilder('cn')
+      .where('cn.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(SalesCreditNoteStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('cn.status = :status', { status: query.status });
+    }
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(cn.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+    if (query.customerId) {
+      qb.andWhere('cn.customerId = :customerId', { customerId: query.customerId });
+    }
+    if (query.salesReturnId) {
+      qb.andWhere('cn.salesReturnId = :salesReturnId', {
+        salesReturnId: query.salesReturnId,
+      });
+    }
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('cn.createdAt >= :from', { from });
+    }
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('cn.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('cn.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    const items = await Promise.all(rows.map((row) => this.toSalesCreditNoteDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
+    const row = await this.salesCreditNotes.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Sales credit note not found');
+    }
+    return this.toSalesCreditNoteDto(row);
+  }
+
+  async createSalesCreditNote(
+    tenantId: string,
+    input: CreateSalesCreditNoteRequest,
+  ): Promise<SalesCreditNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const returns = manager.getRepository(SalesReturnEntity);
+      const returnLines = manager.getRepository(SalesReturnLineEntity);
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+
+      const doc = await findOneForUpdate(manager, returns, {
+        id: input.salesReturnId,
+        tenantId,
+      });
+      if (!doc) {
+        throw new NotFoundException('Sales return not found');
+      }
+      this.assertSalesReturnCreditable(doc);
+
+      const existing = await findOneForUpdate(manager, notes, {
+        tenantId,
+        salesReturnId: doc.id,
+        status: Not(SalesCreditNoteStatus.CANCELLED),
+      });
+      if (existing) {
+        throw new BadRequestException(
+          'Sales return already has an active sales credit note',
+        );
+      }
+
+      const lines = await returnLines.find({
+        where: { salesReturnId: doc.id, tenantId },
+      });
+      const totalAmount = this.sumSalesReturnReceivedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Sales return has no received amount to credit');
+      }
+
+      let salesInvoiceId: string | null = null;
+      if (doc.salesOrderId) {
+        const invoice = await invoices.findOne({
+          where: {
+            tenantId,
+            salesOrderId: doc.salesOrderId,
+            status: Not(SalesInvoiceStatus.CANCELLED),
+          },
+        });
+        salesInvoiceId = invoice?.id ?? null;
+      }
+
+      const saved = await notes.save(
+        notes.create({
+          tenantId,
+          number: nextDocumentNumber('CN'),
+          customerId: doc.customerId,
+          salesReturnId: doc.id,
+          salesOrderId: doc.salesOrderId,
+          salesInvoiceId,
+          activeSourceKey: doc.id,
+          status: SalesCreditNoteStatus.DRAFT,
+          totalAmount: String(totalAmount),
+          paidAmount: '0',
+          notes: this.normalizeNotes(input.notes),
+          issuedAt: null,
+        }),
+      );
+      return this.toSalesCreditNoteDto(saved, []);
+    });
+  }
+
+  async updateSalesCreditNote(
+    tenantId: string,
+    id: string,
+    input: UpdateSalesCreditNoteRequest,
+  ): Promise<SalesCreditNoteDto> {
+    if (input.notes === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    const row = await this.salesCreditNotes.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Sales credit note not found');
+    }
+    if (row.status !== SalesCreditNoteStatus.DRAFT) {
+      throw new BadRequestException(`Cannot update credit note in status ${row.status}`);
+    }
+    row.notes = this.normalizeNotes(input.notes);
+    return this.toSalesCreditNoteDto(await this.salesCreditNotes.save(row));
+  }
+
+  async deleteSalesCreditNote(tenantId: string, id: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const payments = manager.getRepository(SalesCreditNotePaymentEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales credit note not found');
+      }
+      if (row.status !== SalesCreditNoteStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete credit note in status ${row.status}`);
+      }
+      await payments.delete({ salesCreditNoteId: row.id, tenantId });
+      await notes.remove(row);
+    });
+  }
+
+  async issueSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const returns = manager.getRepository(SalesReturnEntity);
+      const returnLines = manager.getRepository(SalesReturnLineEntity);
+
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales credit note not found');
+      }
+      if (row.status !== SalesCreditNoteStatus.DRAFT) {
+        throw new BadRequestException(`Cannot issue credit note in status ${row.status}`);
+      }
+
+      const doc = await findOneForUpdate(manager, returns, {
+        id: row.salesReturnId,
+        tenantId,
+      });
+      if (!doc) {
+        throw new NotFoundException('Sales return not found');
+      }
+      this.assertSalesReturnCreditable(doc);
+
+      const lines = await returnLines.find({
+        where: { salesReturnId: doc.id, tenantId },
+      });
+      const totalAmount = this.sumSalesReturnReceivedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Sales return has no received amount to credit');
+      }
+
+      row.totalAmount = String(totalAmount);
+      row.status = SalesCreditNoteStatus.ISSUED;
+      row.activeSourceKey = doc.id;
+      row.issuedAt = new Date();
+      return this.toSalesCreditNoteDto(await notes.save(row));
+    });
+  }
+
+  async cancelSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales credit note not found');
+      }
+      if (
+        row.status !== SalesCreditNoteStatus.DRAFT &&
+        row.status !== SalesCreditNoteStatus.ISSUED
+      ) {
+        throw new BadRequestException(`Cannot cancel credit note in status ${row.status}`);
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('Cannot cancel credit note with payments');
+      }
+      row.status = SalesCreditNoteStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toSalesCreditNoteDto(await notes.save(row));
+    });
+  }
+
+  async recordSalesCreditNotePayment(
+    tenantId: string,
+    id: string,
+    input: RecordSalesCreditNotePaymentRequest,
+  ): Promise<SalesCreditNoteDto> {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+      throw new BadRequestException('Payment amount must be positive');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const payments = manager.getRepository(SalesCreditNotePaymentEntity);
+
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Sales credit note not found');
+      }
+      if (
+        row.status !== SalesCreditNoteStatus.ISSUED &&
+        row.status !== SalesCreditNoteStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+      }
+
+      const total = Number(row.totalAmount);
+      const paid = Number(row.paidAmount);
+      const nextPaid = paid + input.amount;
+      if (nextPaid > total + 1e-9) {
+        throw new BadRequestException(
+          `Payment ${input.amount} exceeds open balance ${total - paid}`,
+        );
+      }
+
+      await payments.save(
+        payments.create({
+          tenantId,
+          salesCreditNoteId: row.id,
+          amount: String(input.amount),
+          paidAt: new Date(),
+          notes: this.normalizeNotes(input.notes),
+        }),
+      );
+
+      row.paidAmount = String(nextPaid);
+      this.applySalesCreditNotePaidStatus(row);
+      return this.toSalesCreditNoteDto(await notes.save(row));
+    });
+  }
+
+  async listPurchaseDebitNotes(
+    tenantId: string,
+    query: ListPurchaseDebitNotesQuery = {},
+  ): Promise<{ items: PurchaseDebitNoteDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.purchaseDebitNotes
+      .createQueryBuilder('dn')
+      .where('dn.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(PurchaseDebitNoteStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('dn.status = :status', { status: query.status });
+    }
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(dn.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+    if (query.vendorId) {
+      qb.andWhere('dn.vendorId = :vendorId', { vendorId: query.vendorId });
+    }
+    if (query.purchaseReturnId) {
+      qb.andWhere('dn.purchaseReturnId = :purchaseReturnId', {
+        purchaseReturnId: query.purchaseReturnId,
+      });
+    }
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('dn.createdAt >= :from', { from });
+    }
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('dn.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('dn.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    const items = await Promise.all(rows.map((row) => this.toPurchaseDebitNoteDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase debit note not found');
+    }
+    return this.toPurchaseDebitNoteDto(row);
+  }
+
+  async createPurchaseDebitNote(
+    tenantId: string,
+    input: CreatePurchaseDebitNoteRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const returnLines = manager.getRepository(PurchaseReturnLineEntity);
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+
+      const doc = await findOneForUpdate(manager, returns, {
+        id: input.purchaseReturnId,
+        tenantId,
+      });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      this.assertPurchaseReturnDebitable(doc);
+
+      const existing = await findOneForUpdate(manager, notes, {
+        tenantId,
+        purchaseReturnId: doc.id,
+        status: Not(PurchaseDebitNoteStatus.CANCELLED),
+      });
+      if (existing) {
+        throw new BadRequestException(
+          'Purchase return already has an active purchase debit note',
+        );
+      }
+
+      const lines = await returnLines.find({
+        where: { purchaseReturnId: doc.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase return has no returned amount to debit');
+      }
+
+      let purchaseInvoiceId: string | null = null;
+      if (doc.purchaseOrderId) {
+        const invoice = await invoices.findOne({
+          where: {
+            tenantId,
+            purchaseOrderId: doc.purchaseOrderId,
+            status: Not(PurchaseInvoiceStatus.CANCELLED),
+          },
+        });
+        purchaseInvoiceId = invoice?.id ?? null;
+      }
+
+      const saved = await notes.save(
+        notes.create({
+          tenantId,
+          number: nextDocumentNumber('DN'),
+          vendorId: doc.vendorId,
+          purchaseReturnId: doc.id,
+          purchaseOrderId: doc.purchaseOrderId,
+          purchaseInvoiceId,
+          activeSourceKey: doc.id,
+          status: PurchaseDebitNoteStatus.DRAFT,
+          totalAmount: String(totalAmount),
+          paidAmount: '0',
+          notes: this.normalizeNotes(input.notes),
+          issuedAt: null,
+        }),
+      );
+      return this.toPurchaseDebitNoteDto(saved, []);
+    });
+  }
+
+  async updatePurchaseDebitNote(
+    tenantId: string,
+    id: string,
+    input: UpdatePurchaseDebitNoteRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    if (input.notes === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase debit note not found');
+    }
+    if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+      throw new BadRequestException(`Cannot update debit note in status ${row.status}`);
+    }
+    row.notes = this.normalizeNotes(input.notes);
+    return this.toPurchaseDebitNoteDto(await this.purchaseDebitNotes.save(row));
+  }
+
+  async deletePurchaseDebitNote(tenantId: string, id: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete debit note in status ${row.status}`);
+      }
+      await payments.delete({ purchaseDebitNoteId: row.id, tenantId });
+      await notes.remove(row);
+    });
+  }
+
+  async issuePurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const returnLines = manager.getRepository(PurchaseReturnLineEntity);
+
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+        throw new BadRequestException(`Cannot issue debit note in status ${row.status}`);
+      }
+
+      const doc = await findOneForUpdate(manager, returns, {
+        id: row.purchaseReturnId,
+        tenantId,
+      });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      this.assertPurchaseReturnDebitable(doc);
+
+      const lines = await returnLines.find({
+        where: { purchaseReturnId: doc.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase return has no returned amount to debit');
+      }
+
+      row.totalAmount = String(totalAmount);
+      row.status = PurchaseDebitNoteStatus.ISSUED;
+      row.activeSourceKey = doc.id;
+      row.issuedAt = new Date();
+      return this.toPurchaseDebitNoteDto(await notes.save(row));
+    });
+  }
+
+  async cancelPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (
+        row.status !== PurchaseDebitNoteStatus.DRAFT &&
+        row.status !== PurchaseDebitNoteStatus.ISSUED
+      ) {
+        throw new BadRequestException(`Cannot cancel debit note in status ${row.status}`);
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('Cannot cancel debit note with payments');
+      }
+      row.status = PurchaseDebitNoteStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toPurchaseDebitNoteDto(await notes.save(row));
+    });
+  }
+
+  async recordPurchaseDebitNotePayment(
+    tenantId: string,
+    id: string,
+    input: RecordPurchaseDebitNotePaymentRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+      throw new BadRequestException('Payment amount must be positive');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
+
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (
+        row.status !== PurchaseDebitNoteStatus.ISSUED &&
+        row.status !== PurchaseDebitNoteStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+      }
+
+      const total = Number(row.totalAmount);
+      const paid = Number(row.paidAmount);
+      const nextPaid = paid + input.amount;
+      if (nextPaid > total + 1e-9) {
+        throw new BadRequestException(
+          `Payment ${input.amount} exceeds open balance ${total - paid}`,
+        );
+      }
+
+      await payments.save(
+        payments.create({
+          tenantId,
+          purchaseDebitNoteId: row.id,
+          amount: String(input.amount),
+          paidAt: new Date(),
+          notes: this.normalizeNotes(input.notes),
+        }),
+      );
+
+      row.paidAmount = String(nextPaid);
+      this.applyPurchaseDebitNotePaidStatus(row);
+      return this.toPurchaseDebitNoteDto(await notes.save(row));
+    });
+  }
+
   private assertSalesOrderBillable(order: SalesOrderEntity): void {
     if (
       order.status !== SalesOrderStatus.PARTIALLY_SHIPPED &&
@@ -674,6 +1301,42 @@ export class FinanceService {
     );
   }
 
+  private assertSalesReturnCreditable(doc: SalesReturnEntity): void {
+    if (
+      doc.status !== SalesReturnStatus.PARTIALLY_RECEIVED &&
+      doc.status !== SalesReturnStatus.RECEIVED
+    ) {
+      throw new BadRequestException(
+        `Sales return must be partially received or received (status ${doc.status})`,
+      );
+    }
+  }
+
+  private assertPurchaseReturnDebitable(doc: PurchaseReturnEntity): void {
+    if (
+      doc.status !== PurchaseReturnStatus.PARTIALLY_RETURNED &&
+      doc.status !== PurchaseReturnStatus.RETURNED
+    ) {
+      throw new BadRequestException(
+        `Purchase return must be partially returned or returned (status ${doc.status})`,
+      );
+    }
+  }
+
+  private sumSalesReturnReceivedAmount(lines: SalesReturnLineEntity[]): number {
+    return lines.reduce(
+      (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
+      0,
+    );
+  }
+
+  private sumPurchaseReturnReturnedAmount(lines: PurchaseReturnLineEntity[]): number {
+    return lines.reduce(
+      (sum, line) => sum + Number(line.returnedQuantity) * Number(line.unitPrice),
+      0,
+    );
+  }
+
   private applySalesInvoicePaidStatus(row: SalesInvoiceEntity): void {
     const total = Number(row.totalAmount);
     const paid = Number(row.paidAmount);
@@ -695,6 +1358,30 @@ export class FinanceService {
       row.status = PurchaseInvoiceStatus.PARTIALLY_PAID;
     } else {
       row.status = PurchaseInvoiceStatus.ISSUED;
+    }
+  }
+
+  private applySalesCreditNotePaidStatus(row: SalesCreditNoteEntity): void {
+    const total = Number(row.totalAmount);
+    const paid = Number(row.paidAmount);
+    if (paid + 1e-9 >= total) {
+      row.status = SalesCreditNoteStatus.PAID;
+    } else if (paid > 0) {
+      row.status = SalesCreditNoteStatus.PARTIALLY_PAID;
+    } else {
+      row.status = SalesCreditNoteStatus.ISSUED;
+    }
+  }
+
+  private applyPurchaseDebitNotePaidStatus(row: PurchaseDebitNoteEntity): void {
+    const total = Number(row.totalAmount);
+    const paid = Number(row.paidAmount);
+    if (paid + 1e-9 >= total) {
+      row.status = PurchaseDebitNoteStatus.PAID;
+    } else if (paid > 0) {
+      row.status = PurchaseDebitNoteStatus.PARTIALLY_PAID;
+    } else {
+      row.status = PurchaseDebitNoteStatus.ISSUED;
     }
   }
 
@@ -778,6 +1465,86 @@ export class FinanceService {
       id: row.id,
       tenantId: row.tenantId,
       purchaseInvoiceId: row.purchaseInvoiceId,
+      amount: Number(row.amount),
+      paidAt: row.paidAt.toISOString(),
+      notes: row.notes ?? null,
+    };
+  }
+
+  private async toSalesCreditNoteDto(
+    row: SalesCreditNoteEntity,
+    payments?: SalesCreditNotePaymentEntity[],
+  ): Promise<SalesCreditNoteDto> {
+    const resolved =
+      payments ??
+      (await this.salesCreditNotePayments.find({
+        where: { salesCreditNoteId: row.id, tenantId: row.tenantId },
+        order: { paidAt: 'ASC' },
+      }));
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      customerId: row.customerId,
+      salesReturnId: row.salesReturnId,
+      salesOrderId: row.salesOrderId ?? null,
+      salesInvoiceId: row.salesInvoiceId ?? null,
+      status: row.status,
+      totalAmount: Number(row.totalAmount),
+      paidAmount: Number(row.paidAmount),
+      notes: row.notes ?? null,
+      issuedAt: row.issuedAt?.toISOString() ?? null,
+      payments: resolved.map((payment) => this.toSalesCreditNotePaymentDto(payment)),
+    };
+  }
+
+  private toSalesCreditNotePaymentDto(
+    row: SalesCreditNotePaymentEntity,
+  ): SalesCreditNotePaymentDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      salesCreditNoteId: row.salesCreditNoteId,
+      amount: Number(row.amount),
+      paidAt: row.paidAt.toISOString(),
+      notes: row.notes ?? null,
+    };
+  }
+
+  private async toPurchaseDebitNoteDto(
+    row: PurchaseDebitNoteEntity,
+    payments?: PurchaseDebitNotePaymentEntity[],
+  ): Promise<PurchaseDebitNoteDto> {
+    const resolved =
+      payments ??
+      (await this.purchaseDebitNotePayments.find({
+        where: { purchaseDebitNoteId: row.id, tenantId: row.tenantId },
+        order: { paidAt: 'ASC' },
+      }));
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      vendorId: row.vendorId,
+      purchaseReturnId: row.purchaseReturnId,
+      purchaseOrderId: row.purchaseOrderId ?? null,
+      purchaseInvoiceId: row.purchaseInvoiceId ?? null,
+      status: row.status,
+      totalAmount: Number(row.totalAmount),
+      paidAmount: Number(row.paidAmount),
+      notes: row.notes ?? null,
+      issuedAt: row.issuedAt?.toISOString() ?? null,
+      payments: resolved.map((payment) => this.toPurchaseDebitNotePaymentDto(payment)),
+    };
+  }
+
+  private toPurchaseDebitNotePaymentDto(
+    row: PurchaseDebitNotePaymentEntity,
+  ): PurchaseDebitNotePaymentDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      purchaseDebitNoteId: row.purchaseDebitNoteId,
       amount: Number(row.amount),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,

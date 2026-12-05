@@ -86,15 +86,15 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | --- | --- |
 | Org / RBAC | Org tree (org/dept), role CRUD + permission overwrite, user provision/disable/org+role binding; system-role guards |
 | Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; item category + safety/reorder; partner contact/address; codes unique with deleted; ref guards |
-| Purchase | Multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive |
-| Sales | Multi-line SO; list search; DRAFT edit/delete; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship |
+| Purchase | Multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive; debit notes after return |
+| Sales | Multi-line SO; list search; DRAFT edit/delete; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship; credit notes after return |
 | Inventory | Levels (on-hand / reserved / available); stocktake docs (post ADJUSTMENT variances); manual adjust (**required `reason`**); transfer; movement ledger |
-| Finance (lite) | Sales/purchase invoices: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active invoice per source order; payments do not touch stock; no GL/tax |
+| Finance (lite) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; no GL/tax |
 
 Order lifecycle / stock:
 
-- PO: create (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`); returns via `POST /purchase-returns/.../return`; bills via `POST /purchase-invoices` → issue → payments
-- SO: create (DRAFT) → `POST .../confirm` `{ warehouseId }` (reserve) → `POST .../ship` (optional `.../unship`); returns via `POST /sales-returns/.../receive`; invoices via `POST /sales-invoices` → issue → payments
+- PO: create (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`); returns via `POST /purchase-returns/.../return`; bills via `POST /purchase-invoices` → issue → payments; debit notes via `POST /purchase-debit-notes` → issue → payments
+- SO: create (DRAFT) → `POST .../confirm` `{ warehouseId }` (reserve) → `POST .../ship` (optional `.../unship`); returns via `POST /sales-returns/.../receive`; invoices via `POST /sales-invoices` → issue → payments; credit notes via `POST /sales-credit-notes` → issue → payments
 - `POST /api/v1/stock-adjustments` (signed qty + required `reason`)
 - `POST /api/v1/stock-transfers`
 - `GET /api/v1/stock-levels?itemId&warehouseId`, `GET /api/v1/stock-movements?...`

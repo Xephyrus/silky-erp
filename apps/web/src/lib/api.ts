@@ -17,23 +17,33 @@ import type {
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
+  CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
+  CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListPurchaseReturnsQuery,
+  ListSalesCreditNotesQuery,
   ListSalesInvoicesQuery,
   ListSalesQuotesQuery,
   ListSalesReturnsQuery,
   PostPurchaseReturnRequest,
+  PurchaseDebitNoteDto,
   PurchaseInvoiceDto,
   PurchaseReturnDto,
+  RecordPurchaseDebitNotePaymentRequest,
   RecordPurchasePaymentRequest,
+  RecordSalesCreditNotePaymentRequest,
   RecordSalesPaymentRequest,
   ReceiveSalesReturnRequest,
+  SalesCreditNoteDto,
   SalesInvoiceDto,
   SalesQuoteDto,
   SalesReturnDto,
+  UpdatePurchaseDebitNoteRequest,
   UpdatePurchaseInvoiceRequest,
+  UpdateSalesCreditNoteRequest,
   UpdateSalesInvoiceRequest,
   UpdateSalesQuoteRequest,
   CreateVendorRequest,
@@ -655,6 +665,72 @@ export const purchaseInvoiceApi = {
     apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordPurchasePaymentRequest) =>
     apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/payments`, body),
+};
+
+function salesCreditNoteListQuery(params?: ListSalesCreditNotesQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.customerId) q.set('customerId', params.customerId);
+  if (params.salesReturnId) q.set('salesReturnId', params.salesReturnId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const salesCreditNoteApi = {
+  list: (params?: ListSalesCreditNotesQuery) =>
+    requestPaged<SalesCreditNoteDto>(
+      `/sales-credit-notes${salesCreditNoteListQuery(params)}`,
+    ),
+  create: (body: CreateSalesCreditNoteRequest) =>
+    apiPost<SalesCreditNoteDto>('/sales-credit-notes', body),
+  update: (id: string, body: UpdateSalesCreditNoteRequest) =>
+    apiPut<SalesCreditNoteDto>(`/sales-credit-notes/${id}`, body),
+  delete: (id: string) => apiDelete(`/sales-credit-notes/${id}`),
+  issue: (id: string) =>
+    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/issue`, {}),
+  cancel: (id: string) =>
+    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/cancel`, {}),
+  recordPayment: (id: string, body: RecordSalesCreditNotePaymentRequest) =>
+    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/payments`, body),
+};
+
+function purchaseDebitNoteListQuery(params?: ListPurchaseDebitNotesQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.number) q.set('number', params.number);
+  if (params.vendorId) q.set('vendorId', params.vendorId);
+  if (params.purchaseReturnId) q.set('purchaseReturnId', params.purchaseReturnId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const purchaseDebitNoteApi = {
+  list: (params?: ListPurchaseDebitNotesQuery) =>
+    requestPaged<PurchaseDebitNoteDto>(
+      `/purchase-debit-notes${purchaseDebitNoteListQuery(params)}`,
+    ),
+  create: (body: CreatePurchaseDebitNoteRequest) =>
+    apiPost<PurchaseDebitNoteDto>('/purchase-debit-notes', body),
+  update: (id: string, body: UpdatePurchaseDebitNoteRequest) =>
+    apiPut<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}`, body),
+  delete: (id: string) => apiDelete(`/purchase-debit-notes/${id}`),
+  issue: (id: string) =>
+    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/issue`, {}),
+  cancel: (id: string) =>
+    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
+  recordPayment: (id: string, body: RecordPurchaseDebitNotePaymentRequest) =>
+    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/payments`, body),
 };
 
 export const salesApi = {

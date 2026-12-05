@@ -1,0 +1,63 @@
+import { Column, Entity, Index } from 'typeorm';
+import type { SalesCreditNoteStatus } from '@silky/common';
+import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+import { dateTimeType } from '../column-types.js';
+
+@Entity({ name: 'sales_credit_notes' })
+@Index(['tenantId', 'number'], { unique: true })
+@Index(['tenantId', 'activeSourceKey'], { unique: true })
+export class SalesCreditNoteEntity extends TenantBaseEntity {
+  @Column({ type: 'varchar', length: 64 })
+  number!: string;
+
+  @Column({ name: 'customer_id', type: 'varchar', length: 36 })
+  customerId!: string;
+
+  @Column({ name: 'sales_return_id', type: 'varchar', length: 36 })
+  salesReturnId!: string;
+
+  @Column({ name: 'sales_order_id', type: 'varchar', length: 36, nullable: true })
+  salesOrderId!: string | null;
+
+  /** Optional display link to an active SO invoice; not uniqueness key. */
+  @Column({ name: 'sales_invoice_id', type: 'varchar', length: 36, nullable: true })
+  salesInvoiceId!: string | null;
+
+  /**
+   * Equals salesReturnId while note is not CANCELLED; null when cancelled.
+   * Enforces at most one active credit note per sales return.
+   */
+  @Column({ name: 'active_source_key', type: 'varchar', length: 36, nullable: true })
+  activeSourceKey!: string | null;
+
+  @Column({ type: 'varchar', length: 32 })
+  status!: SalesCreditNoteStatus;
+
+  @Column({ name: 'total_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  totalAmount!: string;
+
+  /** Refunded / credit applied amount. */
+  @Column({ name: 'paid_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  paidAmount!: string;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  notes!: string | null;
+
+  @Column({ name: 'issued_at', type: dateTimeType(), nullable: true })
+  issuedAt!: Date | null;
+}
+
+@Entity({ name: 'sales_credit_note_payments' })
+export class SalesCreditNotePaymentEntity extends TenantBaseEntity {
+  @Column({ name: 'sales_credit_note_id', type: 'varchar', length: 36 })
+  salesCreditNoteId!: string;
+
+  @Column({ type: 'decimal', precision: 18, scale: 4 })
+  amount!: string;
+
+  @Column({ name: 'paid_at', type: dateTimeType() })
+  paidAt!: Date;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  notes!: string | null;
+}

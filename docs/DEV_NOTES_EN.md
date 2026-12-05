@@ -114,7 +114,9 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; active sales invoice blocks unship; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
 | Sales returns | `GET/POST /sales-returns`, `PUT/DELETE /:id`, `POST .../confirm\|cancel\|receive` | Independent doc; optional `salesOrderId`; confirm locks warehouse; `receive` → `INBOUND` + `sales_return`; **does not** change SO `shippedQuantity` |
 | Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price); `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel only when `paidAmount=0`; payments do not touch stock |
+| Sales credit notes | `GET/POST /sales-credit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active CN per return; `paidAmount` = refunded; does not mutate invoice totals or stock |
 | Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); same uniqueness/txn rules as sales invoices |
+| Purchase debit notes | `GET/POST /purchase-debit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RETURNED`/`RETURNED`; amount = Σ(returned×price); one active DN per return; `paidAmount` = vendor credit applied; does not mutate bill totals or stock |
 | Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId` | Equality filters; DTO includes `quantity` / `reservedQuantity` / `availableQuantity` |
 | Adjust stock | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`; signed qty; `reason` required (trim nonempty, ≤200) → `ADJUSTMENT` movement |
 | Stocktake | `GET/POST /stocktakes`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`; **post refreshes system qty from current on-hand** then posts `ADJUSTMENT` + `referenceType=stocktake`; does not change reserved; negative variance cannot drive on-hand below reserved |
@@ -130,13 +132,13 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
-- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), adjust with required reason, movement ledger, PO receive / purchase invoices / SO confirm-with-warehouse reservation / ship / unship / sales invoices, org tree + RBAC provisioning
+- Master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), adjust with required reason, movement ledger, PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, org tree + RBAC provisioning
 
 Smoke:
 
 ```bash
 pnpm smoke:neon        # DATABASE_URL connectivity only (never prints secrets)
-pnpm smoke:business    # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
+pnpm smoke:business    # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer/movements/stock asserts
 ```
 
 ---
