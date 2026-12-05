@@ -56,11 +56,13 @@ import type {
   ListMasterQuery,
   ListPurchaseOrdersQuery,
   ListSalesOrdersQuery,
+  ListReorderSuggestionsQuery,
   ListStockLevelsQuery,
   ListStockMovementsQuery,
   ListStocktakesQuery,
   ListStockTransfersQuery,
   ReceiveStockTransferRequest,
+  ReorderSuggestionDto,
   LoginResponse,
   OrganizationDto,
   PageMeta,
@@ -416,6 +418,10 @@ export const inventoryApi = {
     apiPost<WarehouseDto>(`/warehouses/${id}/restore`, {}),
   listStockLevels: (params?: ListStockLevelsQuery) =>
     apiGet<StockLevelDto[]>(`/stock-levels${stockLevelsQuery(params)}`),
+  listReorderSuggestions: (params?: ListReorderSuggestionsQuery) =>
+    apiGet<ReorderSuggestionDto[]>(
+      `/stock-reorder-suggestions${reorderSuggestionsQuery(params)}`,
+    ),
   listMovements: (params?: ListStockMovementsQuery) =>
     requestPaged<StockMovementDto>(`/stock-movements${movementListQuery(params)}`),
   adjustStock: (body: AdjustStockRequest) =>
@@ -494,6 +500,11 @@ function stockLevelsQuery(params?: ListStockLevelsQuery): string {
   if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
   const s = q.toString();
   return s ? `?${s}` : '';
+}
+
+function reorderSuggestionsQuery(params?: ListReorderSuggestionsQuery): string {
+  if (!params?.warehouseId) return '';
+  return `?warehouseId=${encodeURIComponent(params.warehouseId)}`;
 }
 
 function movementListQuery(params?: ListStockMovementsQuery): string {

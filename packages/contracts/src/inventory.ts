@@ -82,6 +82,27 @@ export interface ListStockLevelsQuery {
   warehouseId?: string;
 }
 
+/** Optional warehouseId scopes ATP to one warehouse; omit for tenant-wide sum. */
+export interface ListReorderSuggestionsQuery {
+  warehouseId?: string;
+}
+
+export interface ReorderSuggestionDto {
+  itemId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  safetyStock: number | null;
+  reorderPoint: number;
+  onHandQuantity: number;
+  reservedQuantity: number;
+  availableQuantity: number;
+  suggestedQuantity: number;
+  belowSafety: boolean;
+  /** Present only when list query filtered by warehouse. */
+  warehouseId?: string;
+}
+
 export interface ListStockMovementsQuery {
   page?: number;
   pageSize?: number;

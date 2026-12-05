@@ -8,13 +8,21 @@ import type {
   ItemDto,
   ListStockMovementsQuery,
   PageMeta,
+  ReorderSuggestionDto,
   StockLevelDto,
   StockMovementDto,
   StocktakeDto,
   StockTransferDto,
+  VendorDto,
   WarehouseDto,
 } from '@silky/contracts';
-import { ApiError, inventoryApi, stocktakeApi, stockTransferOrderApi } from '../../lib/api';
+import {
+  ApiError,
+  inventoryApi,
+  purchaseApi,
+  stocktakeApi,
+  stockTransferOrderApi,
+} from '../../lib/api';
 import { StatusBadge } from '../../components/status-badge';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
@@ -92,6 +100,14 @@ export function InventoryPanel() {
   const [levelItemId, setLevelItemId] = useState('');
   const [levelWarehouseId, setLevelWarehouseId] = useState('');
 
+  const [reorderSuggestions, setReorderSuggestions] = useState<ReorderSuggestionDto[]>([]);
+  const [reorderWarehouseId, setReorderWarehouseId] = useState('');
+  const [vendors, setVendors] = useState<VendorDto[]>([]);
+  const [reorderVendorId, setReorderVendorId] = useState('');
+  const [selectedReorderIds, setSelectedReorderIds] = useState<Record<string, boolean>>({});
+  const [reorderQtyByItem, setReorderQtyByItem] = useState<Record<string, string>>({});
+  const [reorderPriceByItem, setReorderPriceByItem] = useState<Record<string, string>>({});
+
   const [adjustItemId, setAdjustItemId] = useState('');
   const [adjustWarehouseId, setAdjustWarehouseId] = useState('');
   const [adjustQty, setAdjustQty] = useState('1');
@@ -167,16 +183,51 @@ export function InventoryPanel() {
     }
   }, [levelItemId, levelWarehouseId]);
 
+  const loadReorderSuggestions = useCallback(async () => {
+    try {
+      const next = await inventoryApi.listReorderSuggestions({
+        warehouseId: reorderWarehouseId || undefined,
+      });
+      setReorderSuggestions(next);
+      setSelectedReorderIds((prev) => {
+        const keep: Record<string, boolean> = {};
+        for (const row of next) {
+          if (prev[row.itemId]) keep[row.itemId] = true;
+        }
+        return keep;
+      });
+      setReorderQtyByItem((prev) => {
+        const nextMap: Record<string, string> = {};
+        for (const row of next) {
+          nextMap[row.itemId] = prev[row.itemId] ?? String(row.suggestedQuantity);
+        }
+        return nextMap;
+      });
+      setReorderPriceByItem((prev) => {
+        const nextMap: Record<string, string> = {};
+        for (const row of next) {
+          nextMap[row.itemId] = prev[row.itemId] ?? '0';
+        }
+        return nextMap;
+      });
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }, [reorderWarehouseId]);
+
   const refreshMasters = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses] = await Promise.all([
+      const [nextItems, nextWarehouses, nextVendors] = await Promise.all([
         inventoryApi.listItems({ deletedOnly: showDeletedItems || undefined }),
         inventoryApi.listWarehouses({ deletedOnly: showDeletedWarehouses || undefined }),
+        purchaseApi.listVendors(),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
+      setVendors(nextVendors);
+      if (!reorderVendorId && nextVendors[0]) setReorderVendorId(nextVendors[0].id);
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       if (!adjustItemId && firstActive) setAdjustItemId(firstActive.id);
       if (!transferItemId && firstActive) setTransferItemId(firstActive.id);
@@ -202,6 +253,7 @@ export function InventoryPanel() {
     instantFromId,
     instantItemId,
     instantToId,
+    reorderVendorId,
     showDeletedItems,
     showDeletedWarehouses,
     stkItemId,
@@ -231,10 +283,18 @@ export function InventoryPanel() {
   const refresh = useCallback(async () => {
     await refreshMasters();
     await loadLevels();
+    await loadReorderSuggestions();
     await loadMovements();
     await loadStocktakes();
     await loadTransferOrders();
-  }, [loadLevels, loadMovements, loadStocktakes, loadTransferOrders, refreshMasters]);
+  }, [
+    loadLevels,
+    loadMovements,
+    loadReorderSuggestions,
+    loadStocktakes,
+    loadTransferOrders,
+    refreshMasters,
+  ]);
 
   useEffect(() => {
     void refreshMasters();
@@ -247,6 +307,10 @@ export function InventoryPanel() {
   useEffect(() => {
     void loadLevels();
   }, [loadLevels]);
+
+  useEffect(() => {
+    void loadReorderSuggestions();
+  }, [loadReorderSuggestions]);
 
   useEffect(() => {
     void loadStocktakes();
@@ -272,6 +336,44 @@ export function InventoryPanel() {
     const trimmed = raw.trim();
     if (!trimmed) return null;
     return Number(trimmed);
+  }
+
+  async function onCreatePoFromReorder() {
+    setMessage(null);
+    setError(null);
+    if (!reorderVendorId) {
+      setError('请选择供应商');
+      return;
+    }
+    const lines = reorderSuggestions
+      .filter((row) => selectedReorderIds[row.itemId])
+      .map((row) => ({
+        itemId: row.itemId,
+        quantity: Number(reorderQtyByItem[row.itemId] ?? row.suggestedQuantity),
+        unitPrice: Number(reorderPriceByItem[row.itemId] ?? 0),
+      }));
+    if (lines.length === 0) {
+      setError('请至少勾选一行补货建议');
+      return;
+    }
+    if (lines.some((line) => !(line.quantity > 0) || Number.isNaN(line.unitPrice) || line.unitPrice < 0)) {
+      setError('勾选行数量须为正数，单价须为非负数');
+      return;
+    }
+    setBusyId('reorder-po');
+    try {
+      const order = await purchaseApi.createOrder({
+        vendorId: reorderVendorId,
+        lines,
+      });
+      setSelectedReorderIds({});
+      setMessage(`已根据补货建议创建采购单 ${order.number}（DRAFT）`);
+      await loadReorderSuggestions();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
   }
 
   function startEditWarehouse(warehouse: WarehouseDto) {
@@ -671,7 +773,7 @@ export function InventoryPanel() {
   return (
     <div className="page">
       <h1>库存</h1>
-      <p>主数据维护、水位查看、盘点单、手工调整与仓间调拨单。</p>
+      <p>主数据维护、水位查看、补货建议、盘点单、手工调整与仓间调拨单。</p>
       <StatusBanner error={error} message={message} />
 
       <div className="panel">
@@ -1063,6 +1165,145 @@ export function InventoryPanel() {
               })}
             </tbody>
           </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2 className="mb-3 text-base">补货建议</h2>
+        <p className="status-msg mt-0">
+          按再订货点对比可用量（默认全仓合计）；勾选后选择供应商可生成 DRAFT 采购单。
+        </p>
+        <div className="form-grid mb-3">
+          <label>
+            仓库范围
+            <select
+              className="field"
+              value={reorderWarehouseId}
+              onChange={(e) => setReorderWarehouseId(e.target.value)}
+            >
+              <option value="">全仓合计</option>
+              {warehouses.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.code} · {warehouse.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            供应商
+            <select
+              className="field"
+              value={reorderVendorId}
+              onChange={(e) => setReorderVendorId(e.target.value)}
+            >
+              <option value="">请选择</option>
+              {vendors.map((vendor) => (
+                <option key={vendor.id} value={vendor.id}>
+                  {vendor.code} · {vendor.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {loading ? (
+          <p className="status-msg">加载中…</p>
+        ) : reorderSuggestions.length === 0 ? (
+          <p className="status-msg">暂无低于再订货点的物料。</p>
+        ) : (
+          <>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="全选补货建议"
+                      checked={
+                        reorderSuggestions.length > 0 &&
+                        reorderSuggestions.every((row) => selectedReorderIds[row.itemId])
+                      }
+                      onChange={(e) => {
+                        const next: Record<string, boolean> = {};
+                        if (e.target.checked) {
+                          for (const row of reorderSuggestions) next[row.itemId] = true;
+                        }
+                        setSelectedReorderIds(next);
+                      }}
+                    />
+                  </th>
+                  <th>SKU</th>
+                  <th>物料</th>
+                  <th className="num">可用</th>
+                  <th className="num">再订货点</th>
+                  <th className="num">建议数量</th>
+                  <th className="num">单价</th>
+                  <th>提示</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reorderSuggestions.map((row) => (
+                  <tr
+                    key={row.itemId}
+                    className={row.belowSafety ? 'text-destructive' : undefined}
+                  >
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedReorderIds[row.itemId])}
+                        onChange={(e) =>
+                          setSelectedReorderIds((prev) => ({
+                            ...prev,
+                            [row.itemId]: e.target.checked,
+                          }))
+                        }
+                      />
+                    </td>
+                    <td className="mono">{row.sku}</td>
+                    <td>
+                      {row.name}
+                      <span className="status-msg"> · {row.unit}</span>
+                    </td>
+                    <td className="num">{row.availableQuantity}</td>
+                    <td className="num">{row.reorderPoint}</td>
+                    <td className="num">
+                      <input
+                        className="field num"
+                        value={reorderQtyByItem[row.itemId] ?? String(row.suggestedQuantity)}
+                        onChange={(e) =>
+                          setReorderQtyByItem((prev) => ({
+                            ...prev,
+                            [row.itemId]: e.target.value,
+                          }))
+                        }
+                      />
+                    </td>
+                    <td className="num">
+                      <input
+                        className="field num"
+                        value={reorderPriceByItem[row.itemId] ?? '0'}
+                        onChange={(e) =>
+                          setReorderPriceByItem((prev) => ({
+                            ...prev,
+                            [row.itemId]: e.target.value,
+                          }))
+                        }
+                      />
+                    </td>
+                    <td>{row.belowSafety ? '低于安全库存' : '低于再订货点'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="form-actions mt-3">
+              <Button
+                type="button"
+                disabled={busyId === 'reorder-po'}
+                onClick={() => void onCreatePoFromReorder()}
+              >
+                {busyId === 'reorder-po' ? '生成中…' : '生成 DRAFT 采购单'}
+              </Button>
+            </div>
+          </>
         )}
       </div>
 

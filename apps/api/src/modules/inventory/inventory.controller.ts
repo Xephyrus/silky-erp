@@ -14,6 +14,7 @@ import type {
   ItemDto,
   PageMeta,
   ReceiveStockTransferRequest,
+  ReorderSuggestionDto,
   StockLevelDto,
   StockMovementDto,
   StockTransferDto,
@@ -175,6 +176,21 @@ export class InventoryController {
         RequestContext.currentTenantId(),
         {
           itemId: itemId || undefined,
+          warehouseId: warehouseId || undefined,
+        },
+      ),
+    };
+  }
+
+  @Get('stock-reorder-suggestions')
+  @RequirePermissions('stock:read')
+  async listReorderSuggestions(
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<ApiSuccess<ReorderSuggestionDto[]>> {
+    return {
+      data: await this.inventoryService.listReorderSuggestions(
+        RequestContext.currentTenantId(),
+        {
           warehouseId: warehouseId || undefined,
         },
       ),

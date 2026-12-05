@@ -25,12 +25,14 @@ import type {
   CreateWarehouseRequest,
   ItemDto,
   ListMasterQuery,
+  ListReorderSuggestionsQuery,
   ListStockLevelsQuery,
   ListStockMovementsQuery,
   ListStockTransfersQuery,
   ListStocktakesQuery,
   PageMeta,
   ReceiveStockTransferRequest,
+  ReorderSuggestionDto,
   StockLevelDto,
   StockMovementDto,
   StockTransferDto,
@@ -400,6 +402,86 @@ export class InventoryService {
       order: { itemId: 'ASC', warehouseId: 'ASC' },
     });
     return rows.map((row) => this.toStockLevelDto(row));
+  }
+
+  async listReorderSuggestions(
+    tenantId: string,
+    query: ListReorderSuggestionsQuery = {},
+  ): Promise<ReorderSuggestionDto[]> {
+    if (query.warehouseId) {
+      await this.assertWarehouse(tenantId, query.warehouseId);
+    }
+
+    const candidates = await this.items.find({
+      where: {
+        tenantId,
+        isActive: true,
+        reorderPoint: Not(IsNull()),
+      },
+      order: { sku: 'ASC' },
+    });
+    if (candidates.length === 0) {
+      return [];
+    }
+
+    const levelWhere: { tenantId: string; warehouseId?: string } = { tenantId };
+    if (query.warehouseId) {
+      levelWhere.warehouseId = query.warehouseId;
+    }
+    const levels = await this.stockLevels.find({ where: levelWhere });
+    const totals = new Map<
+      string,
+      { onHand: number; reserved: number; available: number }
+    >();
+    for (const level of levels) {
+      const onHand = Number(level.quantity);
+      const reserved = Number(level.reservedQuantity ?? 0);
+      const prev = totals.get(level.itemId) ?? {
+        onHand: 0,
+        reserved: 0,
+        available: 0,
+      };
+      totals.set(level.itemId, {
+        onHand: prev.onHand + onHand,
+        reserved: prev.reserved + reserved,
+        available: prev.available + (onHand - reserved),
+      });
+    }
+
+    const suggestions: ReorderSuggestionDto[] = [];
+    for (const item of candidates) {
+      const reorderPoint = Number(item.reorderPoint);
+      if (!Number.isFinite(reorderPoint)) continue;
+      const agg = totals.get(item.id) ?? {
+        onHand: 0,
+        reserved: 0,
+        available: 0,
+      };
+      if (agg.available + 1e-9 >= reorderPoint) continue;
+
+      const safetyStock =
+        item.safetyStock == null ? null : Number(item.safetyStock);
+      const suggestedQuantity = reorderPoint - agg.available;
+      const dto: ReorderSuggestionDto = {
+        itemId: item.id,
+        sku: item.sku,
+        name: item.name,
+        unit: item.unit,
+        safetyStock,
+        reorderPoint,
+        onHandQuantity: agg.onHand,
+        reservedQuantity: agg.reserved,
+        availableQuantity: agg.available,
+        suggestedQuantity,
+        belowSafety:
+          safetyStock != null && agg.available + 1e-9 < safetyStock,
+      };
+      if (query.warehouseId) {
+        dto.warehouseId = query.warehouseId;
+      }
+      suggestions.push(dto);
+    }
+    return suggestions;
   }
 
   async listMovements(

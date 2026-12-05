@@ -88,7 +88,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；物料分类与安全库存/再订货点；伙伴联系人地址；编码含已删仍唯一；引用守卫 |
 | 采购 | 多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
 | 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款） |
-| 库存 | 水位（在手/预留/可用）；盘点单（实盘过账 ADJUSTMENT）；手工调整（**必填 reason**）；调拨单（DRAFT→发出→接收）与即时调拨；库存流水分页筛选（含原因列） |
+| 库存 | 水位（在手/预留/可用）；补货建议（再订货点 → DRAFT PO）；盘点单（实盘过账 ADJUSTMENT）；手工调整（**必填 reason**）；调拨单（DRAFT→发出→接收）与即时调拨；库存流水分页筛选（含原因列） |
 | 财务（简易） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；无总账/税务 |
 
 订单 / 库存主路径：
@@ -98,6 +98,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 - `POST /api/v1/stock-adjustments`（有符号数量 + 必填 `reason`）
 - `GET/POST /api/v1/stock-transfer-orders`（正式调拨单；issue/receive/cancel）
 - `POST /api/v1/stock-transfers`（即时调拨封装）
+- `GET /api/v1/stock-reorder-suggestions`（补货建议；可选 `warehouseId`）
 - `GET /api/v1/stock-levels?itemId&warehouseId`、`GET /api/v1/stock-movements?...`
 
 冒烟：`pnpm smoke:business`（需 API 在跑）。更多接口与踩坑见 [docs/DEV_NOTES.md](docs/DEV_NOTES.md)。

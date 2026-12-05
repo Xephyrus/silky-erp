@@ -1817,6 +1817,66 @@ try {
     to: transferred.to?.quantity,
   });
 
+  const levelsForReorder = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}`,
+    { token },
+  );
+  const availableForReorder = (Array.isArray(levelsForReorder) ? levelsForReorder : []).reduce(
+    (sum, row) => sum + Number(row.availableQuantity ?? 0),
+    0,
+  );
+  const targetReorderPoint = availableForReorder + 5;
+  const itemForReorder = await req(`/items/${item.id}`, {
+    method: 'PUT',
+    token,
+    body: {
+      safetyStock: 2,
+      reorderPoint: targetReorderPoint,
+    },
+  });
+  const reorderSuggestions = await req('/stock-reorder-suggestions', { token });
+  const suggestion = (Array.isArray(reorderSuggestions) ? reorderSuggestions : []).find(
+    (row) => row.itemId === item.id,
+  );
+  results.push({
+    step: 'stock-reorder-suggestions',
+    ok:
+      Number(itemForReorder.reorderPoint) === targetReorderPoint &&
+      Boolean(suggestion) &&
+      Number(suggestion.suggestedQuantity) === 5 &&
+      Number(suggestion.availableQuantity) === availableForReorder &&
+      suggestion.belowSafety === (availableForReorder + 1e-9 < 2),
+    suggestedQuantity: suggestion?.suggestedQuantity,
+    availableQuantity: suggestion?.availableQuantity,
+  });
+
+  const reorderPo = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [
+        {
+          itemId: item.id,
+          quantity: Number(suggestion?.suggestedQuantity ?? 5),
+          unitPrice: 1,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'purchase-order-from-reorder-suggestion',
+    ok:
+      reorderPo.status === 'DRAFT' &&
+      Array.isArray(reorderPo.lines) &&
+      reorderPo.lines.some(
+        (line) =>
+          line.itemId === item.id && Number(line.quantity) === Number(suggestion?.suggestedQuantity ?? 5),
+      ),
+    number: reorderPo.number,
+    status: reorderPo.status,
+  });
+
   const so = await req('/sales-orders', {
     method: 'POST',
     token,
