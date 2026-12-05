@@ -25,6 +25,7 @@ import type {
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  DashboardSummaryDto,
   FinanceAgingQuery,
   FinanceAgingSummaryDto,
   ListPurchaseDebitNotesQuery,
@@ -831,6 +832,10 @@ export const financeAgingApi = {
     apiGet<FinanceAgingSummaryDto>(`/finance/ar-aging${financeAgingQuery(params)}`),
   ap: (params?: FinanceAgingQuery) =>
     apiGet<FinanceAgingSummaryDto>(`/finance/ap-aging${financeAgingQuery(params)}`),
+};
+
+export const dashboardApi = {
+  summary: () => apiGet<DashboardSummaryDto>('/dashboard/summary'),
 };
 
 export const salesApi = {

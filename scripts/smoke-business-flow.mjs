@@ -1957,6 +1957,13 @@ try {
     availableQuantity: suggestion?.availableQuantity,
   });
 
+  const dashboardAfterReorder = await req('/dashboard/summary', { token });
+  results.push({
+    step: 'dashboard-summary-reorder-count',
+    ok: Number(dashboardAfterReorder.inventory?.reorderSuggestionCount) >= 1,
+    reorderSuggestionCount: dashboardAfterReorder.inventory?.reorderSuggestionCount,
+  });
+
   const reorderPo = await req('/purchase-orders', {
     method: 'POST',
     token,
@@ -2625,6 +2632,19 @@ try {
       Number(arAgingAfterIssue.totalOpenAmount) >= expectedSalesInvoiceTotal,
     openAmount: arLineAfterIssue?.openAmount,
     bucket: arLineAfterIssue?.bucket,
+  });
+
+  const dashboardAfterAr = await req('/dashboard/summary', { token });
+  results.push({
+    step: 'dashboard-summary-ar-open',
+    ok:
+      Number(dashboardAfterAr.finance?.arOpenCount) >= 1 &&
+      Number(dashboardAfterAr.finance?.arOpenAmount) >= expectedSalesInvoiceTotal &&
+      typeof dashboardAfterAr.purchase?.submitted === 'number' &&
+      typeof dashboardAfterAr.sales?.confirmed === 'number' &&
+      typeof dashboardAfterAr.inventory?.reorderSuggestionCount === 'number',
+    arOpenCount: dashboardAfterAr.finance?.arOpenCount,
+    arOpenAmount: dashboardAfterAr.finance?.arOpenAmount,
   });
 
   let unshipWithActiveInvoiceBlocked = false;

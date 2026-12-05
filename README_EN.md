@@ -4,7 +4,7 @@
 
 Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork; do not copy Gauzy source).
 
-Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**, plus **lite AR/AP** (create on sales/purchase panels; finance console for aging; no GL).
+Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**, **lite AR/AP** (create on sales/purchase panels; finance console for aging; no GL), with a home **ops dashboard**.
 
 ## Stack
 
