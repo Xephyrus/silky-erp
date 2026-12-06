@@ -121,19 +121,29 @@ export interface ConfirmSalesOrderRequest {
 /** Created orders start as DRAFT; call confirm before ship. */
 export interface ShipSalesOrderRequest {
   warehouseId: string;
-  /** Omit to ship remaining quantity on every line. */
+  /**
+   * Omit to ship remaining quantity on every line.
+   * Omit binId/lotCode on a line to FIFO-deplete across slices in the warehouse.
+   */
   lines?: Array<{
     lineId: string;
     quantity: number;
+    binId?: string;
+    lotCode?: string;
   }>;
 }
 
 /** Reverse a prior ship; omit lines to unship all shipped qty. */
 export interface UnshipSalesOrderRequest {
   warehouseId: string;
+  /** Defaults to DEFAULT bin / '' unless overridden; omit bin/lot → FIFO reverse not supported — use explicit or defaults. */
+  binId?: string;
+  lotCode?: string;
   lines?: Array<{
     lineId: string;
     quantity: number;
+    binId?: string;
+    lotCode?: string;
   }>;
 }
 
@@ -202,9 +212,13 @@ export interface ConfirmSalesReturnRequest {
 /** Receive remaining or selected return qty (INBOUND). Warehouse must match confirm. */
 export interface ReceiveSalesReturnRequest {
   warehouseId: string;
+  binId?: string;
+  lotCode?: string;
   lines?: Array<{
     lineId: string;
     quantity: number;
+    binId?: string;
+    lotCode?: string;
   }>;
 }
 

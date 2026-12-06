@@ -22,6 +22,7 @@ import type {
   CreateItemRequest,
   CreateStockTransferRequest,
   CreateStocktakeRequest,
+  CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   ItemDto,
   ListMasterQuery,
@@ -42,7 +43,9 @@ import type {
   UpdateItemRequest,
   UpdateStockTransferRequest,
   UpdateStocktakeRequest,
+  UpdateWarehouseBinRequest,
   UpdateWarehouseRequest,
+  WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
 import {
@@ -57,15 +60,21 @@ import {
   StockTransferLineEntity,
   StocktakeEntity,
   StocktakeLineEntity,
+  WarehouseBinEntity,
   WarehouseEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 
+const DEFAULT_BIN_CODE = 'DEFAULT';
+
 export interface StockAdjustInput {
   tenantId: string;
   itemId: string;
   warehouseId: string;
+  /** Required for inbound; optional for outbound (omit → FIFO across slices). */
+  binId?: string;
+  lotCode?: string;
   quantity: number;
   type: StockMovementType;
   referenceType: string;
@@ -82,6 +91,8 @@ export class InventoryService {
     private readonly items: Repository<ItemEntity>,
     @InjectRepository(WarehouseEntity)
     private readonly warehouses: Repository<WarehouseEntity>,
+    @InjectRepository(WarehouseBinEntity)
+    private readonly warehouseBins: Repository<WarehouseBinEntity>,
     @InjectRepository(StockLevelEntity)
     private readonly stockLevels: Repository<StockLevelEntity>,
     @InjectRepository(StockMovementEntity)
@@ -296,12 +307,133 @@ export class InventoryService {
   ): Promise<WarehouseDto> {
     const code = input.code.trim();
     await this.assertUniqueWarehouseCode(tenantId, code);
-    const entity = this.warehouses.create({
-      tenantId,
-      code,
-      name: input.name.trim(),
+    return this.dataSource.transaction(async (manager) => {
+      const warehouses = manager.getRepository(WarehouseEntity);
+      const bins = manager.getRepository(WarehouseBinEntity);
+      const entity = await warehouses.save(
+        warehouses.create({
+          tenantId,
+          code,
+          name: input.name.trim(),
+        }),
+      );
+      await bins.save(
+        bins.create({
+          tenantId,
+          warehouseId: entity.id,
+          code: DEFAULT_BIN_CODE,
+          name: 'Default',
+          isDefault: true,
+        }),
+      );
+      return this.toWarehouseDto(entity);
     });
-    return this.toWarehouseDto(await this.warehouses.save(entity));
+  }
+
+  async listWarehouseBins(
+    tenantId: string,
+    warehouseId: string,
+  ): Promise<WarehouseBinDto[]> {
+    await this.assertWarehouse(tenantId, warehouseId);
+    await this.getDefaultBin(tenantId, warehouseId);
+    const rows = await this.warehouseBins.find({
+      where: { tenantId, warehouseId },
+      order: { isDefault: 'DESC', code: 'ASC' },
+    });
+    return rows.map((row) => this.toWarehouseBinDto(row));
+  }
+
+  async createWarehouseBin(
+    tenantId: string,
+    warehouseId: string,
+    input: CreateWarehouseBinRequest,
+  ): Promise<WarehouseBinDto> {
+    await this.assertWarehouse(tenantId, warehouseId);
+    const code = input.code.trim();
+    if (!code) {
+      throw new BadRequestException('Bin code is required');
+    }
+    await this.assertUniqueBinCode(tenantId, warehouseId, code);
+    const entity = this.warehouseBins.create({
+      tenantId,
+      warehouseId,
+      code,
+      name: input.name.trim() || code,
+      isDefault: false,
+    });
+    return this.toWarehouseBinDto(await this.warehouseBins.save(entity));
+  }
+
+  async updateWarehouseBin(
+    tenantId: string,
+    warehouseId: string,
+    binId: string,
+    input: UpdateWarehouseBinRequest,
+  ): Promise<WarehouseBinDto> {
+    const row = await this.warehouseBins.findOne({
+      where: { id: binId, warehouseId, tenantId },
+    });
+    if (!row) {
+      throw new NotFoundException('Warehouse bin not found');
+    }
+    if (input.code === undefined && input.name === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.code !== undefined) {
+      const code = input.code.trim();
+      if (!code) {
+        throw new BadRequestException('Bin code is required');
+      }
+      if (row.isDefault && code !== DEFAULT_BIN_CODE) {
+        throw new BadRequestException('Cannot rename DEFAULT bin code');
+      }
+      await this.assertUniqueBinCode(tenantId, warehouseId, code, binId);
+      row.code = code;
+    }
+    if (input.name !== undefined) {
+      row.name = input.name.trim() || row.code;
+    }
+    return this.toWarehouseBinDto(await this.warehouseBins.save(row));
+  }
+
+  async deleteWarehouseBin(
+    tenantId: string,
+    warehouseId: string,
+    binId: string,
+  ): Promise<void> {
+    const row = await this.warehouseBins.findOne({
+      where: { id: binId, warehouseId, tenantId },
+    });
+    if (!row) {
+      throw new NotFoundException('Warehouse bin not found');
+    }
+    if (row.isDefault) {
+      throw new BadRequestException('Cannot delete the DEFAULT bin');
+    }
+    const levels = await this.stockLevels.find({
+      where: { tenantId, warehouseId, binId },
+    });
+    if (levels.some((level) => Number(level.quantity) > 0 || Number(level.reservedQuantity) > 0)) {
+      throw new BadRequestException('Cannot delete bin with stock or reservations');
+    }
+    await this.warehouseBins.softRemove(row);
+  }
+
+  private async assertUniqueBinCode(
+    tenantId: string,
+    warehouseId: string,
+    code: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.warehouseBins.findOne({
+      where: excludeId
+        ? { tenantId, warehouseId, code, id: Not(excludeId) }
+        : { tenantId, warehouseId, code },
+      withDeleted: true,
+    });
+    if (existing) {
+      throw new BadRequestException(`Bin code already exists: ${code}`);
+    }
   }
 
   async updateWarehouse(
@@ -392,14 +524,22 @@ export class InventoryService {
     tenantId: string,
     query: ListStockLevelsQuery = {},
   ): Promise<StockLevelDto[]> {
-    const where: { tenantId: string; itemId?: string; warehouseId?: string } = {
+    const where: {
+      tenantId: string;
+      itemId?: string;
+      warehouseId?: string;
+      binId?: string;
+      lotCode?: string;
+    } = {
       tenantId,
     };
     if (query.itemId) where.itemId = query.itemId;
     if (query.warehouseId) where.warehouseId = query.warehouseId;
+    if (query.binId) where.binId = query.binId;
+    if (query.lotCode !== undefined) where.lotCode = this.normalizeLotCode(query.lotCode);
     const rows = await this.stockLevels.find({
       where,
-      order: { itemId: 'ASC', warehouseId: 'ASC' },
+      order: { itemId: 'ASC', warehouseId: 'ASC', binId: 'ASC', lotCode: 'ASC' },
     });
     return rows.map((row) => this.toStockLevelDto(row));
   }
@@ -504,6 +644,14 @@ export class InventoryService {
     if (query.warehouseId) {
       qb.andWhere('m.warehouseId = :warehouseId', { warehouseId: query.warehouseId });
     }
+    if (query.binId) {
+      qb.andWhere('m.binId = :binId', { binId: query.binId });
+    }
+    if (query.lotCode !== undefined) {
+      qb.andWhere('m.lotCode = :lotCode', {
+        lotCode: this.normalizeLotCode(query.lotCode),
+      });
+    }
     if (query.type) {
       if (!Object.values(StockMovementType).includes(query.type)) {
         throw new BadRequestException(`Invalid movement type: ${query.type}`);
@@ -547,6 +695,8 @@ export class InventoryService {
       tenantId: row.tenantId,
       itemId: row.itemId,
       warehouseId: row.warehouseId,
+      binId: row.binId,
+      lotCode: row.lotCode ?? '',
       type: row.type,
       quantity: Number(row.quantity),
       referenceType: row.referenceType,
@@ -564,6 +714,55 @@ export class InventoryService {
       throw new NotFoundException('Warehouse not found');
     }
     return warehouse;
+  }
+
+  async assertBin(
+    tenantId: string,
+    warehouseId: string,
+    binId: string,
+  ): Promise<WarehouseBinEntity> {
+    const bin = await this.warehouseBins.findOne({
+      where: { id: binId, warehouseId, tenantId },
+    });
+    if (!bin) {
+      throw new NotFoundException('Warehouse bin not found');
+    }
+    return bin;
+  }
+
+  async getDefaultBin(
+    tenantId: string,
+    warehouseId: string,
+    manager?: EntityManager,
+  ): Promise<WarehouseBinEntity> {
+    const bins = manager
+      ? manager.getRepository(WarehouseBinEntity)
+      : this.warehouseBins;
+    let bin = await bins.findOne({
+      where: { tenantId, warehouseId, isDefault: true },
+    });
+    if (!bin) {
+      // Backfill for warehouses created before bins existed.
+      bin = await bins.save(
+        bins.create({
+          tenantId,
+          warehouseId,
+          code: DEFAULT_BIN_CODE,
+          name: 'Default',
+          isDefault: true,
+        }),
+      );
+    }
+    return bin;
+  }
+
+  normalizeLotCode(lotCode?: string | null): string {
+    if (lotCode == null) return '';
+    const trimmed = lotCode.trim();
+    if (trimmed.length > 64) {
+      throw new BadRequestException('lotCode must be at most 64 characters');
+    }
+    return trimmed;
   }
 
   async assertItem(
@@ -588,12 +787,39 @@ export class InventoryService {
     }
 
     const run = async (manager: EntityManager) => {
-      const delta =
-        input.type === StockMovementType.OUTBOUND ? -input.quantity : input.quantity;
+      const sliceSpecified =
+        Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+      const isOutbound = input.type === StockMovementType.OUTBOUND;
+
+      if (isOutbound && !sliceSpecified) {
+        await this.applyOutboundFifo(manager, {
+          tenantId: input.tenantId,
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          quantity: input.quantity,
+          movementType: input.type,
+          referenceType: input.referenceType,
+          referenceId: input.referenceId,
+          reason: input.reason ?? null,
+        });
+        return;
+      }
+
+      const lotCode = this.normalizeLotCode(input.lotCode);
+      const binId =
+        input.binId?.trim() ||
+        (await this.getDefaultBin(input.tenantId, input.warehouseId, manager)).id;
+      if (input.binId?.trim()) {
+        await this.assertBin(input.tenantId, input.warehouseId, binId);
+      }
+
+      const delta = isOutbound ? -input.quantity : input.quantity;
       await this.applyLevelDelta(manager, {
         tenantId: input.tenantId,
         itemId: input.itemId,
         warehouseId: input.warehouseId,
+        binId,
+        lotCode,
         delta,
         movementType: input.type,
         referenceType: input.referenceType,
@@ -631,12 +857,44 @@ export class InventoryService {
     await this.assertWarehouse(tenantId, input.warehouseId);
 
     const referenceId = randomUUID();
+    const lotCode = this.normalizeLotCode(input.lotCode);
 
     return this.dataSource.transaction(async (manager) => {
+      const binId =
+        input.binId?.trim() ||
+        (await this.getDefaultBin(tenantId, input.warehouseId, manager)).id;
+      if (input.binId?.trim()) {
+        await this.assertBin(tenantId, input.warehouseId, binId);
+      }
+
+      if (input.quantity < 0 && !input.binId?.trim() && input.lotCode == null) {
+        await this.applyOutboundFifo(manager, {
+          tenantId,
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          quantity: Math.abs(input.quantity),
+          movementType: StockMovementType.ADJUSTMENT,
+          referenceType: 'stock_adjustment',
+          referenceId,
+          reason,
+        });
+        const levels = await manager.getRepository(StockLevelEntity).find({
+          where: { tenantId, itemId: input.itemId, warehouseId: input.warehouseId },
+          order: { createdAt: 'ASC' },
+        });
+        const first = levels[0];
+        if (!first) {
+          throw new BadRequestException('No stock levels after adjustment');
+        }
+        return this.toStockLevelDto(first);
+      }
+
       const level = await this.applyLevelDelta(manager, {
         tenantId,
         itemId: input.itemId,
         warehouseId: input.warehouseId,
+        binId,
+        lotCode,
         delta: input.quantity,
         movementType: StockMovementType.ADJUSTMENT,
         referenceType: 'stock_adjustment',
@@ -674,12 +932,45 @@ export class InventoryService {
         warehouseId: input.toWarehouseId,
       }),
     ]);
-    const from = fromLevels[0];
-    const to = toLevels[0];
-    if (!from || !to) {
-      throw new NotFoundException('Stock levels not found after transfer');
-    }
-    return { from, to };
+    return {
+      from: this.aggregateLevelsDto(
+        tenantId,
+        input.itemId,
+        input.fromWarehouseId,
+        fromLevels,
+      ),
+      to: this.aggregateLevelsDto(
+        tenantId,
+        input.itemId,
+        input.toWarehouseId,
+        toLevels,
+      ),
+    };
+  }
+
+  private aggregateLevelsDto(
+    tenantId: string,
+    itemId: string,
+    warehouseId: string,
+    levels: StockLevelDto[],
+  ): StockLevelDto {
+    const quantity = levels.reduce((sum, row) => sum + row.quantity, 0);
+    const reservedQuantity = levels.reduce(
+      (sum, row) => sum + row.reservedQuantity,
+      0,
+    );
+    const primary = levels[0];
+    return {
+      id: primary?.id ?? `${warehouseId}:${itemId}`,
+      tenantId,
+      itemId,
+      warehouseId,
+      binId: primary?.binId ?? '',
+      lotCode: primary?.lotCode ?? '',
+      quantity,
+      reservedQuantity,
+      availableQuantity: quantity - reservedQuantity,
+    };
   }
 
   async listStockTransfers(
@@ -944,11 +1235,11 @@ export class InventoryService {
 
       for (const line of lines) {
         const qty = Number(line.quantity);
-        await this.applyLevelDelta(manager, {
+        await this.applyOutboundFifo(manager, {
           tenantId,
           itemId: line.itemId,
           warehouseId: doc.fromWarehouseId,
-          delta: -qty,
+          quantity: qty,
           movementType: StockMovementType.TRANSFER,
           referenceType: 'stock_transfer',
           referenceId: doc.id,
@@ -1006,6 +1297,51 @@ export class InventoryService {
         throw new BadRequestException('Nothing left to receive on this transfer');
       }
 
+      const defaultBin = await this.getDefaultBin(tenantId, doc.toWarehouseId, manager);
+      const movements = manager.getRepository(StockMovementEntity);
+      const outboundMoves = await movements.find({
+        where: {
+          tenantId,
+          referenceType: 'stock_transfer',
+          referenceId: doc.id,
+          warehouseId: doc.fromWarehouseId,
+        },
+        order: { occurredAt: 'ASC', createdAt: 'ASC' },
+      });
+      const inboundMoves = await movements.find({
+        where: {
+          tenantId,
+          referenceType: 'stock_transfer',
+          referenceId: doc.id,
+          warehouseId: doc.toWarehouseId,
+        },
+      });
+      // Remaining outbound slices by item+lot (FIFO order preserved in outboundMoves).
+      const inboundByKey = new Map<string, number>();
+      for (const move of inboundMoves) {
+        const key = `${move.itemId}::${move.lotCode ?? ''}`;
+        inboundByKey.set(key, (inboundByKey.get(key) ?? 0) + Number(move.quantity));
+      }
+      const remainingSlices: Array<{ itemId: string; lotCode: string; quantity: number }> =
+        [];
+      for (const move of outboundMoves) {
+        const key = `${move.itemId}::${move.lotCode ?? ''}`;
+        const alreadyIn = inboundByKey.get(key) ?? 0;
+        const moveQty = Number(move.quantity);
+        const take = Math.min(moveQty, Math.max(0, moveQty - alreadyIn));
+        // Consume alreadyIn against this move chronologically.
+        const consumed = Math.min(alreadyIn, moveQty);
+        inboundByKey.set(key, alreadyIn - consumed);
+        const left = moveQty - consumed;
+        if (left > 1e-9) {
+          remainingSlices.push({
+            itemId: move.itemId,
+            lotCode: move.lotCode ?? '',
+            quantity: left,
+          });
+        }
+      }
+
       for (const plan of receivePlan) {
         if (!Number.isFinite(plan.quantity) || plan.quantity <= 0) {
           throw new BadRequestException('Receive quantity must be positive');
@@ -1023,16 +1359,41 @@ export class InventoryService {
           );
         }
 
-        await this.applyLevelDelta(manager, {
-          tenantId,
-          itemId: line.itemId,
-          warehouseId: doc.toWarehouseId,
-          delta: plan.quantity,
-          movementType: StockMovementType.TRANSFER,
-          referenceType: 'stock_transfer',
-          referenceId: doc.id,
-          reason: doc.reason,
-        });
+        let left = plan.quantity;
+        for (const slice of remainingSlices) {
+          if (left <= 1e-9) break;
+          if (slice.itemId !== line.itemId || slice.quantity <= 1e-9) continue;
+          const take = Math.min(left, slice.quantity);
+          await this.applyLevelDelta(manager, {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: doc.toWarehouseId,
+            binId: defaultBin.id,
+            lotCode: slice.lotCode,
+            delta: take,
+            movementType: StockMovementType.TRANSFER,
+            referenceType: 'stock_transfer',
+            referenceId: doc.id,
+            reason: doc.reason,
+          });
+          slice.quantity -= take;
+          left -= take;
+        }
+        if (left > 1e-9) {
+          // Fallback: unlotted DEFAULT if outbound history missing (legacy).
+          await this.applyLevelDelta(manager, {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: doc.toWarehouseId,
+            binId: defaultBin.id,
+            lotCode: '',
+            delta: left,
+            movementType: StockMovementType.TRANSFER,
+            referenceType: 'stock_transfer',
+            referenceId: doc.id,
+            reason: doc.reason,
+          });
+        }
         line.receivedQuantity = String(received + plan.quantity);
       }
       await linesRepo.save(lines);
@@ -1123,25 +1484,7 @@ export class InventoryService {
     tenantId: string,
     input: CreateStocktakeRequest,
   ): Promise<StocktakeDto> {
-    if (!input.lines?.length) {
-      throw new BadRequestException('Stocktake requires at least one line');
-    }
     await this.assertWarehouse(tenantId, input.warehouseId);
-
-    const itemIds = new Set<string>();
-    for (const line of input.lines) {
-      if (itemIds.has(line.itemId)) {
-        throw new BadRequestException('Duplicate item on stocktake lines');
-      }
-      itemIds.add(line.itemId);
-      await this.assertItem(tenantId, line.itemId, { requireActive: true });
-      if (
-        line.countedQuantity !== undefined &&
-        (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
-      ) {
-        throw new BadRequestException('Counted quantity must be a non-negative number');
-      }
-    }
 
     const reason = input.reason?.trim() || null;
     if (reason && reason.length > 200) {
@@ -1152,6 +1495,7 @@ export class InventoryService {
       const headers = manager.getRepository(StocktakeEntity);
       const linesRepo = manager.getRepository(StocktakeLineEntity);
       const levels = manager.getRepository(StockLevelEntity);
+      const defaultBin = await this.getDefaultBin(tenantId, input.warehouseId, manager);
 
       const doc = await headers.save(
         headers.create({
@@ -1164,13 +1508,69 @@ export class InventoryService {
         }),
       );
 
+      type SliceLine = {
+        itemId: string;
+        binId: string;
+        lotCode: string;
+        countedQuantity?: number;
+      };
+      let slices: SliceLine[] = [];
+
+      if (!input.lines?.length) {
+        const positive = await levels.find({
+          where: { tenantId, warehouseId: input.warehouseId },
+          order: { itemId: 'ASC', binId: 'ASC', lotCode: 'ASC' },
+        });
+        slices = positive
+          .filter((level) => Number(level.quantity) > 1e-9)
+          .map((level) => ({
+            itemId: level.itemId,
+            binId: level.binId,
+            lotCode: level.lotCode ?? '',
+          }));
+        if (!slices.length) {
+          throw new BadRequestException(
+            'No positive stock slices to expand; pass explicit lines',
+          );
+        }
+      } else {
+        const seen = new Set<string>();
+        for (const line of input.lines) {
+          await this.assertItem(tenantId, line.itemId, { requireActive: true });
+          if (
+            line.countedQuantity !== undefined &&
+            (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
+          ) {
+            throw new BadRequestException('Counted quantity must be a non-negative number');
+          }
+          const binId = line.binId?.trim() || defaultBin.id;
+          if (line.binId?.trim()) {
+            await this.assertBin(tenantId, input.warehouseId, binId);
+          }
+          const lotCode = this.normalizeLotCode(line.lotCode);
+          const key = `${line.itemId}::${binId}::${lotCode}`;
+          if (seen.has(key)) {
+            throw new BadRequestException('Duplicate item/bin/lot on stocktake lines');
+          }
+          seen.add(key);
+          slices.push({
+            itemId: line.itemId,
+            binId,
+            lotCode,
+            countedQuantity: line.countedQuantity,
+          });
+        }
+      }
+
       const lineRows = [];
-      for (const line of input.lines) {
+      for (const slice of slices) {
         const level = await levels.findOne({
           where: {
             tenantId,
-            itemId: line.itemId,
+            itemId: slice.itemId,
             warehouseId: input.warehouseId,
+            binId: slice.binId,
+            lotCode: slice.lotCode,
           },
         });
         const systemQuantity = level ? Number(level.quantity) : 0;
@@ -1178,10 +1578,12 @@ export class InventoryService {
           linesRepo.create({
             tenantId,
             stocktakeId: doc.id,
-            itemId: line.itemId,
+            itemId: slice.itemId,
+            binId: slice.binId,
+            lotCode: slice.lotCode,
             systemQuantity: String(systemQuantity),
             countedQuantity:
-              line.countedQuantity === undefined ? null : String(line.countedQuantity),
+              slice.countedQuantity === undefined ? null : String(slice.countedQuantity),
           }),
         );
       }
@@ -1229,12 +1631,15 @@ export class InventoryService {
       }
 
       if (input.lines !== undefined) {
-        const itemIds = new Set<string>();
+        const defaultBin = await this.getDefaultBin(tenantId, doc.warehouseId, manager);
+        const seen = new Set<string>();
+        const slices: Array<{
+          itemId: string;
+          binId: string;
+          lotCode: string;
+          countedQuantity?: number;
+        }> = [];
         for (const line of input.lines) {
-          if (itemIds.has(line.itemId)) {
-            throw new BadRequestException('Duplicate item on stocktake lines');
-          }
-          itemIds.add(line.itemId);
           await this.assertItem(tenantId, line.itemId, { requireActive: true });
           if (
             line.countedQuantity !== undefined &&
@@ -1242,16 +1647,34 @@ export class InventoryService {
           ) {
             throw new BadRequestException('Counted quantity must be a non-negative number');
           }
+          const binId = line.binId?.trim() || defaultBin.id;
+          if (line.binId?.trim()) {
+            await this.assertBin(tenantId, doc.warehouseId, binId);
+          }
+          const lotCode = this.normalizeLotCode(line.lotCode);
+          const key = `${line.itemId}::${binId}::${lotCode}`;
+          if (seen.has(key)) {
+            throw new BadRequestException('Duplicate item/bin/lot on stocktake lines');
+          }
+          seen.add(key);
+          slices.push({
+            itemId: line.itemId,
+            binId,
+            lotCode,
+            countedQuantity: line.countedQuantity,
+          });
         }
 
         await linesRepo.delete({ stocktakeId: doc.id, tenantId });
         const lineRows = [];
-        for (const line of input.lines) {
+        for (const slice of slices) {
           const level = await levels.findOne({
             where: {
               tenantId,
-              itemId: line.itemId,
+              itemId: slice.itemId,
               warehouseId: doc.warehouseId,
+              binId: slice.binId,
+              lotCode: slice.lotCode,
             },
           });
           const systemQuantity = level ? Number(level.quantity) : 0;
@@ -1259,10 +1682,14 @@ export class InventoryService {
             linesRepo.create({
               tenantId,
               stocktakeId: doc.id,
-              itemId: line.itemId,
+              itemId: slice.itemId,
+              binId: slice.binId,
+              lotCode: slice.lotCode,
               systemQuantity: String(systemQuantity),
               countedQuantity:
-                line.countedQuantity === undefined ? null : String(line.countedQuantity),
+                slice.countedQuantity === undefined
+                  ? null
+                  : String(slice.countedQuantity),
             }),
           );
         }
@@ -1361,6 +1788,8 @@ export class InventoryService {
             tenantId,
             itemId: line.itemId,
             warehouseId: doc.warehouseId,
+            binId: line.binId,
+            lotCode: line.lotCode ?? '',
           },
         });
         line.systemQuantity = String(level ? Number(level.quantity) : 0);
@@ -1397,6 +1826,8 @@ export class InventoryService {
           tenantId,
           itemId: line.itemId,
           warehouseId: doc.warehouseId,
+          binId: line.binId,
+          lotCode: line.lotCode ?? '',
         });
         const systemQuantity = level ? Number(level.quantity) : 0;
         line.systemQuantity = String(systemQuantity);
@@ -1410,6 +1841,8 @@ export class InventoryService {
           tenantId,
           itemId: line.itemId,
           warehouseId: doc.warehouseId,
+          binId: line.binId,
+          lotCode: line.lotCode ?? '',
           delta: variance,
           movementType: StockMovementType.ADJUSTMENT,
           referenceType: 'stocktake',
@@ -1451,6 +1884,8 @@ export class InventoryService {
         return {
           id: line.id,
           itemId: line.itemId,
+          binId: line.binId,
+          lotCode: line.lotCode ?? '',
           systemQuantity,
           countedQuantity,
           variance:
@@ -1526,7 +1961,7 @@ export class InventoryService {
 
   /**
    * Reserve available stock for a confirmed sales order (no stock_movements row).
-   * Must run inside the caller's transaction when `manager` is provided.
+   * FIFO across bin/lot slices in the warehouse.
    */
   async reserveStock(input: {
     tenantId: string;
@@ -1539,45 +1974,72 @@ export class InventoryService {
       throw new BadRequestException('Reserve quantity must be positive');
     }
 
-    const levels = input.manager.getRepository(StockLevelEntity);
-    let level = await this.findStockLevelLocked(input.manager, {
-      tenantId: input.tenantId,
-      itemId: input.itemId,
-      warehouseId: input.warehouseId,
+    const levelsRepo = input.manager.getRepository(StockLevelEntity);
+    const rows = await levelsRepo.find({
+      where: {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+      },
+      order: { createdAt: 'ASC' },
     });
 
-    const onHand = level ? Number(level.quantity) : 0;
-    const reserved = level ? Number(level.reservedQuantity) : 0;
-    const available = onHand - reserved;
-
-    if (input.quantity > available + 1e-9) {
+    let availableTotal = 0;
+    for (const row of rows) {
+      availableTotal += Number(row.quantity) - Number(row.reservedQuantity ?? 0);
+    }
+    if (input.quantity > availableTotal + 1e-9) {
       throw new SilkyError(
         ErrorCode.INSUFFICIENT_STOCK,
         `Insufficient available stock for item ${input.itemId}`,
         {
           itemId: input.itemId,
           warehouseId: input.warehouseId,
-          available,
+          available: Math.max(0, availableTotal),
           requested: input.quantity,
         },
       );
     }
 
-    if (!level) {
-      level = levels.create({
+    let left = input.quantity;
+    let last: StockLevelEntity | null = null;
+    for (const row of rows) {
+      if (left <= 1e-9) break;
+      const locked = await this.findStockLevelLocked(input.manager, {
         tenantId: input.tenantId,
         itemId: input.itemId,
         warehouseId: input.warehouseId,
-        quantity: '0',
-        reservedQuantity: String(input.quantity),
+        binId: row.binId,
+        lotCode: row.lotCode ?? '',
       });
-    } else {
-      level.reservedQuantity = String(reserved + input.quantity);
+      if (!locked) continue;
+      const free =
+        Number(locked.quantity) - Number(locked.reservedQuantity ?? 0);
+      if (free <= 1e-9) continue;
+      const take = Math.min(left, free);
+      locked.reservedQuantity = String(
+        Number(locked.reservedQuantity ?? 0) + take,
+      );
+      last = await levelsRepo.save(locked);
+      left -= take;
     }
-    return levels.save(level);
+
+    if (left > 1e-9 || !last) {
+      throw new SilkyError(
+        ErrorCode.INSUFFICIENT_STOCK,
+        `Insufficient available stock for item ${input.itemId}`,
+        {
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          available: Math.max(0, availableTotal),
+          requested: input.quantity,
+        },
+      );
+    }
+    return last;
   }
 
-  /** Release previously reserved qty (no stock_movements row). */
+  /** Release previously reserved qty FIFO across slices (no stock_movements row). */
   async releaseReservation(input: {
     tenantId: string;
     itemId: string;
@@ -1589,29 +2051,156 @@ export class InventoryService {
       throw new BadRequestException('Release quantity must be positive');
     }
 
-    const level = await this.findStockLevelLocked(input.manager, {
-      tenantId: input.tenantId,
-      itemId: input.itemId,
-      warehouseId: input.warehouseId,
+    const levelsRepo = input.manager.getRepository(StockLevelEntity);
+    const rows = await levelsRepo.find({
+      where: {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+      },
+      order: { createdAt: 'ASC' },
     });
 
-    const reserved = level ? Number(level.reservedQuantity) : 0;
-    if (!level || input.quantity > reserved + 1e-9) {
+    const reservedTotal = rows.reduce(
+      (sum, row) => sum + Number(row.reservedQuantity ?? 0),
+      0,
+    );
+    if (input.quantity > reservedTotal + 1e-9) {
       throw new BadRequestException(
-        `Cannot release reservation ${input.quantity}; reserved is ${reserved}`,
+        `Cannot release reservation ${input.quantity}; reserved is ${reservedTotal}`,
       );
     }
 
-    level.reservedQuantity = String(reserved - input.quantity);
-    return input.manager.getRepository(StockLevelEntity).save(level);
+    let left = input.quantity;
+    let last: StockLevelEntity | null = null;
+    for (const row of rows) {
+      if (left <= 1e-9) break;
+      const locked = await this.findStockLevelLocked(input.manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId: row.binId,
+        lotCode: row.lotCode ?? '',
+      });
+      if (!locked) continue;
+      const reserved = Number(locked.reservedQuantity ?? 0);
+      if (reserved <= 1e-9) continue;
+      const take = Math.min(left, reserved);
+      locked.reservedQuantity = String(reserved - take);
+      last = await levelsRepo.save(locked);
+      left -= take;
+    }
+
+    if (left > 1e-9 || !last) {
+      throw new BadRequestException(
+        `Cannot release reservation ${input.quantity}; reserved is ${reservedTotal}`,
+      );
+    }
+    return last;
   }
 
   /** Lock stock level row when the driver supports it (postgres); sql.js relies on single-writer. */
   private async findStockLevelLocked(
     manager: EntityManager,
-    where: { tenantId: string; itemId: string; warehouseId: string },
+    where: {
+      tenantId: string;
+      itemId: string;
+      warehouseId: string;
+      binId: string;
+      lotCode: string;
+    },
   ): Promise<StockLevelEntity | null> {
-    return findOneForUpdate(manager, manager.getRepository(StockLevelEntity), where);
+    return findOneForUpdate(manager, manager.getRepository(StockLevelEntity), {
+      tenantId: where.tenantId,
+      itemId: where.itemId,
+      warehouseId: where.warehouseId,
+      binId: where.binId,
+      lotCode: where.lotCode,
+    });
+  }
+
+  /** FIFO outbound across bin/lot slices (on-hand only; reserved still blocks via next < reserved). */
+  private async applyOutboundFifo(
+    manager: EntityManager,
+    params: {
+      tenantId: string;
+      itemId: string;
+      warehouseId: string;
+      quantity: number;
+      movementType: StockMovementType;
+      referenceType: string;
+      referenceId: string;
+      reason?: string | null;
+    },
+  ): Promise<void> {
+    const levelsRepo = manager.getRepository(StockLevelEntity);
+    const rows = await levelsRepo.find({
+      where: {
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+      },
+      order: { createdAt: 'ASC' },
+    });
+
+    let availableTotal = 0;
+    for (const row of rows) {
+      availableTotal += Number(row.quantity) - Number(row.reservedQuantity ?? 0);
+    }
+    // For ship-after-release, reserved may already be released on some rows; still allow
+    // depleting on-hand as long as next >= remaining reserved on each slice.
+    let onHandTotal = rows.reduce((sum, row) => sum + Number(row.quantity), 0);
+    if (params.quantity > onHandTotal + 1e-9) {
+      throw new SilkyError(
+        ErrorCode.INSUFFICIENT_STOCK,
+        `Insufficient stock for item ${params.itemId}`,
+        {
+          itemId: params.itemId,
+          warehouseId: params.warehouseId,
+          available: Math.max(0, availableTotal),
+          onHand: onHandTotal,
+          requested: params.quantity,
+        },
+      );
+    }
+
+    let left = params.quantity;
+    for (const row of rows) {
+      if (left <= 1e-9) break;
+      const onHand = Number(row.quantity);
+      const reserved = Number(row.reservedQuantity ?? 0);
+      const free = onHand - reserved;
+      // Prefer free qty first; if caller already released reservation, free includes it.
+      if (free <= 1e-9) continue;
+      const take = Math.min(left, free);
+      await this.applyLevelDelta(manager, {
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+        binId: row.binId,
+        lotCode: row.lotCode ?? '',
+        delta: -take,
+        movementType: params.movementType,
+        referenceType: params.referenceType,
+        referenceId: params.referenceId,
+        reason: params.reason ?? null,
+      });
+      left -= take;
+    }
+
+    if (left > 1e-9) {
+      throw new SilkyError(
+        ErrorCode.INSUFFICIENT_STOCK,
+        `Insufficient stock for item ${params.itemId}`,
+        {
+          itemId: params.itemId,
+          warehouseId: params.warehouseId,
+          available: Math.max(0, availableTotal),
+          onHand: onHandTotal,
+          requested: params.quantity,
+        },
+      );
+    }
   }
 
   private async applyLevelDelta(
@@ -1620,6 +2209,8 @@ export class InventoryService {
       tenantId: string;
       itemId: string;
       warehouseId: string;
+      binId: string;
+      lotCode: string;
       delta: number;
       movementType: StockMovementType;
       referenceType: string;
@@ -1629,11 +2220,14 @@ export class InventoryService {
   ): Promise<StockLevelEntity> {
     const levels = manager.getRepository(StockLevelEntity);
     const movements = manager.getRepository(StockMovementEntity);
+    const lotCode = this.normalizeLotCode(params.lotCode);
 
     let level = await this.findStockLevelLocked(manager, {
       tenantId: params.tenantId,
       itemId: params.itemId,
       warehouseId: params.warehouseId,
+      binId: params.binId,
+      lotCode,
     });
 
     const current = level ? Number(level.quantity) : 0;
@@ -1648,6 +2242,8 @@ export class InventoryService {
         {
           itemId: params.itemId,
           warehouseId: params.warehouseId,
+          binId: params.binId,
+          lotCode,
           available: Math.max(0, available),
           onHand: current,
           reserved,
@@ -1661,6 +2257,8 @@ export class InventoryService {
         tenantId: params.tenantId,
         itemId: params.itemId,
         warehouseId: params.warehouseId,
+        binId: params.binId,
+        lotCode,
         quantity: String(next),
         reservedQuantity: '0',
       });
@@ -1674,6 +2272,8 @@ export class InventoryService {
         tenantId: params.tenantId,
         itemId: params.itemId,
         warehouseId: params.warehouseId,
+        binId: params.binId,
+        lotCode,
         type: params.movementType,
         quantity: String(Math.abs(params.delta)),
         referenceType: params.referenceType,
@@ -1752,6 +2352,17 @@ export class InventoryService {
     };
   }
 
+  private toWarehouseBinDto(row: WarehouseBinEntity): WarehouseBinDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      warehouseId: row.warehouseId,
+      code: row.code,
+      name: row.name,
+      isDefault: row.isDefault,
+    };
+  }
+
   private toStockLevelDto(row: StockLevelEntity): StockLevelDto {
     const quantity = Number(row.quantity);
     const reservedQuantity = Number(row.reservedQuantity ?? 0);
@@ -1760,6 +2371,8 @@ export class InventoryService {
       tenantId: row.tenantId,
       itemId: row.itemId,
       warehouseId: row.warehouseId,
+      binId: row.binId,
+      lotCode: row.lotCode ?? '',
       quantity,
       reservedQuantity,
       availableQuantity: quantity - reservedQuantity,

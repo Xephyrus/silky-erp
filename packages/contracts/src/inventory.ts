@@ -53,10 +53,34 @@ export interface UpdateWarehouseRequest {
   name?: string;
 }
 
+export interface WarehouseBinDto extends TenantScoped {
+  id: string;
+  warehouseId: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface CreateWarehouseBinRequest {
+  code: string;
+  name: string;
+  /** Ignored for create — use set-default endpoint if needed. New bins are non-default. */
+  isDefault?: boolean;
+}
+
+/** At least one field required. code unique within warehouse. */
+export interface UpdateWarehouseBinRequest {
+  code?: string;
+  name?: string;
+}
+
 export interface StockLevelDto extends TenantScoped {
   id: string;
   itemId: string;
   warehouseId: string;
+  binId: string;
+  /** Empty string = unlotted pool. */
+  lotCode: string;
   /** On-hand physical quantity. */
   quantity: number;
   /** Qty reserved by confirmed sales orders. */
@@ -69,6 +93,8 @@ export interface StockMovementDto extends TenantScoped {
   id: string;
   itemId: string;
   warehouseId: string;
+  binId: string;
+  lotCode: string;
   type: StockMovementType;
   quantity: number;
   referenceType: string | null;
@@ -80,6 +106,8 @@ export interface StockMovementDto extends TenantScoped {
 export interface ListStockLevelsQuery {
   itemId?: string;
   warehouseId?: string;
+  binId?: string;
+  lotCode?: string;
 }
 
 /** Optional warehouseId scopes ATP to one warehouse; omit for tenant-wide sum. */
@@ -108,6 +136,8 @@ export interface ListStockMovementsQuery {
   pageSize?: number;
   itemId?: string;
   warehouseId?: string;
+  binId?: string;
+  lotCode?: string;
   type?: StockMovementType;
   /** ISO datetime; filter occurredAt >= from */
   from?: string;
@@ -119,6 +149,10 @@ export interface ListStockMovementsQuery {
 export interface AdjustStockRequest {
   itemId: string;
   warehouseId: string;
+  /** Defaults to warehouse DEFAULT bin. */
+  binId?: string;
+  /** Defaults to '' (unlotted). */
+  lotCode?: string;
   quantity: number;
   /** Required audit note for manual adjustments (max 200). */
   reason: string;
@@ -139,6 +173,8 @@ export interface TransferStockResult {
 export interface StocktakeLineDto {
   id: string;
   itemId: string;
+  binId: string;
+  lotCode: string;
   systemQuantity: number;
   countedQuantity: number | null;
   /** countedQuantity - systemQuantity when counted; else 0. */
@@ -168,8 +204,14 @@ export interface ListStocktakesQuery {
 export interface CreateStocktakeRequest {
   warehouseId: string;
   reason?: string;
-  lines: Array<{
+  /**
+   * When omitted or empty, expand all positive on-hand slices in the warehouse.
+   * Each line is item+bin+lot; omit binId to use DEFAULT bin, omit lotCode for ''.
+   */
+  lines?: Array<{
     itemId: string;
+    binId?: string;
+    lotCode?: string;
     countedQuantity?: number;
   }>;
 }
@@ -179,6 +221,8 @@ export interface UpdateStocktakeRequest {
   reason?: string | null;
   lines?: Array<{
     itemId: string;
+    binId?: string;
+    lotCode?: string;
     countedQuantity?: number;
   }>;
 }

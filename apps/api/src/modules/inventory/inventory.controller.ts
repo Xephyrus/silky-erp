@@ -10,6 +10,7 @@ import type {
   CreateItemRequest,
   CreateStockTransferRequest,
   CreateStocktakeRequest,
+  CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   ItemDto,
   PageMeta,
@@ -24,7 +25,9 @@ import type {
   UpdateItemRequest,
   UpdateStockTransferRequest,
   UpdateStocktakeRequest,
+  UpdateWarehouseBinRequest,
   UpdateWarehouseRequest,
+  WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
@@ -165,11 +168,72 @@ export class InventoryController {
     };
   }
 
+  @Get('warehouses/:id/bins')
+  @RequirePermissions('warehouse:read')
+  async listWarehouseBins(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WarehouseBinDto[]>> {
+    return {
+      data: await this.inventoryService.listWarehouseBins(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('warehouses/:id/bins')
+  @RequirePermissions('warehouse:update')
+  async createWarehouseBin(
+    @Param('id') id: string,
+    @Body() body: CreateWarehouseBinRequest,
+  ): Promise<ApiSuccess<WarehouseBinDto>> {
+    return {
+      data: await this.inventoryService.createWarehouseBin(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Put('warehouses/:id/bins/:binId')
+  @RequirePermissions('warehouse:update')
+  async updateWarehouseBin(
+    @Param('id') id: string,
+    @Param('binId') binId: string,
+    @Body() body: UpdateWarehouseBinRequest,
+  ): Promise<ApiSuccess<WarehouseBinDto>> {
+    return {
+      data: await this.inventoryService.updateWarehouseBin(
+        RequestContext.currentTenantId(),
+        id,
+        binId,
+        body,
+      ),
+    };
+  }
+
+  @Delete('warehouses/:id/bins/:binId')
+  @RequirePermissions('warehouse:update')
+  async deleteWarehouseBin(
+    @Param('id') id: string,
+    @Param('binId') binId: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteWarehouseBin(
+      RequestContext.currentTenantId(),
+      id,
+      binId,
+    );
+    return { data: { ok: true } };
+  }
+
   @Get('stock-levels')
   @RequirePermissions('stock:read')
   async listStockLevels(
     @Query('itemId') itemId?: string,
     @Query('warehouseId') warehouseId?: string,
+    @Query('binId') binId?: string,
+    @Query('lotCode') lotCode?: string,
   ): Promise<ApiSuccess<StockLevelDto[]>> {
     return {
       data: await this.inventoryService.listStockLevels(
@@ -177,6 +241,8 @@ export class InventoryController {
         {
           itemId: itemId || undefined,
           warehouseId: warehouseId || undefined,
+          binId: binId || undefined,
+          lotCode: lotCode !== undefined ? lotCode : undefined,
         },
       ),
     };
@@ -204,6 +270,8 @@ export class InventoryController {
     @Query('pageSize') pageSize?: string,
     @Query('itemId') itemId?: string,
     @Query('warehouseId') warehouseId?: string,
+    @Query('binId') binId?: string,
+    @Query('lotCode') lotCode?: string,
     @Query('type') type?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
@@ -215,6 +283,8 @@ export class InventoryController {
         pageSize: pageSize ? Number(pageSize) : undefined,
         itemId: itemId || undefined,
         warehouseId: warehouseId || undefined,
+        binId: binId || undefined,
+        lotCode: lotCode !== undefined ? lotCode : undefined,
         type: (type as StockMovementType) || undefined,
         from: from || undefined,
         to: to || undefined,

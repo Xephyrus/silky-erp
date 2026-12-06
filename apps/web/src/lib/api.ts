@@ -55,6 +55,7 @@ import type {
   UpdateSalesInvoiceRequest,
   UpdateSalesQuoteRequest,
   CreateVendorRequest,
+  CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   CustomerDto,
   ItemDto,
@@ -101,9 +102,11 @@ import type {
   UpdateSalesOrderRequest,
   UpdateUserRequest,
   UpdateVendorRequest,
+  UpdateWarehouseBinRequest,
   UpdateWarehouseRequest,
   UserDto,
   VendorDto,
+  WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
 
@@ -424,6 +427,17 @@ export const inventoryApi = {
   deleteWarehouse: (id: string) => apiDelete(`/warehouses/${id}`),
   restoreWarehouse: (id: string) =>
     apiPost<WarehouseDto>(`/warehouses/${id}/restore`, {}),
+  listWarehouseBins: (warehouseId: string) =>
+    apiGet<WarehouseBinDto[]>(`/warehouses/${warehouseId}/bins`),
+  createWarehouseBin: (warehouseId: string, body: CreateWarehouseBinRequest) =>
+    apiPost<WarehouseBinDto>(`/warehouses/${warehouseId}/bins`, body),
+  updateWarehouseBin: (
+    warehouseId: string,
+    binId: string,
+    body: UpdateWarehouseBinRequest,
+  ) => apiPut<WarehouseBinDto>(`/warehouses/${warehouseId}/bins/${binId}`, body),
+  deleteWarehouseBin: (warehouseId: string, binId: string) =>
+    apiDelete(`/warehouses/${warehouseId}/bins/${binId}`),
   listStockLevels: (params?: ListStockLevelsQuery) =>
     apiGet<StockLevelDto[]>(`/stock-levels${stockLevelsQuery(params)}`),
   listReorderSuggestions: (params?: ListReorderSuggestionsQuery) =>
@@ -506,6 +520,8 @@ function stockLevelsQuery(params?: ListStockLevelsQuery): string {
   const q = new URLSearchParams();
   if (params?.itemId) q.set('itemId', params.itemId);
   if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  if (params?.binId) q.set('binId', params.binId);
+  if (params?.lotCode !== undefined) q.set('lotCode', params.lotCode);
   const s = q.toString();
   return s ? `?${s}` : '';
 }
@@ -521,6 +537,8 @@ function movementListQuery(params?: ListStockMovementsQuery): string {
   if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
   if (params?.itemId) q.set('itemId', params.itemId);
   if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  if (params?.binId) q.set('binId', params.binId);
+  if (params?.lotCode !== undefined) q.set('lotCode', params.lotCode);
   if (params?.type) q.set('type', params.type);
   if (params?.from) q.set('from', params.from);
   if (params?.to) q.set('to', params.to);

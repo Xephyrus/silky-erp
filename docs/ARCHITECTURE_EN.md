@@ -82,7 +82,7 @@ flowchart TB
 | `identity` | Users, credentials, JWT issue/refresh |
 | `organization` | Tenants, orgs + departments (same tree `type`: `ORGANIZATION` / `DEPARTMENT`) |
 | `rbac` | Role CRUD, permission catalog/overwrite, user–role binding (system-role guards) |
-| `inventory` | Item/warehouse master (soft-delete + restore), levels (on-hand / reserved / available), reorder suggestions, stocktake, manual adjust (required `reason`), transfer orders (DRAFT→issue→receive) + instant transfer wrapper, movement ledger |
+| `inventory` | Item/warehouse/bin master (soft-delete + restore; creating a warehouse seeds DEFAULT bin), levels sliced by item+warehouse+bin+lot (on-hand / reserved / available), reorder suggestions, stocktake, manual adjust (required `reason`), transfer orders (DRAFT→issue→receive) + instant transfer wrapper, movement ledger |
 | `purchase` | Vendors (soft-delete + restore), purchase RFQs (convert → DRAFT PO), PO search (optional `salesOrderId`), submit / receive / unreceive / cancel, purchase returns |
 | `sales` | Customers (soft-delete + restore), SO search, DRAFT shortage → linked PO, confirm (ATP reserve) / ship / unship / cancel, quotes, sales returns |
 | `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments; return credit/debit notes + refunds; AR/AP aging by issuedAt; no GL/tax (create docs on sales/purchase panels; finance console for aging + pay) |
@@ -94,9 +94,10 @@ Later modules (HR, etc.) plug in as Nest modules under the same patterns.
 
 - Master soft-delete uses TypeORM `softRemove` / `recover`; `isActive` means enabled, not deleted; `?deletedOnly=true` lists removed rows.
 - Every stock change writes `stock_movements`; manual adjust / stocktake post set `reason` or `referenceType=stocktake` (receive/ship/reverse usually leave `reason` `null`; transfer orders may copy doc `reason`, `referenceType=stock_transfer`).
-- Formal transfer orders: `DRAFT→ISSUED→PARTIALLY_RECEIVED|RECEIVED`; issue depletes source, receive increases destination (partial OK); no in-transit warehouse / no reserve; `POST /stock-transfers` remains an instant wrapper.
-- Reorder suggestions: active items with `reorderPoint` where available is below reorder point; default tenant-wide ATP sum; open PO qty not subtracted; Web can create a DRAFT PO from selected rows.
-- SO confirm reserves by warehouse (`reserved_quantity`); available = on-hand − reserved; ship releases reservation then outbound.
+- Stock level unique key: `tenantId + itemId + warehouseId + binId + lotCode` (empty `lotCode` = unlotted; no Lot master). Inbound defaults to DEFAULT bin; outbound without a slice depletes FIFO by `createdAt` across bins/lots; reservations allocate the same way.
+- Formal transfer orders: `DRAFT→ISSUED→PARTIALLY_RECEIVED|RECEIVED`; issue FIFO from source, receive into destination DEFAULT preserving outbound lots; no in-transit warehouse / no reserve; `POST /stock-transfers` remains an instant wrapper.
+- Reorder suggestions: active items with `reorderPoint` where available is below reorder point; default tenant-wide ATP sum across slices; open PO qty not subtracted; Web can create a DRAFT PO from selected rows.
+- SO confirm reserves by warehouse (FIFO onto slices); available = on-hand − reserved; ship releases reservation then outbound (optional bin+lot, else FIFO).
 - PO/SO support per-line partial receive/ship; reverse flows reduce received/shipped qty and post opposite movements; independent returns do not change source received/shipped qty.
 - Sales quotes convert to DRAFT SO; purchase RFQs convert to DRAFT PO; DRAFT SO can generate linked DRAFT POs from warehouse ATP shortage (one SO → many POs; receive before confirm); lite invoices allow one active document per source order; credit/debit notes allow one active document per return; payments and refunds do not touch stock or rewrite invoice totals.
 - Permission changes require refresh / re-login to update JWT claims (no force re-issue in this phase).

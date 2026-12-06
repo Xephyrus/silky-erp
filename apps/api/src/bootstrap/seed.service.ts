@@ -9,6 +9,7 @@ import {
   RoleEntity,
   TenantEntity,
   UserEntity,
+  WarehouseBinEntity,
   WarehouseEntity,
 } from '@silky/database';
 
@@ -16,6 +17,7 @@ const DEMO_TENANT_SLUG = 'demo';
 const DEMO_ADMIN_EMAIL = 'admin@silky.local';
 const DEMO_VIEWER_EMAIL = 'viewer@silky.local';
 const DEMO_ADMIN_PASSWORD = 'admin123456';
+const DEFAULT_BIN_CODE = 'DEFAULT';
 
 @Injectable()
 export class SeedService implements OnModuleInit {
@@ -34,6 +36,8 @@ export class SeedService implements OnModuleInit {
     private readonly permissions: Repository<PermissionEntity>,
     @InjectRepository(WarehouseEntity)
     private readonly warehouses: Repository<WarehouseEntity>,
+    @InjectRepository(WarehouseBinEntity)
+    private readonly warehouseBins: Repository<WarehouseBinEntity>,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -261,18 +265,40 @@ export class SeedService implements OnModuleInit {
   }
 
   private async ensureMainWarehouse(tenantId: string): Promise<void> {
-    const existing = await this.warehouses.findOne({
+    let warehouse = await this.warehouses.findOne({
       where: { tenantId, code: 'MAIN' },
+    });
+    if (!warehouse) {
+      warehouse = await this.warehouses.save(
+        this.warehouses.create({
+          tenantId,
+          code: 'MAIN',
+          name: 'Main Warehouse',
+        }),
+      );
+    }
+    await this.ensureDefaultBin(tenantId, warehouse.id);
+    // Backfill DEFAULT bins for any other warehouses missing one.
+    const all = await this.warehouses.find({ where: { tenantId } });
+    for (const row of all) {
+      await this.ensureDefaultBin(tenantId, row.id);
+    }
+  }
+
+  private async ensureDefaultBin(tenantId: string, warehouseId: string): Promise<void> {
+    const existing = await this.warehouseBins.findOne({
+      where: { tenantId, warehouseId, isDefault: true },
     });
     if (existing) {
       return;
     }
-
-    await this.warehouses.save(
-      this.warehouses.create({
+    await this.warehouseBins.save(
+      this.warehouseBins.create({
         tenantId,
-        code: 'MAIN',
-        name: 'Main Warehouse',
+        warehouseId,
+        code: DEFAULT_BIN_CODE,
+        name: 'Default',
+        isDefault: true,
       }),
     );
   }

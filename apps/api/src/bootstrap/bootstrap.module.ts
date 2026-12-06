@@ -6,6 +6,7 @@ import {
   RoleEntity,
   TenantEntity,
   UserEntity,
+  WarehouseBinEntity,
   WarehouseEntity,
 } from '@silky/database';
 import { SeedService } from './seed.service.js';
@@ -19,6 +20,7 @@ import { SeedService } from './seed.service.js';
       RoleEntity,
       PermissionEntity,
       WarehouseEntity,
+      WarehouseBinEntity,
     ]),
   ],
   providers: [SeedService],

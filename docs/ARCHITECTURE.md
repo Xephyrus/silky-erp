@@ -82,7 +82,7 @@ flowchart TB
 | `identity` | 用户、凭证、JWT 签发 / refresh |
 | `organization` | 租户、组织 + 部门（同树 `type`: `ORGANIZATION` \| `DEPARTMENT`） |
 | `rbac` | 角色 CRUD、权限目录与覆盖、用户角色绑定（系统角色保护） |
-| `inventory` | 物料/仓库主数据（软删+恢复）、水位（在手/预留/可用）、补货建议（再订货点）、盘点、手工调整（必填 reason）、调拨单（DRAFT→发出→接收）与即时调拨封装、流水账 |
+| `inventory` | 物料/仓库/库位主数据（软删+恢复；建仓自动 DEFAULT 库位）、水位按物料+仓+库位+批次切片（在手/预留/可用）、补货建议（再订货点）、盘点、手工调整（必填 reason）、调拨单（DRAFT→发出→接收）与即时调拨封装、流水账 |
 | `purchase` | 供应商（软删+恢复）、采购询价（转 DRAFT PO）、采购单检索（可按 `salesOrderId`）、提交/收货/冲回收货/取消、采购退货 |
 | `sales` | 客户（软删+恢复）、销售单检索、DRAFT 缺料生成关联 PO、确认（ATP 预留）/出货/冲回出货/取消、报价、销售退货 |
 | `finance` | 简易应收/应付：销售发票与收款、采购账单与付款；退货贷项/借项与退款冲账；AR/AP 账龄汇总（按签发日）；无总账/税务（开票仍在采销面板，财务台集中账龄与收付） |
@@ -94,9 +94,10 @@ flowchart TB
 
 - 主数据软删用 TypeORM `softRemove` / `recover`；`isActive` 仅表示启用，不等于删除；列表 `?deletedOnly=true` 查已删。
 - 库存变动一律落 `stock_movements`；仅手工调整 / 盘点过账写 `reason` 或 `referenceType=stocktake`（收发/冲回的 `reason` 多为 `null`；调拨单可写单据 `reason`，`referenceType=stock_transfer`）。
-- 正式调拨单：`DRAFT→ISSUED→PARTIALLY_RECEIVED|RECEIVED`；发出时源仓出库、接收时目标仓入库（可部分）；无在途仓、不预留；`POST /stock-transfers` 仍为即时封装。
-- 补货建议：活跃物料设了 `reorderPoint` 且可用低于再订货点时列出建议数量；默认全仓 ATP 合计；不扣在途 PO；Web 可勾选生成 DRAFT PO。
-- 销售确认按仓预留（`reserved_quantity`）；可用 = 在手 − 预留；出货先释放预留再出库。
+- 水位唯一键：`tenantId + itemId + warehouseId + binId + lotCode`（`lotCode` 空串表示无批次；无独立 Lot 主档）。入库缺省 DEFAULT 库位；出库未指定切片时按 `createdAt` FIFO 跨库位/批次扣减；预留同样 FIFO 分摊到切片。
+- 正式调拨单：`DRAFT→ISSUED→PARTIALLY_RECEIVED|RECEIVED`；发出时源仓 FIFO 出库、接收时入目标仓 DEFAULT 并保留出库批次；无在途仓、不预留；`POST /stock-transfers` 仍为即时封装。
+- 补货建议：活跃物料设了 `reorderPoint` 且可用低于再订货点时列出建议数量；默认全仓 ATP 合计（跨切片求和）；不扣在途 PO；Web 可勾选生成 DRAFT PO。
+- 销售确认按仓预留（切片上 `reserved_quantity` FIFO）；可用 = 在手 − 预留；出货先释放预留再出库（可指定库位+批次，否则 FIFO）。
 - 采购/销售支持按行部分收发；冲回按行减已收/已发数量并反向记账；独立退货单不改源单已收/已发数量。
 - 销售报价可转为 DRAFT SO；采购询价可转为 DRAFT PO；DRAFT SO 可按仓 ATP 缺料生成关联 DRAFT PO（一 SO 多 PO，收货后再确认）；简易发票/账单一源单至多一张未取消单据；贷项/借项一退货至多一张未取消单据；收付款与退款冲账均不动库存、不改写原发票金额。
 - 权限变更后需 refresh / 重新登录才会反映到 JWT（本阶段无即时重签）。

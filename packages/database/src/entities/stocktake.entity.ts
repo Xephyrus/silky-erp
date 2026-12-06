@@ -30,6 +30,12 @@ export class StocktakeLineEntity extends TenantBaseEntity {
   @Column({ name: 'item_id', type: 'varchar', length: 36 })
   itemId!: string;
 
+  @Column({ name: 'bin_id', type: 'varchar', length: 36 })
+  binId!: string;
+
+  @Column({ name: 'lot_code', type: 'varchar', length: 64, default: '' })
+  lotCode!: string;
+
   /** On-hand snapshot when the line was added / refreshed. */
   @Column({ name: 'system_quantity', type: 'decimal', precision: 18, scale: 4 })
   systemQuantity!: string;

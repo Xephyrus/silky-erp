@@ -78,6 +78,11 @@ export function PurchasePanel() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [receiveWarehouseId, setReceiveWarehouseId] = useState('');
+  const [receiveBinId, setReceiveBinId] = useState('');
+  const [receiveLotCode, setReceiveLotCode] = useState('');
+  const [receiveBins, setReceiveBins] = useState<
+    import('@silky/contracts').WarehouseBinDto[]
+  >([]);
 
   const [showDeletedVendors, setShowDeletedVendors] = useState(false);
   const [vendorCode, setVendorCode] = useState('');
@@ -291,6 +296,25 @@ export function PurchasePanel() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!receiveWarehouseId) {
+      setReceiveBins([]);
+      return;
+    }
+    void (async () => {
+      try {
+        const bins = await inventoryApi.listWarehouseBins(receiveWarehouseId);
+        setReceiveBins(bins);
+        const def = bins.find((b) => b.isDefault) ?? bins[0];
+        if (def && (!receiveBinId || !bins.some((b) => b.id === receiveBinId))) {
+          setReceiveBinId(def.id);
+        }
+      } catch {
+        setReceiveBins([]);
+      }
+    })();
+  }, [receiveWarehouseId, receiveBinId]);
 
   function startEditVendor(vendor: VendorDto) {
     setEditingVendorId(vendor.id);
@@ -643,6 +667,8 @@ export function PurchasePanel() {
     try {
       const updated = await purchaseApi.receiveOrder(order.id, {
         warehouseId: receiveWarehouseId,
+        binId: receiveBinId || undefined,
+        lotCode: receiveLotCode.trim() || undefined,
         lines,
       });
       setReceivingOrderId(null);
@@ -1505,7 +1531,10 @@ export function PurchasePanel() {
               <select
                 className="field"
                 value={receiveWarehouseId}
-                onChange={(e) => setReceiveWarehouseId(e.target.value)}
+                onChange={(e) => {
+                  setReceiveWarehouseId(e.target.value);
+                  setReceiveBinId('');
+                }}
               >
                 {warehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
@@ -1513,6 +1542,32 @@ export function PurchasePanel() {
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="min-w-40">
+              库位
+              <select
+                className="field"
+                value={receiveBinId}
+                onChange={(e) => setReceiveBinId(e.target.value)}
+              >
+                <option value="">DEFAULT</option>
+                {receiveBins.map((bin) => (
+                  <option key={bin.id} value={bin.id}>
+                    {bin.code}
+                    {bin.isDefault ? ' · 默认' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="min-w-40">
+              批次
+              <input
+                className="field"
+                value={receiveLotCode}
+                onChange={(e) => setReceiveLotCode(e.target.value)}
+                placeholder="可选"
+                maxLength={64}
+              />
             </label>
           </div>
         </div>

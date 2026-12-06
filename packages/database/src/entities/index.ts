@@ -5,6 +5,7 @@ export * from './role.entity.js';
 export * from './permission.entity.js';
 export * from './item.entity.js';
 export * from './warehouse.entity.js';
+export * from './warehouse-bin.entity.js';
 export * from './stock-level.entity.js';
 export * from './stock-movement.entity.js';
 export * from './stocktake.entity.js';
@@ -30,6 +31,7 @@ import { RoleEntity } from './role.entity.js';
 import { PermissionEntity } from './permission.entity.js';
 import { ItemEntity } from './item.entity.js';
 import { WarehouseEntity } from './warehouse.entity.js';
+import { WarehouseBinEntity } from './warehouse-bin.entity.js';
 import { StockLevelEntity } from './stock-level.entity.js';
 import { StockMovementEntity } from './stock-movement.entity.js';
 import { StocktakeEntity, StocktakeLineEntity } from './stocktake.entity.js';
@@ -71,6 +73,7 @@ export const ALL_ENTITIES = [
   PermissionEntity,
   ItemEntity,
   WarehouseEntity,
+  WarehouseBinEntity,
   StockLevelEntity,
   StockMovementEntity,
   StocktakeEntity,

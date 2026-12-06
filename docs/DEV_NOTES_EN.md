@@ -51,6 +51,10 @@ Entity decorators read `DB_TYPE` at import time (`dateTimeType()`). `main.ts` mu
 
 `.env` lives at repo root; starting from `apps/api`, `@silky/config` falls back to `../../.env`.
 
+### Stock level grain (bin + lot)
+
+Unique key is now `tenantId + itemId + warehouseId + binId + lotCode`. Non-prod relies on TypeORM `synchronize`: existing `stock_levels` rows without `bin_id` will fail Postgres sync (`NOT NULL`). Phase-1 practice: **delete the local sqlite file** or run `scripts/reinit-postgres.mjs` on Neon, then restart the API; seed backfills a `DEFAULT` bin per warehouse. No Lot master; empty `lotCode` means unlotted.
+
 ### Dual-DB column types
 
 sql.js does not support Postgres `timestamp` / `uuid` column declarations; Postgres does not support `datetime`. Use:
@@ -99,7 +103,8 @@ Local / demo only — change passwords and disable/replace default seed before p
 | User roles | `PUT /api/v1/users/:id/roles` | `{ roleIds }`; `user:update` |
 | User profile | `PUT /api/v1/users/:id` | `displayName` / `isActive` / `organizationId` |
 | Items | `GET/POST /items`, `GET/PUT/DELETE /items/:id`, `POST /items/:id/restore` | Optional `category` / `safetyStock` / `reorderPoint` (when both set, reorder ≥ safety); soft-delete via `softRemove`; `isActive` ≠ deleted; SKU unique including deleted; positive stock or open docs → 400 |
-| Warehouses | same pattern | Positive stock → delete 400 |
+| Warehouses | same pattern | Positive stock → delete 400; **creating a warehouse seeds** a `DEFAULT` bin |
+| Bins | `GET/POST /warehouses/:id/bins`, `PUT/DELETE .../bins/:binId` | `warehouse:read`/`update`; unique `(warehouseId, code)`; cannot delete DEFAULT; stock/reservation blocks delete |
 | Vendors | same pattern + `contactName`/`contactPhone`/`contactEmail`/`address` | Open POs → delete 400 |
 | Customers | same pattern + contact/address fields | Open SOs → delete 400 |
 | Create PO | `POST /api/v1/purchase-orders`, `GET ?salesOrderId=` | Starts **DRAFT**; list filter by linked sales order; shortage-generated POs set `salesOrderId` |
@@ -121,11 +126,11 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Sales credit notes | `GET/POST /sales-credit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active CN per return; `paidAmount` = refunded; does not mutate invoice totals or stock |
 | Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); same uniqueness/txn rules as sales invoices |
 | Purchase debit notes | `GET/POST /purchase-debit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RETURNED`/`RETURNED`; amount = Σ(returned×price); one active DN per return; `paidAmount` = vendor credit applied; does not mutate bill totals or stock |
-| Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId` | Equality filters; DTO includes `quantity` / `reservedQuantity` / `availableQuantity` |
+| Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId&binId&lotCode` | Equality filters; DTO includes `binId` / `lotCode` / on-hand / reserved / available; unique key includes bin+lot |
 | Reorder suggestions | `GET /api/v1/stock-reorder-suggestions?warehouseId` | Active items with `reorderPoint` where available is below reorder point; default tenant-wide ATP sum, optional warehouse; `suggestedQuantity = reorderPoint - available`; open PO qty not subtracted; `stock:read` |
 | Adjust stock | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`; signed qty; `reason` required (trim nonempty, ≤200) → `ADJUSTMENT` movement |
 | Stocktake | `GET/POST /stocktakes`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`; **post refreshes system qty from current on-hand** then posts `ADJUSTMENT` + `referenceType=stocktake`; does not change reserved; negative variance cannot drive on-hand below reserved |
-| Transfer orders | `GET/POST /stock-transfer-orders`, `PUT/DELETE /:id`, `POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`; `CANCELLED` only from DRAFT; issue ships from source, receive may be partial; `referenceType=stock_transfer`; no in-transit WH / no reserve; no cancel after issue |
+| Transfer orders | `GET/POST /stock-transfer-orders`, `PUT/DELETE /:id`, `POST .../issue\|receive\|cancel` | Issue FIFO from source; receive into destination DEFAULT preserving lots; `referenceType=stock_transfer`; no in-transit WH / no reserve |
 | Instant transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`; wraps create→issue→receive; permission remains `stock:update` |
 | Movements | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | `{ data, meta }`; DTO includes `reason` (set for manual adjust; usually `null` elsewhere) |
 
@@ -145,7 +150,7 @@ Smoke:
 ```bash
 pnpm smoke:neon           # DATABASE_URL connectivity only (never prints secrets)
 pnpm smoke:neon:latency   # Neon real RTT (connect + repeated SELECT 1; never prints secrets)
-pnpm smoke:business       # user provision/disable, master planning fields + partner contacts, quote→SO + no double convert, purchase RFQ→PO + no double convert, reorder < safety → 400, soft-delete/restore, viewer 403, partial receive/ship + reverse, PO wrong-warehouse receive/unreceive blocked, active invoice blocks unship/unreceive, purchase/sales returns, AR/AP issue+pay + duplicate blocked, credit/debit note issue+refund + duplicate blocked, AR/AP aging + ops dashboard summary, DRAFT SO shortage→linked PO→receive→confirm, stocktake post + reserved floor, SO confirm reservation / ATP, level filters, adjust reason, transfer-order two-step + instant transfer, reorder suggestions → DRAFT PO / movements/stock asserts
+pnpm smoke:business       # same coverage plus DEFAULT bin / bin CRUD, receive lot slice, FIFO reverse, stocktake by bin+lot, transfer lot preserve, ops dashboard summary
 ```
 
 ### Neon region & latency (local dev)

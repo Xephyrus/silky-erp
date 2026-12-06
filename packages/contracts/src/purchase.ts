@@ -150,19 +150,30 @@ export interface ConvertPurchaseRfqResult {
 /** Created orders start as DRAFT; call submit before receive. */
 export interface ReceivePurchaseOrderRequest {
   warehouseId: string;
+  /** Defaults to warehouse DEFAULT bin for all lines unless overridden. */
+  binId?: string;
+  /** Defaults to '' (unlotted) unless overridden per line. */
+  lotCode?: string;
   /** Omit to receive remaining quantity on every line. */
   lines?: Array<{
     lineId: string;
     quantity: number;
+    binId?: string;
+    lotCode?: string;
   }>;
 }
 
 /** Reverse a prior receive; omit lines to unreceive all received qty. */
 export interface UnreceivePurchaseOrderRequest {
   warehouseId: string;
+  /** Defaults to warehouse DEFAULT bin / '' lot unless overridden. */
+  binId?: string;
+  lotCode?: string;
   lines?: Array<{
     lineId: string;
     quantity: number;
+    binId?: string;
+    lotCode?: string;
   }>;
 }
 
@@ -226,8 +237,13 @@ export interface UpdatePurchaseReturnRequest {
 /** Post remaining or selected return qty against warehouse (OUTBOUND). */
 export interface PostPurchaseReturnRequest {
   warehouseId: string;
+  /** Omit binId/lotCode → FIFO deplete across slices. */
+  binId?: string;
+  lotCode?: string;
   lines?: Array<{
     lineId: string;
     quantity: number;
+    binId?: string;
+    lotCode?: string;
   }>;
 }

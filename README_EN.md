@@ -88,7 +88,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; item category + safety/reorder; partner contact/address; codes unique with deleted; ref guards |
 | Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive; debit notes after return |
 | Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship; credit notes after return |
-| Inventory | Levels (on-hand / reserved / available); reorder suggestions → DRAFT PO; stocktake docs (post ADJUSTMENT variances); manual adjust (**required `reason`**); transfer orders (DRAFT→issue→receive) + instant transfer; movement ledger |
+| Inventory | Warehouse bins (DEFAULT on create) + lot codes; levels by item+warehouse+bin+lot (on-hand / reserved / available); reorder suggestions → DRAFT PO; stocktake by slice; manual adjust (**required `reason`**); transfer FIFO out / DEFAULT in; ship optional slice else FIFO; movement ledger |
 | Finance (lite) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; finance console AR/AP aging by issuedAt + open-doc pay; no GL/tax |
 
 Order lifecycle / stock:

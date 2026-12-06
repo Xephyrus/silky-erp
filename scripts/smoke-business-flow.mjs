@@ -48,6 +48,47 @@ async function reqPaged(path, opts = {}) {
   return { items: json?.data ?? [], meta: json?.meta ?? null };
 }
 
+/** Sum on-hand across bin/lot slices for item (+ optional warehouse). */
+function sumStockQty(levels, itemId, warehouseId) {
+  return levels
+    .filter(
+      (row) =>
+        row.itemId === itemId &&
+        (warehouseId == null || row.warehouseId === warehouseId),
+    )
+    .reduce((sum, row) => sum + Number(row.quantity), 0);
+}
+
+function sumStockReserved(levels, itemId, warehouseId) {
+  return levels
+    .filter(
+      (row) =>
+        row.itemId === itemId &&
+        (warehouseId == null || row.warehouseId === warehouseId),
+    )
+    .reduce((sum, row) => sum + Number(row.reservedQuantity ?? 0), 0);
+}
+
+function sumStockAvailable(levels, itemId, warehouseId) {
+  return levels
+    .filter(
+      (row) =>
+        row.itemId === itemId &&
+        (warehouseId == null || row.warehouseId === warehouseId),
+    )
+    .reduce((sum, row) => sum + Number(row.availableQuantity ?? 0), 0);
+}
+
+function findSlice(levels, itemId, warehouseId, binId, lotCode) {
+  return (Array.isArray(levels) ? levels : []).find(
+    (row) =>
+      row.itemId === itemId &&
+      row.warehouseId === warehouseId &&
+      row.binId === binId &&
+      (row.lotCode ?? '') === (lotCode ?? ''),
+  );
+}
+
 const results = [];
 
 try {
@@ -581,6 +622,42 @@ try {
     step: 'secondary-warehouse',
     ok: Boolean(secondary?.id) && secondary.id !== warehouse.id,
     id: secondary?.id,
+  });
+
+  const mainBins = await req(`/warehouses/${warehouse.id}/bins`, { token });
+  const mainDefaultBin = Array.isArray(mainBins)
+    ? mainBins.find((b) => Boolean(b.isDefault) && b.code === 'DEFAULT')
+    : undefined;
+  results.push({
+    step: 'warehouse-default-bin',
+    ok: Boolean(mainDefaultBin?.id) && Array.isArray(mainBins) && mainBins.length >= 1,
+    binId: mainDefaultBin?.id,
+    bins: Array.isArray(mainBins) ? mainBins.length : 0,
+  });
+  const extraBin = await req(`/warehouses/${warehouse.id}/bins`, {
+    method: 'POST',
+    token,
+    body: { code: `BIN-${Date.now()}`, name: 'Smoke Bin A' },
+  });
+  results.push({
+    step: 'warehouse-bin-create',
+    ok: Boolean(extraBin?.id) && extraBin.isDefault === false,
+    binId: extraBin?.id,
+  });
+  let deleteDefaultBinBlocked = false;
+  if (mainDefaultBin?.id) {
+    try {
+      await req(`/warehouses/${warehouse.id}/bins/${mainDefaultBin.id}`, {
+        method: 'DELETE',
+        token,
+      });
+    } catch (error) {
+      deleteDefaultBinBlocked = error.status === 400;
+    }
+  }
+  results.push({
+    step: 'warehouse-default-bin-delete-blocked',
+    ok: deleteDefaultBinBlocked,
   });
 
   const softStamp = Date.now();
@@ -1180,7 +1257,11 @@ try {
   const received = await req(`/purchase-orders/${po.id}/receive`, {
     method: 'POST',
     token,
-    body: { warehouseId: warehouse.id },
+    body: {
+      warehouseId: warehouse.id,
+      binId: mainDefaultBin.id,
+      lotCode: 'LOT-SMOKE',
+    },
   });
   results.push({
     step: 'receive-po',
@@ -1200,13 +1281,25 @@ try {
   });
 
   const stockAfterReceive = await req('/stock-levels', { token });
-  const level = stockAfterReceive.find(
-    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  const qtyAfterReceive = sumStockQty(stockAfterReceive, item.id, warehouse.id);
+  const lotSliceAfterReceive = stockAfterReceive.find(
+    (row) =>
+      row.itemId === item.id &&
+      row.warehouseId === warehouse.id &&
+      row.binId === mainDefaultBin.id &&
+      row.lotCode === 'LOT-SMOKE',
   );
   results.push({
     step: 'stock-after-receive',
-    ok: Number(level?.quantity) === 10,
-    quantity: level?.quantity,
+    ok: qtyAfterReceive === 10 && Number(lotSliceAfterReceive?.quantity) === 10,
+    quantity: qtyAfterReceive,
+    lotCode: lotSliceAfterReceive?.lotCode,
+  });
+  results.push({
+    step: 'receive-po-lot-slice',
+    ok: Boolean(lotSliceAfterReceive?.id) && Number(lotSliceAfterReceive?.quantity) === 10,
+    binId: lotSliceAfterReceive?.binId,
+    lotCode: lotSliceAfterReceive?.lotCode,
   });
 
   let receiveWrongWarehouseBlocked = false;
@@ -1249,17 +1342,19 @@ try {
     },
   });
   const stockAfterPartialUnreceive = await req('/stock-levels', { token });
-  const levelAfterPartialUnreceive = stockAfterPartialUnreceive.find(
-    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  const qtyAfterPartialUnreceive = sumStockQty(
+    stockAfterPartialUnreceive,
+    item.id,
+    warehouse.id,
   );
   results.push({
     step: 'unreceive-po-partial',
     ok:
       partialUnreceive.status === 'PARTIALLY_RECEIVED' &&
       Number(partialUnreceive.lines?.[0]?.receivedQuantity) === 6 &&
-      Number(levelAfterPartialUnreceive?.quantity) === 6,
+      qtyAfterPartialUnreceive === 6,
     status: partialUnreceive.status,
-    quantity: levelAfterPartialUnreceive?.quantity,
+    quantity: qtyAfterPartialUnreceive,
   });
 
   let unreceiveOverBlocked = false;
@@ -1286,15 +1381,17 @@ try {
     body: { warehouseId: warehouse.id },
   });
   const stockAfterFullUnreceive = await req('/stock-levels', { token });
-  const levelAfterFullUnreceive = stockAfterFullUnreceive.find(
-    (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+  const qtyAfterFullUnreceive = sumStockQty(
+    stockAfterFullUnreceive,
+    item.id,
+    warehouse.id,
   );
   results.push({
     step: 'unreceive-po-full',
     ok:
       fullUnreceive.status === 'SUBMITTED' &&
       Number(fullUnreceive.lines?.[0]?.receivedQuantity) === 0 &&
-      Number(levelAfterFullUnreceive?.quantity) === 0,
+      qtyAfterFullUnreceive === 0,
     status: fullUnreceive.status,
   });
 
@@ -1316,7 +1413,11 @@ try {
   const rereceived = await req(`/purchase-orders/${po.id}/receive`, {
     method: 'POST',
     token,
-    body: { warehouseId: warehouse.id },
+    body: {
+      warehouseId: warehouse.id,
+      binId: mainDefaultBin.id,
+      lotCode: 'LOT-SMOKE',
+    },
   });
   results.push({
     step: 'rereceive-po-after-unreceive',
@@ -1329,7 +1430,7 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const onHandBeforePr = Number(stockBeforePr[0]?.quantity ?? 0);
+  const onHandBeforePr = sumStockQty(stockBeforePr, item.id, warehouse.id);
 
   const purchaseReturn = await req('/purchase-returns', {
     method: 'POST',
@@ -1392,12 +1493,12 @@ try {
     ok:
       partialPr.status === 'PARTIALLY_RETURNED' &&
       Number(partialPr.lines?.[0]?.returnedQuantity) === 1 &&
-      Number(stockAfterPartialPr[0]?.quantity) === onHandBeforePr - 1 &&
+      sumStockQty(stockAfterPartialPr, item.id, warehouse.id) === onHandBeforePr - 1 &&
       Boolean(prMovement) &&
       Number(poAfterPartialPr.lines?.[0]?.receivedQuantity) === poReceivedBeforePr &&
       poAfterPartialPr.status === 'RECEIVED',
     status: partialPr.status,
-    quantity: stockAfterPartialPr[0]?.quantity,
+    quantity: sumStockQty(stockAfterPartialPr, item.id, warehouse.id),
     poReceived: poAfterPartialPr.lines?.[0]?.receivedQuantity,
   });
 
@@ -1527,7 +1628,7 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const onHandBeforeAdjust = Number(stockBeforeAdjust[0]?.quantity ?? 0);
+  const onHandBeforeAdjust = sumStockQty(stockBeforeAdjust, item.id, warehouse.id);
   const adjustReason = 'smoke cycle count';
   const adjusted = await req('/stock-adjustments', {
     method: 'POST',
@@ -1535,14 +1636,30 @@ try {
     body: {
       itemId: item.id,
       warehouseId: warehouse.id,
+      binId: mainDefaultBin.id,
+      lotCode: 'LOT-SMOKE',
       quantity: 5,
       reason: adjustReason,
     },
   });
+  const stockAfterAdjust = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qtyAfterAdjust = sumStockQty(stockAfterAdjust, item.id, warehouse.id);
   results.push({
     step: 'stock-adjust-plus',
-    ok: Number(adjusted.quantity) === onHandBeforeAdjust + 5,
-    quantity: adjusted.quantity,
+    ok:
+      Number(adjusted.quantity) ===
+        Number(
+          stockBeforeAdjust.find(
+            (row) =>
+              row.binId === mainDefaultBin.id && row.lotCode === 'LOT-SMOKE',
+          )?.quantity ?? 0,
+        ) +
+          5 &&
+      qtyAfterAdjust === onHandBeforeAdjust + 5,
+    quantity: qtyAfterAdjust,
   });
 
   const levelsFiltered = await req(
@@ -1553,11 +1670,12 @@ try {
     step: 'stock-levels-filter-item-warehouse',
     ok:
       Array.isArray(levelsFiltered) &&
-      levelsFiltered.length === 1 &&
-      levelsFiltered[0]?.itemId === item.id &&
-      levelsFiltered[0]?.warehouseId === warehouse.id &&
-      Number(levelsFiltered[0]?.quantity) === onHandBeforeAdjust + 5,
-    quantity: levelsFiltered[0]?.quantity,
+      levelsFiltered.length >= 1 &&
+      levelsFiltered.every(
+        (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
+      ) &&
+      sumStockQty(levelsFiltered, item.id, warehouse.id) === onHandBeforeAdjust + 5,
+    quantity: sumStockQty(levelsFiltered, item.id, warehouse.id),
   });
 
   const movementsPaged = await reqPaged('/stock-movements?page=1&pageSize=20', { token });
@@ -1615,21 +1733,36 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const onHandBeforeStk = Number(stockBeforeStk[0]?.quantity ?? 0);
+  const onHandBeforeStk = sumStockQty(stockBeforeStk, item.id, warehouse.id);
+  const lotSliceBeforeStk = findSlice(
+    stockBeforeStk,
+    item.id,
+    warehouse.id,
+    mainDefaultBin.id,
+    'LOT-SMOKE',
+  );
+  const lotSliceQtyBeforeStk = Number(lotSliceBeforeStk?.quantity ?? 0);
   const stocktakePlus = await req('/stocktakes', {
     method: 'POST',
     token,
     body: {
       warehouseId: warehouse.id,
       reason: 'smoke stocktake plus',
-      lines: [{ itemId: item.id, countedQuantity: onHandBeforeStk + 2 }],
+      lines: [
+        {
+          itemId: item.id,
+          binId: mainDefaultBin.id,
+          lotCode: 'LOT-SMOKE',
+          countedQuantity: lotSliceQtyBeforeStk + 2,
+        },
+      ],
     },
   });
   results.push({
     step: 'create-stocktake',
     ok:
       stocktakePlus.status === 'DRAFT' &&
-      Number(stocktakePlus.lines?.[0]?.systemQuantity) === onHandBeforeStk &&
+      Number(stocktakePlus.lines?.[0]?.systemQuantity) === lotSliceQtyBeforeStk &&
       Number(stocktakePlus.lines?.[0]?.variance) === 2,
     status: stocktakePlus.status,
   });
@@ -1664,11 +1797,11 @@ try {
     step: 'post-stocktake-plus',
     ok:
       postedStk.status === 'POSTED' &&
-      Number(stockAfterStkPlus[0]?.quantity) === onHandBeforeStk + 2 &&
+      sumStockQty(stockAfterStkPlus, item.id, warehouse.id) === onHandBeforeStk + 2 &&
       Boolean(stkMovement) &&
       stkMovement?.reason === 'smoke stocktake plus',
     status: postedStk.status,
-    quantity: stockAfterStkPlus[0]?.quantity,
+    quantity: sumStockQty(stockAfterStkPlus, item.id, warehouse.id),
   });
 
   let cancelPostedStkBlocked = false;
@@ -1682,7 +1815,14 @@ try {
     ok: cancelPostedStkBlocked,
   });
 
-  const onHandBeforeZeroStk = Number(stockAfterStkPlus[0]?.quantity ?? 0);
+  const onHandBeforeZeroStk = sumStockQty(stockAfterStkPlus, item.id, warehouse.id);
+  const lotSliceAfterPlus = findSlice(
+    stockAfterStkPlus,
+    item.id,
+    warehouse.id,
+    mainDefaultBin.id,
+    'LOT-SMOKE',
+  );
   const movementsBeforeZero = stkMovements.meta?.total ?? stkMovements.items.length;
   const stocktakeZero = await req('/stocktakes', {
     method: 'POST',
@@ -1690,7 +1830,14 @@ try {
     body: {
       warehouseId: warehouse.id,
       reason: 'smoke stocktake zero',
-      lines: [{ itemId: item.id, countedQuantity: onHandBeforeZeroStk }],
+      lines: [
+        {
+          itemId: item.id,
+          binId: mainDefaultBin.id,
+          lotCode: 'LOT-SMOKE',
+          countedQuantity: Number(lotSliceAfterPlus?.quantity ?? onHandBeforeZeroStk),
+        },
+      ],
     },
   });
   await req(`/stocktakes/${stocktakeZero.id}/submit`, { method: 'POST', token });
@@ -1716,21 +1863,19 @@ try {
     status: postedZero.status,
   });
 
-  const onHandBeforeTransfer = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const levelsBeforeTransfer = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
   );
-  const secondaryBeforeTransfer = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const onHandBeforeTransfer = sumStockQty(levelsBeforeTransfer, item.id, warehouse.id);
+  const secondaryLevelsBeforeTransfer = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+    { token },
+  );
+  const secondaryBeforeTransfer = sumStockQty(
+    secondaryLevelsBeforeTransfer,
+    item.id,
+    secondary.id,
   );
 
   const trfDraftCancel = await req('/stock-transfer-orders', {
@@ -1777,21 +1922,21 @@ try {
     method: 'POST',
     token,
   });
-  const afterIssueFrom = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const afterIssueFrom = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+      { token },
+    ),
+    item.id,
+    warehouse.id,
   );
-  const afterIssueTo = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const afterIssueTo = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+      { token },
+    ),
+    item.id,
+    secondary.id,
   );
   const issueMovements = await reqPaged(
     `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
@@ -1835,13 +1980,13 @@ try {
       lines: [{ lineId: trf.lines[0].id, quantity: 1 }],
     },
   });
-  const afterPartialTo = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const afterPartialTo = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+      { token },
+    ),
+    item.id,
+    secondary.id,
   );
   results.push({
     step: 'receive-stock-transfer-partial',
@@ -1858,13 +2003,13 @@ try {
     token,
     body: {},
   });
-  const afterFullTo = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const afterFullTo = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+      { token },
+    ),
+    item.id,
+    secondary.id,
   );
   const receiveMovements = await reqPaged(
     `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}&pageSize=50`,
@@ -1889,21 +2034,21 @@ try {
     to: afterFullTo,
   });
 
-  const onHandBeforeInstant = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const onHandBeforeInstant = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+      { token },
+    ),
+    item.id,
+    warehouse.id,
   );
-  const secondaryBeforeInstant = Number(
-    (
-      await req(
-        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
-        { token },
-      )
-    )[0]?.quantity ?? 0,
+  const secondaryBeforeInstant = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+      { token },
+    ),
+    item.id,
+    secondary.id,
   );
   const transferred = await req('/stock-transfers', {
     method: 'POST',
@@ -2077,9 +2222,12 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const levelBeforeConfirm = stockBeforeConfirm[0];
-  const onHandBeforeConfirm = Number(levelBeforeConfirm?.quantity ?? 0);
-  const reservedBeforeConfirm = Number(levelBeforeConfirm?.reservedQuantity ?? 0);
+  const onHandBeforeConfirm = sumStockQty(stockBeforeConfirm, item.id, warehouse.id);
+  const reservedBeforeConfirm = sumStockReserved(
+    stockBeforeConfirm,
+    item.id,
+    warehouse.id,
+  );
   /** Baseline on-hand for later ship/unship asserts (may drop after stocktake minus). */
   let onHandForSoCycle = onHandBeforeConfirm;
 
@@ -2092,7 +2240,13 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const levelAfterConfirm = stockAfterConfirm[0];
+  const onHandAfterConfirm = sumStockQty(stockAfterConfirm, item.id, warehouse.id);
+  const reservedAfterConfirm = sumStockReserved(stockAfterConfirm, item.id, warehouse.id);
+  const availableAfterConfirm = sumStockAvailable(
+    stockAfterConfirm,
+    item.id,
+    warehouse.id,
+  );
   const openConfirmQty = confirmed.lines.reduce(
     (sum, line) => sum + Number(line.quantity) - Number(line.shippedQuantity),
     0,
@@ -2102,14 +2256,13 @@ try {
     ok:
       confirmed.status === 'CONFIRMED' &&
       confirmed.warehouseId === warehouse.id &&
-      Number(levelAfterConfirm?.quantity) === onHandBeforeConfirm &&
-      Number(levelAfterConfirm?.reservedQuantity) ===
-        reservedBeforeConfirm + openConfirmQty &&
-      Number(levelAfterConfirm?.availableQuantity) ===
+      onHandAfterConfirm === onHandBeforeConfirm &&
+      reservedAfterConfirm === reservedBeforeConfirm + openConfirmQty &&
+      availableAfterConfirm ===
         onHandBeforeConfirm - (reservedBeforeConfirm + openConfirmQty),
     status: confirmed.status,
-    reserved: levelAfterConfirm?.reservedQuantity,
-    available: levelAfterConfirm?.availableQuantity,
+    reserved: reservedAfterConfirm,
+    available: availableAfterConfirm,
   });
 
   let overReserveBlocked = false;
@@ -2135,15 +2288,28 @@ try {
     ok: overReserveBlocked,
   });
 
-  const onHandAfterConfirm = Number(levelAfterConfirm?.quantity ?? 0);
-  const reservedAfterConfirm = Number(levelAfterConfirm?.reservedQuantity ?? 0);
+  const lotSliceAfterConfirm = findSlice(
+    stockAfterConfirm,
+    item.id,
+    warehouse.id,
+    mainDefaultBin.id,
+    'LOT-SMOKE',
+  );
+  const lotSliceQtyAfterConfirm = Number(lotSliceAfterConfirm?.quantity ?? 0);
   const stocktakeMinus = await req('/stocktakes', {
     method: 'POST',
     token,
     body: {
       warehouseId: warehouse.id,
       reason: 'smoke stocktake minus',
-      lines: [{ itemId: item.id, countedQuantity: onHandAfterConfirm - 1 }],
+      lines: [
+        {
+          itemId: item.id,
+          binId: mainDefaultBin.id,
+          lotCode: 'LOT-SMOKE',
+          countedQuantity: lotSliceQtyAfterConfirm - 1,
+        },
+      ],
     },
   });
   await req(`/stocktakes/${stocktakeMinus.id}/submit`, { method: 'POST', token });
@@ -2159,13 +2325,13 @@ try {
     step: 'post-stocktake-minus-ok',
     ok:
       postedMinus.status === 'POSTED' &&
-      Number(stockAfterMinus[0]?.quantity) === onHandAfterConfirm - 1 &&
-      Number(stockAfterMinus[0]?.reservedQuantity) === reservedAfterConfirm &&
+      sumStockQty(stockAfterMinus, item.id, warehouse.id) === onHandAfterConfirm - 1 &&
+      sumStockReserved(stockAfterMinus, item.id, warehouse.id) === reservedAfterConfirm &&
       onHandAfterConfirm - 1 >= reservedAfterConfirm,
-    quantity: stockAfterMinus[0]?.quantity,
-    reserved: stockAfterMinus[0]?.reservedQuantity,
+    quantity: sumStockQty(stockAfterMinus, item.id, warehouse.id),
+    reserved: sumStockReserved(stockAfterMinus, item.id, warehouse.id),
   });
-  onHandForSoCycle = Number(stockAfterMinus[0]?.quantity ?? onHandForSoCycle);
+  onHandForSoCycle = sumStockQty(stockAfterMinus, item.id, warehouse.id);
 
   let stocktakeBelowReservedBlocked = false;
   let belowReservedStkStatus = null;
@@ -2179,6 +2345,8 @@ try {
         lines: [
           {
             itemId: item.id,
+            binId: mainDefaultBin.id,
+            lotCode: 'LOT-SMOKE',
             countedQuantity: Math.max(0, reservedAfterConfirm - 1),
           },
         ],
@@ -2221,8 +2389,10 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const reservedAfterCancelConfirm = Number(
-    stockAfterCancelConfirm[0]?.reservedQuantity ?? 0,
+  const reservedAfterCancelConfirm = sumStockReserved(
+    stockAfterCancelConfirm,
+    item.id,
+    warehouse.id,
   );
   const cancelledReserveSo = await req(`/sales-orders/${soCancel.id}/cancel`, {
     method: 'POST',
@@ -2236,9 +2406,9 @@ try {
     step: 'cancel-confirmed-so-releases-reservation',
     ok:
       cancelledReserveSo.status === 'CANCELLED' &&
-      Number(stockAfterCancelRelease[0]?.reservedQuantity) ===
+      sumStockReserved(stockAfterCancelRelease, item.id, warehouse.id) ===
         reservedAfterCancelConfirm - 1,
-    reserved: stockAfterCancelRelease[0]?.reservedQuantity,
+    reserved: sumStockReserved(stockAfterCancelRelease, item.id, warehouse.id),
   });
 
   let updateConfirmedSoBlocked = false;
@@ -2265,7 +2435,6 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const level2 = stockAfterShip[0];
   results.push({
     step: 'ship-so',
     ok: shipped.status === 'SHIPPED',
@@ -2274,10 +2443,11 @@ try {
   results.push({
     step: 'stock-after-ship',
     ok:
-      Number(level2?.quantity) === onHandForSoCycle - openConfirmQty &&
-      Number(level2?.reservedQuantity) === reservedBeforeConfirm,
-    quantity: level2?.quantity,
-    reserved: level2?.reservedQuantity,
+      sumStockQty(stockAfterShip, item.id, warehouse.id) ===
+        onHandForSoCycle - openConfirmQty &&
+      sumStockReserved(stockAfterShip, item.id, warehouse.id) === reservedBeforeConfirm,
+    quantity: sumStockQty(stockAfterShip, item.id, warehouse.id),
+    reserved: sumStockReserved(stockAfterShip, item.id, warehouse.id),
   });
 
   const soLineId = shipped.lines?.[0]?.id;
@@ -2293,18 +2463,18 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const levelAfterPartialUnship = stockAfterPartialUnship[0];
   results.push({
     step: 'unship-so-partial',
     ok:
       partialUnship.status === 'PARTIALLY_SHIPPED' &&
       Number(partialUnship.lines?.find((line) => line.id === soLineId)?.shippedQuantity) === 0 &&
-      Number(levelAfterPartialUnship?.quantity) ===
+      sumStockQty(stockAfterPartialUnship, item.id, warehouse.id) ===
         onHandForSoCycle - openConfirmQty + 2 &&
-      Number(levelAfterPartialUnship?.reservedQuantity) === reservedBeforeConfirm + 2,
+      sumStockReserved(stockAfterPartialUnship, item.id, warehouse.id) ===
+        reservedBeforeConfirm + 2,
     status: partialUnship.status,
-    quantity: levelAfterPartialUnship?.quantity,
-    reserved: levelAfterPartialUnship?.reservedQuantity,
+    quantity: sumStockQty(stockAfterPartialUnship, item.id, warehouse.id),
+    reserved: sumStockReserved(stockAfterPartialUnship, item.id, warehouse.id),
   });
 
   let unshipOverBlocked = false;
@@ -2334,17 +2504,16 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const levelAfterFullUnship = stockAfterFullUnship[0];
   results.push({
     step: 'unship-so-full',
     ok:
       fullUnship.status === 'CONFIRMED' &&
       fullUnship.lines?.every((line) => Number(line.shippedQuantity) === 0) &&
-      Number(levelAfterFullUnship?.quantity) === onHandForSoCycle &&
-      Number(levelAfterFullUnship?.reservedQuantity) ===
+      sumStockQty(stockAfterFullUnship, item.id, warehouse.id) === onHandForSoCycle &&
+      sumStockReserved(stockAfterFullUnship, item.id, warehouse.id) ===
         reservedBeforeConfirm + openConfirmQty,
     status: fullUnship.status,
-    reserved: levelAfterFullUnship?.reservedQuantity,
+    reserved: sumStockReserved(stockAfterFullUnship, item.id, warehouse.id),
   });
 
   let unshipConfirmedBlocked = false;
@@ -2385,7 +2554,7 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const onHandBeforeSr = Number(stockBeforeSr[0]?.quantity ?? 0);
+  const onHandBeforeSr = sumStockQty(stockBeforeSr, item.id, warehouse.id);
 
   const salesReturn = await req('/sales-returns', {
     method: 'POST',
@@ -2446,14 +2615,14 @@ try {
     ok:
       receivedSr.status === 'RECEIVED' &&
       Number(receivedSr.lines?.[0]?.receivedQuantity) === 2 &&
-      Number(stockAfterSr[0]?.quantity) === onHandBeforeSr + 2 &&
+      sumStockQty(stockAfterSr, item.id, warehouse.id) === onHandBeforeSr + 2 &&
       Boolean(srMovement) &&
       soAfterSr.lines?.every((line) => {
         const before = soShippedBeforeSr.find((row) => row.id === line.id);
         return before && Number(line.shippedQuantity) === before.shippedQuantity;
       }),
     status: receivedSr.status,
-    quantity: stockAfterSr[0]?.quantity,
+    quantity: sumStockQty(stockAfterSr, item.id, warehouse.id),
   });
 
   let cancelReceivedSrBlocked = false;
@@ -3025,8 +3194,10 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const availableBeforeShortage = Number(
-    levelsBeforeShortage[0]?.availableQuantity ?? 0,
+  const availableBeforeShortage = sumStockAvailable(
+    levelsBeforeShortage,
+    item.id,
+    warehouse.id,
   );
   const shortageNeed = availableBeforeShortage + 3;
   const shortageSo = await req('/sales-orders', {

@@ -598,19 +598,27 @@ export class SalesService {
       }
 
       const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
-      const shipMap = new Map(
-        (input.lines ??
-          lines.map((line) => ({
-            lineId: line.id,
-            quantity: Number(line.quantity) - Number(line.shippedQuantity),
-          }))
-        ).map((line) => [line.lineId, line.quantity]),
-      );
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const shipPlan: Array<{
+        lineId: string;
+        quantity: number;
+        binId?: string;
+        lotCode?: string;
+      }> =
+        input.lines ??
+        lines.map((line) => ({
+          lineId: line.id,
+          quantity: Number(line.quantity) - Number(line.shippedQuantity),
+        }));
 
-      for (const line of lines) {
-        const qty = shipMap.get(line.id);
+      for (const plan of shipPlan) {
+        const qty = plan.quantity;
         if (qty == null || qty <= 0) {
           continue;
+        }
+        const line = lineById.get(plan.lineId);
+        if (!line) {
+          throw new BadRequestException(`Sales order line not found: ${plan.lineId}`);
         }
 
         const remaining = Number(line.quantity) - Number(line.shippedQuantity);
@@ -632,6 +640,9 @@ export class SalesService {
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
+          ...(plan.binId != null && plan.lotCode !== undefined
+            ? { binId: plan.binId, lotCode: plan.lotCode }
+            : {}),
           quantity: qty,
           type: StockMovementType.OUTBOUND,
           referenceType: 'sales_order',
@@ -697,19 +708,27 @@ export class SalesService {
       }
 
       const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
-      const unshipMap = new Map(
-        (input.lines ??
-          lines.map((line) => ({
-            lineId: line.id,
-            quantity: Number(line.shippedQuantity),
-          }))
-        ).map((line) => [line.lineId, line.quantity]),
-      );
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const unshipPlan: Array<{
+        lineId: string;
+        quantity: number;
+        binId?: string;
+        lotCode?: string;
+      }> =
+        input.lines ??
+        lines.map((line) => ({
+          lineId: line.id,
+          quantity: Number(line.shippedQuantity),
+        }));
 
-      for (const line of lines) {
-        const qty = unshipMap.get(line.id);
+      for (const plan of unshipPlan) {
+        const qty = plan.quantity;
         if (qty == null || qty <= 0) {
           continue;
+        }
+        const line = lineById.get(plan.lineId);
+        if (!line) {
+          throw new BadRequestException(`Sales order line not found: ${plan.lineId}`);
         }
 
         const shipped = Number(line.shippedQuantity);
@@ -723,6 +742,8 @@ export class SalesService {
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
+          binId: plan.binId ?? input.binId,
+          lotCode: plan.lotCode ?? input.lotCode,
           quantity: qty,
           type: StockMovementType.INBOUND,
           referenceType: 'sales_order_unship',
@@ -922,9 +943,13 @@ export class SalesService {
     const levels = await this.inventoryService.listStockLevels(tenantId, {
       warehouseId,
     });
-    const availableByItem = new Map(
-      levels.map((level) => [level.itemId, level.availableQuantity]),
-    );
+    const availableByItem = new Map<string, number>();
+    for (const level of levels) {
+      availableByItem.set(
+        level.itemId,
+        (availableByItem.get(level.itemId) ?? 0) + level.availableQuantity,
+      );
+    }
 
     const shortageLines = [...openByItem.entries()].map(([itemId, open]) => {
       const availableQuantity = availableByItem.get(itemId) ?? 0;
@@ -1340,19 +1365,27 @@ export class SalesService {
       }
 
       const lines = await linesRepo.find({ where: { salesReturnId: doc.id, tenantId } });
-      const receiveMap = new Map(
-        (input.lines ??
-          lines.map((line) => ({
-            lineId: line.id,
-            quantity: Number(line.quantity) - Number(line.receivedQuantity),
-          }))
-        ).map((line) => [line.lineId, line.quantity]),
-      );
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const receivePlan: Array<{
+        lineId: string;
+        quantity: number;
+        binId?: string;
+        lotCode?: string;
+      }> =
+        input.lines ??
+        lines.map((line) => ({
+          lineId: line.id,
+          quantity: Number(line.quantity) - Number(line.receivedQuantity),
+        }));
 
-      for (const line of lines) {
-        const qty = receiveMap.get(line.id);
+      for (const plan of receivePlan) {
+        const qty = plan.quantity;
         if (qty == null || qty <= 0) {
           continue;
+        }
+        const line = lineById.get(plan.lineId);
+        if (!line) {
+          throw new BadRequestException(`Sales return line not found: ${plan.lineId}`);
         }
 
         const remaining = Number(line.quantity) - Number(line.receivedQuantity);
@@ -1366,6 +1399,8 @@ export class SalesService {
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
+          binId: plan.binId ?? input.binId,
+          lotCode: plan.lotCode ?? input.lotCode,
           quantity: qty,
           type: StockMovementType.INBOUND,
           referenceType: 'sales_return',

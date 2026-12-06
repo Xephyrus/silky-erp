@@ -8,6 +8,7 @@ import {
   StockTransferLineEntity,
   StocktakeEntity,
   StocktakeLineEntity,
+  WarehouseBinEntity,
   WarehouseEntity,
 } from '@silky/database';
 import { InventoryController } from './inventory.controller.js';
@@ -18,6 +19,7 @@ import { InventoryService } from './inventory.service.js';
     TypeOrmModule.forFeature([
       ItemEntity,
       WarehouseEntity,
+      WarehouseBinEntity,
       StockLevelEntity,
       StockMovementEntity,
       StocktakeEntity,

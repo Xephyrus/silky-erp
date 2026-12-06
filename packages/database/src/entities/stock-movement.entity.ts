@@ -11,6 +11,12 @@ export class StockMovementEntity extends TenantBaseEntity {
   @Column({ name: 'warehouse_id', type: 'varchar', length: 36 })
   warehouseId!: string;
 
+  @Column({ name: 'bin_id', type: 'varchar', length: 36 })
+  binId!: string;
+
+  @Column({ name: 'lot_code', type: 'varchar', length: 64, default: '' })
+  lotCode!: string;
+
   @Column({ type: 'varchar', length: 32 })
   type!: StockMovementType;
 

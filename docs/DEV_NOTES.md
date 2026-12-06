@@ -51,6 +51,10 @@ import { AuthModule } from './auth/auth.module.js';
 
 `.env` 放在仓库根；从 `apps/api` 启动时由 `@silky/config` 回退查找 `../../.env`。
 
+### 水位维度变更（库位+批次）
+
+水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若本地已有**无** `bin_id` 的 `stock_levels` 行，Postgres 会因 `NOT NULL` 同步失败。Phase-1 惯例：**清本地 sqlite 文件**或对 Neon 跑 `scripts/reinit-postgres.mjs` 后重启 API；种子会为各仓补 `DEFAULT` 库位。无 Lot 主档；`lotCode=''` 表示无批次。
+
 ### 双库列类型
 
 sql.js 不支持 Postgres 的 `timestamp` / `uuid` 列类型声明；Postgres 不支持 `datetime`。统一用：
@@ -100,15 +104,16 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 用户角色 | `PUT /api/v1/users/:id/roles` | `{ roleIds }`；`user:update` |
 | 用户资料 | `PUT /api/v1/users/:id` | 可改 `displayName` / `isActive` / `organizationId` |
 | 物料 | `GET/POST /items`、`GET/PUT/DELETE /items/:id`、`POST /items/:id/restore` | 可含 `category` / `safetyStock` / `reorderPoint`（可空；两者皆设时 reorder ≥ safety）；PUT 还可改 sku/name/unit/isActive；`isActive`≠软删；`DELETE`=`softRemove`；`?deletedOnly=`；sku 含已删仍唯一；有正库存或未结单据则删 400 |
-| 仓库 | `GET/POST /warehouses`、`GET/PUT/DELETE /warehouses/:id`、`POST /warehouses/:id/restore` | 同上模式；`?deletedOnly=`；有正库存则删 400 |
+| 仓库 | `GET/POST /warehouses`、`GET/PUT/DELETE /warehouses/:id`、`POST /warehouses/:id/restore` | 同上模式；`?deletedOnly=`；有正库存则删 400；**建仓自动创建** `DEFAULT` 库位 |
+| 库位 | `GET/POST /warehouses/:id/bins`、`PUT/DELETE .../bins/:binId` | 权限 `warehouse:read`/`update`；`(warehouseId, code)` 唯一；禁止删默认库位；有库存/预留则删 400 |
 | 供应商 | `GET/POST /vendors`、`GET/PUT/DELETE /vendors/:id`、`POST /vendors/:id/restore` | 可含 `contactName`/`contactPhone`/`contactEmail`/`address`；有未结采购单则删 400 |
 | 客户 | `GET/POST /customers`、`GET/PUT/DELETE /customers/:id`、`POST /customers/:id/restore` | 同上联系人字段；有未结销售单则删 400 |
 | 采购订单 | `POST /api/v1/purchase-orders`、`GET ?salesOrderId=` | 创建为 **DRAFT**；列表可按关联销售单过滤；缺料生成的 PO 带 `salesOrderId` |
 | 采购改行 | `PUT /api/v1/purchase-orders/:id` | 仅 **DRAFT**；可改 vendorId，lines 整表替换 |
 | 采购提交 | `POST /api/v1/purchase-orders/:id/submit` | `DRAFT` → `SUBMITTED` |
 | 采购取消 | `POST /api/v1/purchase-orders/:id/cancel` | 仅 `DRAFT` / `SUBMITTED`，已收货则拒 |
-| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`/`CANCELLED`/`RECEIVED`；`{ warehouseId, lines? }` → 入库 + 水位 ↑；首次收货锁定 `warehouseId`，后续必须同仓；`referenceType=purchase_order` |
-| 采购冲回 | `POST /api/v1/purchase-orders/:id/unreceive` | 仅 `PARTIALLY_RECEIVED`/`RECEIVED`；仓须与锁定收货仓一致；减 `receivedQuantity` + `OUTBOUND`（`purchase_order_unreceive`）；全冲回 → `SUBMITTED` 并清空锁仓；有未取消采购账单则 400；仓内库存不足 `409` |
+| 采购收货 | `POST /api/v1/purchase-orders/:id/receive` | 拒 `DRAFT`/`CANCELLED`/`RECEIVED`；`{ warehouseId, binId?, lotCode?, lines? }` → 入库到库位+批次切片（缺省 DEFAULT/`''`）；首次收货锁定 `warehouseId`，后续必须同仓；`referenceType=purchase_order` |
+| 采购冲回 | `POST /api/v1/purchase-orders/:id/unreceive` | 仅 `PARTIALLY_RECEIVED`/`RECEIVED`；仓须与锁定收货仓一致；减 `receivedQuantity` + `OUTBOUND`（可指定切片，否则 FIFO）；全冲回 → `SUBMITTED` 并清空锁仓；有未取消采购账单则 400；库存不足 `409` |
 | 采购退货 | `GET/POST /purchase-returns`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|return` | 独立单据；可选 `purchaseOrderId`；`return` body `{ warehouseId, lines? }` → `OUTBOUND` + `purchase_return`；**不改** PO `receivedQuantity`；已过账不可 cancel |
 | 销售报价 | `GET/POST /sales-quotes`、`PUT/DELETE /:id`、`POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`；仅 ACCEPTED 可 convert 为 DRAFT SO（拷贝行价）；同一报价不可重复转换；不自动 confirm/预留 |
 | 采购询价 | `GET/POST /purchase-rfqs`、`PUT/DELETE /:id`、`POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`；仅 ACCEPTED 可 convert 为 DRAFT PO（拷贝行价）；同一询价不可重复转换；不自动 submit/收货；权限 `purchase_rfq` |
@@ -126,11 +131,11 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售贷项 | `GET/POST /sales-credit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一退货至多一张未取消贷项；`paidAmount`=已退款；不改原发票金额与库存 |
 | 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；防重与事务规则对称销售发票 |
 | 采购借项 | `GET/POST /purchase-debit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RETURNED`/`RETURNED`；金额 Σ(returned×price)；一退货至多一张未取消借项；`paidAmount`=已冲账；不改原账单金额与库存 |
-| 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId` | 等值筛选可组合；无分页；DTO 含 `quantity` / `reservedQuantity` / `availableQuantity` |
+| 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId&binId&lotCode` | 等值筛选可组合；无分页；DTO 含 `binId` / `lotCode` / `quantity` / `reservedQuantity` / `availableQuantity`；唯一键含库位+批次 |
 | 补货建议 | `GET /api/v1/stock-reorder-suggestions?warehouseId` | 活跃物料且设了 `reorderPoint`，可用低于再订货点；默认全仓 ATP 合计，可选单仓；`suggestedQuantity = reorderPoint - available`；不扣在途 PO；权限 `stock:read` |
-| 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`；`quantity` 有符号；`reason` 必填（trim 非空，≤200），写入对应 `ADJUSTMENT` 流水 |
+| 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, binId?, lotCode?, quantity, reason }`；入库缺省 DEFAULT/`''`；出库未指定切片则 FIFO；`reason` 必填（≤200） |
 | 盘点 | `GET/POST /stocktakes`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`；行含 `systemQuantity`/`countedQuantity`；**过账前按当前在手刷新 system** 再算差异；写 `ADJUSTMENT` + `referenceType=stocktake`；不改预留；负差异不得使在手 &lt; 预留 |
-| 调拨单 | `GET/POST /stock-transfer-orders`、`PUT/DELETE /:id`、`POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`；`CANCELLED` 仅自 DRAFT；issue 源仓出库、receive 可部分；`referenceType=stock_transfer`；无在途仓/不预留；发出后不可 cancel |
+| 调拨单 | `GET/POST /stock-transfer-orders`、`PUT/DELETE /:id`、`POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`；issue 源仓 FIFO 出；receive 入目标 DEFAULT 并保留批次；`referenceType=stock_transfer`；无在途仓/不预留 |
 | 即时调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`；内部 create→issue→receive 封装；权限仍 `stock:update` |
 | 库存流水 | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | 返回 `{ data, meta }`；DTO 含 `reason`（手工调整有值，收发/调拨多为 `null`）；按 `occurredAt` 倒序；`from`/`to` 为 ISO；非法 `type`/日期 400 |
 
@@ -143,7 +148,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - 会话存在浏览器 `localStorage`（键 `silky.auth`）
 - 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
-- 可操作：首页运营看板、主数据编辑/软删/恢复（物料/仓库/供应商/客户，面板「显示已删除」）、库存水位（在手/预留/可用 + 物料/仓筛选）、补货建议（勾选生成 DRAFT PO）、盘点单、库存调整（必填原因）/调拨单（发出/接收）与即时调拨、库存流水（服务端分页 + 物料/仓库/类型/日期筛选，含原因列）、采购询价转 PO/提交收货/采购退货/应付账单/借项通知、销售报价转单/缺料采购（DRAFT SO→DRAFT PO）/确认（选仓预留）/出货/冲回/销售退货/应收发票/贷项通知、财务台账龄与开放单据收付
+- 可操作：首页运营看板、主数据编辑/软删/恢复（物料/仓库/库位/供应商/客户）、库存水位（库位+批次切片 + 在手/预留/可用）、补货建议、盘点（按切片）、库存调整/调拨、采购收货填库位+批次、销售出货可选切片否则 FIFO、财务台账龄与开放单据收付
 - 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在确认时锁定
 - 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
 - `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
@@ -154,7 +159,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 ```bash
 pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
 pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
-pnpm smoke:business       # 含用户开通/停用、主数据规划字段与联系人回显、报价转 SO 与防重转、采购询价转 PO 与防重转、reorder 低于 safety 则 400、软删恢复与占号、viewer 403、部分收/发与冲回、PO 错仓收/冲回拦截、活跃发票阻断 unship/unreceive、采购/销售退货、应收/应付开票收款与防重复开票、贷项/借项签发退款与防重、AR/AP 账龄与运营看板汇总、DRAFT SO 缺料→关联 PO→收货后确认、盘点过账与预留下限、SO 确认预留/ATP、水位筛选、调整必填 reason、调拨单两步+即时调拨、补货建议→DRAFT PO/流水与库存断言
+pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、FIFO 冲回、盘点按 bin+lot、调拨保留批次、运营看板汇总等断言
 ```
 
 ### Neon 区域与延迟（本地开发）

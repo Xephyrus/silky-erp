@@ -14,6 +14,7 @@ import type {
   StocktakeDto,
   StockTransferDto,
   VendorDto,
+  WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
 import {
@@ -110,8 +111,16 @@ export function InventoryPanel() {
 
   const [adjustItemId, setAdjustItemId] = useState('');
   const [adjustWarehouseId, setAdjustWarehouseId] = useState('');
+  const [adjustBinId, setAdjustBinId] = useState('');
+  const [adjustLotCode, setAdjustLotCode] = useState('');
   const [adjustQty, setAdjustQty] = useState('1');
   const [adjustReason, setAdjustReason] = useState('');
+  const [binsByWarehouse, setBinsByWarehouse] = useState<Record<string, WarehouseBinDto[]>>(
+    {},
+  );
+  const [binWarehouseId, setBinWarehouseId] = useState('');
+  const [binCode, setBinCode] = useState('');
+  const [binName, setBinName] = useState('');
 
   const [transferItemId, setTransferItemId] = useState('');
   const [fromWarehouseId, setFromWarehouseId] = useState('');
@@ -140,6 +149,24 @@ export function InventoryPanel() {
     () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
     [warehouses],
   );
+  const binMap = useMemo(() => {
+    const map = new Map<string, WarehouseBinDto>();
+    for (const bins of Object.values(binsByWarehouse)) {
+      for (const bin of bins) map.set(bin.id, bin);
+    }
+    return map;
+  }, [binsByWarehouse]);
+  const adjustBins = binsByWarehouse[adjustWarehouseId] ?? [];
+
+  const loadBins = useCallback(async (warehouseId: string) => {
+    if (!warehouseId) return;
+    try {
+      const bins = await inventoryApi.listWarehouseBins(warehouseId);
+      setBinsByWarehouse((prev) => ({ ...prev, [warehouseId]: bins }));
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }, []);
 
   const loadMovements = useCallback(async () => {
     setMovementsLoading(true);
@@ -315,6 +342,28 @@ export function InventoryPanel() {
   useEffect(() => {
     void loadStocktakes();
   }, [loadStocktakes]);
+
+  useEffect(() => {
+    if (!binWarehouseId && warehouses[0]) setBinWarehouseId(warehouses[0].id);
+  }, [warehouses, binWarehouseId]);
+
+  useEffect(() => {
+    if (binWarehouseId) void loadBins(binWarehouseId);
+  }, [binWarehouseId, loadBins]);
+
+  useEffect(() => {
+    if (!adjustWarehouseId) return;
+    void loadBins(adjustWarehouseId);
+  }, [adjustWarehouseId, loadBins]);
+
+  useEffect(() => {
+    const bins = binsByWarehouse[adjustWarehouseId];
+    if (!bins?.length) return;
+    const def = bins.find((b) => b.isDefault) ?? bins[0];
+    if (def && (!adjustBinId || !bins.some((b) => b.id === adjustBinId))) {
+      setAdjustBinId(def.id);
+    }
+  }, [adjustWarehouseId, adjustBinId, binsByWarehouse]);
 
   function setMovementFilter<T>(setter: (value: T) => void, value: T) {
     setter(value);
@@ -650,12 +699,42 @@ export function InventoryPanel() {
       await inventoryApi.adjustStock({
         itemId: adjustItemId,
         warehouseId: adjustWarehouseId,
+        binId: adjustBinId || undefined,
+        lotCode: adjustLotCode.trim() || undefined,
         quantity,
         reason,
       });
       setAdjustReason('');
       setMessage('库存已调整');
       await refresh();
+      if (adjustWarehouseId) await loadBins(adjustWarehouseId);
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onCreateBin(event: SubmitEvent) {
+    event.preventDefault();
+    setMessage(null);
+    setError(null);
+    if (!binWarehouseId) {
+      setError('请选择仓库');
+      return;
+    }
+    const code = binCode.trim();
+    if (!code) {
+      setError('请填写库位编码');
+      return;
+    }
+    try {
+      await inventoryApi.createWarehouseBin(binWarehouseId, {
+        code,
+        name: binName.trim() || code,
+      });
+      setBinCode('');
+      setBinName('');
+      setMessage('库位已创建');
+      await loadBins(binWarehouseId);
     } catch (err) {
       setError(errMessage(err));
     }
@@ -1086,6 +1165,98 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
+        <h2 className="mb-3 text-base">库位</h2>
+        <p className="status-msg mt-0">
+          建仓自动生成 DEFAULT 库位；水位按库位+批次切片。不可删除默认库位。
+        </p>
+        <div className="form-grid mb-3">
+          <label>
+            仓库
+            <select
+              className="field"
+              value={binWarehouseId}
+              onChange={(e) => setBinWarehouseId(e.target.value)}
+            >
+              {warehouses.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.code} · {warehouse.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {(binsByWarehouse[binWarehouseId] ?? []).length === 0 ? (
+          <p className="status-msg">暂无库位</p>
+        ) : (
+          <table className="table mb-3">
+            <thead>
+              <tr>
+                <th>编码</th>
+                <th>名称</th>
+                <th>默认</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(binsByWarehouse[binWarehouseId] ?? []).map((bin) => (
+                <tr key={bin.id}>
+                  <td className="mono">{bin.code}</td>
+                  <td>{bin.name}</td>
+                  <td>{bin.isDefault ? '是' : '—'}</td>
+                  <td>
+                    {bin.isDefault ? (
+                      '—'
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          void (async () => {
+                            try {
+                              await inventoryApi.deleteWarehouseBin(bin.warehouseId, bin.id);
+                              setMessage(`库位 ${bin.code} 已删除`);
+                              await loadBins(bin.warehouseId);
+                            } catch (err) {
+                              setError(errMessage(err));
+                            }
+                          })();
+                        }}
+                      >
+                        删除
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <form className="form-grid" onSubmit={onCreateBin}>
+          <label>
+            编码
+            <input
+              className="field"
+              value={binCode}
+              onChange={(e) => setBinCode(e.target.value)}
+              required
+              maxLength={64}
+            />
+          </label>
+          <label>
+            名称
+            <input
+              className="field"
+              value={binName}
+              onChange={(e) => setBinName(e.target.value)}
+              maxLength={200}
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit">新建库位</Button>
+          </div>
+        </form>
+      </div>
+
+      <div className="panel">
         <h2 className="mb-3 text-base">库存水位</h2>
         <div className="form-grid mb-3">
           <label>
@@ -1130,6 +1301,8 @@ export function InventoryPanel() {
                 <th>SKU</th>
                 <th>物料</th>
                 <th>仓库</th>
+                <th>库位</th>
+                <th>批次</th>
                 <th className="num">在手</th>
                 <th className="num">预留</th>
                 <th className="num">可用</th>
@@ -1140,6 +1313,7 @@ export function InventoryPanel() {
               {levels.map((level) => {
                 const item = itemMap.get(level.itemId);
                 const warehouse = warehouseMap.get(level.warehouseId);
+                const bin = binMap.get(level.binId);
                 const belowReorder =
                   item?.reorderPoint != null &&
                   level.availableQuantity < item.reorderPoint;
@@ -1152,6 +1326,10 @@ export function InventoryPanel() {
                         ? `${warehouse.code} · ${warehouse.name}`
                         : level.warehouseId.slice(0, 8)}
                     </td>
+                    <td className="mono">
+                      {bin ? bin.code : shortId(level.binId)}
+                    </td>
+                    <td className="mono">{level.lotCode || '—'}</td>
                     <td className="num">{level.quantity}</td>
                     <td className="num">{level.reservedQuantity}</td>
                     <td className="num">{level.availableQuantity}</td>
@@ -1670,7 +1848,10 @@ export function InventoryPanel() {
             <select
               className="field"
               value={adjustWarehouseId}
-              onChange={(e) => setAdjustWarehouseId(e.target.value)}
+              onChange={(e) => {
+                setAdjustWarehouseId(e.target.value);
+                setAdjustBinId('');
+              }}
               required
             >
               {warehouses.map((warehouse) => (
@@ -1679,6 +1860,32 @@ export function InventoryPanel() {
                 </option>
               ))}
             </select>
+          </label>
+          <label>
+            库位
+            <select
+              className="field"
+              value={adjustBinId}
+              onChange={(e) => setAdjustBinId(e.target.value)}
+            >
+              <option value="">DEFAULT（自动）</option>
+              {adjustBins.map((bin) => (
+                <option key={bin.id} value={bin.id}>
+                  {bin.code}
+                  {bin.isDefault ? ' · 默认' : ''} · {bin.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            批次
+            <input
+              className="field"
+              value={adjustLotCode}
+              onChange={(e) => setAdjustLotCode(e.target.value)}
+              placeholder="空=无批次"
+              maxLength={64}
+            />
           </label>
           <label>
             数量（有符号）

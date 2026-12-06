@@ -17,6 +17,7 @@ import type {
   SalesQuoteDto,
   SalesReturnDto,
   VendorDto,
+  WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
 import {
@@ -80,6 +81,11 @@ export function SalesPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [shipWarehouseId, setShipWarehouseId] = useState('');
+  const [shipBins, setShipBins] = useState<WarehouseBinDto[]>([]);
+  const [shipBinId, setShipBinId] = useState('');
+  const [shipLotCode, setShipLotCode] = useState('');
+  const [returnBinId, setReturnBinId] = useState('');
+  const [returnLotCode, setReturnLotCode] = useState('');
 
   const [showDeletedCustomers, setShowDeletedCustomers] = useState(false);
   const [customerCode, setCustomerCode] = useState('');
@@ -286,6 +292,31 @@ export function SalesPanel() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!shipWarehouseId) {
+      setShipBins([]);
+      setShipBinId('');
+      return;
+    }
+    let cancelled = false;
+    void inventoryApi
+      .listWarehouseBins(shipWarehouseId)
+      .then((bins) => {
+        if (cancelled) return;
+        setShipBins(bins);
+        // Keep empty = FIFO; only clear if previous bin is not in this warehouse.
+        setShipBinId((prev) =>
+          prev && bins.some((bin) => bin.id === prev) ? prev : '',
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setShipBins([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shipWarehouseId]);
 
   function startEditCustomer(customer: CustomerDto) {
     setEditingCustomerId(customer.id);
@@ -613,10 +644,14 @@ export function SalesPanel() {
     const order = orders.find((row) => row.id === shippingOrderId);
     if (!order) return;
 
+    const useSlice = Boolean(shipBinId);
     const lines = order.lines
       .map((line) => ({
         lineId: line.id,
         quantity: Number(shipQtys[line.id] ?? '0'),
+        ...(useSlice
+          ? { binId: shipBinId, lotCode: shipLotCode.trim() }
+          : {}),
       }))
       .filter((line) => line.quantity > 0);
 
@@ -639,6 +674,7 @@ export function SalesPanel() {
       });
       setShippingOrderId(null);
       setShipQtys({});
+      setShipLotCode('');
       setMessage(
         updated.status === 'PARTIALLY_SHIPPED'
           ? `${order.number} 部分出货`
@@ -658,10 +694,14 @@ export function SalesPanel() {
     const order = orders.find((row) => row.id === unshippingOrderId);
     if (!order) return;
 
+    const useSlice = Boolean(shipBinId);
     const lines = order.lines
       .map((line) => ({
         lineId: line.id,
         quantity: Number(unshipQtys[line.id] ?? '0'),
+        ...(useSlice
+          ? { binId: shipBinId, lotCode: shipLotCode.trim() }
+          : {}),
       }))
       .filter((line) => line.quantity > 0);
 
@@ -680,10 +720,14 @@ export function SalesPanel() {
     try {
       const updated = await salesApi.unshipOrder(order.id, {
         warehouseId: shipWarehouseId,
+        ...(useSlice
+          ? { binId: shipBinId, lotCode: shipLotCode.trim() }
+          : {}),
         lines,
       });
       setUnshippingOrderId(null);
       setUnshipQtys({});
+      setShipLotCode('');
       setMessage(
         updated.status === 'CONFIRMED'
           ? `${order.number} 已全部冲回出货`
@@ -1035,10 +1079,13 @@ export function SalesPanel() {
     try {
       const updated = await salesReturnApi.receive(doc.id, {
         warehouseId: doc.warehouseId ?? shipWarehouseId,
+        binId: returnBinId || undefined,
+        lotCode: returnLotCode.trim() || undefined,
         lines,
       });
       setReceivingReturnId(null);
       setSrReceiveQtys({});
+      setReturnLotCode('');
       setMessage(
         updated.status === 'PARTIALLY_RECEIVED'
           ? `${doc.number} 部分收货入库`
@@ -1411,7 +1458,10 @@ export function SalesPanel() {
                     (unshippingOrderId &&
                       orders.find((o) => o.id === unshippingOrderId)?.warehouseId),
                 )}
-                onChange={(e) => setShipWarehouseId(e.target.value)}
+                onChange={(e) => {
+                  setShipWarehouseId(e.target.value);
+                  setShipBinId('');
+                }}
               >
                 {warehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
@@ -1419,6 +1469,33 @@ export function SalesPanel() {
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="min-w-40">
+              出货库位
+              <select
+                className="field"
+                value={shipBinId}
+                onChange={(e) => setShipBinId(e.target.value)}
+              >
+                <option value="">FIFO 自动</option>
+                {shipBins.map((bin) => (
+                  <option key={bin.id} value={bin.id}>
+                    {bin.code}
+                    {bin.isDefault ? ' · 默认' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="min-w-40">
+              出货批次
+              <input
+                className="field"
+                value={shipLotCode}
+                onChange={(e) => setShipLotCode(e.target.value)}
+                placeholder={shipBinId ? '空=无批次' : '选库位后生效'}
+                maxLength={64}
+                disabled={!shipBinId}
+              />
             </label>
           </div>
         </div>
@@ -2371,6 +2448,34 @@ export function SalesPanel() {
             <h3 className="mb-2 text-sm font-medium">
               退货收货 · {returns.find((row) => row.id === receivingReturnId)?.number}
             </h3>
+            <div className="form-grid mb-3">
+              <label className="min-w-40">
+                库位
+                <select
+                  className="field"
+                  value={returnBinId}
+                  onChange={(e) => setReturnBinId(e.target.value)}
+                >
+                  <option value="">DEFAULT</option>
+                  {shipBins.map((bin) => (
+                    <option key={bin.id} value={bin.id}>
+                      {bin.code}
+                      {bin.isDefault ? ' · 默认' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-40">
+                批次
+                <input
+                  className="field"
+                  value={returnLotCode}
+                  onChange={(e) => setReturnLotCode(e.target.value)}
+                  placeholder="可选"
+                  maxLength={64}
+                />
+              </label>
+            </div>
             <table className="table">
               <thead>
                 <tr>
@@ -2412,6 +2517,7 @@ export function SalesPanel() {
                 onClick={() => {
                   setReceivingReturnId(null);
                   setSrReceiveQtys({});
+                  setReturnLotCode('');
                 }}
               >
                 取消
