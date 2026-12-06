@@ -9,17 +9,27 @@
 - 产品名：**Silky ERP**
 - 导航 / 标题短名：**Silky**
 - 气质：冷静、精确、工业柔和（丝 + 运营），不俏皮
+- 图形语言：流线几何、抽象 **S**（见 `apps/web/public/silky-logo.png`）
+
+| 项目 | 规范 |
+| --- | --- |
+| 主色 | `#087BFA` |
+| 辅助色 | `#17243A` |
+| 强调色 | `#202833` |
+| 背景色 | `#FFFFFF`（卡片 / raised）；页面浅灰底由 surface 派生 |
+| 品牌字体 | UI：**Plus Jakarta Sans**；SKU / 数字：**IBM Plex Mono** |
 
 ## 视觉系统
 
-- Token 落在 `@silky/ui` / 全局 CSS 变量。
-- 先做浅色主题（操作员多在亮办公室）。暗色可后续再加。
+- Token 落在 `@silky/ui` / 全局 CSS 变量；浅色和深色主题均已支持。
+- 默认使用浅色主题；组件用语义 token 适配暗色，不要在业务组件里重复定义主题色。
 - 避免「AI 默认脸」：紫白渐变、奶油+陶土海报风、报业细线排版、多层光晕、emoji 堆砌。
-- 克制配色：深墨文字、柔和中性底、一个品牌强调色（如 muted teal / slate-blue，以 token 为准）。
+- 克制配色：辅助色墨字、白卡片、浅灰操作底、主色 `#087BFA` 作唯一品牌强调。
 
 ## 布局
 
-- 壳：左侧导航（模块分组）+ 顶栏（组织切换、用户、搜索）+ 主内容。
+- 后台使用固定视口壳：左侧模块导航 + 顶栏（主题、用户、退出）+ 主内容；侧栏与主内容区分别滚动。
+- 主内容区保持稳定的滚动条槽位；页面和面板需允许收缩，避免内容横向溢出改变布局。
 - 列表：筛选栏 + 表格 + 行操作。交易数据优先表，少用卡片墙。
 - 表单：主字段单列；相关字段分组；破坏性操作单独放置。
 - 一屏一事：列表、详情或创建/编辑 — 避免无关流程混在一页。
@@ -27,18 +37,24 @@
 ## 组件
 
 - 基于 **Tailwind CSS v4 + shadcn/ui**（`base-nova`），组件源码落在 `@silky/ui`（`packages/ui/src/components`）。
+- shadcn/ui 是管理端唯一的 UI 组件体系。新增或修改页面时，优先使用 `@silky/ui` 已有 shadcn 组件；不要为相同用途再造自定义控件或引入第二套组件库。
+- 表单使用 `FieldGroup` / `Field` / `FieldLabel` 与 `Input`、`Select`、`Textarea` 等组件；表格使用 `Table` 组件；反馈使用 `Alert`、`Badge`、`Skeleton`，确认操作使用 `Dialog` / `AlertDialog`。原生标签仅用于语义结构或当前组件库没有对应能力的场景。
+- 先检查 `packages/ui/src/components` 和导出，再使用 shadcn CLI 文档确认当前 Base UI API；缺少组件时从 `apps/web` 执行 `pnpm dlx shadcn@latest add <name>`，由双份 `components.json` 路由到 `packages/ui`。
+- 保持业务字段、校验、无障碍标签和交互语义；只替换展示层，不绕过 shadcn 组件封装直接复制另一套 primitive。
 - Tailwind 类名用标准刻度，避免可改写的任意值（如 `min-w-[220px]` → `min-w-55`）；详见 [CODING_STANDARDS.md](./CODING_STANDARDS.md)「Tailwind 类名」。
 - 新增组件：在 `apps/web` 下执行 `pnpm dlx shadcn@latest add <name>`（双份 `components.json` 会把 UI 写入 `packages/ui`）。
 - 兼容 Button：`import { Button } from '@silky/ui'` 仍支持 `primary|secondary|ghost|destructive`（映射到 shadcn `default|outline|ghost|destructive`）。
-- 语义色：`--primary` = Silky teal `#1f6f7a`；主题在 `packages/ui/src/styles/globals.css`。
+- 语义色：`--primary` = 主色 `#087BFA`；`--foreground` / ink ≈ 辅助色 `#17243A`；主题在 `packages/ui/src/styles/globals.css`。
+- 主题切换使用整页 View Transition 圆形扩散，不要给每个组件添加不同的主题色 transition；切换快照期间会禁用组件 transition，且尊重系统减少动态效果设置。浏览器不支持 View Transition 时直接切换。
+- 滚动条使用原生滚动行为和主题语义色，不引入自绘滚动逻辑；主题变量变化应同步更新滚动条颜色。
 - Agent skill：仓库内 [`.cursor/skills/shadcn`](../.cursor/skills/shadcn/SKILL.md)（官方 [shadcn-ui/ui](https://github.com/shadcn-ui/ui)）。
 - 卡片仅包裹清晰交互单元；默认列表/详情不是卡片墙。
 - 空状态：短说明 + 一个 CTA。
-- 加载：表格用骨架；除首次鉴权外少用整页 spinner。
+- 加载：表格用骨架；保留状态占位并协调首屏请求，避免接口分批返回导致页面结构反复显隐；除首次鉴权外少用整页 spinner。
 
 ## 字体与密度
 
-- 有目的的 UI 字体搭配（如 UI 无衬线 + 编码/SKU 用等宽）— 尽量避免 Inter/Roboto/Arial 默认脸。
+- UI 无衬线用 Plus Jakarta Sans；编码/SKU 用 IBM Plex Mono — 避免 Inter/Roboto/Arial 默认脸。
 - 默认舒适密度；可选紧凑模式给重度用户。
 - 表格数字右对齐；币种与数量格式统一。
 

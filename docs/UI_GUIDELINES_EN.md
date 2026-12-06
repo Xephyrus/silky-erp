@@ -9,17 +9,27 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 - Product name: **Silky ERP**
 - Short name in nav / titles: **Silky**
 - Tone: calm, precise, industrial-soft (silk + operations), not playful
+- Graphic language: fluid geometry, abstract **S** (see `apps/web/public/silky-logo.png`)
+
+| Item | Spec |
+| --- | --- |
+| Primary | `#087BFA` |
+| Secondary | `#17243A` |
+| Accent | `#202833` |
+| Background | `#FFFFFF` (cards / raised); page wash from surface |
+| Type | UI: **Plus Jakarta Sans**; SKU / numbers: **IBM Plex Mono** |
 
 ## Visual system
 
-- Implement tokens in `@silky/ui` / global CSS variables.
-- Base: light theme first (ERP operators work in bright offices). Dark theme may follow later.
+- Implement tokens in `@silky/ui` / global CSS variables; both light and dark themes are supported.
+- Light is the default. Use semantic tokens in components instead of redefining theme colors locally.
 - Avoid default “AI slop” looks: purple-on-white gradients, cream+terracotta poster layouts, broadsheet newspaper grids, glow stacks, emoji decoration.
-- Prefer a restrained palette: deep ink text, soft neutral surfaces, one brand accent (e.g. muted teal / slate-blue — finalize in tokens).
+- Restrained palette: secondary ink, white cards, soft gray wash, primary `#087BFA` as the single brand accent.
 
 ## Layout
 
-- App shell: left nav (module groups) + top bar (org switcher, user, search) + main content.
+- The console uses a fixed-viewport shell: module navigation on the left, a top bar (theme, user, logout), and main content. Sidebar and main content scroll independently.
+- Keep a stable scrollbar gutter in the main content. Pages and panels must be shrinkable to prevent horizontal overflow from shifting the layout.
 - Lists: filter bar + table + row actions. Prefer tables over card grids for transactional data.
 - Forms: single-column primary fields; group related fields; destructive actions separated.
 - One job per view: list, detail, or create/edit — avoid mixing unrelated workflows on one screen.
@@ -27,18 +37,24 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 ## Components
 
 - Built on **Tailwind CSS v4 + shadcn/ui** (`base-nova`); component source lives in `@silky/ui` (`packages/ui/src/components`).
+- shadcn/ui is the admin app's only component system. Prefer existing shadcn components from `@silky/ui` when adding or updating UI; do not create duplicate custom controls or introduce a second component library for the same purpose.
+- Build forms with `FieldGroup` / `Field` / `FieldLabel` and `Input`, `Select`, `Textarea`, etc.; use `Table` for data tables; use `Alert`, `Badge`, and `Skeleton` for feedback and loading; use `Dialog` / `AlertDialog` to confirm actions. Use native tags only for semantic structure or capabilities not covered by the installed components.
+- Check `packages/ui/src/components` and its exports first, then consult shadcn CLI docs for the current Base UI API. If a component is missing, run `pnpm dlx shadcn@latest add <name>` from `apps/web`; the two `components.json` files route UI components into `packages/ui`.
+- Preserve business fields, validation, accessible labels, and interaction semantics. Replace presentation only; do not bypass the shadcn wrappers by copying a second set of primitives.
 - Prefer Tailwind scale utilities over rewriteable arbitrary values (e.g. `min-w-[220px]` → `min-w-55`); see [CODING_STANDARDS_EN.md](./CODING_STANDARDS_EN.md) “Tailwind class names”.
 - Add components from `apps/web` with `pnpm dlx shadcn@latest add <name>` (dual `components.json` routes UI into `packages/ui`).
 - Compatibility Button: `import { Button } from '@silky/ui'` still accepts `primary|secondary|ghost|destructive` (mapped to shadcn `default|outline|ghost|destructive`).
-- Semantic color: `--primary` = Silky teal `#1f6f7a`; theme in `packages/ui/src/styles/globals.css`.
+- Semantic color: `--primary` = `#087BFA`; `--foreground` / ink ≈ secondary `#17243A`; theme in `packages/ui/src/styles/globals.css`.
+- Theme changes use a page-level View Transition circular reveal. Do not add independent color transitions to each component; component transitions are disabled while the snapshot is captured, and reduced-motion preferences are respected. Browsers without View Transition support switch immediately.
+- Keep native scrolling with theme-aware scrollbar colors; do not introduce custom JavaScript scrolling behavior.
 - Agent skill: in-repo [`.cursor/skills/shadcn`](../.cursor/skills/shadcn/SKILL.md) (upstream [shadcn-ui/ui](https://github.com/shadcn-ui/ui)).
 - Cards only when they wrap a clear interactive unit; default list/detail is not a card wall.
 - Empty states: short explanation + one CTA.
-- Loading: skeleton for tables; avoid full-page spinners except initial auth bootstrap.
+- Loading: use table skeletons and stable status placeholders; coordinate initial requests to avoid repeatedly showing/hiding page sections as APIs resolve. Avoid full-page spinners except initial auth bootstrap.
 
 ## Typography & density
 
-- Use a purposeful UI font pair (e.g. source for UI sans + mono for codes/SKUs) — not Inter/Roboto/Arial defaults if avoidable.
+- UI sans: Plus Jakarta Sans; codes/SKUs: IBM Plex Mono — avoid Inter/Roboto/Arial defaults.
 - Comfortable density by default; compact mode optional for power users.
 - Numbers right-aligned in tables; currencies and quantities formatted consistently.
 

@@ -3,7 +3,13 @@ export * from './tokens';
 export { cn } from './lib/utils';
 export { Button as ShadcnButton, buttonVariants } from './components/button';
 export { Input } from './components/input';
+export { Checkbox } from './components/checkbox';
 export { Label } from './components/label';
+export {
+  NativeSelect,
+  NativeSelectOption,
+  NativeSelectOptGroup,
+} from './components/native-select';
 export {
   Card,
   CardHeader,

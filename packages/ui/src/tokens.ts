@@ -1,6 +1,7 @@
 export const silkyTokens = {
   color: {
     ink: 'var(--silky-color-ink)',
+    accentInk: 'var(--silky-color-accent-ink)',
     muted: 'var(--silky-color-muted)',
     surface: 'var(--silky-color-surface)',
     surfaceRaised: 'var(--silky-color-surface-raised)',

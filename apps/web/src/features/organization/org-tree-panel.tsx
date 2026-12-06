@@ -1,9 +1,29 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
-import { Badge, Button } from '@silky/ui';
+import {
+  Badge,
+  Button,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@silky/ui';
 import type { OrganizationDto, OrganizationType } from '@silky/contracts';
 import { ApiError, organizationApi } from '../../lib/api';
+import { TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 
 function errMessage(err: unknown): string {
@@ -22,6 +42,8 @@ function typeLabel(type: OrganizationType): string {
 function orgOptionLabel(org: OrganizationDto): string {
   return `${org.code} · ${org.name} · ${typeLabel(org.type)}`;
 }
+
+const ROOT_PARENT_VALUE = '__root__';
 
 function sortOrgTree(rows: OrganizationDto[]): Array<OrganizationDto & { depth: number }> {
   const byParent = new Map<string | null, OrganizationDto[]>();
@@ -56,6 +78,7 @@ function sortOrgTree(rows: OrganizationDto[]): Array<OrganizationDto & { depth: 
 export function OrgTreePanel() {
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +106,7 @@ export function OrgTreePanel() {
       setError(errMessage(err));
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
@@ -186,127 +210,161 @@ export function OrgTreePanel() {
     (!editParentRequired || Boolean(editParentId));
 
   return (
-    <section className="panel mb-6">
+    <section className="panel">
       <h2>组织树</h2>
-      <p className="text-muted-foreground m-0">
+      <p className="lede">
         组织与部门共用一棵树；部门必须挂在父节点下。删除前需无子节点且无用户挂靠。
       </p>
       <StatusBanner error={error} message={message} loading={loading} />
 
-      <table className="table">
-        <thead>
-          <tr>
-            <th>code</th>
-            <th>名称</th>
-            <th>类型</th>
-            <th>父级</th>
-            <th>id</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((org) => {
-            const parent = org.parentId ? orgById.get(org.parentId) : null;
-            return (
-              <tr key={org.id}>
-                <td
-                  className="mono"
-                  style={{ paddingLeft: `${0.75 + org.depth * 1.25}rem` }}
-                >
-                  {org.code}
-                </td>
-                <td>{org.name}</td>
-                <td>
-                  <Badge variant={org.type === 'DEPARTMENT' ? 'secondary' : 'outline'}>
-                    {typeLabel(org.type)}
-                  </Badge>
-                </td>
-                <td className="mono">{parent ? parent.code : '根'}</td>
-                <td className="mono">{org.id.slice(0, 8)}</td>
-                <td>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => startEdit(org)}
-                    >
-                      编辑
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      disabled={busy}
-                      onClick={() => void onDelete(org)}
-                    >
-                      删除
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-          {!loading && sorted.length === 0 ? (
-            <tr>
-              <td colSpan={6}>暂无组织</td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
+      {loading && !hasLoaded && sorted.length === 0 ? (
+        <TableSkeleton rows={5} />
+      ) : (
+        <Table className={loading ? 'table table-busy' : 'table'}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>code</TableHead>
+              <TableHead>名称</TableHead>
+              <TableHead>类型</TableHead>
+              <TableHead>父级</TableHead>
+              <TableHead>id</TableHead>
+              <TableHead>操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sorted.map((org) => {
+              const parent = org.parentId ? orgById.get(org.parentId) : null;
+              return (
+                <TableRow key={org.id}>
+                  <TableCell
+                    className="mono"
+                    style={{ paddingLeft: `${0.75 + org.depth * 1.25}rem` }}
+                  >
+                    {org.code}
+                  </TableCell>
+                  <TableCell>{org.name}</TableCell>
+                  <TableCell>
+                    <Badge variant={org.type === 'DEPARTMENT' ? 'secondary' : 'outline'}>
+                      {typeLabel(org.type)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="mono">{parent ? parent.code : '根'}</TableCell>
+                  <TableCell className="mono">{org.id.slice(0, 8)}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => startEdit(org)}
+                      >
+                        编辑
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => void onDelete(org)}
+                      >
+                        删除
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+            {sorted.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="text-center text-muted-foreground">
+                  暂无组织
+                </TableCell>
+              </TableRow>
+            ) : null}
+          </TableBody>
+        </Table>
+      )}
 
       {editingId ? (
-        <form onSubmit={(e) => void onUpdate(e)} className="mt-4 flex flex-col gap-3">
+        <form onSubmit={(e) => void onUpdate(e)}>
           <h3>
             编辑节点 — <span className="mono">{orgById.get(editingId)?.code ?? editingId}</span>
           </h3>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>类型</span>
-            <select
-              className="field"
-              value={editType}
-              onChange={(e) => setEditType(e.target.value as OrganizationType)}
-            >
-              <option value="ORGANIZATION">组织</option>
-              <option value="DEPARTMENT">部门</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>code</span>
-            <input
-              className="field mono"
-              value={editCode}
-              onChange={(e) => setEditCode(e.target.value)}
-              required
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>名称</span>
-            <input
-              className="field"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              required
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span>{editParentRequired ? '父级（必填）' : '父级（空=根）'}</span>
-            <select
-              className="field"
-              value={editParentId}
-              onChange={(e) => setEditParentId(e.target.value)}
-              required={editParentRequired}
-            >
-              <option value="">{editParentRequired ? '请选择父级' : '根'}</option>
-              {orgs
-                .filter((org) => org.id !== editingId)
-                .map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {orgOptionLabel(org)}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="form-actions">
+          <FieldGroup className="mt-4">
+            <Field>
+              <FieldLabel htmlFor="edit-org-type">类型</FieldLabel>
+              <Select
+                value={editType}
+                onValueChange={(value) => {
+                  if (value) setEditType(value as OrganizationType);
+                }}
+              >
+                <SelectTrigger id="edit-org-type" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="ORGANIZATION">组织</SelectItem>
+                    <SelectItem value="DEPARTMENT">部门</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="edit-org-code">code</FieldLabel>
+              <Input
+                id="edit-org-code"
+                name="editCode"
+                autoComplete="off"
+                className="mono"
+                value={editCode}
+                onChange={(e) => setEditCode(e.target.value)}
+                required
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="edit-org-name">名称</FieldLabel>
+              <Input
+                id="edit-org-name"
+                name="editName"
+                autoComplete="off"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="edit-org-parent">
+                {editParentRequired ? '父级（必填）' : '父级（空=根）'}
+              </FieldLabel>
+              <Select
+                value={editParentId || (editParentRequired ? null : ROOT_PARENT_VALUE)}
+                onValueChange={(value) =>
+                  setEditParentId(
+                    !value || value === ROOT_PARENT_VALUE ? '' : value,
+                  )
+                }
+              >
+                <SelectTrigger id="edit-org-parent" className="w-full">
+                  <SelectValue placeholder={editParentRequired ? '请选择父级' : '根'} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {!editParentRequired ? (
+                      <SelectItem value={ROOT_PARENT_VALUE}>根</SelectItem>
+                    ) : null}
+                    {orgs
+                      .filter((org) => org.id !== editingId)
+                      .map((org) => (
+                        <SelectItem key={org.id} value={org.id}>
+                          {orgOptionLabel(org)}
+                        </SelectItem>
+                      ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          </FieldGroup>
+          <div className="form-actions mt-4">
             <Button type="submit" disabled={busy || !canSave}>
               {busy ? '保存中…' : '保存'}
             </Button>
@@ -317,62 +375,87 @@ export function OrgTreePanel() {
         </form>
       ) : null}
 
-      <form onSubmit={(e) => void onCreate(e)} className="mt-4 flex flex-col gap-3">
+      <form onSubmit={(e) => void onCreate(e)} className="mt-4">
         <h3>新建节点</h3>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>类型</span>
-          <select
-            className="field"
-            value={type}
-            onChange={(e) => {
-              const next = e.target.value as OrganizationType;
-              setType(next);
-              if (next === 'DEPARTMENT' && !parentId && orgs[0]) {
-                setParentId(orgs[0].id);
+        <FieldGroup className="mt-4">
+          <Field>
+            <FieldLabel htmlFor="new-org-type">类型</FieldLabel>
+            <Select
+              value={type}
+              onValueChange={(value) => {
+                if (!value) return;
+                const next = value as OrganizationType;
+                setType(next);
+                if (next === 'DEPARTMENT' && !parentId && orgs[0]) {
+                  setParentId(orgs[0].id);
+                }
+              }}
+            >
+              <SelectTrigger id="new-org-type" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="ORGANIZATION">组织</SelectItem>
+                  <SelectItem value="DEPARTMENT">部门</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="new-org-code">code</FieldLabel>
+            <Input
+              id="new-org-code"
+              name="code"
+              autoComplete="off"
+              className="mono"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              placeholder={type === 'DEPARTMENT' ? 'eg. HQ-SALES' : 'eg. WH-EAST'}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="new-org-name">名称</FieldLabel>
+            <Input
+              id="new-org-name"
+              name="name"
+              autoComplete="off"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              placeholder={type === 'DEPARTMENT' ? '销售部' : '华东仓'}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="new-org-parent">
+              {createParentRequired ? '父级（必填）' : '父级（空=根）'}
+            </FieldLabel>
+            <Select
+              value={parentId || (createParentRequired ? null : ROOT_PARENT_VALUE)}
+              onValueChange={(value) =>
+                setParentId(!value || value === ROOT_PARENT_VALUE ? '' : value)
               }
-            }}
-          >
-            <option value="ORGANIZATION">组织</option>
-            <option value="DEPARTMENT">部门</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>code</span>
-          <input
-            className="field mono"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            required
-            placeholder={type === 'DEPARTMENT' ? 'eg. HQ-SALES' : 'eg. WH-EAST'}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>名称</span>
-          <input
-            className="field"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            placeholder={type === 'DEPARTMENT' ? '销售部' : '华东仓'}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span>{createParentRequired ? '父级（必填）' : '父级（空=根）'}</span>
-          <select
-            className="field"
-            value={parentId}
-            onChange={(e) => setParentId(e.target.value)}
-            required={createParentRequired}
-          >
-            <option value="">{createParentRequired ? '请选择父级' : '根'}</option>
-            {orgs.map((org) => (
-              <option key={org.id} value={org.id}>
-                {orgOptionLabel(org)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="form-actions">
+            >
+              <SelectTrigger id="new-org-parent" className="w-full">
+                <SelectValue placeholder={createParentRequired ? '请选择父级' : '根'} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {!createParentRequired ? (
+                    <SelectItem value={ROOT_PARENT_VALUE}>根</SelectItem>
+                  ) : null}
+                  {orgs.map((org) => (
+                    <SelectItem key={org.id} value={org.id}>
+                      {orgOptionLabel(org)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        </FieldGroup>
+        <div className="form-actions mt-4">
           <Button type="submit" disabled={busy || !canCreate}>
             {busy ? '创建中…' : type === 'DEPARTMENT' ? '创建部门' : '创建组织'}
           </Button>

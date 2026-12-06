@@ -1,7 +1,23 @@
 'use client';
 
+import {
+  Checkbox,
+  Field,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@silky/ui';
+
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
+import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import type { OrganizationDto, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
 import { ApiError, organizationApi, rbacApi, usersApi } from '../../lib/api';
@@ -23,6 +39,7 @@ export function RbacPanel() {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [organizations, setOrganizations] = useState<OrganizationDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,6 +104,7 @@ export function RbacPanel() {
       setError(errMessage(err));
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
@@ -362,14 +380,23 @@ export function RbacPanel() {
             <legend className="mono">{resource}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {list.map((p) => (
-                <label key={p.id} className="inline-flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
+                <Field
+                  key={p.id}
+                  orientation="horizontal"
+                  className="w-auto items-center gap-1.5"
+                >
+                  <Checkbox
+                    id={`permission-${p.id}`}
+                    name="selected-has-p-id"
                     checked={selected.has(p.id)}
-                    onChange={(ev) => onChange(toggleId(selected, p.id, ev.target.checked))}
+                    onCheckedChange={(checked) =>
+                      onChange(toggleId(selected, p.id, checked === true))
+                    }
                   />
-                  <span className="mono">{p.action}</span>
-                </label>
+                  <FieldLabel htmlFor={`permission-${p.id}`} className="mono">
+                    {p.action}
+                  </FieldLabel>
+                </Field>
               ))}
             </div>
           </fieldset>
@@ -378,34 +405,46 @@ export function RbacPanel() {
     );
   }
 
+  if (!hasLoaded) {
+    return (
+      <div className="page">
+        <StatusBanner error={error} message={message} loading="加载角色与用户…" />
+        <PageContentLoading />
+      </div>
+    );
+  }
+
   return (
-    <div className="grid gap-6">
-      <StatusBanner error={error} message={message} loading={loading ? '加载角色与用户…' : null} />
+    <div className="page">
+      <StatusBanner error={error} message={message} loading={loading ? '刷新中…' : null} />
 
       <section className="panel">
         <h2>角色</h2>
-        <p className="mt-0">
+        <p className="lede">
           创建角色、改名称/code、覆盖权限或删除。系统角色 admin/viewer 不可删；admin 的 code
           不可改。改角色后目标用户需刷新权限或重新登录。
         </p>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>code</th>
-              <th>名称</th>
-              <th>权限数</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
+        {loading && !hasLoaded && roles.length === 0 ? (
+          <TableSkeleton rows={4} />
+        ) : (
+        <Table className={loading ? 'table table-busy' : 'table'}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>code</TableHead>
+              <TableHead>名称</TableHead>
+              <TableHead>权限数</TableHead>
+              <TableHead>操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {roles.map((role) => {
               const isProtected = PROTECTED_ROLE_CODES.has(role.code);
               return (
-                <tr key={role.id}>
-                  <td className="mono">{role.code}</td>
-                  <td>{role.name}</td>
-                  <td className="num">{role.permissions.length}</td>
-                  <td className="flex flex-wrap gap-2">
+                <TableRow key={role.id}>
+                  <TableCell className="mono">{role.code}</TableCell>
+                  <TableCell>{role.name}</TableCell>
+                  <TableCell className="num">{role.permissions.length}</TableCell>
+                  <TableCell className="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="secondary"
@@ -432,17 +471,18 @@ export function RbacPanel() {
                         删除
                       </Button>
                     ) : null}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               );
             })}
-            {!loading && roles.length === 0 ? (
-              <tr>
-                <td colSpan={4}>暂无角色</td>
-              </tr>
+            {roles.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={4}>暂无角色</TableCell>
+              </TableRow>
             ) : null}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
+        )}
 
         {metaRoleId ? (
           <form onSubmit={(e) => void onSaveRoleMeta(e)} className="mt-4">
@@ -454,7 +494,7 @@ export function RbacPanel() {
             </h3>
             <div className="field">
               <label htmlFor="edit-role-code">code</label>
-              <input
+              <Input
                 id="edit-role-code"
                 className="mono"
                 value={editMetaCode}
@@ -466,7 +506,7 @@ export function RbacPanel() {
             </div>
             <div className="field">
               <label htmlFor="edit-role-name">名称</label>
-              <input
+              <Input
                 id="edit-role-name"
                 value={editMetaName}
                 onChange={(e) => setEditMetaName(e.target.value)}
@@ -521,7 +561,7 @@ export function RbacPanel() {
           <h3>新建角色</h3>
           <div className="field">
             <label htmlFor="role-code">code</label>
-            <input
+            <Input
               id="role-code"
               className="mono"
               value={newCode}
@@ -532,7 +572,7 @@ export function RbacPanel() {
           </div>
           <div className="field">
             <label htmlFor="role-name">名称</label>
-            <input
+            <Input
               id="role-name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
@@ -551,38 +591,41 @@ export function RbacPanel() {
 
       <section className="panel">
         <h2>用户</h2>
-        <p className="mt-0">
+        <p className="lede">
           创建、启停、设密与赋角。改角色/密码后目标用户需刷新权限或重新登录；停用最后一个活跃
           admin、拆掉最后 admin 角色会被 API 拒绝。
         </p>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>邮箱</th>
-              <th>显示名</th>
-              <th>状态</th>
-              <th>组织</th>
-              <th>当前角色</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
+        {loading && !hasLoaded && users.length === 0 ? (
+          <TableSkeleton />
+        ) : (
+        <Table className={loading ? 'table table-busy' : 'table'}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>邮箱</TableHead>
+              <TableHead>显示名</TableHead>
+              <TableHead>状态</TableHead>
+              <TableHead>组织</TableHead>
+              <TableHead>当前角色</TableHead>
+              <TableHead>操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {users.map((user) => {
               const org = user.organizationId ? orgById.get(user.organizationId) : null;
               return (
-                <tr key={user.id}>
-                  <td className="mono">{user.email}</td>
-                  <td>{user.displayName}</td>
-                  <td>{user.isActive ? '启用' : '停用'}</td>
-                  <td className="mono">
+                <TableRow key={user.id}>
+                  <TableCell className="mono">{user.email}</TableCell>
+                  <TableCell>{user.displayName}</TableCell>
+                  <TableCell>{user.isActive ? '启用' : '停用'}</TableCell>
+                  <TableCell className="mono">
                     {org
                       ? `${org.code} · ${org.type === 'DEPARTMENT' ? '部门' : '组织'}`
                       : user.organizationId
                         ? user.organizationId.slice(0, 8)
                         : '—'}
-                  </td>
-                  <td className="mono">{user.roles.join(', ') || '—'}</td>
-                  <td>
+                  </TableCell>
+                  <TableCell className="mono">{user.roles.join(', ') || '—'}</TableCell>
+                  <TableCell>
                     <div className="flex flex-wrap gap-1.5">
                       <Button
                         type="button"
@@ -617,17 +660,18 @@ export function RbacPanel() {
                         设密
                       </Button>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               );
             })}
-            {!loading && users.length === 0 ? (
-              <tr>
-                <td colSpan={6}>暂无用户</td>
-              </tr>
+            {users.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6}>暂无用户</TableCell>
+              </TableRow>
             ) : null}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
+        )}
 
         {assigningUserId ? (
           <form onSubmit={(e) => void onAssignRoles(e)} className="mt-4">
@@ -639,20 +683,24 @@ export function RbacPanel() {
             </h3>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {roles.map((role) => (
-                <label
+                <Field
                   key={role.id}
-                  className="inline-flex items-center gap-1.5"
+                  orientation="horizontal"
+                  className="w-auto items-center gap-1.5"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    id={`assign-role-${role.id}`}
+                    name="assignRoleIds-has-role-id"
                     checked={assignRoleIds.has(role.id)}
-                    onChange={(ev) =>
-                      setAssignRoleIds(toggleId(assignRoleIds, role.id, ev.target.checked))
+                    onCheckedChange={(checked) =>
+                      setAssignRoleIds(toggleId(assignRoleIds, role.id, checked === true))
                     }
                   />
-                  <span className="mono">{role.code}</span>
-                  <span>{role.name}</span>
-                </label>
+                  <FieldLabel htmlFor={`assign-role-${role.id}`}>
+                    <span className="mono">{role.code}</span>
+                    <span>{role.name}</span>
+                  </FieldLabel>
+                </Field>
               ))}
             </div>
             <p className="status-msg mt-2" >
@@ -687,7 +735,7 @@ export function RbacPanel() {
             </h3>
             <div className="field">
               <label htmlFor="set-user-password">新密码（≥8）</label>
-              <input
+              <Input
                 id="set-user-password"
                 type="password"
                 value={passwordValue}
@@ -726,19 +774,19 @@ export function RbacPanel() {
             </h3>
             <div className="field">
               <label htmlFor="assign-user-org">组织（空=清除）</label>
-              <select
+              <NativeSelect
                 id="assign-user-org"
-                className="field"
+                className="w-full"
                 value={orgAssignId}
                 onChange={(e) => setOrgAssignId(e.target.value)}
               >
-                <option value="">无</option>
+                <NativeSelectOption value="">无</NativeSelectOption>
                 {organizations.map((org) => (
-                  <option key={org.id} value={org.id}>
+                  <NativeSelectOption key={org.id} value={org.id}>
                     {org.code} · {org.name} · {org.type === 'DEPARTMENT' ? '部门' : '组织'}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
             <div className="form-actions">
               <Button type="submit" disabled={busy}>
@@ -763,7 +811,7 @@ export function RbacPanel() {
           <h3>新建用户</h3>
           <div className="field">
             <label htmlFor="new-user-email">邮箱</label>
-            <input
+            <Input
               id="new-user-email"
               type="email"
               className="mono"
@@ -776,7 +824,7 @@ export function RbacPanel() {
           </div>
           <div className="field">
             <label htmlFor="new-user-name">显示名</label>
-            <input
+            <Input
               id="new-user-name"
               value={newUserName}
               onChange={(e) => setNewUserName(e.target.value)}
@@ -786,7 +834,7 @@ export function RbacPanel() {
           </div>
           <div className="field">
             <label htmlFor="new-user-password">初始密码（≥8）</label>
-            <input
+            <Input
               id="new-user-password"
               type="password"
               value={newUserPassword}
@@ -798,40 +846,44 @@ export function RbacPanel() {
           </div>
           <div className="field">
             <label htmlFor="new-user-org">组织（可选）</label>
-            <select
+            <NativeSelect
               id="new-user-org"
-              className="field"
+              className="w-full"
               value={createUserOrgId}
               onChange={(e) => setCreateUserOrgId(e.target.value)}
             >
-              <option value="">无</option>
+              <NativeSelectOption value="">无</NativeSelectOption>
               {organizations.map((org) => (
-                <option key={org.id} value={org.id}>
+                <NativeSelectOption key={org.id} value={org.id}>
                   {org.code} · {org.name} · {org.type === 'DEPARTMENT' ? '部门' : '组织'}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <fieldset className="field">
             <legend>可选角色</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {roles.map((role) => (
-                <label
+                <Field
                   key={role.id}
-                  className="inline-flex items-center gap-1.5"
+                  orientation="horizontal"
+                  className="w-auto items-center gap-1.5"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    id={`create-user-role-${role.id}`}
+                    name="createUserRoleIds-has-role-id"
                     checked={createUserRoleIds.has(role.id)}
-                    onChange={(ev) =>
+                    onCheckedChange={(checked) =>
                       setCreateUserRoleIds(
-                        toggleId(createUserRoleIds, role.id, ev.target.checked),
+                        toggleId(createUserRoleIds, role.id, checked === true),
                       )
                     }
                   />
-                  <span className="mono">{role.code}</span>
-                  <span>{role.name}</span>
-                </label>
+                  <FieldLabel htmlFor={`create-user-role-${role.id}`}>
+                    <span className="mono">{role.code}</span>
+                    <span>{role.name}</span>
+                  </FieldLabel>
+                </Field>
               ))}
             </div>
           </fieldset>

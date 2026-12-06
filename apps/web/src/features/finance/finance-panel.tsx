@@ -1,7 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button } from '@silky/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@silky/ui';
+import { CardsSkeleton, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import type {
@@ -55,6 +69,7 @@ export function FinancePanel() {
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -93,6 +108,7 @@ export function FinancePanel() {
       setError(errMessage(err));
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
@@ -134,22 +150,32 @@ export function FinancePanel() {
 
   function renderBuckets(summary: FinanceAgingSummaryDto | null, title: string) {
     return (
-      <div className="panel mb-4">
-        <h2 className="mb-3 text-base">{title}</h2>
-        {loading || !summary ? (
-          <p className="status-msg">加载中…</p>
-        ) : (
-          <>
-            <p className="status-msg mt-0">
+      <Card>
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          {!hasLoaded && loading && !summary ? (
+            <CardsSkeleton count={4} className="xl:grid-cols-4" />
+          ) : !summary ? (
+            <div className="min-h-36">
+              <p className="status-msg">暂无账龄数据</p>
+            </div>
+          ) : (
+            <>
+            <p className="status-msg">
               净未结 <strong>{summary.totalOpenAmount}</strong>
               {' · '}发票 {summary.invoiceOpenAmount}
               {' · '}贷/借项 {summary.noteOpenAmount}
               {' · '}asOf{' '}
               <span className="mono">{new Date(summary.asOf).toLocaleString()}</span>
             </p>
-            <div className="form-grid mb-3">
+            <div className="form-grid">
               {summary.buckets.map((row) => (
-                <div key={row.bucket} className="rounded-md border px-3 py-2">
+                <div
+                  key={row.bucket}
+                  className="bg-muted/30 ring-foreground/5 rounded-lg px-3 py-2 ring-1"
+                >
                   <div className="text-muted-foreground text-xs">
                     {BUCKET_LABELS[row.bucket]}
                   </div>
@@ -158,9 +184,10 @@ export function FinancePanel() {
                 </div>
               ))}
             </div>
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
     );
   }
 
@@ -177,27 +204,32 @@ export function FinancePanel() {
             docType === 'purchase_debit_note' ? '冲账' : '付款';
 
     return (
-      <div className="panel mb-4">
-        <h2 className="mb-3 text-base">{side === 'ar' ? '应收开放单据' : '应付开放单据'}</h2>
-        {loading || !summary ? (
-          <p className="status-msg">加载中…</p>
-        ) : summary.lines.length === 0 ? (
-          <p className="status-msg">暂无未结单据</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>类型</th>
-                <th>单号</th>
-                <th>{partnerLabel}</th>
-                <th>状态</th>
-                <th className="num">未结</th>
-                <th className="num">账龄天</th>
-                <th>分桶</th>
-                <th>收付</th>
-              </tr>
-            </thead>
-            <tbody>
+      <Card>
+        <CardHeader>
+          <CardTitle>{side === 'ar' ? '应收开放单据' : '应付开放单据'}</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          {!hasLoaded && loading && !summary ? (
+            <TableSkeleton />
+          ) : !summary || summary.lines.length === 0 ? (
+            <div className="min-h-76">
+              <p className="status-msg">暂无未结单据</p>
+            </div>
+          ) : (
+            <Table className={loading ? 'table table-busy' : 'table'}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>类型</TableHead>
+                  <TableHead>单号</TableHead>
+                  <TableHead>{partnerLabel}</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead className="num">未结</TableHead>
+                  <TableHead className="num">账龄天</TableHead>
+                  <TableHead>分桶</TableHead>
+                  <TableHead>收付</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
               {summary.lines.map((line) => {
                 const key = lineKey(line);
                 const partner =
@@ -205,24 +237,30 @@ export function FinancePanel() {
                     ? customerMap.get(line.partnerId)
                     : vendorMap.get(line.partnerId);
                 return (
-                  <tr key={key}>
-                    <td>{DOC_TYPE_LABELS[line.docType]}</td>
-                    <td className="mono">{line.number}</td>
-                    <td>
+                  <TableRow key={key}>
+                    <TableCell>{DOC_TYPE_LABELS[line.docType]}</TableCell>
+                    <TableCell className="mono">{line.number}</TableCell>
+                    <TableCell>
                       {partner
                         ? `${partner.code} · ${partner.name}`
                         : line.partnerId.slice(0, 8)}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusBadge status={line.status} />
-                    </td>
-                    <td className="num">{line.openAmount}</td>
-                    <td className="num">{line.daysOutstanding}</td>
-                    <td>{BUCKET_LABELS[line.bucket]}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="num">{line.openAmount}</TableCell>
+                    <TableCell className="num">{line.daysOutstanding}</TableCell>
+                    <TableCell>{BUCKET_LABELS[line.bucket]}</TableCell>
+                    <TableCell>
                       <div className="form-actions">
-                        <input
-                          className="field num"
+                        <Input
+                          className="num"
+                          name="payAmounts"
+                          autoComplete="off"
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label={`${payLabel(line.docType)}金额 ${line.number}`}
                           value={payAmounts[key] ?? ''}
                           onChange={(e) =>
                             setPayAmounts((prev) => ({
@@ -239,23 +277,24 @@ export function FinancePanel() {
                           {busyId === key ? '…' : payLabel(line.docType)}
                         </Button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        )}
-      </div>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div>
-      <div className="mb-4 flex items-start justify-between gap-4">
+    <div className="page">
+      <div className="page-header">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">财务</h1>
-          <p className="status-msg mt-1">
+          <h1>财务</h1>
+          <p className="lede">
             应收/应付账龄（按签发日）与开放单据收付款；新建发票仍在销售/采购面板。
           </p>
         </div>
@@ -264,7 +303,11 @@ export function FinancePanel() {
         </Button>
       </div>
 
-      <StatusBanner message={message} error={error} />
+      <StatusBanner
+        message={message}
+        error={error}
+        loading={loading ? '加载财务…' : null}
+      />
 
       {renderBuckets(ar, '应收账龄')}
       {renderLines(ar, 'ar')}

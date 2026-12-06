@@ -1,4 +1,4 @@
-import { Spinner, cn } from '@silky/ui';
+import { Skeleton, Spinner, cn } from '@silky/ui';
 
 export function PageLoading({
   className,
@@ -27,13 +27,98 @@ export function PageLoading({
 export function InlineLoading({ className }: { className?: string }) {
   return (
     <div
-      className={cn('text-muted-foreground flex items-center justify-center gap-2 py-6', className)}
+      className={cn(
+        'text-muted-foreground flex min-h-48 items-center justify-center gap-2 py-8',
+        className,
+      )}
       role="status"
       aria-live="polite"
       aria-busy="true"
     >
       <Spinner className="text-primary size-5" />
       <span className="sr-only">加载中</span>
+    </div>
+  );
+}
+
+/** Table-shaped pulse block — keeps list panels from collapsing while fetching. */
+export function TableSkeleton({
+  rows = 6,
+  className,
+}: {
+  rows?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn('flex min-h-48 flex-col gap-2 py-1', className)}
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <Skeleton className="h-9 w-full" />
+      {Array.from({ length: rows }, (_, i) => (
+        <Skeleton
+          key={i}
+          className="h-10 w-full"
+          style={{ opacity: 1 - i * 0.08 }}
+        />
+      ))}
+      <span className="sr-only">加载中</span>
+    </div>
+  );
+}
+
+/** Card grid pulse — dashboard / aging summary buckets. */
+export function CardsSkeleton({
+  count = 4,
+  className,
+}: {
+  count?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'grid min-h-36 gap-3 sm:grid-cols-2 xl:grid-cols-4',
+        className,
+      )}
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <div
+          key={i}
+          className="bg-card ring-foreground/8 flex flex-col gap-2.5 rounded-xl px-4 py-3 ring-1"
+        >
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-3/4" />
+        </div>
+      ))}
+      <span className="sr-only">加载中</span>
+    </div>
+  );
+}
+
+/** Two panel skeletons — first paint for heavy console pages. */
+export function PageContentLoading({ className }: { className?: string }) {
+  return (
+    <div
+      className={cn('grid min-h-[55vh] gap-4', className)}
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div className="panel">
+        <Skeleton className="h-5 w-28" />
+        <TableSkeleton rows={5} />
+      </div>
+      <div className="panel">
+        <Skeleton className="h-5 w-36" />
+        <TableSkeleton rows={4} />
+      </div>
     </div>
   );
 }

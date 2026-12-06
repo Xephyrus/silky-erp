@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Button } from '@silky/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  buttonVariants,
+  cn,
+} from '@silky/ui';
+import { CardsSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import type { DashboardSummaryDto } from '@silky/contracts';
 import { ApiError, dashboardApi } from '../../lib/api';
@@ -29,17 +38,23 @@ function StatCard({
   return (
     <Link
       href={href}
-      className="block rounded-md border px-4 py-3 transition-colors hover:bg-muted/40"
+      className="group block rounded-xl focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <div className="mb-2 text-sm font-semibold">{title}</div>
-      <dl className="grid gap-1">
-        {items.map((item) => (
-          <div key={item.label} className="flex items-baseline justify-between gap-3">
-            <dt className="text-muted-foreground text-xs">{item.label}</dt>
-            <dd className="num text-base font-semibold">{item.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Card className="h-full transition-colors group-hover:bg-muted/30 group-hover:ring-primary/25">
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-1">
+            {items.map((item) => (
+              <div key={item.label} className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground text-xs">{item.label}</dt>
+                <dd className="num text-base font-semibold">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
     </Link>
   );
 }
@@ -48,6 +63,7 @@ export function OpsDashboardPanel() {
   const { session } = useAuth();
   const [summary, setSummary] = useState<DashboardSummaryDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -60,6 +76,7 @@ export function OpsDashboardPanel() {
       setSummary(null);
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
@@ -69,10 +86,10 @@ export function OpsDashboardPanel() {
 
   return (
     <div className="page">
-      <div className="mb-4 flex items-start justify-between gap-4">
+      <div className="page-header">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">运营看板</h1>
-          <p className="status-msg mt-1">
+          <h1>运营看板</h1>
+          <p className="lede">
             你好，{session?.displayName || session?.email}。开放采销、补货建议与 AR/AP
             未结合计（只读）。
           </p>
@@ -84,8 +101,15 @@ export function OpsDashboardPanel() {
 
       <StatusBanner error={error} loading={loading ? '加载汇总…' : null} />
 
-      {summary ? (
-        <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {!hasLoaded && loading && !summary ? (
+        <CardsSkeleton />
+      ) : summary ? (
+        <div
+          className={cn(
+            'grid gap-3 sm:grid-cols-2 xl:grid-cols-4',
+            loading && 'table-busy',
+          )}
+        >
           <StatCard
             href="/purchase"
             title="采购开放"
@@ -127,23 +151,25 @@ export function OpsDashboardPanel() {
             ]}
           />
         </div>
-      ) : null}
+      ) : (
+        <div className="min-h-36" />
+      )}
 
       <div className="flex flex-wrap gap-3">
-        <Link href="/purchase">
-          <Button>采购</Button>
+        <Link href="/purchase" className={buttonVariants()}>
+          采购
         </Link>
-        <Link href="/sales">
-          <Button variant="secondary">销售</Button>
+        <Link href="/sales" className={buttonVariants({ variant: 'secondary' })}>
+          销售
         </Link>
-        <Link href="/inventory">
-          <Button variant="secondary">库存</Button>
+        <Link href="/inventory" className={buttonVariants({ variant: 'secondary' })}>
+          库存
         </Link>
-        <Link href="/finance">
-          <Button variant="secondary">财务</Button>
+        <Link href="/finance" className={buttonVariants({ variant: 'secondary' })}>
+          财务
         </Link>
-        <Link href="/organization">
-          <Button variant="ghost">组织权限</Button>
+        <Link href="/organization" className={buttonVariants({ variant: 'ghost' })}>
+          组织权限
         </Link>
       </div>
     </div>

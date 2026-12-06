@@ -58,9 +58,17 @@ pnpm dev:api
 pnpm dev:web
 ```
 
-健康检查：`GET http://localhost:3333/api/v1/health`
+健康检查：`GET http://localhost:3333/api/v1/health`；登录前会轮询
+`GET http://localhost:3333/api/v1/health/ready`，确认数据库可用后再提交凭据。
 
 类型检查：`pnpm typecheck`
+
+### 管理端界面
+
+- 后台采用固定视口布局：侧边导航独立滚动，主内容区内部滚动，避免长页面带动侧栏移动。
+- 登录页与后台共用浅色 / 深色主题切换，偏好保存在浏览器 `localStorage`；支持的浏览器使用点击位置圆形扩散切换主题。
+- 滚动条样式随主题变化；主题语义变量统一维护于 `packages/ui/src/styles/globals.css`。
+- 首屏加载使用稳定占位和骨架，避免多个接口分批返回时页面整体反复跳动。
 
 ## 认证（JWT）
 

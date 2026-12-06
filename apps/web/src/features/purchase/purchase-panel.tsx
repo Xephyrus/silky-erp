@@ -1,9 +1,24 @@
 'use client';
 
+import {
+  Checkbox,
+  Field,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@silky/ui';
+
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
-import { InlineLoading } from '../../components/page-loading';
+import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBadge } from '../../components/status-badge';
 import type {
   ItemDto,
@@ -74,6 +89,7 @@ export function PurchasePanel() {
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -210,6 +226,21 @@ export function PurchasePanel() {
         purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
         purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
+      const linkedSoIds = [
+        ...new Set(
+          pagedOrders.items
+            .map((order) => order.salesOrderId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      let nextSoNumbers = new Map<string, string>();
+      if (linkedSoIds.length) {
+        const soPage = await salesApi.listOrders({ page: 1, pageSize: 100 });
+        nextSoNumbers = new Map(
+          soPage.items.map((order) => [order.id, order.number] as const),
+        );
+      }
+
       setVendors(nextVendors);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
@@ -220,48 +251,22 @@ export function PurchasePanel() {
       setReturnMeta(pagedReturns.meta);
       setInvoices(pagedInvoices.items);
       setDebitNotes(pagedDebitNotes.items);
-      const linkedSoIds = [
-        ...new Set(
-          pagedOrders.items
-            .map((order) => order.salesOrderId)
-            .filter((id): id is string => Boolean(id)),
-        ),
-      ];
-      if (linkedSoIds.length) {
-        const soPage = await salesApi.listOrders({ page: 1, pageSize: 100 });
-        const nextSoNumbers = new Map(
-          soPage.items.map((order) => [order.id, order.number] as const),
-        );
-        setSalesOrderNumberById(nextSoNumbers);
-      } else {
-        setSalesOrderNumberById(new Map());
-      }
-      if (!poVendorId && nextVendors[0]) setPoVendorId(nextVendors[0].id);
-      if (!rfqVendorId && nextVendors[0]) setRfqVendorId(nextVendors[0].id);
-      if (!prVendorId && nextVendors[0]) setPrVendorId(nextVendors[0].id);
-      if (
-        !invPoId &&
-        pagedOrders.items.find(
-          (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
-        )
-      ) {
-        const firstBillable = pagedOrders.items.find(
-          (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
-        );
-        if (firstBillable) setInvPoId(firstBillable.id);
-      }
-      if (!dnReturnId) {
-        const firstDebitable = pagedReturns.items.find(
-          (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
-        );
-        if (firstDebitable) setDnReturnId(firstDebitable.id);
-      }
-      if (!prItemId) {
-        const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
-        if (firstActive) setPrItemId(firstActive.id);
-      }
+      setSalesOrderNumberById(nextSoNumbers);
+
+      const firstBillable = pagedOrders.items.find(
+        (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
+      );
+      const firstDebitable = pagedReturns.items.find(
+        (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
+      );
+      setPoVendorId((value) => value || nextVendors[0]?.id || '');
+      setRfqVendorId((value) => value || nextVendors[0]?.id || '');
+      setPrVendorId((value) => value || nextVendors[0]?.id || '');
+      setInvPoId((value) => value || firstBillable?.id || '');
+      setDnReturnId((value) => value || firstDebitable?.id || '');
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
-      if (!rfqItemId && firstActive) setRfqItemId(firstActive.id);
+      setPrItemId((value) => value || firstActive?.id || '');
+      setRfqItemId((value) => value || firstActive?.id || '');
       setDraftLines((prev) => {
         if (prev.length === 1 && !prev[0].itemId && firstActive) {
           return [{ ...prev[0], itemId: firstActive.id }];
@@ -270,26 +275,20 @@ export function PurchasePanel() {
           line.itemId ? line : { ...line, itemId: firstActive?.id ?? '' },
         );
       });
-      if (!receiveWarehouseId && nextWarehouses[0]) setReceiveWarehouseId(nextWarehouses[0].id);
+      setReceiveWarehouseId((value) => value || nextWarehouses[0]?.id || '');
     } catch (err) {
       setError(errMessage(err));
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, [
     filterFrom,
     filterTo,
     filterVendorId,
-    invPoId,
     orderNumber,
     orderPage,
     orderStatus,
-    poVendorId,
-    prItemId,
-    prVendorId,
-    receiveWarehouseId,
-    rfqItemId,
-    rfqVendorId,
     showDeletedVendors,
   ]);
 
@@ -1009,47 +1008,70 @@ export function PurchasePanel() {
     }
   }
 
+  if (!hasLoaded) {
+    return (
+      <div className="page">
+        <div className="page-header">
+          <div>
+            <h1>采购</h1>
+            <p className="lede">
+              多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。由销售缺料生成的 PO
+              会显示关联销售单号。退货单独立记账，不改采购单已收数量。
+            </p>
+          </div>
+        </div>
+        <StatusBanner error={error} message={message} loading="加载采购…" />
+        <PageContentLoading />
+      </div>
+    );
+  }
+
   return (
     <div className="page">
-      <h1>采购</h1>
-      <p>
-        多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。由销售缺料生成的 PO
-        会显示关联销售单号。退货单独立记账，不改采购单已收数量。
-      </p>
-      <StatusBanner error={error} message={message} />
+      <div className="page-header">
+        <div>
+          <h1>采购</h1>
+          <p className="lede">
+            多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。由销售缺料生成的 PO
+            会显示关联销售单号。退货单独立记账，不改采购单已收数量。
+          </p>
+        </div>
+      </div>
+      <StatusBanner error={error} message={message} loading={loading ? '刷新中…' : null} />
 
       <div className="panel">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="m-0 text-base">供应商</h2>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+        <div className="panel-toolbar">
+          <h2>供应商</h2>
+          <Field orientation="horizontal" className="w-auto items-center gap-2">
+            <Checkbox
+              id="show-deleted-vendors"
+              name="showDeletedVendors"
               checked={showDeletedVendors}
-              onChange={(e) => setShowDeletedVendors(e.target.checked)}
+              onCheckedChange={(checked) => setShowDeletedVendors(checked === true)}
             />
-            显示已删除
-          </label>
+            <FieldLabel htmlFor="show-deleted-vendors">显示已删除</FieldLabel>
+          </Field>
         </div>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>编码</th>
-              <th>名称</th>
-              <th>联系人</th>
-              <th>电话</th>
-              <th>地址</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className="table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>编码</TableHead>
+              <TableHead>名称</TableHead>
+              <TableHead>联系人</TableHead>
+              <TableHead>电话</TableHead>
+              <TableHead>地址</TableHead>
+              <TableHead>操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {vendors.map((vendor) => (
-              <tr key={vendor.id}>
-                <td className="mono">{vendor.code}</td>
-                <td>{vendor.name}</td>
-                <td>{vendor.contactName ?? '—'}</td>
-                <td>{vendor.contactPhone ?? '—'}</td>
-                <td>{vendor.address ?? '—'}</td>
-                <td className="flex flex-wrap gap-2">
+              <TableRow key={vendor.id}>
+                <TableCell className="mono">{vendor.code}</TableCell>
+                <TableCell>{vendor.name}</TableCell>
+                <TableCell>{vendor.contactName ?? '—'}</TableCell>
+                <TableCell>{vendor.contactPhone ?? '—'}</TableCell>
+                <TableCell>{vendor.address ?? '—'}</TableCell>
+                <TableCell className="flex flex-wrap gap-2">
                   {showDeletedVendors ? (
                     <Button variant="secondary" onClick={() => void onRestoreVendor(vendor)}>
                       恢复
@@ -1064,17 +1086,17 @@ export function PurchasePanel() {
                       </Button>
                     </>
                   )}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {!showDeletedVendors ? (
           <>
         <form className="form-grid mt-4"  onSubmit={onCreateVendor}>
           <label>
             编码
-            <input
+            <Input name="vendorCode"
               className="field"
               value={vendorCode}
               onChange={(e) => setVendorCode(e.target.value)}
@@ -1083,7 +1105,7 @@ export function PurchasePanel() {
           </label>
           <label>
             名称
-            <input
+            <Input name="vendorName"
               className="field"
               value={vendorName}
               onChange={(e) => setVendorName(e.target.value)}
@@ -1092,7 +1114,7 @@ export function PurchasePanel() {
           </label>
           <label>
             联系人
-            <input
+            <Input name="vendorContactName"
               className="field"
               value={vendorContactName}
               onChange={(e) => setVendorContactName(e.target.value)}
@@ -1101,7 +1123,7 @@ export function PurchasePanel() {
           </label>
           <label>
             电话
-            <input
+            <Input name="vendorContactPhone"
               className="field"
               value={vendorContactPhone}
               onChange={(e) => setVendorContactPhone(e.target.value)}
@@ -1110,7 +1132,7 @@ export function PurchasePanel() {
           </label>
           <label>
             邮箱
-            <input
+            <Input name="vendorContactEmail"
               className="field"
               value={vendorContactEmail}
               onChange={(e) => setVendorContactEmail(e.target.value)}
@@ -1119,7 +1141,7 @@ export function PurchasePanel() {
           </label>
           <label>
             地址
-            <input
+            <Input name="vendorAddress"
               className="field"
               value={vendorAddress}
               onChange={(e) => setVendorAddress(e.target.value)}
@@ -1134,7 +1156,7 @@ export function PurchasePanel() {
           <form className="form-grid mt-4"  onSubmit={onUpdateVendor}>
             <label>
               编码
-              <input
+              <Input name="editVendorCode"
                 className="field"
                 value={editVendorCode}
                 onChange={(e) => setEditVendorCode(e.target.value)}
@@ -1143,7 +1165,7 @@ export function PurchasePanel() {
             </label>
             <label>
               名称
-              <input
+              <Input name="editVendorName"
                 className="field"
                 value={editVendorName}
                 onChange={(e) => setEditVendorName(e.target.value)}
@@ -1152,7 +1174,7 @@ export function PurchasePanel() {
             </label>
             <label>
               联系人
-              <input
+              <Input name="editVendorContactName"
                 className="field"
                 value={editVendorContactName}
                 onChange={(e) => setEditVendorContactName(e.target.value)}
@@ -1161,7 +1183,7 @@ export function PurchasePanel() {
             </label>
             <label>
               电话
-              <input
+              <Input name="editVendorContactPhone"
                 className="field"
                 value={editVendorContactPhone}
                 onChange={(e) => setEditVendorContactPhone(e.target.value)}
@@ -1170,7 +1192,7 @@ export function PurchasePanel() {
             </label>
             <label>
               邮箱
-              <input
+              <Input name="editVendorContactEmail"
                 className="field"
                 value={editVendorContactEmail}
                 onChange={(e) => setEditVendorContactEmail(e.target.value)}
@@ -1179,7 +1201,7 @@ export function PurchasePanel() {
             </label>
             <label>
               地址
-              <input
+              <Input name="editVendorAddress"
                 className="field"
                 value={editVendorAddress}
                 onChange={(e) => setEditVendorAddress(e.target.value)}
@@ -1199,44 +1221,44 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2 className="mb-3 text-base">采购询价单</h2>
+        <h2>采购询价单</h2>
         <p className="status-msg mt-0">
           DRAFT → 发送 → 接受后可转为 DRAFT 采购单（行价原样带入，不自动提交/收货）。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseRfq}>
           <label>
             供应商
-            <select
-              className="field"
+            <NativeSelect name="rfqVendorId"
+              className="w-full"
               value={rfqVendorId}
               onChange={(e) => setRfqVendorId(e.target.value)}
               required
             >
               {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>
+                <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             物料
-            <select
-              className="field"
+            <NativeSelect name="rfqItemId"
+              className="w-full"
               value={rfqItemId}
               onChange={(e) => setRfqItemId(e.target.value)}
               required
             >
               {activeItems.map((item) => (
-                <option key={item.id} value={item.id}>
+                <NativeSelectOption key={item.id} value={item.id}>
                   {item.sku} · {item.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             数量
-            <input
+            <Input name="rfqQty"
               className="field"
               value={rfqQty}
               onChange={(e) => setRfqQty(e.target.value)}
@@ -1245,7 +1267,7 @@ export function PurchasePanel() {
           </label>
           <label>
             单价
-            <input
+            <Input name="rfqUnitPrice"
               className="field"
               value={rfqUnitPrice}
               onChange={(e) => setRfqUnitPrice(e.target.value)}
@@ -1254,7 +1276,7 @@ export function PurchasePanel() {
           </label>
           <label>
             备注
-            <input
+            <Input name="rfqNotes"
               className="field"
               value={rfqNotes}
               onChange={(e) => setRfqNotes(e.target.value)}
@@ -1271,18 +1293,18 @@ export function PurchasePanel() {
         {rfqs.length === 0 ? (
           <p className="status-msg">暂无询价单</p>
         ) : (
-          <table className="table mb-6">
-            <thead>
-              <tr>
-                <th>单号</th>
-                <th>供应商</th>
-                <th>状态</th>
-                <th>行摘要</th>
-                <th>采购单</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="table mb-6">
+            <TableHeader>
+              <TableRow>
+                <TableHead>单号</TableHead>
+                <TableHead>供应商</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>行摘要</TableHead>
+                <TableHead>采购单</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rfqs.map((doc) => {
                 const vendor = vendorMap.get(doc.vendorId);
                 const lineSummary = doc.lines
@@ -1292,20 +1314,20 @@ export function PurchasePanel() {
                   })
                   .join(', ');
                 return (
-                  <tr key={doc.id}>
-                    <td className="mono">{doc.number}</td>
-                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
-                    <td>
+                  <TableRow key={doc.id}>
+                    <TableCell className="mono">{doc.number}</TableCell>
+                    <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
+                    <TableCell>
                       <StatusBadge status={doc.status} />
-                    </td>
-                    <td>{lineSummary || '—'}</td>
-                    <td className="mono">
+                    </TableCell>
+                    <TableCell>{lineSummary || '—'}</TableCell>
+                    <TableCell className="mono">
                       {doc.purchaseOrderId
                         ? (orderNumberById.get(doc.purchaseOrderId) ??
                           doc.purchaseOrderId.slice(0, 8))
                         : '—'}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (
                           <>
@@ -1358,76 +1380,76 @@ export function PurchasePanel() {
                           </Button>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         )}
       </div>
 
       <div className="panel">
-        <h2 className="mb-3 text-base">新建采购单</h2>
+        <h2>新建采购单</h2>
         <form onSubmit={(e) => void onCreateOrder(e)}>
           <label>
             供应商
-            <select
-              className="field"
+            <NativeSelect name="poVendorId"
+              className="w-full"
               value={poVendorId}
               onChange={(e) => setPoVendorId(e.target.value)}
               required
             >
               {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>
+                <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
-          <table className="table mt-3" >
-            <thead>
-              <tr>
-                <th>物料</th>
-                <th>数量</th>
-                <th>单价</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="table mt-3" >
+            <TableHeader>
+              <TableRow>
+                <TableHead>物料</TableHead>
+                <TableHead>数量</TableHead>
+                <TableHead>单价</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {draftLines.map((line) => (
-                <tr key={line.key}>
-                  <td>
-                    <select
-                      className="field"
+                <TableRow key={line.key}>
+                  <TableCell>
+                    <NativeSelect name="line-itemId"
+                      className="w-full"
                       value={line.itemId}
                       onChange={(e) => updateDraftLine(line.key, { itemId: e.target.value })}
                       required
                     >
                       {activeItems.map((item) => (
-                        <option key={item.id} value={item.id}>
+                        <NativeSelectOption key={item.id} value={item.id}>
                           {item.sku} · {item.name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
-                  </td>
-                  <td>
-                    <input
+                    </NativeSelect>
+                  </TableCell>
+                  <TableCell>
+                    <Input name="line-quantity"
                       className="field"
                       value={line.quantity}
                       onChange={(e) => updateDraftLine(line.key, { quantity: e.target.value })}
                       required
                     />
-                  </td>
-                  <td>
-                    <input
+                  </TableCell>
+                  <TableCell>
+                    <Input name="line-unitPrice"
                       className="field"
                       value={line.unitPrice}
                       onChange={(e) => updateDraftLine(line.key, { unitPrice: e.target.value })}
                       required
                     />
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     <Button
                       type="button"
                       variant="ghost"
@@ -1436,11 +1458,11 @@ export function PurchasePanel() {
                     >
                       删除行
                     </Button>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           <div className="form-actions">
             <Button type="button" variant="secondary" onClick={addDraftLine}>
               添加行
@@ -1451,12 +1473,12 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-4">
-          <h2 className="m-0 text-base">采购单</h2>
+        <div className="panel-toolbar items-end">
+          <h2>采购单</h2>
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-40">
               单号
-              <input
+              <Input name="orderNumber"
                 className="field"
                 value={orderNumber}
                 onChange={(e) => {
@@ -1468,43 +1490,43 @@ export function PurchasePanel() {
             </label>
             <label className="min-w-40">
               供应商
-              <select
-                className="field"
+              <NativeSelect name="filterVendorId"
+                className="w-full"
                 value={filterVendorId}
                 onChange={(e) => {
                   setOrderPage(1);
                   setFilterVendorId(e.target.value);
                 }}
               >
-                <option value="">全部</option>
+                <NativeSelectOption value="">全部</NativeSelectOption>
                 {vendors.map((vendor) => (
-                  <option key={vendor.id} value={vendor.id}>
+                  <NativeSelectOption key={vendor.id} value={vendor.id}>
                     {vendor.code} · {vendor.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <label className="min-w-40">
               状态
-              <select
-                className="field"
+              <NativeSelect name="orderStatus"
+                className="w-full"
                 value={orderStatus}
                 onChange={(e) => {
                   setOrderPage(1);
                   setOrderStatus(e.target.value);
                 }}
               >
-                <option value="">全部</option>
+                <NativeSelectOption value="">全部</NativeSelectOption>
                 {PO_STATUSES.map((status) => (
-                  <option key={status} value={status}>
+                  <NativeSelectOption key={status} value={status}>
                     {status}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <label className="min-w-36">
               从
-              <input
+              <Input name="filterFrom"
                 className="field"
                 type="date"
                 value={filterFrom}
@@ -1516,7 +1538,7 @@ export function PurchasePanel() {
             </label>
             <label className="min-w-36">
               到
-              <input
+              <Input name="filterTo"
                 className="field"
                 type="date"
                 value={filterTo}
@@ -1528,8 +1550,8 @@ export function PurchasePanel() {
             </label>
             <label className="min-w-55">
               收货仓库
-              <select
-                className="field"
+              <NativeSelect name="receiveWarehouseId"
+                className="w-full"
                 value={receiveWarehouseId}
                 onChange={(e) => {
                   setReceiveWarehouseId(e.target.value);
@@ -1537,31 +1559,31 @@ export function PurchasePanel() {
                 }}
               >
                 {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>
+                  <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} · {warehouse.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <label className="min-w-40">
               库位
-              <select
-                className="field"
+              <NativeSelect name="receiveBinId"
+                className="w-full"
                 value={receiveBinId}
                 onChange={(e) => setReceiveBinId(e.target.value)}
               >
-                <option value="">DEFAULT</option>
+                <NativeSelectOption value="">DEFAULT</NativeSelectOption>
                 {receiveBins.map((bin) => (
-                  <option key={bin.id} value={bin.id}>
+                  <NativeSelectOption key={bin.id} value={bin.id}>
                     {bin.code}
                     {bin.isDefault ? ' · 默认' : ''}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <label className="min-w-40">
               批次
-              <input
+              <Input name="receiveLotCode"
                 className="field"
                 value={receiveLotCode}
                 onChange={(e) => setReceiveLotCode(e.target.value)}
@@ -1571,23 +1593,23 @@ export function PurchasePanel() {
             </label>
           </div>
         </div>
-        {loading ? (
-          <p className="status-msg">加载中…</p>
+        {loading && !hasLoaded && orders.length === 0 ? (
+          <TableSkeleton />
         ) : orders.length === 0 ? (
           <p className="status-msg">暂无采购单</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>单号</th>
-                <th>供应商</th>
-                <th>关联 SO</th>
-                <th>状态</th>
-                <th>行摘要</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className={loading ? 'table table-busy' : 'table'}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>单号</TableHead>
+                <TableHead>供应商</TableHead>
+                <TableHead>关联 SO</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>行摘要</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {orders.map((order) => {
                 const vendor = vendorMap.get(order.vendorId);
                 const lineSummary = order.lines
@@ -1607,13 +1629,13 @@ export function PurchasePanel() {
                     order.salesOrderId.slice(0, 8))
                   : '—';
                 return (
-                  <tr key={order.id}>
-                    <td className="mono">{order.number}</td>
-                    <td>{vendor ? `${vendor.code}` : order.vendorId.slice(0, 8)}</td>
-                    <td className="mono">{linkedSoLabel}</td>
-                    <td><StatusBadge status={order.status} /></td>
-                    <td>{lineSummary || '—'}</td>
-                    <td>
+                  <TableRow key={order.id}>
+                    <TableCell className="mono">{order.number}</TableCell>
+                    <TableCell>{vendor ? `${vendor.code}` : order.vendorId.slice(0, 8)}</TableCell>
+                    <TableCell className="mono">{linkedSoLabel}</TableCell>
+                    <TableCell><StatusBadge status={order.status} /></TableCell>
+                    <TableCell>{lineSummary || '—'}</TableCell>
+                    <TableCell>
                       <div className="form-actions">
                         {canEdit ? (
                           <Button
@@ -1669,12 +1691,12 @@ export function PurchasePanel() {
                           </Button>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         )}
         {orderMeta ? (
           <div className="form-actions form-actions mt-3 items-center" >
@@ -1707,62 +1729,62 @@ export function PurchasePanel() {
             </h3>
             <label>
               供应商
-              <select
-                className="field"
+              <NativeSelect name="editVendorId"
+                className="w-full"
                 value={editVendorId}
                 onChange={(e) => setEditVendorId(e.target.value)}
                 required
               >
                 {vendors.map((vendor) => (
-                  <option key={vendor.id} value={vendor.id}>
+                  <NativeSelectOption key={vendor.id} value={vendor.id}>
                     {vendor.code} · {vendor.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
-            <table className="table mt-3" >
-              <thead>
-                <tr>
-                  <th>物料</th>
-                  <th>数量</th>
-                  <th>单价</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="table mt-3" >
+              <TableHeader>
+                <TableRow>
+                  <TableHead>物料</TableHead>
+                  <TableHead>数量</TableHead>
+                  <TableHead>单价</TableHead>
+                  <TableHead>操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {editLines.map((line) => (
-                  <tr key={line.key}>
-                    <td>
-                      <select
-                        className="field"
+                  <TableRow key={line.key}>
+                    <TableCell>
+                      <NativeSelect name="line-itemId-2"
+                        className="w-full"
                         value={line.itemId}
                         onChange={(e) => updateEditLine(line.key, { itemId: e.target.value })}
                         required
                       >
                         {activeItems.map((item) => (
-                          <option key={item.id} value={item.id}>
+                          <NativeSelectOption key={item.id} value={item.id}>
                             {item.sku} · {item.name}
-                          </option>
+                          </NativeSelectOption>
                         ))}
-                      </select>
-                    </td>
-                    <td>
-                      <input
+                      </NativeSelect>
+                    </TableCell>
+                    <TableCell>
+                      <Input name="line-quantity-2"
                         className="field"
                         value={line.quantity}
                         onChange={(e) => updateEditLine(line.key, { quantity: e.target.value })}
                         required
                       />
-                    </td>
-                    <td>
-                      <input
+                    </TableCell>
+                    <TableCell>
+                      <Input name="line-unitPrice-2"
                         className="field"
                         value={line.unitPrice}
                         onChange={(e) => updateEditLine(line.key, { unitPrice: e.target.value })}
                         required
                       />
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <Button
                         type="button"
                         variant="ghost"
@@ -1771,11 +1793,11 @@ export function PurchasePanel() {
                       >
                         删除行
                       </Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             <div className="form-actions">
               <Button type="button" variant="secondary" onClick={addEditLine}>
                 添加行
@@ -1806,22 +1828,22 @@ export function PurchasePanel() {
             <p className="status-msg mt-0" >
               本次数量默认剩余量；填 0 表示本轮不收该行。
             </p>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>物料</th>
-                  <th className="num">已收/订购</th>
-                  <th className="num">剩余</th>
-                  <th>本次收货</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>物料</TableHead>
+                  <TableHead className="num">已收/订购</TableHead>
+                  <TableHead className="num">剩余</TableHead>
+                  <TableHead>本次收货</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {receivingOrder.lines.map((line) => {
                   const item = itemMap.get(line.itemId);
                   const remaining = Math.max(0, line.quantity - line.receivedQuantity);
                   return (
-                    <tr key={line.id}>
-                      <td>
+                    <TableRow key={line.id}>
+                      <TableCell>
                         {item ? (
                           <>
                             <span className="mono">{item.sku}</span> · {item.name}
@@ -1829,13 +1851,13 @@ export function PurchasePanel() {
                         ) : (
                           <span className="mono">{line.itemId.slice(0, 8)}</span>
                         )}
-                      </td>
-                      <td className="num">
+                      </TableCell>
+                      <TableCell className="num">
                         {line.receivedQuantity}/{line.quantity}
-                      </td>
-                      <td className="num">{remaining}</td>
-                      <td>
-                        <input
+                      </TableCell>
+                      <TableCell className="num">{remaining}</TableCell>
+                      <TableCell>
+                        <Input name="receiveQtys"
                           className="field"
                           value={receiveQtys[line.id] ?? '0'}
                           onChange={(e) =>
@@ -1843,12 +1865,12 @@ export function PurchasePanel() {
                           }
                           disabled={remaining <= 0}
                         />
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === receivingOrder.id}>
                 {busyId === receivingOrder.id ? '收货中…' : '确认收货'}
@@ -1876,20 +1898,20 @@ export function PurchasePanel() {
             <p className="status-msg mt-0">
               本次数量默认已收量；填 0 表示本轮不冲回该行。冲回仓库须有足够库存。
             </p>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>物料</th>
-                  <th className="num">已收/订购</th>
-                  <th>本次冲回</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>物料</TableHead>
+                  <TableHead className="num">已收/订购</TableHead>
+                  <TableHead>本次冲回</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {unreceivingOrder.lines.map((line) => {
                   const item = itemMap.get(line.itemId);
                   return (
-                    <tr key={line.id}>
-                      <td>
+                    <TableRow key={line.id}>
+                      <TableCell>
                         {item ? (
                           <>
                             <span className="mono">{item.sku}</span> · {item.name}
@@ -1897,12 +1919,12 @@ export function PurchasePanel() {
                         ) : (
                           <span className="mono">{line.itemId.slice(0, 8)}</span>
                         )}
-                      </td>
-                      <td className="num">
+                      </TableCell>
+                      <TableCell className="num">
                         {line.receivedQuantity}/{line.quantity}
-                      </td>
-                      <td>
-                        <input
+                      </TableCell>
+                      <TableCell>
+                        <Input name="unreceiveQtys"
                           className="field"
                           value={unreceiveQtys[line.id] ?? '0'}
                           onChange={(e) =>
@@ -1910,12 +1932,12 @@ export function PurchasePanel() {
                           }
                           disabled={line.receivedQuantity <= 0}
                         />
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === unreceivingOrder.id}>
                 {busyId === unreceivingOrder.id ? '冲回中…' : '确认冲回'}
@@ -1937,30 +1959,30 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2 className="mb-3 text-base">应付账单</h2>
+        <h2>应付账单</h2>
         <p className="status-msg mt-0">
           仅已收货/部分收货采购单可开账；金额 = Σ(已收货数量 × 单价)；同一 PO 至多一张未取消账单。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseInvoice}>
           <label>
             采购单
-            <select
-              className="field"
+            <NativeSelect name="invPoId"
+              className="w-full"
               value={invPoId}
               onChange={(e) => setInvPoId(e.target.value)}
               required
             >
-              <option value="">选择采购单</option>
+              <NativeSelectOption value="">选择采购单</NativeSelectOption>
               {billablePos.map((order) => (
-                <option key={order.id} value={order.id}>
+                <NativeSelectOption key={order.id} value={order.id}>
                   {order.number} · {order.status}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             备注
-            <input
+            <Input name="invNotes"
               className="field"
               value={invNotes}
               onChange={(e) => setInvNotes(e.target.value)}
@@ -1977,38 +1999,38 @@ export function PurchasePanel() {
         {invoices.length === 0 ? (
           <p className="status-msg">暂无采购账单</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>单号</th>
-                <th>供应商</th>
-                <th>采购单</th>
-                <th>状态</th>
-                <th className="num">金额</th>
-                <th className="num">已付</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>单号</TableHead>
+                <TableHead>供应商</TableHead>
+                <TableHead>采购单</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead className="num">金额</TableHead>
+                <TableHead className="num">已付</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {invoices.map((doc) => {
                 const vendor = vendorMap.get(doc.vendorId);
                 const canPay =
                   doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
                 const openBalance = Math.max(0, Number(doc.totalAmount) - Number(doc.paidAmount));
                 return (
-                  <tr key={doc.id}>
-                    <td className="mono">{doc.number}</td>
-                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
-                    <td className="mono">
+                  <TableRow key={doc.id}>
+                    <TableCell className="mono">{doc.number}</TableCell>
+                    <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
+                    <TableCell className="mono">
                       {orderNumberById.get(doc.purchaseOrderId) ??
                         doc.purchaseOrderId.slice(0, 8)}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusBadge status={doc.status} />
-                    </td>
-                    <td className="num">{doc.totalAmount}</td>
-                    <td className="num">{doc.paidAmount}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="num">{doc.totalAmount}</TableCell>
+                    <TableCell className="num">{doc.paidAmount}</TableCell>
+                    <TableCell>
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (
                           <>
@@ -2045,7 +2067,7 @@ export function PurchasePanel() {
                         ) : null}
                         {canPay ? (
                           <>
-                            <input
+                            <Input name="payAmounts"
                               className="field max-w-28"
                               value={payAmounts[doc.id] ?? String(openBalance || '')}
                               onChange={(e) =>
@@ -2065,40 +2087,40 @@ export function PurchasePanel() {
                           </>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         )}
       </div>
 
       <div className="panel">
-        <h2 className="mb-3 text-base">采购退货单</h2>
+        <h2>采购退货单</h2>
         <p className="status-msg mt-0">
           可独立创建或关联已收货采购单；过账出库，不影响源单 receivedQuantity。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateReturn}>
           <label>
             供应商
-            <select
-              className="field"
+            <NativeSelect name="prVendorId"
+              className="w-full"
               value={prVendorId}
               onChange={(e) => setPrVendorId(e.target.value)}
               required
             >
               {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>
+                <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             关联采购单（可选）
-            <select
-              className="field"
+            <NativeSelect name="prSourcePoId"
+              className="w-full"
               value={prSourcePoId}
               onChange={(e) => {
                 const id = e.target.value;
@@ -2114,32 +2136,32 @@ export function PurchasePanel() {
                 }
               }}
             >
-              <option value="">不关联</option>
+              <NativeSelectOption value="">不关联</NativeSelectOption>
               {receivablePos.map((order) => (
-                <option key={order.id} value={order.id}>
+                <NativeSelectOption key={order.id} value={order.id}>
                   {order.number} · {order.status}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             物料
-            <select
-              className="field"
+            <NativeSelect name="prItemId"
+              className="w-full"
               value={prItemId}
               onChange={(e) => setPrItemId(e.target.value)}
               required
             >
               {activeItems.map((item) => (
-                <option key={item.id} value={item.id}>
+                <NativeSelectOption key={item.id} value={item.id}>
                   {item.sku} · {item.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             数量
-            <input
+            <Input name="prQty"
               className="field"
               value={prQty}
               onChange={(e) => setPrQty(e.target.value)}
@@ -2148,7 +2170,7 @@ export function PurchasePanel() {
           </label>
           <label>
             原因
-            <input
+            <Input name="prReason"
               className="field"
               value={prReason}
               onChange={(e) => setPrReason(e.target.value)}
@@ -2165,17 +2187,17 @@ export function PurchasePanel() {
         {returns.length === 0 ? (
           <p className="status-msg">暂无退货单{returnMeta ? `（共 ${returnMeta.total}）` : ''}</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>单号</th>
-                <th>供应商</th>
-                <th>状态</th>
-                <th>行摘要</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>单号</TableHead>
+                <TableHead>供应商</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>行摘要</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {returns.map((doc) => {
                 const vendor = vendorMap.get(doc.vendorId);
                 const summary = doc.lines
@@ -2191,14 +2213,14 @@ export function PurchasePanel() {
                   (doc.status === 'DRAFT' || doc.status === 'SUBMITTED') &&
                   doc.lines.every((line) => line.returnedQuantity === 0);
                 return (
-                  <tr key={doc.id}>
-                    <td className="mono">{doc.number}</td>
-                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
-                    <td>
+                  <TableRow key={doc.id}>
+                    <TableCell className="mono">{doc.number}</TableCell>
+                    <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
+                    <TableCell>
                       <StatusBadge status={doc.status} />
-                    </td>
-                    <td>{summary || '—'}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{summary || '—'}</TableCell>
+                    <TableCell>
                       <div className="form-actions">
                         {canSubmit ? (
                           <Button
@@ -2236,12 +2258,12 @@ export function PurchasePanel() {
                           </Button>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         )}
 
         {postingReturnId ? (
@@ -2251,8 +2273,8 @@ export function PurchasePanel() {
             </h3>
             <label className="mb-3 block max-w-55">
               仓库
-              <select
-                className="field"
+              <NativeSelect name="receiveWarehouseId-2"
+                className="w-full"
                 value={receiveWarehouseId}
                 disabled={Boolean(
                   returns.find((row) => row.id === postingReturnId)?.warehouseId,
@@ -2260,43 +2282,43 @@ export function PurchasePanel() {
                 onChange={(e) => setReceiveWarehouseId(e.target.value)}
               >
                 {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>
+                  <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} · {warehouse.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>物料</th>
-                  <th className="num">已退/应退</th>
-                  <th className="num">本次</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>物料</TableHead>
+                  <TableHead className="num">已退/应退</TableHead>
+                  <TableHead className="num">本次</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {(returns.find((row) => row.id === postingReturnId)?.lines ?? []).map((line) => {
                   const item = itemMap.get(line.itemId);
                   return (
-                    <tr key={line.id}>
-                      <td>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</td>
-                      <td className="num">
+                    <TableRow key={line.id}>
+                      <TableCell>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</TableCell>
+                      <TableCell className="num">
                         {line.returnedQuantity}/{line.quantity}
-                      </td>
-                      <td className="num">
-                        <input
+                      </TableCell>
+                      <TableCell className="num">
+                        <Input name="postQtys"
                           className="field"
                           value={postQtys[line.id] ?? '0'}
                           onChange={(e) =>
                             setPostQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
                           }
                         />
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === postingReturnId}>
                 确认出库
@@ -2317,30 +2339,30 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2 className="mb-3 text-base">借项通知</h2>
+        <h2>借项通知</h2>
         <p className="status-msg mt-0">
           已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseDebitNote}>
           <label>
             采购退货单
-            <select
-              className="field"
+            <NativeSelect name="dnReturnId"
+              className="w-full"
               value={dnReturnId}
               onChange={(e) => setDnReturnId(e.target.value)}
               required
             >
-              <option value="">选择退货单</option>
+              <NativeSelectOption value="">选择退货单</NativeSelectOption>
               {debitableReturns.map((doc) => (
-                <option key={doc.id} value={doc.id}>
+                <NativeSelectOption key={doc.id} value={doc.id}>
                   {doc.number} · {doc.status}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             备注
-            <input
+            <Input name="dnNotes"
               className="field"
               value={dnNotes}
               onChange={(e) => setDnNotes(e.target.value)}
@@ -2357,19 +2379,19 @@ export function PurchasePanel() {
         {debitNotes.length === 0 ? (
           <p className="status-msg">暂无借项通知</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>单号</th>
-                <th>供应商</th>
-                <th>退货单</th>
-                <th>状态</th>
-                <th className="num">金额</th>
-                <th className="num">已冲</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>单号</TableHead>
+                <TableHead>供应商</TableHead>
+                <TableHead>退货单</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead className="num">金额</TableHead>
+                <TableHead className="num">已冲</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {debitNotes.map((doc) => {
                 const vendor = vendorMap.get(doc.vendorId);
                 const canRefund =
@@ -2379,19 +2401,19 @@ export function PurchasePanel() {
                   Number(doc.totalAmount) - Number(doc.paidAmount),
                 );
                 return (
-                  <tr key={doc.id}>
-                    <td className="mono">{doc.number}</td>
-                    <td>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</td>
-                    <td className="mono">
+                  <TableRow key={doc.id}>
+                    <TableCell className="mono">{doc.number}</TableCell>
+                    <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
+                    <TableCell className="mono">
                       {returnNumberById.get(doc.purchaseReturnId) ??
                         doc.purchaseReturnId.slice(0, 8)}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusBadge status={doc.status} />
-                    </td>
-                    <td className="num">{doc.totalAmount}</td>
-                    <td className="num">{doc.paidAmount}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="num">{doc.totalAmount}</TableCell>
+                    <TableCell className="num">{doc.paidAmount}</TableCell>
+                    <TableCell>
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (
                           <>
@@ -2428,7 +2450,7 @@ export function PurchasePanel() {
                         ) : null}
                         {canRefund ? (
                           <>
-                            <input
+                            <Input name="dnRefundAmounts"
                               className="field max-w-28"
                               value={dnRefundAmounts[doc.id] ?? String(openBalance || '')}
                               onChange={(e) =>
@@ -2448,12 +2470,12 @@ export function PurchasePanel() {
                           </>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         )}
       </div>
     </div>

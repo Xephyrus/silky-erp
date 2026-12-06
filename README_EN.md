@@ -58,9 +58,17 @@ pnpm dev:api
 pnpm dev:web
 ```
 
-Health check: `GET http://localhost:3333/api/v1/health`
+Health check: `GET http://localhost:3333/api/v1/health`. Before login, the web app
+polls `GET http://localhost:3333/api/v1/health/ready` until the database is available.
 
 Typecheck: `pnpm typecheck`
+
+### Admin UI
+
+- The console uses a fixed-viewport shell: the sidebar scrolls independently and the main content has its own scroll area.
+- The login page and console share light/dark theme state, persisted in browser `localStorage`; supported browsers reveal the new theme from the toggle's click position.
+- Scrollbar colors follow the active theme. Semantic theme variables live in `packages/ui/src/styles/globals.css`.
+- Stable loading placeholders and skeletons reduce page jumps while multiple API requests resolve.
 
 ## Auth (JWT)
 

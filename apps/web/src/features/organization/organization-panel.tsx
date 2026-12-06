@@ -1,11 +1,20 @@
 'use client';
 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@silky/ui';
+
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@silky/ui';
 import type { AuthUserDto } from '@silky/contracts';
 import { ApiError, fetchMe } from '../../lib/api';
 import { StatusBanner } from '../../components/status-banner';
-import { InlineLoading } from '../../components/page-loading';
+import { TableSkeleton } from '../../components/page-loading';
 import { useAuth } from '../auth/auth-provider';
 import { RbacPanel } from '../rbac/rbac-panel';
 import { OrgTreePanel } from './org-tree-panel';
@@ -51,41 +60,46 @@ export function OrganizationPanel() {
 
   return (
     <div className="page">
-      <h1>组织权限</h1>
-      <p>
-        管理组织树、角色与用户赋角；角色变更后目标用户可点「刷新权限」（调用 refresh）或重新登录。
-      </p>
+      <div className="page-header">
+        <div>
+          <h1>组织权限</h1>
+          <p className="lede">
+            管理组织树、角色与用户赋角；角色变更后目标用户可点「刷新权限」（调用
+            refresh）或重新登录。
+          </p>
+        </div>
+      </div>
       <StatusBanner error={error} message={message} />
 
-      <section className="panel mb-6">
+      <section className="panel">
         <h2>当前用户</h2>
         {!me ? (
-          <InlineLoading />
+          <TableSkeleton rows={5} className="min-h-40" />
         ) : (
-          <table className="table">
-            <tbody>
-              <tr>
-                <th>邮箱</th>
-                <td>{me.email}</td>
-              </tr>
-              <tr>
-                <th>显示名</th>
-                <td>{me.displayName}</td>
-              </tr>
-              <tr>
-                <th>角色</th>
-                <td className="mono">{me.roles.join(', ') || '—'}</td>
-              </tr>
-              <tr>
-                <th>权限数</th>
-                <td className="num">{me.permissions.length}</td>
-              </tr>
-              <tr>
-                <th>租户 ID</th>
-                <td className="mono">{me.tenantId}</td>
-              </tr>
-            </tbody>
-          </table>
+          <Table className="table">
+            <TableBody>
+              <TableRow>
+                <TableHead>邮箱</TableHead>
+                <TableCell>{me.email}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableHead>显示名</TableHead>
+                <TableCell>{me.displayName}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableHead>角色</TableHead>
+                <TableCell className="mono">{me.roles.join(', ') || '—'}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableHead>权限数</TableHead>
+                <TableCell className="num">{me.permissions.length}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableHead>租户 ID</TableHead>
+                <TableCell className="mono">{me.tenantId}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
         )}
         <div className="form-actions mt-4">
           <Button

@@ -112,6 +112,9 @@ import type {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api/v1';
 const AUTH_STORAGE_KEY = 'silky.auth';
+const API_READY_TIMEOUT_MS = 30_000;
+const API_READY_RETRY_MS = 750;
+const API_READY_REQUEST_TIMEOUT_MS = 2_500;
 
 export type AuthSession = {
   accessToken: string;
@@ -175,6 +178,43 @@ export function loadSessionFromStorage(): AuthSession | null {
 
 export function clearAuthSession(): void {
   setAuthSession(null);
+}
+
+async function waitForApiReady(): Promise<void> {
+  const deadline = Date.now() + API_READY_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    const controller = new AbortController();
+    const requestTimeout = setTimeout(
+      () => controller.abort(),
+      API_READY_REQUEST_TIMEOUT_MS,
+    );
+
+    try {
+      const response = await fetch(`${API_BASE}/health/ready`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (response.ok) {
+        return;
+      }
+    } catch (error) {
+      if (!(error instanceof TypeError) && !(error instanceof DOMException)) {
+        throw error;
+      }
+    } finally {
+      clearTimeout(requestTimeout);
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(API_READY_RETRY_MS, remaining)),
+      );
+    }
+  }
+
+  throw new ApiError(503, '后台服务尚未就绪，请稍后重试');
 }
 
 function sessionFromAuthResponse(data: LoginResponse | RefreshResponse): AuthSession {
@@ -259,12 +299,20 @@ async function refreshAccessToken(): Promise<AuthSession | null> {
         },
         false,
       );
+      const active = memorySession;
+      if (active?.refreshToken !== current.refreshToken) {
+        return active;
+      }
       const next = sessionFromAuthResponse(data);
       setAuthSession(next);
       return next;
     } catch {
-      clearAuthSession();
-      return null;
+      const active = memorySession;
+      if (active?.refreshToken === current.refreshToken) {
+        clearAuthSession();
+        return null;
+      }
+      return active;
     } finally {
       refreshInFlight = null;
     }
@@ -325,15 +373,14 @@ export type PagedResult<T> = {
 };
 
 async function requestPaged<T>(path: string): Promise<PagedResult<T>> {
-  const headers = new Headers();
-  headers.set('Content-Type', 'application/json');
-  const token = memorySession?.accessToken;
-  if (!token) {
-    throw new ApiError(401, '未登录，请先登录');
-  }
-  headers.set('Authorization', `Bearer ${token}`);
-
   const doFetch = async (): Promise<PagedResult<T>> => {
+    const token = memorySession?.accessToken;
+    if (!token) {
+      throw new ApiError(401, '未登录，请先登录');
+    }
+    const headers = new Headers();
+    headers.set('Content-Type', 'application/json');
+    headers.set('Authorization', `Bearer ${token}`);
     const response = await fetch(`${API_BASE}${path}`, {
       method: 'GET',
       headers,
@@ -368,6 +415,8 @@ export async function login(
   password: string,
   tenantSlug = 'demo',
 ): Promise<LoginResponse> {
+  await waitForApiReady();
+
   const data = await request<LoginResponse>(
     '/auth/login',
     {
