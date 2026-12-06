@@ -228,7 +228,15 @@ export interface FinanceAgingSummaryDto {
   asOf: string;
   buckets: FinanceAgingBucketTotalDto[];
   lines: FinanceAgingLineDto[];
+  /**
+   * Net open: invoices positive, credit/debit notes negative.
+   * Equals sum of line.openAmount (and bucket openAmount totals).
+   */
   totalOpenAmount: number;
+  /** Sum of open amounts on invoice doc types only (always >= 0). */
+  invoiceOpenAmount: number;
+  /** Absolute sum of open amounts on credit/debit note doc types (always >= 0). */
+  noteOpenAmount: number;
 }
 
 export interface FinanceAgingQuery {

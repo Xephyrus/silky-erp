@@ -48,6 +48,7 @@ import {
   VendorEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -602,42 +603,49 @@ export class PurchaseService {
   }
 
   async submitPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
-    const order = await this.purchaseOrders.findOne({ where: { id: orderId, tenantId } });
-    if (!order) {
-      throw new NotFoundException('Purchase order not found');
-    }
-    if (order.status !== PurchaseOrderStatus.DRAFT) {
-      throw new BadRequestException(`Cannot submit order in status ${order.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      if (order.status !== PurchaseOrderStatus.DRAFT) {
+        throw new BadRequestException(`Cannot submit order in status ${order.status}`);
+      }
 
-    order.status = PurchaseOrderStatus.SUBMITTED;
-    order.orderedAt = new Date();
-    await this.purchaseOrders.save(order);
-    return this.toDto(order);
+      order.status = PurchaseOrderStatus.SUBMITTED;
+      order.orderedAt = new Date();
+      await orders.save(order);
+      return this.toDto(order);
+    });
   }
 
   async cancelPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
-    const order = await this.purchaseOrders.findOne({ where: { id: orderId, tenantId } });
-    if (!order) {
-      throw new NotFoundException('Purchase order not found');
-    }
-    if (
-      order.status !== PurchaseOrderStatus.DRAFT &&
-      order.status !== PurchaseOrderStatus.SUBMITTED
-    ) {
-      throw new BadRequestException(`Cannot cancel order in status ${order.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      if (
+        order.status !== PurchaseOrderStatus.DRAFT &&
+        order.status !== PurchaseOrderStatus.SUBMITTED
+      ) {
+        throw new BadRequestException(`Cannot cancel order in status ${order.status}`);
+      }
 
-    const lines = await this.purchaseOrderLines.find({
-      where: { purchaseOrderId: order.id, tenantId },
+      const lines = await linesRepo.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
+        throw new BadRequestException('Cannot cancel purchase order with received quantity');
+      }
+
+      order.status = PurchaseOrderStatus.CANCELLED;
+      await orders.save(order);
+      return this.toDto(order, lines);
     });
-    if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
-      throw new BadRequestException('Cannot cancel purchase order with received quantity');
-    }
-
-    order.status = PurchaseOrderStatus.CANCELLED;
-    await this.purchaseOrders.save(order);
-    return this.toDto(order, lines);
   }
 
   async receivePurchaseOrder(
@@ -651,7 +659,7 @@ export class PurchaseService {
       const orders = manager.getRepository(PurchaseOrderEntity);
       const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
 
-      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
         throw new NotFoundException('Purchase order not found');
       }
@@ -741,7 +749,7 @@ export class PurchaseService {
       const orders = manager.getRepository(PurchaseOrderEntity);
       const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
 
-      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
         throw new NotFoundException('Purchase order not found');
       }
@@ -806,18 +814,20 @@ export class PurchaseService {
 
         const sliceBin = plan.binId ?? input.binId;
         const sliceLot = plan.lotCode ?? input.lotCode;
-        await this.inventoryService.adjustStock({
+        const sliceSpecified =
+          Boolean(sliceBin?.trim()) && sliceLot !== undefined;
+        await this.inventoryService.reversePriorInbound({
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
-          ...(sliceBin != null && sliceLot !== undefined
-            ? { binId: sliceBin, lotCode: sliceLot }
-            : {}),
           quantity: qty,
-          type: StockMovementType.OUTBOUND,
-          referenceType: 'purchase_order_unreceive',
+          inboundReferenceType: 'purchase_order',
+          reverseReferenceType: 'purchase_order_unreceive',
           referenceId: order.id,
           manager,
+          ...(sliceSpecified
+            ? { binId: sliceBin!.trim(), lotCode: sliceLot }
+            : {}),
         });
 
         line.receivedQuantity = String(received - qty);
@@ -1599,7 +1609,7 @@ export class PurchaseService {
       const returns = manager.getRepository(PurchaseReturnEntity);
       const linesRepo = manager.getRepository(PurchaseReturnLineEntity);
 
-      const doc = await returns.findOne({ where: { id: returnId, tenantId } });
+      const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
       if (!doc) {
         throw new NotFoundException('Purchase return not found');
       }

@@ -53,6 +53,7 @@ import {
   SalesReturnLineEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 
@@ -489,7 +490,7 @@ export class SalesService {
       const orders = manager.getRepository(SalesOrderEntity);
       const linesRepo = manager.getRepository(SalesOrderLineEntity);
 
-      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
         throw new NotFoundException('Sales order not found');
       }
@@ -526,7 +527,7 @@ export class SalesService {
       const orders = manager.getRepository(SalesOrderEntity);
       const linesRepo = manager.getRepository(SalesOrderLineEntity);
 
-      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
         throw new NotFoundException('Sales order not found');
       }
@@ -577,7 +578,7 @@ export class SalesService {
       const orders = manager.getRepository(SalesOrderEntity);
       const linesRepo = manager.getRepository(SalesOrderLineEntity);
 
-      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
         throw new NotFoundException('Sales order not found');
       }
@@ -628,20 +629,25 @@ export class SalesService {
           );
         }
 
+        const sliceSpecified =
+          Boolean(plan.binId?.trim()) && plan.lotCode !== undefined;
         await this.inventoryService.releaseReservation({
           tenantId,
           itemId: line.itemId,
           warehouseId: order.warehouseId,
           quantity: qty,
           manager,
+          ...(sliceSpecified
+            ? { binId: plan.binId!.trim(), lotCode: plan.lotCode }
+            : {}),
         });
 
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
-          ...(plan.binId != null && plan.lotCode !== undefined
-            ? { binId: plan.binId, lotCode: plan.lotCode }
+          ...(sliceSpecified
+            ? { binId: plan.binId!.trim(), lotCode: plan.lotCode }
             : {}),
           quantity: qty,
           type: StockMovementType.OUTBOUND,
@@ -675,7 +681,7 @@ export class SalesService {
       const orders = manager.getRepository(SalesOrderEntity);
       const linesRepo = manager.getRepository(SalesOrderLineEntity);
 
-      const order = await orders.findOne({ where: { id: orderId, tenantId } });
+      const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
         throw new NotFoundException('Sales order not found');
       }
@@ -738,27 +744,36 @@ export class SalesService {
           );
         }
 
-        await this.inventoryService.adjustStock({
+        const sliceBin = plan.binId ?? input.binId;
+        const sliceLot = plan.lotCode ?? input.lotCode;
+        const sliceSpecified =
+          Boolean(sliceBin?.trim()) && sliceLot !== undefined;
+        const restored = await this.inventoryService.reversePriorOutbound({
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
-          binId: plan.binId ?? input.binId,
-          lotCode: plan.lotCode ?? input.lotCode,
           quantity: qty,
-          type: StockMovementType.INBOUND,
-          referenceType: 'sales_order_unship',
+          outboundReferenceType: 'sales_order',
+          reverseReferenceType: 'sales_order_unship',
           referenceId: order.id,
           manager,
+          ...(sliceSpecified
+            ? { binId: sliceBin!.trim(), lotCode: sliceLot }
+            : {}),
         });
 
-        // Re-reserve open qty that is back on the order after unship.
-        await this.inventoryService.reserveStock({
-          tenantId,
-          itemId: line.itemId,
-          warehouseId: order.warehouseId,
-          quantity: qty,
-          manager,
-        });
+        // Re-reserve on the same slices stock was restored to.
+        for (const slice of restored) {
+          await this.inventoryService.reserveStock({
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: order.warehouseId,
+            quantity: slice.quantity,
+            manager,
+            binId: slice.binId,
+            lotCode: slice.lotCode,
+          });
+        }
 
         line.shippedQuantity = String(shipped - qty);
         await linesRepo.save(line);
@@ -1344,7 +1359,7 @@ export class SalesService {
       const returns = manager.getRepository(SalesReturnEntity);
       const linesRepo = manager.getRepository(SalesReturnLineEntity);
 
-      const doc = await returns.findOne({ where: { id: returnId, tenantId } });
+      const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
       if (!doc) {
         throw new NotFoundException('Sales return not found');
       }

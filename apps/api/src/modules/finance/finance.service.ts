@@ -1692,8 +1692,13 @@ export class FinanceService {
     asOf: Date;
   }): FinanceAgingLineDto | null {
     if (!input.issuedAt) return null;
-    const openAmount = input.totalAmount - input.paidAmount;
-    if (openAmount <= 1e-9) return null;
+    const rawOpen = input.totalAmount - input.paidAmount;
+    if (rawOpen <= 1e-9) return null;
+    // Credit/debit notes offset invoices → signed negative in aging net.
+    const isNote =
+      input.docType === 'sales_credit_note' ||
+      input.docType === 'purchase_debit_note';
+    const openAmount = isNote ? -rawOpen : rawOpen;
     const ms = input.asOf.getTime() - input.issuedAt.getTime();
     const daysOutstanding = Math.max(0, Math.floor(ms / 86_400_000));
     return {
@@ -1728,11 +1733,21 @@ export class FinanceService {
       totals.set(bucket, { openAmount: 0, count: 0 });
     }
     let totalOpenAmount = 0;
+    let invoiceOpenAmount = 0;
+    let noteOpenAmount = 0;
     for (const line of lines) {
       totalOpenAmount += line.openAmount;
       const slot = totals.get(line.bucket)!;
       slot.openAmount += line.openAmount;
       slot.count += 1;
+      if (
+        line.docType === 'sales_credit_note' ||
+        line.docType === 'purchase_debit_note'
+      ) {
+        noteOpenAmount += Math.abs(line.openAmount);
+      } else {
+        invoiceOpenAmount += line.openAmount;
+      }
     }
     lines.sort((a, b) => {
       if (b.daysOutstanding !== a.daysOutstanding) {
@@ -1749,6 +1764,8 @@ export class FinanceService {
       })),
       lines,
       totalOpenAmount,
+      invoiceOpenAmount,
+      noteOpenAmount,
     };
   }
 }

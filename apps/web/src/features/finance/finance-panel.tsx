@@ -84,7 +84,8 @@ export function FinancePanel() {
         const next: Record<string, string> = {};
         for (const line of [...nextAr.lines, ...nextAp.lines]) {
           const key = lineKey(line);
-          next[key] = prev[key] ?? String(line.openAmount);
+          // Notes use signed-negative openAmount in aging; payment APIs expect positive.
+          next[key] = prev[key] ?? String(Math.abs(line.openAmount));
         }
         return next;
       });
@@ -140,7 +141,10 @@ export function FinancePanel() {
         ) : (
           <>
             <p className="status-msg mt-0">
-              未结合计 <strong>{summary.totalOpenAmount}</strong> · asOf{' '}
+              净未结 <strong>{summary.totalOpenAmount}</strong>
+              {' · '}发票 {summary.invoiceOpenAmount}
+              {' · '}贷/借项 {summary.noteOpenAmount}
+              {' · '}asOf{' '}
               <span className="mono">{new Date(summary.asOf).toLocaleString()}</span>
             </p>
             <div className="form-grid mb-3">

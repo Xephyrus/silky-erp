@@ -1302,6 +1302,20 @@ try {
     lotCode: lotSliceAfterReceive?.lotCode,
   });
 
+  // Decoy lot: unreceive without slice must reverse LOT-SMOKE history, not FIFO this lot.
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      warehouseId: warehouse.id,
+      binId: mainDefaultBin.id,
+      lotCode: 'LOT-OTHER',
+      quantity: 7,
+      reason: 'smoke decoy lot for unreceive reverse',
+    },
+  });
+
   let receiveWrongWarehouseBlocked = false;
   try {
     await req(`/purchase-orders/${po.id}/receive`, {
@@ -1347,14 +1361,36 @@ try {
     item.id,
     warehouse.id,
   );
+  const lotSmokeAfterPartial = stockAfterPartialUnreceive.find(
+    (row) =>
+      row.itemId === item.id &&
+      row.warehouseId === warehouse.id &&
+      row.lotCode === 'LOT-SMOKE',
+  );
+  const lotOtherAfterPartial = stockAfterPartialUnreceive.find(
+    (row) =>
+      row.itemId === item.id &&
+      row.warehouseId === warehouse.id &&
+      row.lotCode === 'LOT-OTHER',
+  );
   results.push({
     step: 'unreceive-po-partial',
     ok:
       partialUnreceive.status === 'PARTIALLY_RECEIVED' &&
       Number(partialUnreceive.lines?.[0]?.receivedQuantity) === 6 &&
-      qtyAfterPartialUnreceive === 6,
+      qtyAfterPartialUnreceive === 13 &&
+      Number(lotSmokeAfterPartial?.quantity) === 6 &&
+      Number(lotOtherAfterPartial?.quantity) === 7,
     status: partialUnreceive.status,
     quantity: qtyAfterPartialUnreceive,
+    lotSmoke: lotSmokeAfterPartial?.quantity,
+    lotOther: lotOtherAfterPartial?.quantity,
+  });
+  results.push({
+    step: 'unreceive-po-preserves-other-lot',
+    ok:
+      Number(lotSmokeAfterPartial?.quantity) === 6 &&
+      Number(lotOtherAfterPartial?.quantity) === 7,
   });
 
   let unreceiveOverBlocked = false;
@@ -1386,13 +1422,34 @@ try {
     item.id,
     warehouse.id,
   );
+  const lotOtherAfterFullUnreceive = stockAfterFullUnreceive.find(
+    (row) =>
+      row.itemId === item.id &&
+      row.warehouseId === warehouse.id &&
+      row.lotCode === 'LOT-OTHER',
+  );
   results.push({
     step: 'unreceive-po-full',
     ok:
       fullUnreceive.status === 'SUBMITTED' &&
       Number(fullUnreceive.lines?.[0]?.receivedQuantity) === 0 &&
-      qtyAfterFullUnreceive === 0,
+      qtyAfterFullUnreceive === 7 &&
+      Number(lotOtherAfterFullUnreceive?.quantity) === 7,
     status: fullUnreceive.status,
+  });
+
+  // Clear decoy lot so later smoke stock totals stay PO-driven.
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      warehouseId: warehouse.id,
+      binId: mainDefaultBin.id,
+      lotCode: 'LOT-OTHER',
+      quantity: -7,
+      reason: 'smoke clear decoy lot after unreceive reverse check',
+    },
   });
 
   let unreceiveSubmittedBlocked = false;
@@ -2944,6 +3001,24 @@ try {
       Number(issuedCreditNote.totalAmount) === expectedCreditNoteTotal &&
       Boolean(issuedCreditNote.issuedAt),
     status: issuedCreditNote.status,
+  });
+
+  const arAgingWithCreditNote = await req('/finance/ar-aging', { token });
+  const cnAgingLine = arAgingWithCreditNote.lines?.find(
+    (line) => line.docType === 'sales_credit_note' && line.id === issuedCreditNote.id,
+  );
+  results.push({
+    step: 'finance-ar-aging-credit-note-signed',
+    ok:
+      Boolean(cnAgingLine) &&
+      Number(cnAgingLine.openAmount) === -expectedCreditNoteTotal &&
+      Number(arAgingWithCreditNote.noteOpenAmount) >= expectedCreditNoteTotal - 1e-9 &&
+      Number(arAgingWithCreditNote.totalOpenAmount) <=
+        Number(arAgingWithCreditNote.invoiceOpenAmount) + 1e-9,
+    openAmount: cnAgingLine?.openAmount,
+    noteOpenAmount: arAgingWithCreditNote.noteOpenAmount,
+    invoiceOpenAmount: arAgingWithCreditNote.invoiceOpenAmount,
+    totalOpenAmount: arAgingWithCreditNote.totalOpenAmount,
   });
 
   let duplicateCreditNoteBlocked = false;

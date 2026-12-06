@@ -948,6 +948,11 @@ export class InventoryService {
     };
   }
 
+  /**
+   * Warehouse-level aggregate for instant-transfer response compatibility.
+   * quantity/reserved are sums across bin/lot slices; binId/lotCode are blank
+   * (not a real stock_levels row — callers must not treat them as a slice key).
+   */
   private aggregateLevelsDto(
     tenantId: string,
     itemId: string,
@@ -959,14 +964,13 @@ export class InventoryService {
       (sum, row) => sum + row.reservedQuantity,
       0,
     );
-    const primary = levels[0];
     return {
-      id: primary?.id ?? `${warehouseId}:${itemId}`,
+      id: levels[0]?.id ?? `${warehouseId}:${itemId}`,
       tenantId,
       itemId,
       warehouseId,
-      binId: primary?.binId ?? '',
-      lotCode: primary?.lotCode ?? '',
+      binId: '',
+      lotCode: '',
       quantity,
       reservedQuantity,
       availableQuantity: quantity - reservedQuantity,
@@ -1298,48 +1302,53 @@ export class InventoryService {
       }
 
       const defaultBin = await this.getDefaultBin(tenantId, doc.toWarehouseId, manager);
-      const movements = manager.getRepository(StockMovementEntity);
-      const outboundMoves = await movements.find({
-        where: {
-          tenantId,
-          referenceType: 'stock_transfer',
-          referenceId: doc.id,
-          warehouseId: doc.fromWarehouseId,
-        },
-        order: { occurredAt: 'ASC', createdAt: 'ASC' },
-      });
-      const inboundMoves = await movements.find({
-        where: {
-          tenantId,
-          referenceType: 'stock_transfer',
-          referenceId: doc.id,
-          warehouseId: doc.toWarehouseId,
-        },
-      });
-      // Remaining outbound slices by item+lot (FIFO order preserved in outboundMoves).
-      const inboundByKey = new Map<string, number>();
-      for (const move of inboundMoves) {
-        const key = `${move.itemId}::${move.lotCode ?? ''}`;
-        inboundByKey.set(key, (inboundByKey.get(key) ?? 0) + Number(move.quantity));
-      }
-      const remainingSlices: Array<{ itemId: string; lotCode: string; quantity: number }> =
-        [];
-      for (const move of outboundMoves) {
-        const key = `${move.itemId}::${move.lotCode ?? ''}`;
-        const alreadyIn = inboundByKey.get(key) ?? 0;
-        const moveQty = Number(move.quantity);
-        const take = Math.min(moveQty, Math.max(0, moveQty - alreadyIn));
-        // Consume alreadyIn against this move chronologically.
-        const consumed = Math.min(alreadyIn, moveQty);
-        inboundByKey.set(key, alreadyIn - consumed);
-        const left = moveQty - consumed;
-        if (left > 1e-9) {
-          remainingSlices.push({
-            itemId: move.itemId,
-            lotCode: move.lotCode ?? '',
-            quantity: left,
-          });
+      // Match source outbound TRANSFER moves to target inbound by lotCode (bins differ by WH).
+      const remainingByItem = new Map<
+        string,
+        Array<{ lotCode: string; quantity: number }>
+      >();
+      const itemIds = [...new Set(lines.map((line) => line.itemId))];
+      const moveRepo = manager.getRepository(StockMovementEntity);
+      for (const itemId of itemIds) {
+        const outboundMoves = await moveRepo.find({
+          where: {
+            tenantId,
+            itemId,
+            warehouseId: doc.fromWarehouseId,
+            type: StockMovementType.TRANSFER,
+            referenceType: 'stock_transfer',
+            referenceId: doc.id,
+          },
+          order: { occurredAt: 'ASC', createdAt: 'ASC' },
+        });
+        const inboundMoves = await moveRepo.find({
+          where: {
+            tenantId,
+            itemId,
+            warehouseId: doc.toWarehouseId,
+            type: StockMovementType.TRANSFER,
+            referenceType: 'stock_transfer',
+            referenceId: doc.id,
+          },
+        });
+        const inboundByLot = new Map<string, number>();
+        for (const move of inboundMoves) {
+          const key = move.lotCode ?? '';
+          inboundByLot.set(key, (inboundByLot.get(key) ?? 0) + Number(move.quantity));
         }
+        const remaining: Array<{ lotCode: string; quantity: number }> = [];
+        for (const move of outboundMoves) {
+          const lotCode = move.lotCode ?? '';
+          const alreadyIn = inboundByLot.get(lotCode) ?? 0;
+          const moveQty = Number(move.quantity);
+          const consumed = Math.min(alreadyIn, moveQty);
+          inboundByLot.set(lotCode, alreadyIn - consumed);
+          const left = moveQty - consumed;
+          if (left > 1e-9) {
+            remaining.push({ lotCode, quantity: left });
+          }
+        }
+        remainingByItem.set(itemId, remaining);
       }
 
       for (const plan of receivePlan) {
@@ -1359,10 +1368,11 @@ export class InventoryService {
           );
         }
 
+        const remainingSlices = remainingByItem.get(line.itemId) ?? [];
         let left = plan.quantity;
         for (const slice of remainingSlices) {
           if (left <= 1e-9) break;
-          if (slice.itemId !== line.itemId || slice.quantity <= 1e-9) continue;
+          if (slice.quantity <= 1e-9) continue;
           const take = Math.min(left, slice.quantity);
           await this.applyLevelDelta(manager, {
             tenantId,
@@ -1961,7 +1971,7 @@ export class InventoryService {
 
   /**
    * Reserve available stock for a confirmed sales order (no stock_movements row).
-   * FIFO across bin/lot slices in the warehouse.
+   * Omit binId/lotCode → FIFO across slices; when both provided, reserve on that slice only.
    */
   async reserveStock(input: {
     tenantId: string;
@@ -1969,9 +1979,58 @@ export class InventoryService {
     warehouseId: string;
     quantity: number;
     manager: EntityManager;
+    binId?: string;
+    lotCode?: string;
   }): Promise<StockLevelEntity> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
       throw new BadRequestException('Reserve quantity must be positive');
+    }
+
+    const sliceSpecified =
+      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    if (sliceSpecified) {
+      const binId = input.binId!.trim();
+      const lotCode = this.normalizeLotCode(input.lotCode);
+      await this.assertBin(input.tenantId, input.warehouseId, binId);
+      const levelsRepo = input.manager.getRepository(StockLevelEntity);
+      let locked = await this.findStockLevelLocked(input.manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId,
+        lotCode,
+      });
+      const onHand = locked ? Number(locked.quantity) : 0;
+      const reserved = locked ? Number(locked.reservedQuantity ?? 0) : 0;
+      const free = onHand - reserved;
+      if (input.quantity > free + 1e-9) {
+        throw new SilkyError(
+          ErrorCode.INSUFFICIENT_STOCK,
+          `Insufficient available stock for item ${input.itemId} on bin/lot`,
+          {
+            itemId: input.itemId,
+            warehouseId: input.warehouseId,
+            binId,
+            lotCode,
+            available: Math.max(0, free),
+            requested: input.quantity,
+          },
+        );
+      }
+      if (!locked) {
+        locked = levelsRepo.create({
+          tenantId: input.tenantId,
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          binId,
+          lotCode,
+          quantity: '0',
+          reservedQuantity: String(input.quantity),
+        });
+      } else {
+        locked.reservedQuantity = String(reserved + input.quantity);
+      }
+      return levelsRepo.save(locked);
     }
 
     const levelsRepo = input.manager.getRepository(StockLevelEntity);
@@ -2039,16 +2098,44 @@ export class InventoryService {
     return last;
   }
 
-  /** Release previously reserved qty FIFO across slices (no stock_movements row). */
+  /**
+   * Release previously reserved qty (no stock_movements row).
+   * Omit binId/lotCode → FIFO across slices; when both provided, release from that slice only.
+   */
   async releaseReservation(input: {
     tenantId: string;
     itemId: string;
     warehouseId: string;
     quantity: number;
     manager: EntityManager;
+    binId?: string;
+    lotCode?: string;
   }): Promise<StockLevelEntity> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
       throw new BadRequestException('Release quantity must be positive');
+    }
+
+    const sliceSpecified =
+      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    if (sliceSpecified) {
+      const binId = input.binId!.trim();
+      const lotCode = this.normalizeLotCode(input.lotCode);
+      await this.assertBin(input.tenantId, input.warehouseId, binId);
+      const locked = await this.findStockLevelLocked(input.manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId,
+        lotCode,
+      });
+      const reserved = locked ? Number(locked.reservedQuantity ?? 0) : 0;
+      if (!locked || input.quantity > reserved + 1e-9) {
+        throw new BadRequestException(
+          `Cannot release reservation ${input.quantity} from bin/lot; reserved on slice is ${reserved}`,
+        );
+      }
+      locked.reservedQuantity = String(reserved - input.quantity);
+      return input.manager.getRepository(StockLevelEntity).save(locked);
     }
 
     const levelsRepo = input.manager.getRepository(StockLevelEntity);
@@ -2117,6 +2204,251 @@ export class InventoryService {
       binId: where.binId,
       lotCode: where.lotCode,
     });
+  }
+
+  /**
+   * Unreceive-style reverse: remove qty that was previously inbound on a document.
+   * Omit bin/lot → reverse against remaining inbound movement slices (LIFO).
+   */
+  async reversePriorInbound(input: {
+    tenantId: string;
+    itemId: string;
+    warehouseId: string;
+    quantity: number;
+    inboundReferenceType: string;
+    reverseReferenceType: string;
+    referenceId: string;
+    manager: EntityManager;
+    binId?: string;
+    lotCode?: string;
+    reason?: string | null;
+  }): Promise<void> {
+    if (input.quantity <= 0) {
+      throw new BadRequestException('Quantity must be positive');
+    }
+    const sliceSpecified =
+      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    if (sliceSpecified) {
+      await this.adjustStock({
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId: input.binId!.trim(),
+        lotCode: input.lotCode,
+        quantity: input.quantity,
+        type: StockMovementType.OUTBOUND,
+        referenceType: input.reverseReferenceType,
+        referenceId: input.referenceId,
+        reason: input.reason ?? null,
+        manager: input.manager,
+      });
+      return;
+    }
+
+    const slices = await this.remainingMovementSlices(input.manager, {
+      tenantId: input.tenantId,
+      itemId: input.itemId,
+      warehouseId: input.warehouseId,
+      forwardType: StockMovementType.INBOUND,
+      forwardReferenceType: input.inboundReferenceType,
+      reverseType: StockMovementType.OUTBOUND,
+      reverseReferenceType: input.reverseReferenceType,
+      referenceId: input.referenceId,
+    });
+
+    let left = input.quantity;
+    for (let i = slices.length - 1; i >= 0 && left > 1e-9; i -= 1) {
+      const slice = slices[i]!;
+      const take = Math.min(left, slice.quantity);
+      if (take <= 1e-9) continue;
+      await this.applyLevelDelta(input.manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId: slice.binId,
+        lotCode: slice.lotCode,
+        delta: -take,
+        movementType: StockMovementType.OUTBOUND,
+        referenceType: input.reverseReferenceType,
+        referenceId: input.referenceId,
+        reason: input.reason ?? null,
+      });
+      left -= take;
+    }
+    if (left > 1e-9) {
+      throw new SilkyError(
+        ErrorCode.INSUFFICIENT_STOCK,
+        `Cannot reverse inbound; remaining matched qty too low for item ${input.itemId}`,
+        {
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          requested: input.quantity,
+          shortfall: left,
+        },
+      );
+    }
+  }
+
+  /**
+   * Unship-style reverse: put qty back onto slices previously shipped outbound.
+   * Returns the bin/lot allocations applied (for re-reserve).
+   */
+  async reversePriorOutbound(input: {
+    tenantId: string;
+    itemId: string;
+    warehouseId: string;
+    quantity: number;
+    outboundReferenceType: string;
+    reverseReferenceType: string;
+    referenceId: string;
+    manager: EntityManager;
+    binId?: string;
+    lotCode?: string;
+    reason?: string | null;
+  }): Promise<Array<{ binId: string; lotCode: string; quantity: number }>> {
+    if (input.quantity <= 0) {
+      throw new BadRequestException('Quantity must be positive');
+    }
+    const sliceSpecified =
+      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    if (sliceSpecified) {
+      const binId = input.binId!.trim();
+      const lotCode = this.normalizeLotCode(input.lotCode);
+      await this.adjustStock({
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId,
+        lotCode,
+        quantity: input.quantity,
+        type: StockMovementType.INBOUND,
+        referenceType: input.reverseReferenceType,
+        referenceId: input.referenceId,
+        reason: input.reason ?? null,
+        manager: input.manager,
+      });
+      return [{ binId, lotCode, quantity: input.quantity }];
+    }
+
+    const slices = await this.remainingMovementSlices(input.manager, {
+      tenantId: input.tenantId,
+      itemId: input.itemId,
+      warehouseId: input.warehouseId,
+      forwardType: StockMovementType.OUTBOUND,
+      forwardReferenceType: input.outboundReferenceType,
+      reverseType: StockMovementType.INBOUND,
+      reverseReferenceType: input.reverseReferenceType,
+      referenceId: input.referenceId,
+    });
+
+    const applied: Array<{ binId: string; lotCode: string; quantity: number }> =
+      [];
+    let left = input.quantity;
+    for (let i = slices.length - 1; i >= 0 && left > 1e-9; i -= 1) {
+      const slice = slices[i]!;
+      const take = Math.min(left, slice.quantity);
+      if (take <= 1e-9) continue;
+      await this.applyLevelDelta(input.manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId: slice.binId,
+        lotCode: slice.lotCode,
+        delta: take,
+        movementType: StockMovementType.INBOUND,
+        referenceType: input.reverseReferenceType,
+        referenceId: input.referenceId,
+        reason: input.reason ?? null,
+      });
+      applied.push({
+        binId: slice.binId,
+        lotCode: slice.lotCode,
+        quantity: take,
+      });
+      left -= take;
+    }
+    if (left > 1e-9) {
+      // Legacy fallback: DEFAULT / unlotted when outbound history missing.
+      const defaultBin = await this.getDefaultBin(
+        input.tenantId,
+        input.warehouseId,
+        input.manager,
+      );
+      await this.applyLevelDelta(input.manager, {
+        tenantId: input.tenantId,
+        itemId: input.itemId,
+        warehouseId: input.warehouseId,
+        binId: defaultBin.id,
+        lotCode: '',
+        delta: left,
+        movementType: StockMovementType.INBOUND,
+        referenceType: input.reverseReferenceType,
+        referenceId: input.referenceId,
+        reason: input.reason ?? null,
+      });
+      applied.push({ binId: defaultBin.id, lotCode: '', quantity: left });
+    }
+    return applied;
+  }
+
+  /** Forward movements minus reverse movements by bin+lot, preserving forward chronology. */
+  private async remainingMovementSlices(
+    manager: EntityManager,
+    params: {
+      tenantId: string;
+      itemId: string;
+      warehouseId: string;
+      forwardType: StockMovementType;
+      forwardReferenceType: string;
+      reverseType: StockMovementType;
+      reverseReferenceType: string;
+      referenceId: string;
+    },
+  ): Promise<Array<{ binId: string; lotCode: string; quantity: number }>> {
+    const movements = manager.getRepository(StockMovementEntity);
+    const forwardMoves = await movements.find({
+      where: {
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+        type: params.forwardType,
+        referenceType: params.forwardReferenceType,
+        referenceId: params.referenceId,
+      },
+      order: { occurredAt: 'ASC', createdAt: 'ASC' },
+    });
+    const reverseMoves = await movements.find({
+      where: {
+        tenantId: params.tenantId,
+        itemId: params.itemId,
+        warehouseId: params.warehouseId,
+        type: params.reverseType,
+        referenceType: params.reverseReferenceType,
+        referenceId: params.referenceId,
+      },
+    });
+
+    const reverseByKey = new Map<string, number>();
+    for (const move of reverseMoves) {
+      const key = `${move.binId}::${move.lotCode ?? ''}`;
+      reverseByKey.set(key, (reverseByKey.get(key) ?? 0) + Number(move.quantity));
+    }
+
+    const remaining: Array<{ binId: string; lotCode: string; quantity: number }> =
+      [];
+    for (const move of forwardMoves) {
+      const lotCode = move.lotCode ?? '';
+      const key = `${move.binId}::${lotCode}`;
+      const already = reverseByKey.get(key) ?? 0;
+      const moveQty = Number(move.quantity);
+      const consumed = Math.min(already, moveQty);
+      reverseByKey.set(key, already - consumed);
+      const left = moveQty - consumed;
+      if (left > 1e-9) {
+        remaining.push({ binId: move.binId, lotCode, quantity: left });
+      }
+    }
+    return remaining;
   }
 
   /** FIFO outbound across bin/lot slices (on-hand only; reserved still blocks via next < reserved). */

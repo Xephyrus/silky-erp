@@ -55,6 +55,12 @@ import { AuthModule } from './auth/auth.module.js';
 
 水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若本地已有**无** `bin_id` 的 `stock_levels` 行，Postgres 会因 `NOT NULL` 同步失败。Phase-1 惯例：**清本地 sqlite 文件**或对 Neon 跑 `scripts/reinit-postgres.mjs` 后重启 API；种子会为各仓补 `DEFAULT` 库位。无 Lot 主档；`lotCode=''` 表示无批次。
 
+发货指定 `binId`+`lotCode` 时从**同一切片**释放预留再出库；省略则仓内 FIFO。PO unreceive / SO unship 省略切片时按历史流水 LIFO 反演，避免误扣其它批次。即时调拨返回的 `from`/`to` 水位是**仓级合计**（`binId`/`lotCode` 为空，不是真实切片行）。
+
+软删库位后 `(warehouseId, code)` 仍占用唯一约束（与物料/仓库 sku/code 相同）：删后无法重建同 code，除非改唯一策略为「仅未删」部分索引（Postgres，Phase-1 未做）。
+
+AR/AP 账龄：发票 `openAmount` 为正，贷项/借项为负；`totalOpenAmount` 为净额，另有 `invoiceOpenAmount` / `noteOpenAmount`。
+
 ### 双库列类型
 
 sql.js 不支持 Postgres 的 `timestamp` / `uuid` 列类型声明；Postgres 不支持 `datetime`。统一用：
@@ -126,7 +132,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售冲回 | `POST /api/v1/sales-orders/:id/unship` | 仅 `PARTIALLY_SHIPPED`/`SHIPPED`；仓须一致；有未取消销售发票则 400；`INBOUND` 后按冲回数量重新预留；全冲回 → `CONFIRMED` |
 | 销售退货 | `GET/POST /sales-returns`、`PUT/DELETE /:id`、`POST .../confirm\|cancel\|receive` | 独立单据；可选 `salesOrderId`；confirm 锁仓；`receive` → `INBOUND` + `sales_return`；**不改** SO `shippedQuantity`；不介入预留 |
 | 销售发票 | `GET/POST /sales-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 SO 须 `PARTIALLY_SHIPPED`/`SHIPPED`；金额快照 Σ(shipped×price)；`active_source_key` + 事务防重；`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；`paidAmount=0` 可 cancel；收款不动库存 |
-| 财务账龄 | `GET /finance/ar-aging?asOf`、`GET /finance/ap-aging?asOf` | 开放 `ISSUED`/`PARTIALLY_PAID`（发票+贷项/借项）；`openAmount=total-paid`；按 `issuedAt` 分桶 `0_30/31_60/61_90/90_plus`；AR 权限 `sales_invoice:read`，AP `purchase_invoice:read` |
+| 财务账龄 | `GET /finance/ar-aging?asOf`、`GET /finance/ap-aging?asOf` | 开放 `ISSUED`/`PARTIALLY_PAID`（发票+贷项/借项）；发票 `openAmount` 为正、贷/借项为负；`totalOpenAmount` 净额 + `invoiceOpenAmount`/`noteOpenAmount`；按 `issuedAt` 分桶；AR `sales_invoice:read`，AP `purchase_invoice:read` |
 | 运营看板 | `GET /dashboard/summary` | 开放 PO（SUBMITTED/PARTIALLY_RECEIVED）与 SO（CONFIRMED/PARTIALLY_SHIPPED）计数、补货建议数、AR/AP 未结合计；需 `purchase_order:read`+`sales_order:read`+`stock:read`+`sales_invoice:read` |
 | 销售贷项 | `GET/POST /sales-credit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一退货至多一张未取消贷项；`paidAmount`=已退款；不改原发票金额与库存 |
 | 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；防重与事务规则对称销售发票 |
@@ -159,7 +165,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 ```bash
 pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
 pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
-pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、FIFO 冲回、盘点按 bin+lot、调拨保留批次、运营看板汇总等断言
+pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、unreceive 不误扣其它 lot、账龄贷项负向 open、盘点按 bin+lot、调拨保留批次、运营看板汇总等断言
 ```
 
 ### Neon 区域与延迟（本地开发）
