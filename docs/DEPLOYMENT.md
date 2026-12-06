@@ -53,8 +53,8 @@ docker compose --env-file .env.docker up --build
 
 工作流：`.github/workflows/ci.yml`
 
-1. `pnpm install` → `typecheck` → `pnpm audit --registry https://registry.npmjs.org` → web build  
-2. 构建 api / web / nginx 镜像，并断言 nginx Dockerfile 与运行时版本为 **1.30.8**
+1. `pnpm install` → `typecheck` → `pnpm audit --registry https://registry.npmjs.org`
+2. Docker 矩阵并行构建 api / web / nginx（Next 编译在 web 镜像步骤完成，避免与 quality 重复 build），并断言 nginx 钉扎 **1.30.8**
 
 ## 运维注意
 

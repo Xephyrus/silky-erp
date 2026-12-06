@@ -19,6 +19,8 @@
     "smoke:business": "node scripts/smoke-business-flow.mjs",
     "smoke:neon": "node scripts/test-neon-connection.mjs",
     "smoke:neon:latency": "node scripts/bench-neon-latency.mjs",
+    "db:backfill-bins": "node scripts/backfill-bin-lot-postgres.mjs",
+    "db:reinit-postgres": "node scripts/reinit-postgres.mjs",
     "docker:up": "docker compose --env-file .env.docker up --build",
     "docker:down": "docker compose --env-file .env.docker down"
   },

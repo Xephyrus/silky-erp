@@ -53,8 +53,8 @@ Compose file: `docker-compose.yml`.
 
 Workflow: `.github/workflows/ci.yml`
 
-1. `pnpm install` → `typecheck` → `pnpm audit --registry https://registry.npmjs.org` → web build  
-2. Build api / web / nginx images and assert nginx Dockerfile + runtime version is **1.30.8**
+1. `pnpm install` → `typecheck` → `pnpm audit --registry https://registry.npmjs.org`
+2. Docker matrix builds api / web / nginx in parallel (Next compile lives in the web image job — no duplicate quality web build) and asserts nginx pin **1.30.8**
 
 **Pitfall:** `docker/build-push-action` with `push: false` does **not** load into the local Docker daemon by default. The nginx verify step needs `load: true` or `docker run silky-erp-nginx:ci` fails with `pull access denied`. See `DEV_NOTES_EN.md` §6.
 

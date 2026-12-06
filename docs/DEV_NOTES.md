@@ -53,7 +53,11 @@ import { AuthModule } from './auth/auth.module.js';
 
 ### 水位维度变更（库位+批次）
 
-水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若本地已有**无** `bin_id` 的 `stock_levels` 行，Postgres 会因 `NOT NULL` 同步失败。Phase-1 惯例：**清本地 sqlite 文件**或对 Neon 跑 `scripts/reinit-postgres.mjs` 后重启 API；种子会为各仓补 `DEFAULT` 库位。无 Lot 主档；`lotCode=''` 表示无批次。
+水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若 Neon/Postgres 已有**无** `bin_id` 的 `stock_levels` 行，会报 `column "bin_id" ... contains null values`。
+
+**保留数据（推荐）**：先停 API，再跑 `pnpm db:backfill-bins`（`scripts/backfill-bin-lot-postgres.mjs`）为各仓补 `DEFAULT` 库位并回填水位/流水/盘点行，然后重启 API。
+
+**可清空库**：`pnpm db:reinit-postgres` 后重启 API 同步建表 + seed。本地 sqlite 则删库文件后重启。无 Lot 主档；`lotCode=''` 表示无批次。
 
 发货指定 `binId`+`lotCode` 时从**同一切片**释放预留再出库；省略则仓内 FIFO。PO unreceive / SO unship 省略切片时按历史流水 LIFO 反演，避免误扣其它批次。即时调拨返回的 `from`/`to` 水位是**仓级合计**（`binId`/`lotCode` 为空，不是真实切片行）。
 
@@ -273,7 +277,7 @@ overrides:
 - 编排：`docker-compose.yml` + `.env.docker.example` → 本地复制为 `.env.docker`
 - 镜像：`deploy/api`、`deploy/web`、`deploy/nginx`
 - **Nginx 必须钉 `nginx:1.30.8-alpine`**（修 CVE-2026-132779 等）；禁止 `latest` / 浮动 `alpine`/`stable`。说明见 [`DEPLOYMENT.md`](./DEPLOYMENT.md)
-- GitHub Actions：`.github/workflows/ci.yml`（typecheck、npmjs audit、web build、三镜像构建 + `nginx -v` 断言 1.30.8）
+- GitHub Actions：`.github/workflows/ci.yml`（typecheck、npmjs audit；Docker 矩阵并行构建 api/web/nginx + `nginx -v` 断言 1.30.8）
 - Web 生产镜像依赖 `next.config` 的 `output: 'standalone'` + `outputFileTracingRoot`
 - API 容器继续用 `@swc-node/register` 跑 TS 源（已放进 `dependencies`）
 

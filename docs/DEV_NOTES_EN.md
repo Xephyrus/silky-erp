@@ -53,7 +53,11 @@ Entity decorators read `DB_TYPE` at import time (`dateTimeType()`). `main.ts` mu
 
 ### Stock level grain (bin + lot)
 
-Unique key is now `tenantId + itemId + warehouseId + binId + lotCode`. Non-prod relies on TypeORM `synchronize`: existing `stock_levels` rows without `bin_id` will fail Postgres sync (`NOT NULL`). Phase-1 practice: **delete the local sqlite file** or run `scripts/reinit-postgres.mjs` on Neon, then restart the API; seed backfills a `DEFAULT` bin per warehouse. No Lot master; empty `lotCode` means unlotted.
+Unique key is now `tenantId + itemId + warehouseId + binId + lotCode`. Non-prod relies on TypeORM `synchronize`: existing Postgres rows without `bin_id` fail with `column "bin_id" ... contains null values`.
+
+**Keep data (preferred):** stop the API, run `pnpm db:backfill-bins` (`scripts/backfill-bin-lot-postgres.mjs`) to create `DEFAULT` bins and backfill levels/movements/stocktake lines, then restart the API.
+
+**Wipe OK:** `pnpm db:reinit-postgres`, then restart API for sync + seed. For local sqlite, delete the DB file and restart. No Lot master; empty `lotCode` means unlotted.
 
 Ship with explicit `binId`+`lotCode` releases reservation on **that slice** then outbound; omit → warehouse FIFO. PO unreceive / SO unship without a slice reverse prior movements LIFO (do not FIFO unrelated lots). Instant-transfer `from`/`to` levels are **warehouse aggregates** (`binId`/`lotCode` blank — not a real slice row).
 
@@ -238,7 +242,7 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 - Compose: `docker-compose.yml` + `.env.docker.example` → copy to `.env.docker`
 - Images: `deploy/api`, `deploy/web`, `deploy/nginx`
 - **Nginx must stay `nginx:1.30.8-alpine`**; no floating `latest` / `alpine` / `stable`. See [`DEPLOYMENT_EN.md`](./DEPLOYMENT_EN.md)
-- CI: `.github/workflows/ci.yml`
+- CI: `.github/workflows/ci.yml` (typecheck + audit; Docker matrix builds api/web/nginx in parallel)
 - Nginx CI step needs `load: true` so `docker run` can assert `1.30.8` on the local daemon
 
 ---
