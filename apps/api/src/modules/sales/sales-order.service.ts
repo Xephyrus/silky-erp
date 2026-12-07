@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -301,11 +301,21 @@ export class SalesOrderService {
       }
 
       const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
+      const customers = manager.getRepository(CustomerEntity);
+      const customer = await findOneForUpdate(manager, customers, {
+        id: order.customerId,
+        tenantId,
+      });
+      if (!customer) {
+        throw new NotFoundException('Customer not found');
+      }
       await this.assertCustomerCreditForOrder(
         tenantId,
         order.customerId,
         lines,
         order.id,
+        manager,
+        customer,
       );
 
       for (const line of lines) {
@@ -760,10 +770,15 @@ export class SalesOrderService {
     customerId: string,
     lines: Array<{ quantity: string | number; unitPrice: string | number }>,
     excludeOrderId?: string,
+    manager?: EntityManager,
+    lockedCustomer?: CustomerEntity,
   ): Promise<void> {
-    const customer = await this.customers.findOne({
-      where: { id: customerId, tenantId },
-    });
+    const customer =
+      lockedCustomer ??
+      (await (manager
+        ? manager.getRepository(CustomerEntity)
+        : this.customers
+      ).findOne({ where: { id: customerId, tenantId } }));
     if (!customer) {
       throw new NotFoundException('Customer not found');
     }
@@ -779,6 +794,7 @@ export class SalesOrderService {
       tenantId,
       customerId,
       excludeOrderId,
+      manager,
     );
     const orderTotal = computeOrderTotal(lines);
     if (
@@ -809,13 +825,24 @@ export class SalesOrderService {
     tenantId: string,
     customerId: string,
     excludeOrderId?: string,
+    manager?: EntityManager,
   ): Promise<number> {
     const openStatuses = [
       SalesOrderStatus.CONFIRMED,
       SalesOrderStatus.PARTIALLY_SHIPPED,
       SalesOrderStatus.SHIPPED,
     ];
-    const orders = await this.salesOrders.find({
+    const ordersRepo = manager
+      ? manager.getRepository(SalesOrderEntity)
+      : this.salesOrders;
+    const invoicesRepo = manager
+      ? manager.getRepository(SalesInvoiceEntity)
+      : this.salesInvoices;
+    const linesRepo = manager
+      ? manager.getRepository(SalesOrderLineEntity)
+      : this.salesOrderLines;
+
+    const orders = await ordersRepo.find({
       where: {
         tenantId,
         customerId,
@@ -826,7 +853,7 @@ export class SalesOrderService {
     if (orders.length === 0) {
       return 0;
     }
-    const invoiced = await this.salesInvoices.find({
+    const invoiced = await invoicesRepo.find({
       where: {
         tenantId,
         salesOrderId: In(orders.map((row) => row.id)),
@@ -845,7 +872,7 @@ export class SalesOrderService {
     if (openOrderIds.length === 0) {
       return 0;
     }
-    const lines = await this.salesOrderLines.find({
+    const lines = await linesRepo.find({
       where: { tenantId, salesOrderId: In(openOrderIds) },
     });
     return lines.reduce(

@@ -16,6 +16,17 @@ import { OrganizationEntity, TenantEntity, UserEntity } from '@silky/database';
 
 const ORGANIZATION_TYPES = new Set<OrganizationType>(['ORGANIZATION', 'DEPARTMENT']);
 
+function requireTrimmed(value: unknown, field: string): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${field} is required`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new BadRequestException(`${field} is required`);
+  }
+  return trimmed;
+}
+
 @Injectable()
 export class OrganizationService {
   constructor(
@@ -53,7 +64,8 @@ export class OrganizationService {
     tenantId: string,
     input: CreateOrganizationRequest,
   ): Promise<OrganizationDto> {
-    const code = input.code.trim();
+    const code = requireTrimmed(input.code, 'code');
+    const name = requireTrimmed(input.name, 'name');
     await this.assertUniqueCode(tenantId, code);
     const type = this.normalizeType(input.type ?? 'ORGANIZATION');
     const parentId = input.parentId ?? null;
@@ -64,7 +76,7 @@ export class OrganizationService {
 
     const entity = this.organizations.create({
       tenantId,
-      name: input.name.trim(),
+      name,
       code,
       type,
       parentId,
@@ -93,16 +105,12 @@ export class OrganizationService {
     }
 
     if (input.code !== undefined) {
-      const code = input.code.trim();
+      const code = requireTrimmed(input.code, 'code');
       await this.assertUniqueCode(tenantId, code, orgId);
       row.code = code;
     }
     if (input.name !== undefined) {
-      const name = input.name.trim();
-      if (!name) {
-        throw new BadRequestException('name cannot be empty');
-      }
-      row.name = name;
+      row.name = requireTrimmed(input.name, 'name');
     }
     if (input.type !== undefined) {
       row.type = this.normalizeType(input.type);

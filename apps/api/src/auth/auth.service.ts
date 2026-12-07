@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -18,6 +19,17 @@ import type {
 } from '@silky/contracts';
 import { RefreshTokenEntity, TenantEntity, UserEntity } from '@silky/database';
 import type { JwtPayload } from './jwt.strategy.js';
+
+function requireTrimmed(value: unknown, field: string): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${field} is required`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new BadRequestException(`${field} is required`);
+  }
+  return trimmed;
+}
 
 function parseDurationToMs(value: string): number {
   const match = /^(\d+)([smhd])$/i.exec(value.trim());
@@ -52,8 +64,12 @@ export class AuthService {
   ) {}
 
   async login(input: LoginRequest): Promise<LoginResponse> {
-    const email = input.email.trim().toLowerCase();
-    const tenantSlug = (input.tenantSlug ?? 'demo').trim().toLowerCase();
+    const email = requireTrimmed(input.email, 'email').toLowerCase();
+    const password = requireTrimmed(input.password, 'password');
+    const tenantSlug =
+      input.tenantSlug === undefined
+        ? 'demo'
+        : requireTrimmed(input.tenantSlug, 'tenantSlug').toLowerCase();
 
     const tenant = await this.tenants.findOne({ where: { slug: tenantSlug } });
     if (!tenant) {

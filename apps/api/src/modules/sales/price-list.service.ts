@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import type {
   CreatePriceListRequest,
   PriceListDto,
@@ -16,12 +16,26 @@ import {
   CustomerEntity,
   PriceListEntity,
   PriceListLineEntity,
+  TenantEntity,
 } from '@silky/database';
+import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+
+function requireTrimmed(value: unknown, field: string): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${field} is required`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new BadRequestException(`${field} is required`);
+  }
+  return trimmed;
+}
 
 @Injectable()
 export class PriceListService {
   constructor(
+    private readonly dataSource: DataSource,
     private readonly inventoryService: InventoryService,
     @InjectRepository(CustomerEntity)
     private readonly customers: Repository<CustomerEntity>,
@@ -51,29 +65,41 @@ export class PriceListService {
     tenantId: string,
     input: CreatePriceListRequest,
   ): Promise<PriceListDto> {
-    const code = input.code.trim();
-    const name = input.name.trim();
-    if (!code || !name) {
-      throw new BadRequestException('code and name are required');
-    }
-    await this.assertUniquePriceListCode(tenantId, code);
-    const isDefault = Boolean(input.isDefault);
-    if (isDefault) {
-      await this.clearDefaultPriceLists(tenantId);
-    }
-    const saved = await this.priceLists.save(
-      this.priceLists.create({
-        tenantId,
-        code,
-        name,
-        isDefault,
-        isActive: input.isActive === undefined ? true : Boolean(input.isActive),
-      }),
-    );
+    const code = requireTrimmed(input.code, 'code');
+    const name = requireTrimmed(input.name, 'name');
     if (input.lines) {
-      await this.replacePriceListLines(tenantId, saved.id, input.lines);
+      await this.assertPriceListLines(tenantId, input.lines);
     }
-    return this.toPriceListDto(saved);
+    const isDefault = Boolean(input.isDefault);
+
+    return this.dataSource.transaction(async (manager) => {
+      const priceLists = manager.getRepository(PriceListEntity);
+      const priceListLines = manager.getRepository(PriceListLineEntity);
+      await this.assertUniquePriceListCode(tenantId, code, undefined, manager);
+      if (isDefault) {
+        await this.lockTenantForDefaultPriceList(tenantId, manager);
+        await this.clearDefaultPriceLists(tenantId, undefined, manager);
+      }
+      const saved = await priceLists.save(
+        priceLists.create({
+          tenantId,
+          code,
+          name,
+          isDefault,
+          isActive: input.isActive === undefined ? true : Boolean(input.isActive),
+        }),
+      );
+      if (input.lines) {
+        await this.replacePriceListLines(
+          tenantId,
+          saved.id,
+          input.lines,
+          manager,
+          { skipAssert: true },
+        );
+      }
+      return this.toPriceListDto(saved, priceListLines);
+    });
   }
 
   async updatePriceList(
@@ -81,10 +107,6 @@ export class PriceListService {
     priceListId: string,
     input: UpdatePriceListRequest,
   ): Promise<PriceListDto> {
-    const row = await this.priceLists.findOne({ where: { id: priceListId, tenantId } });
-    if (!row) {
-      throw new NotFoundException('Price list not found');
-    }
     if (
       input.code === undefined &&
       input.name === undefined &&
@@ -94,29 +116,51 @@ export class PriceListService {
     ) {
       throw new BadRequestException('At least one field is required');
     }
-    if (input.code !== undefined) {
-      const code = input.code.trim();
-      await this.assertUniquePriceListCode(tenantId, code, priceListId);
-      row.code = code;
-    }
-    if (input.name !== undefined) {
-      row.name = input.name.trim();
-    }
-    if (input.isActive !== undefined) {
-      row.isActive = Boolean(input.isActive);
-    }
-    if (input.isDefault !== undefined) {
-      const nextDefault = Boolean(input.isDefault);
-      if (nextDefault) {
-        await this.clearDefaultPriceLists(tenantId, priceListId);
-      }
-      row.isDefault = nextDefault;
-    }
-    await this.priceLists.save(row);
     if (input.lines !== undefined) {
-      await this.replacePriceListLines(tenantId, row.id, input.lines);
+      await this.assertPriceListLines(tenantId, input.lines);
     }
-    return this.toPriceListDto(row);
+
+    return this.dataSource.transaction(async (manager) => {
+      const priceLists = manager.getRepository(PriceListEntity);
+      const priceListLines = manager.getRepository(PriceListLineEntity);
+      const row = await findOneForUpdate(manager, priceLists, {
+        id: priceListId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('Price list not found');
+      }
+      if (input.code !== undefined) {
+        const code = requireTrimmed(input.code, 'code');
+        await this.assertUniquePriceListCode(tenantId, code, priceListId, manager);
+        row.code = code;
+      }
+      if (input.name !== undefined) {
+        row.name = requireTrimmed(input.name, 'name');
+      }
+      if (input.isActive !== undefined) {
+        row.isActive = Boolean(input.isActive);
+      }
+      if (input.isDefault !== undefined) {
+        const nextDefault = Boolean(input.isDefault);
+        if (nextDefault) {
+          await this.lockTenantForDefaultPriceList(tenantId, manager);
+          await this.clearDefaultPriceLists(tenantId, priceListId, manager);
+        }
+        row.isDefault = nextDefault;
+      }
+      await priceLists.save(row);
+      if (input.lines !== undefined) {
+        await this.replacePriceListLines(
+          tenantId,
+          row.id,
+          input.lines,
+          manager,
+          { skipAssert: true },
+        );
+      }
+      return this.toPriceListDto(row, priceListLines);
+    });
   }
 
   async deletePriceList(tenantId: string, priceListId: string): Promise<void> {
@@ -223,17 +267,39 @@ export class PriceListService {
     return resolved;
   }
 
+  private async lockTenantForDefaultPriceList(
+    tenantId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const tenants = manager.getRepository(TenantEntity);
+    const tenant = await findOneForUpdate(manager, tenants, { id: tenantId });
+    if (!tenant) {
+      throw new NotFoundException('Tenant not found');
+    }
+  }
+
   private async clearDefaultPriceLists(
     tenantId: string,
     exceptId?: string,
+    manager?: EntityManager,
   ): Promise<void> {
-    const defaults = await this.priceLists.find({
+    const priceLists = manager
+      ? manager.getRepository(PriceListEntity)
+      : this.priceLists;
+    const defaults = await priceLists.find({
       where: { tenantId, isDefault: true },
     });
     for (const row of defaults) {
       if (exceptId && row.id === exceptId) continue;
-      row.isDefault = false;
-      await this.priceLists.save(row);
+      const locked = manager
+        ? await findOneForUpdate(manager, priceLists, {
+            id: row.id,
+            tenantId,
+          })
+        : row;
+      if (!locked || (exceptId && locked.id === exceptId)) continue;
+      locked.isDefault = false;
+      await priceLists.save(locked);
     }
   }
 
@@ -241,8 +307,12 @@ export class PriceListService {
     tenantId: string,
     code: string,
     excludeId?: string,
+    manager?: EntityManager,
   ): Promise<void> {
-    const existing = await this.priceLists.findOne({
+    const priceLists = manager
+      ? manager.getRepository(PriceListEntity)
+      : this.priceLists;
+    const existing = await priceLists.findOne({
       where: excludeId
         ? { tenantId, code, id: Not(excludeId) }
         : { tenantId, code },
@@ -253,8 +323,11 @@ export class PriceListService {
     }
   }
 
-  private async toPriceListDto(row: PriceListEntity): Promise<PriceListDto> {
-    const lines = await this.priceListLines.find({
+  private async toPriceListDto(
+    row: PriceListEntity,
+    linesRepo: Repository<PriceListLineEntity> = this.priceListLines,
+  ): Promise<PriceListDto> {
+    const lines = await linesRepo.find({
       where: { priceListId: row.id, tenantId: row.tenantId },
       order: { itemId: 'ASC' },
     });
@@ -273,9 +346,8 @@ export class PriceListService {
     };
   }
 
-  private async replacePriceListLines(
+  private async assertPriceListLines(
     tenantId: string,
-    priceListId: string,
     lines: Array<{ itemId: string; unitPrice: number }>,
   ): Promise<void> {
     const seen = new Set<string>();
@@ -291,11 +363,26 @@ export class PriceListService {
         requireActive: true,
       });
     }
-    await this.priceListLines.delete({ tenantId, priceListId });
+  }
+
+  private async replacePriceListLines(
+    tenantId: string,
+    priceListId: string,
+    lines: Array<{ itemId: string; unitPrice: number }>,
+    manager?: EntityManager,
+    options?: { skipAssert?: boolean },
+  ): Promise<void> {
+    if (!options?.skipAssert) {
+      await this.assertPriceListLines(tenantId, lines);
+    }
+    const priceListLines = manager
+      ? manager.getRepository(PriceListLineEntity)
+      : this.priceListLines;
+    await priceListLines.delete({ tenantId, priceListId });
     if (lines.length === 0) return;
-    await this.priceListLines.save(
+    await priceListLines.save(
       lines.map((line) =>
-        this.priceListLines.create({
+        priceListLines.create({
           tenantId,
           priceListId,
           itemId: line.itemId,

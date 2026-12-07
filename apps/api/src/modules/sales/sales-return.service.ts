@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -143,8 +143,6 @@ export class SalesReturnService {
       throw new NotFoundException('Customer not found');
     }
 
-    await this.assertSalesReturnSource(tenantId, input.customerId, input.salesOrderId, input.lines);
-
     for (const line of input.lines) {
       await this.inventoryService.assertItem(tenantId, line.itemId, {
         requireActive: true,
@@ -163,6 +161,14 @@ export class SalesReturnService {
       const returns = manager.getRepository(SalesReturnEntity);
       const lines = manager.getRepository(SalesReturnLineEntity);
 
+      const pricedLines = await this.assertSalesReturnSource(
+        tenantId,
+        input.customerId,
+        input.salesOrderId,
+        input.lines,
+        { manager },
+      );
+
       const doc = await returns.save(
         returns.create({
           tenantId,
@@ -177,7 +183,7 @@ export class SalesReturnService {
       );
 
       await lines.save(
-        input.lines.map((line) =>
+        pricedLines.map((line) =>
           lines.create({
             tenantId,
             salesReturnId: doc.id,
@@ -185,7 +191,7 @@ export class SalesReturnService {
             quantity: String(line.quantity),
             receivedQuantity: '0',
             unitPrice: String(line.unitPrice),
-            salesOrderLineId: line.salesOrderLineId?.trim() || null,
+            salesOrderLineId: line.salesOrderLineId ?? null,
           }),
         ),
       );
@@ -257,15 +263,6 @@ export class SalesReturnService {
           salesOrderLineId: line.salesOrderLineId ?? undefined,
         }));
 
-      await this.assertSalesReturnSource(
-        tenantId,
-        doc.customerId,
-        doc.salesOrderId ?? undefined,
-        nextLines,
-      );
-
-      await returns.save(doc);
-
       if (input.lines !== undefined) {
         for (const line of input.lines) {
           await this.inventoryService.assertItem(tenantId, line.itemId, {
@@ -275,9 +272,22 @@ export class SalesReturnService {
             throw new BadRequestException('Line quantity must be positive');
           }
         }
+      }
+
+      const pricedLines = await this.assertSalesReturnSource(
+        tenantId,
+        doc.customerId,
+        doc.salesOrderId ?? undefined,
+        nextLines,
+        { manager, excludeReturnId: doc.id },
+      );
+
+      await returns.save(doc);
+
+      if (input.lines !== undefined) {
         await lines.delete({ salesReturnId: doc.id, tenantId });
         await lines.save(
-          input.lines.map((line) =>
+          pricedLines.map((line) =>
             lines.create({
               tenantId,
               salesReturnId: doc.id,
@@ -285,7 +295,7 @@ export class SalesReturnService {
               quantity: String(line.quantity),
               receivedQuantity: '0',
               unitPrice: String(line.unitPrice),
-              salesOrderLineId: line.salesOrderLineId?.trim() || null,
+              salesOrderLineId: line.salesOrderLineId ?? null,
             }),
           ),
         );
@@ -325,42 +335,55 @@ export class SalesReturnService {
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
-    const doc = await this.salesReturns.findOne({ where: { id: returnId, tenantId } });
-    if (!doc) {
-      throw new NotFoundException('Sales return not found');
-    }
-    if (doc.status !== SalesReturnStatus.DRAFT) {
-      throw new BadRequestException(`Cannot confirm return in status ${doc.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(SalesReturnEntity);
+      const linesRepo = manager.getRepository(SalesReturnLineEntity);
+      const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('Sales return not found');
+      }
+      if (doc.status !== SalesReturnStatus.DRAFT) {
+        throw new BadRequestException(`Cannot confirm return in status ${doc.status}`);
+      }
 
-    doc.status = SalesReturnStatus.CONFIRMED;
-    doc.warehouseId = warehouseId;
-    await this.salesReturns.save(doc);
-    return this.toSalesReturnDto(doc);
+      const lines = await linesRepo.find({
+        where: { salesReturnId: doc.id, tenantId },
+      });
+      await this.reassertSalesReturnCapacity(tenantId, doc, lines, manager);
+
+      doc.status = SalesReturnStatus.CONFIRMED;
+      doc.warehouseId = warehouseId;
+      await returns.save(doc);
+      return this.toSalesReturnDto(doc, lines);
+    });
   }
 
   async cancelSalesReturn(tenantId: string, returnId: string): Promise<SalesReturnDto> {
-    const doc = await this.salesReturns.findOne({ where: { id: returnId, tenantId } });
-    if (!doc) {
-      throw new NotFoundException('Sales return not found');
-    }
-    if (
-      doc.status !== SalesReturnStatus.DRAFT &&
-      doc.status !== SalesReturnStatus.CONFIRMED
-    ) {
-      throw new BadRequestException(`Cannot cancel return in status ${doc.status}`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(SalesReturnEntity);
+      const linesRepo = manager.getRepository(SalesReturnLineEntity);
+      const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('Sales return not found');
+      }
+      if (
+        doc.status !== SalesReturnStatus.DRAFT &&
+        doc.status !== SalesReturnStatus.CONFIRMED
+      ) {
+        throw new BadRequestException(`Cannot cancel return in status ${doc.status}`);
+      }
 
-    const lines = await this.salesReturnLines.find({
-      where: { salesReturnId: doc.id, tenantId },
+      const lines = await linesRepo.find({
+        where: { salesReturnId: doc.id, tenantId },
+      });
+      if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
+        throw new BadRequestException('Cannot cancel sales return with received quantity');
+      }
+
+      doc.status = SalesReturnStatus.CANCELLED;
+      await returns.save(doc);
+      return this.toSalesReturnDto(doc, lines);
     });
-    if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
-      throw new BadRequestException('Cannot cancel sales return with received quantity');
-    }
-
-    doc.status = SalesReturnStatus.CANCELLED;
-    await this.salesReturns.save(doc);
-    return this.toSalesReturnDto(doc, lines);
   }
 
   async receiveSalesReturn(
@@ -395,6 +418,7 @@ export class SalesReturnService {
       }
 
       const lines = await linesRepo.find({ where: { salesReturnId: doc.id, tenantId } });
+      await this.reassertSalesReturnCapacity(tenantId, doc, lines, manager);
       const lineById = new Map(lines.map((line) => [line.id, line]));
       const receivePlan: Array<{
         lineId: string;
@@ -460,55 +484,178 @@ export class SalesReturnService {
     lines: Array<{
       itemId: string;
       quantity: number;
+      unitPrice: number;
       salesOrderLineId?: string;
     }>,
-  ): Promise<void> {
-    if (!salesOrderId) {
-      return;
+    options?: { manager?: EntityManager; excludeReturnId?: string },
+  ): Promise<
+    Array<{
+      itemId: string;
+      quantity: number;
+      unitPrice: number;
+      salesOrderLineId: string | null;
+    }>
+  > {
+    const manager = options?.manager;
+    const ordersRepo = manager
+      ? manager.getRepository(SalesOrderEntity)
+      : this.salesOrders;
+    const soLinesRepo = manager
+      ? manager.getRepository(SalesOrderLineEntity)
+      : this.salesOrderLines;
+    const returnLinesRepo = manager
+      ? manager.getRepository(SalesReturnLineEntity)
+      : this.salesReturnLines;
+
+    let soLineMap = new Map<string, SalesOrderLineEntity>();
+    if (salesOrderId) {
+      const order = manager
+        ? await findOneForUpdate(manager, ordersRepo, {
+            id: salesOrderId,
+            tenantId,
+          })
+        : await ordersRepo.findOne({ where: { id: salesOrderId, tenantId } });
+      if (!order) {
+        throw new NotFoundException('Linked sales order not found');
+      }
+      if (
+        order.status === SalesOrderStatus.DRAFT ||
+        order.status === SalesOrderStatus.CANCELLED
+      ) {
+        throw new BadRequestException(
+          `Cannot link sales return to order in status ${order.status}`,
+        );
+      }
+      if (order.customerId !== customerId) {
+        throw new BadRequestException(
+          'Sales return customer must match linked sales order',
+        );
+      }
+
+      const soLines = await soLinesRepo.find({
+        where: { salesOrderId: order.id, tenantId },
+      });
+      soLineMap = new Map(soLines.map((line) => [line.id, line]));
+
+      for (const line of lines) {
+        if (!line.salesOrderLineId?.trim()) {
+          throw new BadRequestException(
+            'Linked sales return lines must include salesOrderLineId',
+          );
+        }
+      }
     }
 
-    const order = await this.salesOrders.findOne({
-      where: { id: salesOrderId, tenantId },
-    });
-    if (!order) {
-      throw new NotFoundException('Linked sales order not found');
-    }
-    if (
-      order.status === SalesOrderStatus.DRAFT ||
-      order.status === SalesOrderStatus.CANCELLED
-    ) {
-      throw new BadRequestException(
-        `Cannot link sales return to order in status ${order.status}`,
+    const requestBySource = new Map<string, number>();
+    for (const line of lines) {
+      const sourceId = line.salesOrderLineId?.trim();
+      if (!sourceId) continue;
+      requestBySource.set(
+        sourceId,
+        (requestBySource.get(sourceId) ?? 0) + Number(line.quantity),
       );
     }
-    if (order.customerId !== customerId) {
-      throw new BadRequestException('Sales return customer must match linked sales order');
+
+    const occupiedBySource = new Map<string, number>();
+    const sourceIds = [...requestBySource.keys()];
+    if (sourceIds.length > 0) {
+      const qb = returnLinesRepo
+        .createQueryBuilder('line')
+        .innerJoin(SalesReturnEntity, 'hdr', 'hdr.id = line.salesReturnId')
+        .where('line.tenantId = :tenantId', { tenantId })
+        .andWhere('line.salesOrderLineId IN (:...sourceIds)', { sourceIds })
+        .andWhere('hdr.status != :cancelled', {
+          cancelled: SalesReturnStatus.CANCELLED,
+        });
+      if (options?.excludeReturnId) {
+        qb.andWhere('hdr.id != :excludeReturnId', {
+          excludeReturnId: options.excludeReturnId,
+        });
+      }
+      const existing = await qb.getMany();
+      for (const row of existing) {
+        if (!row.salesOrderLineId) continue;
+        occupiedBySource.set(
+          row.salesOrderLineId,
+          (occupiedBySource.get(row.salesOrderLineId) ?? 0) + Number(row.quantity),
+        );
+      }
     }
 
-    const soLines = await this.salesOrderLines.find({
-      where: { salesOrderId: order.id, tenantId },
-    });
-    const soLineMap = new Map(soLines.map((line) => [line.id, line]));
+    const priced: Array<{
+      itemId: string;
+      quantity: number;
+      unitPrice: number;
+      salesOrderLineId: string | null;
+    }> = [];
 
     for (const line of lines) {
-      if (!line.salesOrderLineId) {
+      const sourceId = line.salesOrderLineId?.trim() || null;
+      if (!sourceId) {
+        priced.push({
+          itemId: line.itemId,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          salesOrderLineId: null,
+        });
         continue;
       }
-      const soLine = soLineMap.get(line.salesOrderLineId);
+      if (!salesOrderId) {
+        throw new BadRequestException(
+          'salesOrderLineId requires a linked salesOrderId',
+        );
+      }
+      const soLine = soLineMap.get(sourceId);
       if (!soLine) {
         throw new BadRequestException(
-          `Sales order line ${line.salesOrderLineId} not found on linked order`,
+          `Sales order line ${sourceId} not found on linked order`,
         );
       }
       if (soLine.itemId !== line.itemId) {
-        throw new BadRequestException('Return line item must match linked sales order line');
-      }
-      if (line.quantity > Number(soLine.shippedQuantity) + 1e-9) {
         throw new BadRequestException(
-          `Return quantity ${line.quantity} exceeds shipped ${soLine.shippedQuantity} on SO line`,
+          'Return line item must match linked sales order line',
         );
       }
+      const shipped = Number(soLine.shippedQuantity);
+      const requested = requestBySource.get(sourceId) ?? 0;
+      const occupied = occupiedBySource.get(sourceId) ?? 0;
+      if (occupied + requested > shipped + 1e-9) {
+        throw new BadRequestException(
+          `Return quantity ${occupied + requested} exceeds shipped ${shipped} on SO line (already returned ${occupied})`,
+        );
+      }
+      priced.push({
+        itemId: line.itemId,
+        quantity: line.quantity,
+        unitPrice: Number(soLine.unitPrice),
+        salesOrderLineId: sourceId,
+      });
     }
+
+    return priced;
+  }
+
+  private async reassertSalesReturnCapacity(
+    tenantId: string,
+    doc: SalesReturnEntity,
+    lines: SalesReturnLineEntity[],
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!doc.salesOrderId) {
+      return;
+    }
+    await this.assertSalesReturnSource(
+      tenantId,
+      doc.customerId,
+      doc.salesOrderId,
+      lines.map((line) => ({
+        itemId: line.itemId,
+        quantity: Number(line.quantity),
+        unitPrice: Number(line.unitPrice),
+        salesOrderLineId: line.salesOrderLineId ?? undefined,
+      })),
+      { manager, excludeReturnId: doc.id },
+    );
   }
 
   private applySalesReturnStatus(

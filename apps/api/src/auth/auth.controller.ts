@@ -2,7 +2,6 @@ import { Body, Controller, Get, Post } from '@nestjs/common';
 import type {
   ApiSuccess,
   AuthUserDto,
-  LoginRequest,
   LoginResponse,
   LogoutRequest,
   RefreshRequest,
@@ -12,6 +11,7 @@ import { CurrentUser } from '../common/current-user.decorator.js';
 import { Public } from '../common/public.decorator.js';
 import type { RequestActor } from '../common/request-context.js';
 import { AuthService } from './auth.service.js';
+import { LoginDto } from './dto/login.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -19,7 +19,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  async login(@Body() body: LoginRequest): Promise<ApiSuccess<LoginResponse>> {
+  async login(@Body() body: LoginDto): Promise<ApiSuccess<LoginResponse>> {
     return { data: await this.authService.login(body) };
   }
 

@@ -10,14 +10,16 @@ import {
 } from '@nestjs/common';
 import type {
   ApiSuccess,
-  CreateOrganizationRequest,
   OrganizationDto,
   OrganizationType,
   TenantDto,
-  UpdateOrganizationRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
+import {
+  CreateOrganizationDto,
+  UpdateOrganizationDto,
+} from './dto/organization.dto.js';
 import { OrganizationService } from './organization.service.js';
 
 @Controller()
@@ -48,7 +50,7 @@ export class OrganizationController {
   @Post('organizations')
   @RequirePermissions('organization:create')
   async createOrganization(
-    @Body() body: CreateOrganizationRequest,
+    @Body() body: CreateOrganizationDto,
   ): Promise<ApiSuccess<OrganizationDto>> {
     return {
       data: await this.organizationService.createOrganization(
@@ -62,7 +64,7 @@ export class OrganizationController {
   @RequirePermissions('organization:update')
   async updateOrganization(
     @Param('id') id: string,
-    @Body() body: UpdateOrganizationRequest,
+    @Body() body: UpdateOrganizationDto,
   ): Promise<ApiSuccess<OrganizationDto>> {
     return {
       data: await this.organizationService.updateOrganization(

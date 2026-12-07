@@ -1687,6 +1687,7 @@ try {
   );
   const onHandBeforePr = sumStockQty(stockBeforePr, item.id, warehouse.id);
 
+  const poLineUnitPrice = Number(rereceived.lines?.[0]?.unitPrice);
   const purchaseReturn = await req('/purchase-returns', {
     method: 'POST',
     token,
@@ -1698,7 +1699,7 @@ try {
         {
           itemId: item.id,
           quantity: 3,
-          unitPrice: 12.5,
+          unitPrice: 999,
           purchaseOrderLineId: rereceived.lines?.[0]?.id,
         },
       ],
@@ -1706,8 +1707,71 @@ try {
   });
   results.push({
     step: 'create-purchase-return',
-    ok: purchaseReturn.status === 'DRAFT' && purchaseReturn.purchaseOrderId === po.id,
+    ok:
+      purchaseReturn.status === 'DRAFT' &&
+      purchaseReturn.purchaseOrderId === po.id &&
+      Number(purchaseReturn.lines?.[0]?.unitPrice) === poLineUnitPrice,
     status: purchaseReturn.status,
+    unitPrice: purchaseReturn.lines?.[0]?.unitPrice,
+    sourceUnitPrice: poLineUnitPrice,
+  });
+
+  let linkedPrOverQtyBlocked = false;
+  try {
+    await req('/purchase-returns', {
+      method: 'POST',
+      token,
+      body: {
+        vendorId: vendor.id,
+        purchaseOrderId: po.id,
+        lines: [
+          {
+            itemId: item.id,
+            quantity: poReceivedBeforePr - 3 + 1,
+            unitPrice: 1,
+            purchaseOrderLineId: rereceived.lines?.[0]?.id,
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    linkedPrOverQtyBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'linked-purchase-return-cumulative-qty-blocked',
+    ok: linkedPrOverQtyBlocked,
+  });
+
+  let linkedPrDupLinesBlocked = false;
+  try {
+    await req('/purchase-returns', {
+      method: 'POST',
+      token,
+      body: {
+        vendorId: vendor.id,
+        purchaseOrderId: po.id,
+        lines: [
+          {
+            itemId: item.id,
+            quantity: 4,
+            unitPrice: 1,
+            purchaseOrderLineId: rereceived.lines?.[0]?.id,
+          },
+          {
+            itemId: item.id,
+            quantity: 4,
+            unitPrice: 1,
+            purchaseOrderLineId: rereceived.lines?.[0]?.id,
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    linkedPrDupLinesBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'linked-purchase-return-duplicate-source-lines-blocked',
+    ok: linkedPrDupLinesBlocked,
   });
 
   const submittedPr = await req(`/purchase-returns/${purchaseReturn.id}/submit`, {
@@ -2943,6 +3007,8 @@ try {
   );
   const onHandBeforeSr = sumStockQty(stockBeforeSr, item.id, warehouse.id);
 
+  const soLineUnitPrice = Number(reshipped.lines?.[0]?.unitPrice);
+  const soShippedQty = Number(reshipped.lines?.[0]?.shippedQuantity);
   const salesReturn = await req('/sales-returns', {
     method: 'POST',
     token,
@@ -2962,8 +3028,71 @@ try {
   });
   results.push({
     step: 'create-sales-return',
-    ok: salesReturn.status === 'DRAFT' && salesReturn.salesOrderId === so.id,
+    ok:
+      salesReturn.status === 'DRAFT' &&
+      salesReturn.salesOrderId === so.id &&
+      Number(salesReturn.lines?.[0]?.unitPrice) === soLineUnitPrice,
     status: salesReturn.status,
+    unitPrice: salesReturn.lines?.[0]?.unitPrice,
+    sourceUnitPrice: soLineUnitPrice,
+  });
+
+  let linkedSrOverQtyBlocked = false;
+  try {
+    await req('/sales-returns', {
+      method: 'POST',
+      token,
+      body: {
+        customerId: customer.id,
+        salesOrderId: so.id,
+        lines: [
+          {
+            itemId: item.id,
+            quantity: soShippedQty - 2 + 1,
+            unitPrice: 1,
+            salesOrderLineId: reshipped.lines?.[0]?.id,
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    linkedSrOverQtyBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'linked-sales-return-cumulative-qty-blocked',
+    ok: linkedSrOverQtyBlocked,
+  });
+
+  let linkedSrDupLinesBlocked = false;
+  try {
+    await req('/sales-returns', {
+      method: 'POST',
+      token,
+      body: {
+        customerId: customer.id,
+        salesOrderId: so.id,
+        lines: [
+          {
+            itemId: item.id,
+            quantity: 2,
+            unitPrice: 1,
+            salesOrderLineId: reshipped.lines?.[0]?.id,
+          },
+          {
+            itemId: item.id,
+            quantity: 2,
+            unitPrice: 1,
+            salesOrderLineId: reshipped.lines?.[0]?.id,
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    linkedSrDupLinesBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'linked-sales-return-duplicate-source-lines-blocked',
+    ok: linkedSrDupLinesBlocked,
   });
 
   const confirmedSr = await req(`/sales-returns/${salesReturn.id}/confirm`, {

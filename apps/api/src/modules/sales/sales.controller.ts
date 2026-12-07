@@ -10,7 +10,6 @@ import type {
   ConfirmSalesReturnRequest,
   ConvertSalesQuoteResult,
   CreateCustomerRequest,
-  CreatePriceListRequest,
   CreateSalesOrderPurchaseRequest,
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
@@ -29,13 +28,16 @@ import type {
   ShipSalesOrderRequest,
   UnshipSalesOrderRequest,
   UpdateCustomerRequest,
-  UpdatePriceListRequest,
   UpdateSalesOrderRequest,
   UpdateSalesQuoteRequest,
   UpdateSalesReturnRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
+import {
+  CreatePriceListDto,
+  UpdatePriceListDto,
+} from './dto/price-list.dto.js';
 import { SalesService } from './sales.service.js';
 
 @Controller()
@@ -127,7 +129,7 @@ export class SalesController {
   @Post('price-lists')
   @RequirePermissions('customer:create')
   async createPriceList(
-    @Body() body: CreatePriceListRequest,
+    @Body() body: CreatePriceListDto,
   ): Promise<ApiSuccess<PriceListDto>> {
     return {
       data: await this.salesService.createPriceList(
@@ -141,7 +143,7 @@ export class SalesController {
   @RequirePermissions('customer:update')
   async updatePriceList(
     @Param('id') id: string,
-    @Body() body: UpdatePriceListRequest,
+    @Body() body: UpdatePriceListDto,
   ): Promise<ApiSuccess<PriceListDto>> {
     return {
       data: await this.salesService.updatePriceList(
