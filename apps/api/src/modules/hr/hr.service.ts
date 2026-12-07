@@ -1,0 +1,506 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
+import {
+  AttendanceStatus,
+  DEFAULT_PAGE_SIZE,
+  EmployeeStatus,
+  MAX_PAGE_SIZE,
+} from '@silky/common';
+import type {
+  AttendanceRecordDto,
+  CreateAttendanceRecordRequest,
+  CreateEmployeeRequest,
+  EmployeeDto,
+  ListAttendanceRecordsQuery,
+  ListEmployeesQuery,
+  PageMeta,
+  UpdateAttendanceRecordRequest,
+  UpdateEmployeeRequest,
+} from '@silky/contracts';
+import {
+  AttendanceRecordEntity,
+  EmployeeEntity,
+  OrganizationEntity,
+  UserEntity,
+} from '@silky/database';
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+@Injectable()
+export class HrService {
+  constructor(
+    @InjectRepository(EmployeeEntity)
+    private readonly employees: Repository<EmployeeEntity>,
+    @InjectRepository(AttendanceRecordEntity)
+    private readonly attendanceRecords: Repository<AttendanceRecordEntity>,
+    @InjectRepository(OrganizationEntity)
+    private readonly organizations: Repository<OrganizationEntity>,
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
+  ) {}
+
+  async listEmployees(
+    tenantId: string,
+    query: ListEmployeesQuery = {},
+  ): Promise<EmployeeDto[]> {
+    const rows = await this.employees.find({
+      where: query.deletedOnly
+        ? { tenantId, deletedAt: Not(IsNull()) }
+        : { tenantId },
+      withDeleted: Boolean(query.deletedOnly),
+      order: { code: 'ASC' },
+    });
+    return rows.map((row) => this.toEmployeeDto(row));
+  }
+
+  async getEmployee(tenantId: string, employeeId: string): Promise<EmployeeDto> {
+    return this.toEmployeeDto(await this.requireEmployee(tenantId, employeeId));
+  }
+
+  async createEmployee(
+    tenantId: string,
+    input: CreateEmployeeRequest,
+  ): Promise<EmployeeDto> {
+    const code = input.code?.trim() ?? '';
+    const name = input.name?.trim() ?? '';
+    if (!code || !name) {
+      throw new BadRequestException('code and name are required');
+    }
+    await this.assertUniqueEmployeeCode(tenantId, code);
+    const organizationId = await this.assertOrganization(
+      tenantId,
+      input.organizationId,
+    );
+    const userId = await this.normalizeUserId(tenantId, input.userId);
+    const status = this.parseEmployeeStatus(input.status ?? EmployeeStatus.ACTIVE);
+    const saved = await this.employees.save(
+      this.employees.create({
+        tenantId,
+        code,
+        name,
+        organizationId,
+        userId,
+        status,
+        hireDate: this.normalizeOptionalDate(input.hireDate),
+        phone: this.normalizeOptionalText(input.phone, 64),
+        email: this.normalizeOptionalText(input.email, 320),
+        notes: this.normalizeOptionalText(input.notes, 500),
+      }),
+    );
+    return this.toEmployeeDto(saved);
+  }
+
+  async updateEmployee(
+    tenantId: string,
+    employeeId: string,
+    input: UpdateEmployeeRequest,
+  ): Promise<EmployeeDto> {
+    const row = await this.requireEmployee(tenantId, employeeId);
+    if (
+      input.code === undefined &&
+      input.name === undefined &&
+      input.organizationId === undefined &&
+      input.userId === undefined &&
+      input.status === undefined &&
+      input.hireDate === undefined &&
+      input.phone === undefined &&
+      input.email === undefined &&
+      input.notes === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.code !== undefined) {
+      const code = input.code.trim();
+      if (!code) {
+        throw new BadRequestException('code is required');
+      }
+      await this.assertUniqueEmployeeCode(tenantId, code, employeeId);
+      row.code = code;
+    }
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (!name) {
+        throw new BadRequestException('name is required');
+      }
+      row.name = name;
+    }
+    if (input.organizationId !== undefined) {
+      row.organizationId = await this.assertOrganization(
+        tenantId,
+        input.organizationId,
+      );
+    }
+    if (input.userId !== undefined) {
+      row.userId = await this.normalizeUserId(tenantId, input.userId, employeeId);
+    }
+    if (input.status !== undefined) {
+      row.status = this.parseEmployeeStatus(input.status);
+    }
+    if (input.hireDate !== undefined) {
+      row.hireDate = this.normalizeOptionalDate(input.hireDate);
+    }
+    if (input.phone !== undefined) {
+      row.phone = this.normalizeOptionalText(input.phone, 64);
+    }
+    if (input.email !== undefined) {
+      row.email = this.normalizeOptionalText(input.email, 320);
+    }
+    if (input.notes !== undefined) {
+      row.notes = this.normalizeOptionalText(input.notes, 500);
+    }
+    return this.toEmployeeDto(await this.employees.save(row));
+  }
+
+  async deleteEmployee(tenantId: string, employeeId: string): Promise<void> {
+    const row = await this.requireEmployee(tenantId, employeeId);
+    // Release userId before soft-delete so the unique (tenantId, userId) slot
+    // can be reused by another employee.
+    row.userId = null;
+    await this.employees.save(row);
+    await this.employees.softRemove(row);
+  }
+
+  async restoreEmployee(
+    tenantId: string,
+    employeeId: string,
+  ): Promise<EmployeeDto> {
+    const row = await this.employees.findOne({
+      where: { id: employeeId, tenantId },
+      withDeleted: true,
+    });
+    if (!row) {
+      throw new NotFoundException('Employee not found');
+    }
+    if (!row.deletedAt) {
+      throw new BadRequestException('Employee is not deleted');
+    }
+    await this.employees.recover(row);
+    return this.toEmployeeDto(row);
+  }
+
+  async listAttendanceRecords(
+    tenantId: string,
+    query: ListAttendanceRecordsQuery = {},
+  ): Promise<{ items: AttendanceRecordDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.attendanceRecords
+      .createQueryBuilder('att')
+      .where('att.tenantId = :tenantId', { tenantId });
+
+    if (query.employeeId) {
+      qb.andWhere('att.employeeId = :employeeId', {
+        employeeId: query.employeeId,
+      });
+    }
+    if (query.from) {
+      const from = this.requireIsoDate(query.from, 'from');
+      qb.andWhere('att.workDate >= :from', { from });
+    }
+    if (query.to) {
+      const to = this.requireIsoDate(query.to, 'to');
+      qb.andWhere('att.workDate <= :to', { to });
+    }
+
+    qb.orderBy('att.workDate', 'DESC').addOrderBy('att.createdAt', 'DESC');
+
+    const total = await qb.getCount();
+    const rows = await qb
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getMany();
+
+    return {
+      items: rows.map((row) => this.toAttendanceDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async createAttendanceRecord(
+    tenantId: string,
+    input: CreateAttendanceRecordRequest,
+  ): Promise<AttendanceRecordDto> {
+    const employee = await this.requireActiveEmployee(tenantId, input.employeeId);
+    const workDate = this.requireIsoDate(input.workDate, 'workDate');
+    const status = this.parseAttendanceStatus(input.status);
+    await this.assertUniqueAttendance(tenantId, employee.id, workDate);
+    const saved = await this.attendanceRecords.save(
+      this.attendanceRecords.create({
+        tenantId,
+        employeeId: employee.id,
+        workDate,
+        status,
+        hours: this.normalizeHours(input.hours),
+        notes: this.normalizeOptionalText(input.notes, 500),
+      }),
+    );
+    return this.toAttendanceDto(saved);
+  }
+
+  async updateAttendanceRecord(
+    tenantId: string,
+    recordId: string,
+    input: UpdateAttendanceRecordRequest,
+  ): Promise<AttendanceRecordDto> {
+    const row = await this.attendanceRecords.findOne({
+      where: { id: recordId, tenantId },
+    });
+    if (!row) {
+      throw new NotFoundException('Attendance record not found');
+    }
+    if (
+      input.workDate === undefined &&
+      input.status === undefined &&
+      input.hours === undefined &&
+      input.notes === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    await this.requireActiveEmployee(tenantId, row.employeeId);
+    if (input.workDate !== undefined) {
+      const workDate = this.requireIsoDate(input.workDate, 'workDate');
+      await this.assertUniqueAttendance(
+        tenantId,
+        row.employeeId,
+        workDate,
+        recordId,
+      );
+      row.workDate = workDate;
+    }
+    if (input.status !== undefined) {
+      row.status = this.parseAttendanceStatus(input.status);
+    }
+    if (input.hours !== undefined) {
+      row.hours = this.normalizeHours(input.hours);
+    }
+    if (input.notes !== undefined) {
+      row.notes = this.normalizeOptionalText(input.notes, 500);
+    }
+    return this.toAttendanceDto(await this.attendanceRecords.save(row));
+  }
+
+  async deleteAttendanceRecord(tenantId: string, recordId: string): Promise<void> {
+    const row = await this.attendanceRecords.findOne({
+      where: { id: recordId, tenantId },
+    });
+    if (!row) {
+      throw new NotFoundException('Attendance record not found');
+    }
+    // Hard delete so the unique (tenant, employee, workDate) index can be reused.
+    await this.attendanceRecords.remove(row);
+  }
+
+  private async requireEmployee(
+    tenantId: string,
+    employeeId: string,
+  ): Promise<EmployeeEntity> {
+    const row = await this.employees.findOne({
+      where: { id: employeeId, tenantId },
+    });
+    if (!row) {
+      throw new NotFoundException('Employee not found');
+    }
+    return row;
+  }
+
+  private async requireActiveEmployee(
+    tenantId: string,
+    employeeId: string,
+  ): Promise<EmployeeEntity> {
+    const row = await this.requireEmployee(tenantId, employeeId);
+    if (row.status !== EmployeeStatus.ACTIVE) {
+      throw new BadRequestException('Employee is not ACTIVE');
+    }
+    return row;
+  }
+
+  private async assertOrganization(
+    tenantId: string,
+    organizationId: string | undefined,
+  ): Promise<string> {
+    const id = organizationId?.trim() ?? '';
+    if (!id) {
+      throw new BadRequestException('organizationId is required');
+    }
+    const org = await this.organizations.findOne({
+      where: { id, tenantId },
+    });
+    if (!org) {
+      throw new NotFoundException('Organization not found');
+    }
+    return org.id;
+  }
+
+  private async normalizeUserId(
+    tenantId: string,
+    userId: string | null | undefined,
+    excludeEmployeeId?: string,
+  ): Promise<string | null> {
+    if (userId == null) {
+      return null;
+    }
+    const id = userId.trim();
+    if (!id) {
+      return null;
+    }
+    const user = await this.users.findOne({ where: { id, tenantId } });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    const existing = await this.employees.findOne({
+      where: excludeEmployeeId
+        ? { tenantId, userId: id, id: Not(excludeEmployeeId) }
+        : { tenantId, userId: id },
+      withDeleted: true,
+    });
+    if (existing) {
+      throw new BadRequestException('User is already linked to another employee');
+    }
+    return id;
+  }
+
+  private async assertUniqueEmployeeCode(
+    tenantId: string,
+    code: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.employees.findOne({
+      where: excludeId
+        ? { tenantId, code, id: Not(excludeId) }
+        : { tenantId, code },
+      withDeleted: true,
+    });
+    if (existing) {
+      throw new BadRequestException(`Employee code already exists: ${code}`);
+    }
+  }
+
+  private async assertUniqueAttendance(
+    tenantId: string,
+    employeeId: string,
+    workDate: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.attendanceRecords.findOne({
+      where: excludeId
+        ? { tenantId, employeeId, workDate, id: Not(excludeId) }
+        : { tenantId, employeeId, workDate },
+    });
+    if (existing) {
+      throw new BadRequestException(
+        `Attendance already exists for employee on ${workDate}`,
+      );
+    }
+  }
+
+  private parseEmployeeStatus(value: EmployeeStatus | string): EmployeeStatus {
+    if (!Object.values(EmployeeStatus).includes(value as EmployeeStatus)) {
+      throw new BadRequestException(`Invalid employee status: ${value}`);
+    }
+    return value as EmployeeStatus;
+  }
+
+  private parseAttendanceStatus(
+    value: AttendanceStatus | string,
+  ): AttendanceStatus {
+    if (!Object.values(AttendanceStatus).includes(value as AttendanceStatus)) {
+      throw new BadRequestException(`Invalid attendance status: ${value}`);
+    }
+    return value as AttendanceStatus;
+  }
+
+  private requireIsoDate(value: string, field: string): string {
+    const trimmed = value?.trim() ?? '';
+    if (!ISO_DATE_RE.test(trimmed)) {
+      throw new BadRequestException(`${field} must be YYYY-MM-DD`);
+    }
+    const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
+      throw new BadRequestException(`${field} must be a valid calendar date`);
+    }
+    return trimmed;
+  }
+
+  private normalizeOptionalDate(
+    value: string | null | undefined,
+  ): string | null {
+    if (value == null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    return this.requireIsoDate(trimmed, 'hireDate');
+  }
+
+  private normalizeHours(value: number | null | undefined): string | null {
+    if (value == null) {
+      return null;
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) {
+      throw new BadRequestException('hours must be a non-negative number');
+    }
+    return String(Math.round(n * 100) / 100);
+  }
+
+  private normalizeOptionalText(
+    value: string | null | undefined,
+    maxLen: number,
+  ): string | null {
+    if (value == null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    if (trimmed.length > maxLen) {
+      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+    }
+    return trimmed;
+  }
+
+  private toEmployeeDto(row: EmployeeEntity): EmployeeDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      code: row.code,
+      name: row.name,
+      organizationId: row.organizationId,
+      userId: row.userId ?? null,
+      status: row.status,
+      hireDate: row.hireDate ?? null,
+      phone: row.phone ?? null,
+      email: row.email ?? null,
+      notes: row.notes ?? null,
+    };
+  }
+
+  private toAttendanceDto(row: AttendanceRecordEntity): AttendanceRecordDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      employeeId: row.employeeId,
+      workDate: row.workDate,
+      status: row.status,
+      hours: row.hours == null ? null : Number(row.hours),
+      notes: row.notes ?? null,
+    };
+  }
+}

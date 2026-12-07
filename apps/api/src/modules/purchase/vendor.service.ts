@@ -1,0 +1,208 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
+import { PurchaseOrderStatus } from '@silky/common';
+import type {
+  CreateVendorRequest,
+  ListMasterQuery,
+  UpdateVendorRequest,
+  VendorDto,
+} from '@silky/contracts';
+import { PurchaseOrderEntity, VendorEntity } from '@silky/database';
+
+@Injectable()
+export class VendorService {
+  constructor(
+    @InjectRepository(VendorEntity)
+    private readonly vendors: Repository<VendorEntity>,
+    @InjectRepository(PurchaseOrderEntity)
+    private readonly purchaseOrders: Repository<PurchaseOrderEntity>,
+  ) {}
+
+  async listVendors(
+    tenantId: string,
+    query: ListMasterQuery = {},
+  ): Promise<VendorDto[]> {
+    const rows = await this.vendors.find({
+      where: query.deletedOnly
+        ? { tenantId, deletedAt: Not(IsNull()) }
+        : { tenantId },
+      withDeleted: Boolean(query.deletedOnly),
+      order: { code: 'ASC' },
+    });
+    return rows.map((row) => this.toVendorDto(row));
+  }
+
+  async getVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
+    const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+    return this.toVendorDto(row);
+  }
+
+  async createVendor(tenantId: string, input: CreateVendorRequest): Promise<VendorDto> {
+    const code = input.code.trim();
+    await this.assertUniqueVendorCode(tenantId, code);
+    const contact = this.normalizePartnerContact(input);
+    const saved = await this.vendors.save(
+      this.vendors.create({
+        tenantId,
+        code,
+        name: input.name.trim(),
+        ...contact,
+      }),
+    );
+    return this.toVendorDto(saved);
+  }
+
+  async updateVendor(
+    tenantId: string,
+    vendorId: string,
+    input: UpdateVendorRequest,
+  ): Promise<VendorDto> {
+    const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+    if (
+      input.code === undefined &&
+      input.name === undefined &&
+      input.contactName === undefined &&
+      input.contactPhone === undefined &&
+      input.contactEmail === undefined &&
+      input.address === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.code !== undefined) {
+      const code = input.code.trim();
+      await this.assertUniqueVendorCode(tenantId, code, vendorId);
+      row.code = code;
+    }
+    if (input.name !== undefined) {
+      row.name = input.name.trim();
+    }
+    if (input.contactName !== undefined) {
+      row.contactName = this.normalizeOptionalText(input.contactName, 120);
+    }
+    if (input.contactPhone !== undefined) {
+      row.contactPhone = this.normalizeOptionalText(input.contactPhone, 64);
+    }
+    if (input.contactEmail !== undefined) {
+      row.contactEmail = this.normalizeOptionalText(input.contactEmail, 320);
+    }
+    if (input.address !== undefined) {
+      row.address = this.normalizeOptionalText(input.address, 500);
+    }
+    return this.toVendorDto(await this.vendors.save(row));
+  }
+
+  async deleteVendor(tenantId: string, vendorId: string): Promise<void> {
+    const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+
+    const openStatuses = [
+      PurchaseOrderStatus.DRAFT,
+      PurchaseOrderStatus.SUBMITTED,
+      PurchaseOrderStatus.PARTIALLY_RECEIVED,
+    ];
+    const openOrders = await this.purchaseOrders
+      .createQueryBuilder('po')
+      .where('po.tenantId = :tenantId', { tenantId })
+      .andWhere('po.vendorId = :vendorId', { vendorId })
+      .andWhere('po.status IN (:...statuses)', { statuses: openStatuses })
+      .getCount();
+    if (openOrders > 0) {
+      throw new BadRequestException('Cannot delete vendor with open purchase orders');
+    }
+
+    await this.vendors.softRemove(row);
+  }
+
+  async restoreVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
+    const row = await this.vendors.findOne({
+      where: { id: vendorId, tenantId },
+      withDeleted: true,
+    });
+    if (!row) {
+      throw new NotFoundException('Vendor not found');
+    }
+    if (!row.deletedAt) {
+      throw new BadRequestException('Vendor is not deleted');
+    }
+    await this.vendors.recover(row);
+    return this.toVendorDto(row);
+  }
+
+  private async assertUniqueVendorCode(
+    tenantId: string,
+    code: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing = await this.vendors.findOne({
+      where: excludeId
+        ? { tenantId, code, id: Not(excludeId) }
+        : { tenantId, code },
+      withDeleted: true,
+    });
+    if (existing) {
+      throw new BadRequestException(`Vendor code already exists: ${code}`);
+    }
+  }
+
+  private normalizeOptionalText(
+    value: string | null | undefined,
+    maxLen: number,
+  ): string | null {
+    if (value == null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    if (trimmed.length > maxLen) {
+      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+    }
+    return trimmed;
+  }
+
+  private normalizePartnerContact(input: {
+    contactName?: string | null;
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+    address?: string | null;
+  }): {
+    contactName: string | null;
+    contactPhone: string | null;
+    contactEmail: string | null;
+    address: string | null;
+  } {
+    return {
+      contactName: this.normalizeOptionalText(input.contactName, 120),
+      contactPhone: this.normalizeOptionalText(input.contactPhone, 64),
+      contactEmail: this.normalizeOptionalText(input.contactEmail, 320),
+      address: this.normalizeOptionalText(input.address, 500),
+    };
+  }
+
+  private toVendorDto(row: VendorEntity): VendorDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      code: row.code,
+      name: row.name,
+      contactName: row.contactName ?? null,
+      contactPhone: row.contactPhone ?? null,
+      contactEmail: row.contactEmail ?? null,
+      address: row.address ?? null,
+    };
+  }
+}

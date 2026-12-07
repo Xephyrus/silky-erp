@@ -82,21 +82,24 @@ flowchart TB
 | `identity` | Users, credentials, JWT issue/refresh |
 | `organization` | Tenants, orgs + departments (same tree `type`: `ORGANIZATION` / `DEPARTMENT`) |
 | `rbac` | Role CRUD, permission catalog/overwrite, user–role binding (system-role guards) |
-| `inventory` | Item/warehouse/bin master (soft-delete + restore; creating a warehouse seeds DEFAULT bin), levels sliced by item+warehouse+bin+lot (on-hand / reserved / available), reorder suggestions, stocktake, manual adjust (required `reason`), transfer orders (DRAFT→issue→receive) + instant transfer wrapper, movement ledger |
+| `inventory` | Item/warehouse/bin/lot master (soft-delete + restore; creating a warehouse seeds DEFAULT bin), levels sliced by item+warehouse+bin+lot (on-hand / reserved / available), reorder suggestions (reorder point − open PO), stocktake, manual adjust (required `reason`), transfer orders (DRAFT→issue→receive) + instant transfer wrapper, movement ledger |
 | `purchase` | Vendors (soft-delete + restore), purchase RFQs (convert → DRAFT PO), PO search (optional `salesOrderId`), submit / receive / unreceive / cancel, purchase returns |
-| `sales` | Customers (soft-delete + restore), SO search, DRAFT shortage → linked PO, confirm (ATP reserve) / ship / unship / cancel, quotes, sales returns |
-| `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments; return credit/debit notes + refunds; AR/AP aging by issuedAt (credit/debit note open amounts signed negative into net); no GL/tax (create docs on sales/purchase panels; finance console for aging + pay) |
+| `sales` | Customers (soft-delete + restore), price lists, SO search, DRAFT shortage → linked PO, confirm (ATP reserve + credit limit) / ship / unship / cancel, quotes, sales returns |
+| `finance` | Lite AR/AP: sales invoices + payments, purchase invoices + payments; return credit/debit notes + refunds; AR/AP aging by issuedAt (credit/debit note open amounts signed negative into net); Phase-lite GL/tax prototype (COA + double-entry journals + tax rates; inclusive invoice split to net/tax; auto-post on issue/pay; finance console accounts/journals/balances; create invoices still on sales/purchase panels) |
+| `hr` | Phase-lite HR: employee master (org link, optional user link, soft-delete/restore) + manual attendance day records (unique per employee+date; PRESENT/ABSENT/HALF_DAY/REMOTE); no leave, punch clocks, or payroll |
 | `dashboard` | Ops summary: open PO/SO counts, reorder suggestion count, AR/AP open totals (read-only) |
 
-Later modules (HR, etc.) plug in as Nest modules under the same patterns.
+The four trading domains use a **facade + sub-services** pattern: Controllers / cross-module DI inject only `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService`; logic lives in peer sub-services (e.g. `StockEngineService`, `SalesOrderService`, `ArDocumentService`, `PurchaseOrderService`). Smaller `hr` / GL pieces stay as focused services beside the finance facade.
+
+Later modules plug in as Nest modules under the same patterns.
 
 ## Phase 1 domain notes (summary)
 
 - Master soft-delete uses TypeORM `softRemove` / `recover`; `isActive` means enabled, not deleted; `?deletedOnly=true` lists removed rows.
 - Every stock change writes `stock_movements`; manual adjust / stocktake post set `reason` or `referenceType=stocktake` (receive/ship/reverse usually leave `reason` `null`; transfer orders may copy doc `reason`, `referenceType=stock_transfer`).
-- Stock level unique key: `tenantId + itemId + warehouseId + binId + lotCode` (empty `lotCode` = unlotted; no Lot master). Inbound defaults to DEFAULT bin; outbound without a slice depletes FIFO by `createdAt` across bins/lots; reservations allocate the same way.
-- Formal transfer orders: `DRAFT→ISSUED→PARTIALLY_RECEIVED|RECEIVED`; issue FIFO from source, receive into destination DEFAULT preserving outbound lots; no in-transit warehouse / no reserve; `POST /stock-transfers` remains an instant wrapper.
-- Reorder suggestions: active items with `reorderPoint` where available is below reorder point; default tenant-wide ATP sum across slices; open PO qty not subtracted; Web can create a DRAFT PO from selected rows.
+- Stock level unique key: `tenantId + itemId + warehouseId + binId + lotCode` (empty `lotCode` = unlotted). Non-empty lots have a Lot master keyed by `(tenantId, itemId, code)`; inbound ensures the master; **`CLOSED` lots cannot be used for inbound/outbound/FIFO/reserve**. Inbound defaults to DEFAULT bin; outbound without a slice depletes FIFO by `createdAt` across bins/lots (skipping CLOSED); reservations allocate the same way.
+- Formal transfer orders: `DRAFT→ISSUED→PARTIALLY_RECEIVED|RECEIVED`; issue FIFO from source into system `IN_TRANSIT` warehouse (same lots), receive from transit into destination DEFAULT; DRAFT does not reserve; transit warehouse cannot be used for SO/PO fulfillment; `POST /stock-transfers` remains an instant wrapper (via transit inside the transaction).
+- Reorder suggestions: active items with `reorderPoint` where `available + open PO unreceived` is below reorder point; default tenant-wide ATP (excluding in-transit WH) plus `SUBMITTED`/`PARTIALLY_RECEIVED` open qty; `suggestedQuantity = reorderPoint - projectedAvailable`; Web can create a DRAFT PO from selected rows.
 - SO confirm reserves by warehouse (FIFO onto slices); available = on-hand − reserved; ship releases reservation then outbound (optional bin+lot, else FIFO).
 - PO/SO support per-line partial receive/ship; reverse flows reduce received/shipped qty and post opposite movements; independent returns do not change source received/shipped qty.
 - Sales quotes convert to DRAFT SO; purchase RFQs convert to DRAFT PO; DRAFT SO can generate linked DRAFT POs from warehouse ATP shortage (one SO → many POs; receive before confirm); lite invoices allow one active document per source order; credit/debit notes allow one active document per return; payments and refunds do not touch stock or rewrite invoice totals.

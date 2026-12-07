@@ -1,4 +1,5 @@
 import type {
+  LotStatus,
   StockMovementType,
   StockTransferStatus,
   StocktakeStatus,
@@ -40,6 +41,8 @@ export interface WarehouseDto extends TenantScoped {
   id: string;
   code: string;
   name: string;
+  /** System in-transit warehouse; not usable as SO/PO fulfillment. */
+  isTransit: boolean;
 }
 
 export interface CreateWarehouseRequest {
@@ -72,6 +75,39 @@ export interface CreateWarehouseBinRequest {
 export interface UpdateWarehouseBinRequest {
   code?: string;
   name?: string;
+}
+
+export interface LotDto extends TenantScoped {
+  id: string;
+  itemId: string;
+  code: string;
+  /** YYYY-MM-DD or null. */
+  expiryDate: string | null;
+  status: LotStatus;
+  notes: string | null;
+}
+
+export interface CreateLotRequest {
+  itemId: string;
+  code: string;
+  expiryDate?: string | null;
+  status?: LotStatus;
+  notes?: string | null;
+}
+
+/** At least one field required. code unique within item. */
+export interface UpdateLotRequest {
+  code?: string;
+  expiryDate?: string | null;
+  status?: LotStatus;
+  notes?: string | null;
+}
+
+export interface ListLotsQuery {
+  itemId?: string;
+  status?: LotStatus;
+  code?: string;
+  deletedOnly?: boolean;
 }
 
 export interface StockLevelDto extends TenantScoped {
@@ -125,6 +161,11 @@ export interface ReorderSuggestionDto {
   onHandQuantity: number;
   reservedQuantity: number;
   availableQuantity: number;
+  /** Unreceived qty on SUBMITTED / PARTIALLY_RECEIVED POs (warehouse-scoped when filtered). */
+  openPurchaseQuantity: number;
+  /** availableQuantity + openPurchaseQuantity */
+  projectedAvailableQuantity: number;
+  /** max(0, reorderPoint - projectedAvailableQuantity) */
   suggestedQuantity: number;
   belowSafety: boolean;
   /** Present only when list query filtered by warehouse. */

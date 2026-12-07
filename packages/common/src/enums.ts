@@ -5,6 +5,14 @@ export enum StockMovementType {
   TRANSFER = 'TRANSFER',
 }
 
+/** Lot master lifecycle status. CLOSED blocks inbound, outbound, and reserve. */
+export enum LotStatus {
+  ACTIVE = 'ACTIVE',
+  QUARANTINE = 'QUARANTINE',
+  EXPIRED = 'EXPIRED',
+  CLOSED = 'CLOSED',
+}
+
 export enum PurchaseOrderStatus {
   DRAFT = 'DRAFT',
   SUBMITTED = 'SUBMITTED',
@@ -110,6 +118,32 @@ export enum PurchaseDebitNoteStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Chart-of-accounts classification (Phase-lite GL). */
+export enum GlAccountType {
+  ASSET = 'ASSET',
+  LIABILITY = 'LIABILITY',
+  EQUITY = 'EQUITY',
+  REVENUE = 'REVENUE',
+  EXPENSE = 'EXPENSE',
+}
+
+export enum GlJournalStatus {
+  DRAFT = 'DRAFT',
+  POSTED = 'POSTED',
+}
+
+export enum EmployeeStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+}
+
+export enum AttendanceStatus {
+  PRESENT = 'PRESENT',
+  ABSENT = 'ABSENT',
+  HALF_DAY = 'HALF_DAY',
+  REMOTE = 'REMOTE',
+}
+
 export enum PermissionAction {
   CREATE = 'create',
   READ = 'read',
@@ -139,4 +173,9 @@ export enum PermissionResource {
   PURCHASE_DEBIT_NOTE = 'purchase_debit_note',
   STOCKTAKE = 'stocktake',
   STOCK_TRANSFER = 'stock_transfer',
+  GL_ACCOUNT = 'gl_account',
+  GL_JOURNAL = 'gl_journal',
+  TAX_RATE = 'tax_rate',
+  EMPLOYEE = 'employee',
+  ATTENDANCE_RECORD = 'attendance_record',
 }

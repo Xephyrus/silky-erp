@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
+  GlAccountEntity,
+  GlJournalEntity,
+  GlJournalLineEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
@@ -17,9 +20,14 @@ import {
   SalesPaymentEntity,
   SalesReturnEntity,
   SalesReturnLineEntity,
+  TaxRateEntity,
 } from '@silky/database';
+import { AgingService } from './aging.service.js';
+import { ApDocumentService } from './ap-document.service.js';
+import { ArDocumentService } from './ar-document.service.js';
 import { FinanceController } from './finance.controller.js';
 import { FinanceService } from './finance.service.js';
+import { GlService } from './gl.service.js';
 
 @Module({
   imports: [
@@ -40,10 +48,20 @@ import { FinanceService } from './finance.service.js';
       PurchaseReturnLineEntity,
       PurchaseDebitNoteEntity,
       PurchaseDebitNotePaymentEntity,
+      GlAccountEntity,
+      GlJournalEntity,
+      GlJournalLineEntity,
+      TaxRateEntity,
     ]),
   ],
   controllers: [FinanceController],
-  providers: [FinanceService],
-  exports: [FinanceService],
+  providers: [
+    ArDocumentService,
+    ApDocumentService,
+    AgingService,
+    FinanceService,
+    GlService,
+  ],
+  exports: [FinanceService, GlService],
 })
 export class FinanceModule {}

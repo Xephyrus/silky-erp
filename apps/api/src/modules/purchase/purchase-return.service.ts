@@ -1,0 +1,545 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  PurchaseOrderStatus,
+  PurchaseReturnStatus,
+  StockMovementType,
+} from '@silky/common';
+import type {
+  CreatePurchaseReturnRequest,
+  ListPurchaseReturnsQuery,
+  PageMeta,
+  PostPurchaseReturnRequest,
+  PurchaseReturnDto,
+  UpdatePurchaseReturnRequest,
+} from '@silky/contracts';
+import {
+  PurchaseOrderEntity,
+  PurchaseOrderLineEntity,
+  PurchaseReturnEntity,
+  PurchaseReturnLineEntity,
+  VendorEntity,
+} from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+
+@Injectable()
+export class PurchaseReturnService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly inventoryService: InventoryService,
+    @InjectRepository(VendorEntity)
+    private readonly vendors: Repository<VendorEntity>,
+    @InjectRepository(PurchaseOrderEntity)
+    private readonly purchaseOrders: Repository<PurchaseOrderEntity>,
+    @InjectRepository(PurchaseOrderLineEntity)
+    private readonly purchaseOrderLines: Repository<PurchaseOrderLineEntity>,
+    @InjectRepository(PurchaseReturnEntity)
+    private readonly purchaseReturns: Repository<PurchaseReturnEntity>,
+    @InjectRepository(PurchaseReturnLineEntity)
+    private readonly purchaseReturnLines: Repository<PurchaseReturnLineEntity>,
+  ) {}
+
+  async listPurchaseReturns(
+    tenantId: string,
+    query: ListPurchaseReturnsQuery = {},
+  ): Promise<{ items: PurchaseReturnDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.purchaseReturns
+      .createQueryBuilder('pr')
+      .where('pr.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(PurchaseReturnStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('pr.status = :status', { status: query.status });
+    }
+
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(pr.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+
+    if (query.vendorId) {
+      qb.andWhere('pr.vendorId = :vendorId', { vendorId: query.vendorId });
+    }
+
+    if (query.purchaseOrderId) {
+      qb.andWhere('pr.purchaseOrderId = :purchaseOrderId', {
+        purchaseOrderId: query.purchaseOrderId,
+      });
+    }
+
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('pr.createdAt >= :from', { from });
+    }
+
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('pr.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('pr.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    const items = await Promise.all(rows.map((row) => this.toReturnDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getPurchaseReturn(tenantId: string, returnId: string): Promise<PurchaseReturnDto> {
+    const row = await this.purchaseReturns.findOne({ where: { id: returnId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase return not found');
+    }
+    return this.toReturnDto(row);
+  }
+
+  async createPurchaseReturn(
+    tenantId: string,
+    input: CreatePurchaseReturnRequest,
+  ): Promise<PurchaseReturnDto> {
+    if (!input.lines?.length) {
+      throw new BadRequestException('Purchase return requires at least one line');
+    }
+
+    const vendor = await this.vendors.findOne({
+      where: { id: input.vendorId, tenantId },
+    });
+    if (!vendor) {
+      throw new NotFoundException('Vendor not found');
+    }
+
+    await this.assertPurchaseReturnSource(tenantId, input.vendorId, input.purchaseOrderId, input.lines);
+
+    for (const line of input.lines) {
+      await this.inventoryService.assertItem(tenantId, line.itemId, {
+        requireActive: true,
+      });
+      if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
+        throw new BadRequestException('Line quantity must be positive');
+      }
+    }
+
+    const reason = input.reason?.trim() || null;
+    if (reason && reason.length > 200) {
+      throw new BadRequestException('Reason must be at most 200 characters');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const lines = manager.getRepository(PurchaseReturnLineEntity);
+
+      const doc = await returns.save(
+        returns.create({
+          tenantId,
+          number: nextDocumentNumber('PR'),
+          vendorId: input.vendorId,
+          purchaseOrderId: input.purchaseOrderId?.trim() || null,
+          warehouseId: null,
+          status: PurchaseReturnStatus.DRAFT,
+          reason,
+          returnedAt: null,
+        }),
+      );
+
+      await lines.save(
+        input.lines.map((line) =>
+          lines.create({
+            tenantId,
+            purchaseReturnId: doc.id,
+            itemId: line.itemId,
+            quantity: String(line.quantity),
+            returnedQuantity: '0',
+            unitPrice: String(line.unitPrice),
+            purchaseOrderLineId: line.purchaseOrderLineId?.trim() || null,
+          }),
+        ),
+      );
+
+      return this.toReturnDto(
+        doc,
+        await lines.find({ where: { purchaseReturnId: doc.id, tenantId } }),
+      );
+    });
+  }
+
+  async updatePurchaseReturn(
+    tenantId: string,
+    returnId: string,
+    input: UpdatePurchaseReturnRequest,
+  ): Promise<PurchaseReturnDto> {
+    if (
+      input.vendorId === undefined &&
+      input.purchaseOrderId === undefined &&
+      input.reason === undefined &&
+      input.lines === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    if (input.lines !== undefined && input.lines.length === 0) {
+      throw new BadRequestException('Purchase return requires at least one line');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const lines = manager.getRepository(PurchaseReturnLineEntity);
+
+      const doc = await returns.findOne({ where: { id: returnId, tenantId } });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      if (doc.status !== PurchaseReturnStatus.DRAFT) {
+        throw new BadRequestException(`Cannot update return in status ${doc.status}`);
+      }
+
+      if (input.vendorId !== undefined) {
+        const vendor = await this.vendors.findOne({
+          where: { id: input.vendorId, tenantId },
+        });
+        if (!vendor) {
+          throw new NotFoundException('Vendor not found');
+        }
+        doc.vendorId = input.vendorId;
+      }
+
+      if (input.purchaseOrderId !== undefined) {
+        doc.purchaseOrderId = input.purchaseOrderId?.trim() || null;
+      }
+
+      if (input.reason !== undefined) {
+        const reason = input.reason?.trim() || null;
+        if (reason && reason.length > 200) {
+          throw new BadRequestException('Reason must be at most 200 characters');
+        }
+        doc.reason = reason;
+      }
+
+      const nextLines =
+        input.lines ??
+        (await lines.find({ where: { purchaseReturnId: doc.id, tenantId } })).map((line) => ({
+          itemId: line.itemId,
+          quantity: Number(line.quantity),
+          unitPrice: Number(line.unitPrice),
+          purchaseOrderLineId: line.purchaseOrderLineId ?? undefined,
+        }));
+
+      await this.assertPurchaseReturnSource(
+        tenantId,
+        doc.vendorId,
+        doc.purchaseOrderId ?? undefined,
+        nextLines,
+      );
+
+      await returns.save(doc);
+
+      if (input.lines !== undefined) {
+        for (const line of input.lines) {
+          await this.inventoryService.assertItem(tenantId, line.itemId, {
+            requireActive: true,
+          });
+          if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
+            throw new BadRequestException('Line quantity must be positive');
+          }
+        }
+        await lines.delete({ purchaseReturnId: doc.id, tenantId });
+        await lines.save(
+          input.lines.map((line) =>
+            lines.create({
+              tenantId,
+              purchaseReturnId: doc.id,
+              itemId: line.itemId,
+              quantity: String(line.quantity),
+              returnedQuantity: '0',
+              unitPrice: String(line.unitPrice),
+              purchaseOrderLineId: line.purchaseOrderLineId?.trim() || null,
+            }),
+          ),
+        );
+      }
+
+      return this.toReturnDto(
+        doc,
+        await lines.find({ where: { purchaseReturnId: doc.id, tenantId } }),
+      );
+    });
+  }
+
+  async deletePurchaseReturn(tenantId: string, returnId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const lines = manager.getRepository(PurchaseReturnLineEntity);
+      const doc = await returns.findOne({ where: { id: returnId, tenantId } });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      if (doc.status !== PurchaseReturnStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete return in status ${doc.status}`);
+      }
+      await lines.delete({ purchaseReturnId: doc.id, tenantId });
+      await returns.remove(doc);
+    });
+  }
+
+  async submitPurchaseReturn(tenantId: string, returnId: string): Promise<PurchaseReturnDto> {
+    const doc = await this.purchaseReturns.findOne({ where: { id: returnId, tenantId } });
+    if (!doc) {
+      throw new NotFoundException('Purchase return not found');
+    }
+    if (doc.status !== PurchaseReturnStatus.DRAFT) {
+      throw new BadRequestException(`Cannot submit return in status ${doc.status}`);
+    }
+    doc.status = PurchaseReturnStatus.SUBMITTED;
+    await this.purchaseReturns.save(doc);
+    return this.toReturnDto(doc);
+  }
+
+  async cancelPurchaseReturn(tenantId: string, returnId: string): Promise<PurchaseReturnDto> {
+    const doc = await this.purchaseReturns.findOne({ where: { id: returnId, tenantId } });
+    if (!doc) {
+      throw new NotFoundException('Purchase return not found');
+    }
+    if (
+      doc.status !== PurchaseReturnStatus.DRAFT &&
+      doc.status !== PurchaseReturnStatus.SUBMITTED
+    ) {
+      throw new BadRequestException(`Cannot cancel return in status ${doc.status}`);
+    }
+
+    const lines = await this.purchaseReturnLines.find({
+      where: { purchaseReturnId: doc.id, tenantId },
+    });
+    if (lines.some((line) => Number(line.returnedQuantity) > 0)) {
+      throw new BadRequestException('Cannot cancel purchase return with returned quantity');
+    }
+
+    doc.status = PurchaseReturnStatus.CANCELLED;
+    await this.purchaseReturns.save(doc);
+    return this.toReturnDto(doc, lines);
+  }
+
+  async postPurchaseReturn(
+    tenantId: string,
+    returnId: string,
+    input: PostPurchaseReturnRequest,
+  ): Promise<PurchaseReturnDto> {
+    await this.inventoryService.assertFulfillmentWarehouse(tenantId, input.warehouseId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const linesRepo = manager.getRepository(PurchaseReturnLineEntity);
+
+      const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      if (
+        doc.status === PurchaseReturnStatus.DRAFT ||
+        doc.status === PurchaseReturnStatus.CANCELLED ||
+        doc.status === PurchaseReturnStatus.RETURNED
+      ) {
+        throw new BadRequestException(`Cannot post return in status ${doc.status}`);
+      }
+      if (doc.warehouseId && doc.warehouseId !== input.warehouseId) {
+        throw new BadRequestException('Return warehouse must match the first posted warehouse');
+      }
+
+      const lines = await linesRepo.find({ where: { purchaseReturnId: doc.id, tenantId } });
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const postPlan: Array<{
+        lineId: string;
+        quantity: number;
+        binId?: string;
+        lotCode?: string;
+      }> =
+        input.lines ??
+        lines.map((line) => ({
+          lineId: line.id,
+          quantity: Number(line.quantity) - Number(line.returnedQuantity),
+        }));
+
+      for (const plan of postPlan) {
+        const qty = plan.quantity;
+        if (qty == null || qty <= 0) {
+          continue;
+        }
+        const line = lineById.get(plan.lineId);
+        if (!line) {
+          throw new BadRequestException(`Purchase return line not found: ${plan.lineId}`);
+        }
+
+        const remaining = Number(line.quantity) - Number(line.returnedQuantity);
+        if (qty > remaining + 1e-9) {
+          throw new BadRequestException(
+            `Return quantity ${qty} exceeds remaining ${remaining} on line ${line.id}`,
+          );
+        }
+
+        const sliceBin = plan.binId ?? input.binId;
+        const sliceLot = plan.lotCode ?? input.lotCode;
+        await this.inventoryService.adjustStock({
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          ...(sliceBin != null && sliceLot !== undefined
+            ? { binId: sliceBin, lotCode: sliceLot }
+            : {}),
+          quantity: qty,
+          type: StockMovementType.OUTBOUND,
+          referenceType: 'purchase_return',
+          referenceId: doc.id,
+          manager,
+        });
+
+        line.returnedQuantity = String(Number(line.returnedQuantity) + qty);
+        await linesRepo.save(line);
+      }
+
+      const refreshed = await linesRepo.find({ where: { purchaseReturnId: doc.id, tenantId } });
+      this.applyPurchaseReturnStatus(doc, refreshed);
+      doc.warehouseId = input.warehouseId;
+      if (!doc.returnedAt) {
+        doc.returnedAt = new Date();
+      }
+      await returns.save(doc);
+
+      return this.toReturnDto(doc, refreshed);
+    });
+  }
+
+  private async assertPurchaseReturnSource(
+    tenantId: string,
+    vendorId: string,
+    purchaseOrderId: string | undefined,
+    lines: Array<{
+      itemId: string;
+      quantity: number;
+      purchaseOrderLineId?: string;
+    }>,
+  ): Promise<void> {
+    if (!purchaseOrderId) {
+      return;
+    }
+
+    const order = await this.purchaseOrders.findOne({
+      where: { id: purchaseOrderId, tenantId },
+    });
+    if (!order) {
+      throw new NotFoundException('Linked purchase order not found');
+    }
+    if (
+      order.status === PurchaseOrderStatus.DRAFT ||
+      order.status === PurchaseOrderStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        `Cannot link purchase return to order in status ${order.status}`,
+      );
+    }
+    if (order.vendorId !== vendorId) {
+      throw new BadRequestException('Purchase return vendor must match linked purchase order');
+    }
+
+    const poLines = await this.purchaseOrderLines.find({
+      where: { purchaseOrderId: order.id, tenantId },
+    });
+    const poLineMap = new Map(poLines.map((line) => [line.id, line]));
+
+    for (const line of lines) {
+      if (!line.purchaseOrderLineId) {
+        continue;
+      }
+      const poLine = poLineMap.get(line.purchaseOrderLineId);
+      if (!poLine) {
+        throw new BadRequestException(
+          `Purchase order line ${line.purchaseOrderLineId} not found on linked order`,
+        );
+      }
+      if (poLine.itemId !== line.itemId) {
+        throw new BadRequestException('Return line item must match linked purchase order line');
+      }
+      if (line.quantity > Number(poLine.receivedQuantity) + 1e-9) {
+        throw new BadRequestException(
+          `Return quantity ${line.quantity} exceeds received ${poLine.receivedQuantity} on PO line`,
+        );
+      }
+    }
+  }
+
+  private applyPurchaseReturnStatus(
+    doc: PurchaseReturnEntity,
+    lines: PurchaseReturnLineEntity[],
+  ): void {
+    const fullyReturned = lines.every(
+      (line) => Number(line.returnedQuantity) >= Number(line.quantity) - 1e-9,
+    );
+    const anyReturned = lines.some((line) => Number(line.returnedQuantity) > 0);
+    doc.status = fullyReturned
+      ? PurchaseReturnStatus.RETURNED
+      : anyReturned
+        ? PurchaseReturnStatus.PARTIALLY_RETURNED
+        : PurchaseReturnStatus.SUBMITTED;
+  }
+
+  private async toReturnDto(
+    row: PurchaseReturnEntity,
+    lines?: PurchaseReturnLineEntity[],
+  ): Promise<PurchaseReturnDto> {
+    const resolvedLines =
+      lines ??
+      (await this.purchaseReturnLines.find({
+        where: { purchaseReturnId: row.id, tenantId: row.tenantId },
+      }));
+
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      vendorId: row.vendorId,
+      purchaseOrderId: row.purchaseOrderId ?? null,
+      warehouseId: row.warehouseId ?? null,
+      status: row.status,
+      reason: row.reason ?? null,
+      returnedAt: row.returnedAt?.toISOString() ?? null,
+      lines: resolvedLines.map((line) => ({
+        id: line.id,
+        itemId: line.itemId,
+        quantity: Number(line.quantity),
+        returnedQuantity: Number(line.returnedQuantity),
+        unitPrice: Number(line.unitPrice),
+        purchaseOrderLineId: line.purchaseOrderLineId ?? null,
+      })),
+    };
+  }
+}

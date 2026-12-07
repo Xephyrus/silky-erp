@@ -13,6 +13,9 @@ export interface CustomerDto extends TenantScoped {
   contactPhone: string | null;
   contactEmail: string | null;
   address: string | null;
+  priceListId: string | null;
+  /** Null = unlimited. */
+  creditLimit: number | null;
 }
 
 export interface CreateCustomerRequest {
@@ -22,6 +25,8 @@ export interface CreateCustomerRequest {
   contactPhone?: string;
   contactEmail?: string;
   address?: string;
+  priceListId?: string | null;
+  creditLimit?: number | null;
 }
 
 /** At least one field required. code must stay unique within tenant. */
@@ -32,6 +37,62 @@ export interface UpdateCustomerRequest {
   contactPhone?: string | null;
   contactEmail?: string | null;
   address?: string | null;
+  priceListId?: string | null;
+  creditLimit?: number | null;
+}
+
+export interface PriceListLineDto {
+  id: string;
+  itemId: string;
+  unitPrice: number;
+}
+
+export interface PriceListDto extends TenantScoped {
+  id: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+  lines: PriceListLineDto[];
+}
+
+export interface CreatePriceListRequest {
+  code: string;
+  name: string;
+  isDefault?: boolean;
+  isActive?: boolean;
+  lines?: Array<{
+    itemId: string;
+    unitPrice: number;
+  }>;
+}
+
+/** At least one field required. */
+export interface UpdatePriceListRequest {
+  code?: string;
+  name?: string;
+  isDefault?: boolean;
+  isActive?: boolean;
+  /** Full replace when provided (may be empty to clear lines). */
+  lines?: Array<{
+    itemId: string;
+    unitPrice: number;
+  }>;
+}
+
+export type ResolveSalesPriceSource = 'customer' | 'default' | null;
+
+export interface ResolveSalesPriceRequest {
+  customerId: string;
+  itemId: string;
+}
+
+export interface ResolveSalesPriceDto {
+  customerId: string;
+  itemId: string;
+  unitPrice: number | null;
+  source: ResolveSalesPriceSource;
+  priceListId: string | null;
 }
 
 export interface SalesOrderLineDto {
@@ -99,7 +160,8 @@ export interface CreateSalesOrderRequest {
   lines: Array<{
     itemId: string;
     quantity: number;
-    unitPrice: number;
+    /** Omit to resolve from customer/default price list. */
+    unitPrice?: number;
   }>;
 }
 
@@ -109,7 +171,8 @@ export interface UpdateSalesOrderRequest {
   lines?: Array<{
     itemId: string;
     quantity: number;
-    unitPrice: number;
+    /** Omit to resolve from customer/default price list. */
+    unitPrice?: number;
   }>;
 }
 
@@ -259,7 +322,8 @@ export interface CreateSalesQuoteRequest {
   lines: Array<{
     itemId: string;
     quantity: number;
-    unitPrice: number;
+    /** Omit to resolve from customer/default price list. */
+    unitPrice?: number;
   }>;
 }
 
@@ -271,7 +335,8 @@ export interface UpdateSalesQuoteRequest {
   lines?: Array<{
     itemId: string;
     quantity: number;
-    unitPrice: number;
+    /** Omit to resolve from customer/default price list. */
+    unitPrice?: number;
   }>;
 }
 

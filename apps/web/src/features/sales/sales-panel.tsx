@@ -25,12 +25,14 @@ import type {
   ItemDto,
   ListSalesOrdersQuery,
   PageMeta,
+  PriceListDto,
   SalesCreditNoteDto,
   SalesInvoiceDto,
   SalesOrderDto,
   SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
   SalesReturnDto,
+  TaxRateDto,
   VendorDto,
   WarehouseBinDto,
   WarehouseDto,
@@ -44,6 +46,7 @@ import {
   salesInvoiceApi,
   salesQuoteApi,
   salesReturnApi,
+  taxRateApi,
 } from '../../lib/api';
 
 const SO_STATUSES = [
@@ -70,13 +73,20 @@ function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : '操作失败';
 }
 
-function newDraftLine(itemId: string): DraftLine {
+function newDraftLine(itemId: string, unitPrice = ''): DraftLine {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     itemId,
     quantity: '4',
-    unitPrice: '20',
+    unitPrice,
   };
+}
+
+function parseOptionalCreditLimit(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
 }
 
 export function SalesPanel() {
@@ -110,6 +120,8 @@ export function SalesPanel() {
   const [customerContactPhone, setCustomerContactPhone] = useState('');
   const [customerContactEmail, setCustomerContactEmail] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
+  const [customerPriceListId, setCustomerPriceListId] = useState('');
+  const [customerCreditLimit, setCustomerCreditLimit] = useState('');
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [editCustomerCode, setEditCustomerCode] = useState('');
   const [editCustomerName, setEditCustomerName] = useState('');
@@ -117,6 +129,22 @@ export function SalesPanel() {
   const [editCustomerContactPhone, setEditCustomerContactPhone] = useState('');
   const [editCustomerContactEmail, setEditCustomerContactEmail] = useState('');
   const [editCustomerAddress, setEditCustomerAddress] = useState('');
+  const [editCustomerPriceListId, setEditCustomerPriceListId] = useState('');
+  const [editCustomerCreditLimit, setEditCustomerCreditLimit] = useState('');
+
+  const [priceLists, setPriceLists] = useState<PriceListDto[]>([]);
+  const [plCode, setPlCode] = useState('');
+  const [plName, setPlName] = useState('');
+  const [plIsDefault, setPlIsDefault] = useState(false);
+  const [plItemId, setPlItemId] = useState('');
+  const [plUnitPrice, setPlUnitPrice] = useState('');
+  const [editingPriceListId, setEditingPriceListId] = useState<string | null>(null);
+  const [editPlCode, setEditPlCode] = useState('');
+  const [editPlName, setEditPlName] = useState('');
+  const [editPlIsDefault, setEditPlIsDefault] = useState(false);
+  const [editPlIsActive, setEditPlIsActive] = useState(true);
+  const [editPlItemId, setEditPlItemId] = useState('');
+  const [editPlUnitPrice, setEditPlUnitPrice] = useState('');
 
   const [soCustomerId, setSoCustomerId] = useState('');
   const [draftLines, setDraftLines] = useState<DraftLine[]>([newDraftLine('')]);
@@ -143,12 +171,14 @@ export function SalesPanel() {
   const [qtCustomerId, setQtCustomerId] = useState('');
   const [qtItemId, setQtItemId] = useState('');
   const [qtQty, setQtQty] = useState('4');
-  const [qtUnitPrice, setQtUnitPrice] = useState('20');
+  const [qtUnitPrice, setQtUnitPrice] = useState('');
   const [qtNotes, setQtNotes] = useState('');
 
   const [invoices, setInvoices] = useState<SalesInvoiceDto[]>([]);
   const [invSoId, setInvSoId] = useState('');
   const [invNotes, setInvNotes] = useState('');
+  const [invTaxRateId, setInvTaxRateId] = useState('');
+  const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
   const [creditNotes, setCreditNotes] = useState<SalesCreditNoteDto[]>([]);
@@ -171,6 +201,10 @@ export function SalesPanel() {
     [warehouses],
   );
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
+  const fulfillmentWarehouses = useMemo(
+    () => warehouses.filter((warehouse) => !warehouse.isTransit),
+    [warehouses],
+  );
   const returnableSos = useMemo(
     () =>
       orders.filter(
@@ -213,6 +247,8 @@ export function SalesPanel() {
         nextItems,
         nextWarehouses,
         nextVendors,
+        nextPriceLists,
+        nextTaxRates,
         pagedOrders,
         pagedReturns,
         pagedQuotes,
@@ -223,6 +259,8 @@ export function SalesPanel() {
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
         purchaseApi.listVendors(),
+        salesApi.listPriceLists(),
+        taxRateApi.list(),
         salesApi.listOrders({
           page: orderPage,
           pageSize: 20,
@@ -243,6 +281,17 @@ export function SalesPanel() {
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setVendors(nextVendors);
+      setPriceLists(nextPriceLists);
+      setTaxRates(nextTaxRates);
+      setInvTaxRateId(
+        (value) =>
+          value ||
+          nextTaxRates.find((rate) => rate.isDefault && rate.isActive)?.id ||
+          nextTaxRates.find((rate) => rate.isActive)?.id ||
+          '',
+      );
+      setPlItemId((value) => value || nextItems.find((item) => item.isActive)?.id || '');
+      setEditPlItemId((value) => value || nextItems.find((item) => item.isActive)?.id || '');
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
       setReturns(pagedReturns.items);
@@ -271,7 +320,10 @@ export function SalesPanel() {
           line.itemId ? line : { ...line, itemId: firstActive?.id ?? '' },
         );
       });
-      setShipWarehouseId((value) => value || nextWarehouses[0]?.id || '');
+      setShipWarehouseId(
+        (value) =>
+          value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
+      );
       setShortageVendorId((value) => value || nextVendors[0]?.id || '');
     } catch (err) {
       setError(errMessage(err));
@@ -326,15 +378,64 @@ export function SalesPanel() {
     setEditCustomerContactPhone(customer.contactPhone ?? '');
     setEditCustomerContactEmail(customer.contactEmail ?? '');
     setEditCustomerAddress(customer.address ?? '');
+    setEditCustomerPriceListId(customer.priceListId ?? '');
+    setEditCustomerCreditLimit(
+      customer.creditLimit == null ? '' : String(customer.creditLimit),
+    );
   }
 
-  function updateDraftLine(key: string, patch: Partial<DraftLine>) {
+  function priceListLabel(priceListId: string | null): string {
+    if (!priceListId) return '—';
+    const list = priceLists.find((row) => row.id === priceListId);
+    return list ? `${list.code}${list.isDefault ? ' ·默认' : ''}` : priceListId.slice(0, 8);
+  }
+
+  async function resolveUnitPriceFor(
+    customerId: string,
+    itemId: string,
+  ): Promise<string | null> {
+    if (!customerId || !itemId) return null;
+    try {
+      const hit = await salesApi.resolvePrice({ customerId, itemId });
+      return hit.unitPrice == null ? null : String(hit.unitPrice);
+    } catch {
+      return null;
+    }
+  }
+
+  async function updateDraftLine(key: string, patch: Partial<DraftLine>) {
+    if (patch.itemId) {
+      const unitPrice = await resolveUnitPriceFor(soCustomerId, patch.itemId);
+      setDraftLines((prev) =>
+        prev.map((line) =>
+          line.key === key
+            ? { ...line, ...patch, ...(unitPrice != null ? { unitPrice } : {}) }
+            : line,
+        ),
+      );
+      return;
+    }
     setDraftLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+  }
+
+  async function onSoCustomerChange(customerId: string) {
+    setSoCustomerId(customerId);
+    const next = await Promise.all(
+      draftLines.map(async (line) => {
+        if (!line.itemId) return line;
+        const unitPrice = await resolveUnitPriceFor(customerId, line.itemId);
+        return unitPrice == null ? line : { ...line, unitPrice };
+      }),
+    );
+    setDraftLines(next);
   }
 
   function addDraftLine() {
     const itemId = activeItems[0]?.id ?? items[0]?.id ?? '';
-    setDraftLines((prev) => [...prev, newDraftLine(itemId)]);
+    void (async () => {
+      const unitPrice = (await resolveUnitPriceFor(soCustomerId, itemId)) ?? '';
+      setDraftLines((prev) => [...prev, newDraftLine(itemId, unitPrice)]);
+    })();
   }
 
   function removeDraftLine(key: string) {
@@ -391,13 +492,27 @@ export function SalesPanel() {
     setMessage(null);
   }
 
-  function updateEditLine(key: string, patch: Partial<DraftLine>) {
+  async function updateEditLine(key: string, patch: Partial<DraftLine>) {
+    if (patch.itemId) {
+      const unitPrice = await resolveUnitPriceFor(editCustomerId, patch.itemId);
+      setEditLines((prev) =>
+        prev.map((line) =>
+          line.key === key
+            ? { ...line, ...patch, ...(unitPrice != null ? { unitPrice } : {}) }
+            : line,
+        ),
+      );
+      return;
+    }
     setEditLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   }
 
   function addEditLine() {
     const itemId = activeItems[0]?.id ?? items[0]?.id ?? '';
-    setEditLines((prev) => [...prev, newDraftLine(itemId)]);
+    void (async () => {
+      const unitPrice = (await resolveUnitPriceFor(editCustomerId, itemId)) ?? '';
+      setEditLines((prev) => [...prev, newDraftLine(itemId, unitPrice)]);
+    })();
   }
 
   function removeEditLine(key: string) {
@@ -416,6 +531,8 @@ export function SalesPanel() {
         contactPhone: customerContactPhone.trim() || undefined,
         contactEmail: customerContactEmail.trim() || undefined,
         address: customerAddress.trim() || undefined,
+        priceListId: customerPriceListId || null,
+        creditLimit: parseOptionalCreditLimit(customerCreditLimit),
       });
       setCustomerCode('');
       setCustomerName('');
@@ -423,6 +540,8 @@ export function SalesPanel() {
       setCustomerContactPhone('');
       setCustomerContactEmail('');
       setCustomerAddress('');
+      setCustomerPriceListId('');
+      setCustomerCreditLimit('');
       setMessage('客户已创建');
       await refresh();
     } catch (err) {
@@ -443,6 +562,8 @@ export function SalesPanel() {
         contactPhone: editCustomerContactPhone.trim() || null,
         contactEmail: editCustomerContactEmail.trim() || null,
         address: editCustomerAddress.trim() || null,
+        priceListId: editCustomerPriceListId || null,
+        creditLimit: parseOptionalCreditLimit(editCustomerCreditLimit),
       });
       setEditingCustomerId(null);
       setMessage('客户已更新');
@@ -480,17 +601,120 @@ export function SalesPanel() {
     }
   }
 
+  function startEditPriceList(list: PriceListDto) {
+    setEditingPriceListId(list.id);
+    setEditPlCode(list.code);
+    setEditPlName(list.name);
+    setEditPlIsDefault(list.isDefault);
+    setEditPlIsActive(list.isActive);
+    const firstLine = list.lines[0];
+    setEditPlItemId(firstLine?.itemId || activeItems[0]?.id || '');
+    setEditPlUnitPrice(firstLine ? String(firstLine.unitPrice) : '');
+  }
+
+  async function onCreatePriceList(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    const unitPrice = Number(plUnitPrice);
+    const lines =
+      plItemId && Number.isFinite(unitPrice) && unitPrice >= 0
+        ? [{ itemId: plItemId, unitPrice }]
+        : undefined;
+    try {
+      await salesApi.createPriceList({
+        code: plCode.trim(),
+        name: plName.trim(),
+        isDefault: plIsDefault,
+        lines,
+      });
+      setPlCode('');
+      setPlName('');
+      setPlIsDefault(false);
+      setPlUnitPrice('');
+      setMessage('价目表已创建');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onUpdatePriceList(event: SubmitEvent) {
+    event.preventDefault();
+    if (!editingPriceListId) return;
+    setError(null);
+    setMessage(null);
+    const current = priceLists.find((row) => row.id === editingPriceListId);
+    const unitPrice = Number(editPlUnitPrice);
+    let lines = current?.lines.map((line) => ({
+      itemId: line.itemId,
+      unitPrice: line.unitPrice,
+    }));
+    if (editPlItemId && Number.isFinite(unitPrice) && unitPrice >= 0) {
+      const map = new Map((lines ?? []).map((line) => [line.itemId, line.unitPrice]));
+      map.set(editPlItemId, unitPrice);
+      lines = [...map.entries()].map(([itemId, price]) => ({
+        itemId,
+        unitPrice: price,
+      }));
+    }
+    try {
+      await salesApi.updatePriceList(editingPriceListId, {
+        code: editPlCode.trim(),
+        name: editPlName.trim(),
+        isDefault: editPlIsDefault,
+        isActive: editPlIsActive,
+        lines,
+      });
+      setEditingPriceListId(null);
+      setMessage('价目表已更新');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onDeletePriceList(list: PriceListDto) {
+    if (!window.confirm(`确认删除价目表 ${list.code}？已绑定客户时会被拒绝。`)) {
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    try {
+      await salesApi.deletePriceList(list.id);
+      if (editingPriceListId === list.id) setEditingPriceListId(null);
+      setMessage('价目表已删除');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
   async function onCreateOrder(event: SubmitEvent) {
     event.preventDefault();
     setError(null);
     setMessage(null);
-    const lines = draftLines.map((line) => ({
-      itemId: line.itemId,
-      quantity: Number(line.quantity),
-      unitPrice: Number(line.unitPrice),
-    }));
-    if (lines.length === 0 || lines.some((line) => !line.itemId || !(line.quantity > 0))) {
-      setError('请至少填写一行有效物料与正数数量');
+    const lines = draftLines.map((line) => {
+      const unitPriceRaw = line.unitPrice.trim();
+      return {
+        itemId: line.itemId,
+        quantity: Number(line.quantity),
+        ...(unitPriceRaw === ''
+          ? {}
+          : { unitPrice: Number(unitPriceRaw) }),
+      };
+    });
+    if (
+      lines.length === 0 ||
+      lines.some(
+        (line) =>
+          !line.itemId ||
+          !(line.quantity > 0) ||
+          (line.unitPrice !== undefined &&
+            (!Number.isFinite(line.unitPrice) || line.unitPrice < 0)),
+      )
+    ) {
+      setError('请至少填写一行有效物料与正数数量（单价可空以取价目表）');
       return;
     }
     try {
@@ -499,7 +723,9 @@ export function SalesPanel() {
         lines,
       });
       const defaultItemId = activeItems[0]?.id ?? items[0]?.id ?? '';
-      setDraftLines([newDraftLine(defaultItemId)]);
+      const unitPrice =
+        (await resolveUnitPriceFor(soCustomerId, defaultItemId)) ?? '';
+      setDraftLines([newDraftLine(defaultItemId, unitPrice)]);
       setMessage('销售单已创建（DRAFT）');
       await refresh();
     } catch (err) {
@@ -610,13 +836,27 @@ export function SalesPanel() {
   async function onUpdateOrder(event: SubmitEvent) {
     event.preventDefault();
     if (!editingOrderId) return;
-    const lines = editLines.map((line) => ({
-      itemId: line.itemId,
-      quantity: Number(line.quantity),
-      unitPrice: Number(line.unitPrice),
-    }));
-    if (lines.length === 0 || lines.some((line) => !line.itemId || !(line.quantity > 0))) {
-      setError('请至少填写一行有效物料与正数数量');
+    const lines = editLines.map((line) => {
+      const unitPriceRaw = line.unitPrice.trim();
+      return {
+        itemId: line.itemId,
+        quantity: Number(line.quantity),
+        ...(unitPriceRaw === ''
+          ? {}
+          : { unitPrice: Number(unitPriceRaw) }),
+      };
+    });
+    if (
+      lines.length === 0 ||
+      lines.some(
+        (line) =>
+          !line.itemId ||
+          !(line.quantity > 0) ||
+          (line.unitPrice !== undefined &&
+            (!Number.isFinite(line.unitPrice) || line.unitPrice < 0)),
+      )
+    ) {
+      setError('请至少填写一行有效物料与正数数量（单价可空以取价目表）');
       return;
     }
     setBusyId(editingOrderId);
@@ -751,16 +991,16 @@ export function SalesPanel() {
     setError(null);
     setMessage(null);
     const qty = Number(qtQty);
-    const unitPrice = Number(qtUnitPrice);
+    const unitPriceRaw = qtUnitPrice.trim();
+    const unitPrice = unitPriceRaw === '' ? undefined : Number(unitPriceRaw);
     if (
       !qtCustomerId ||
       !qtItemId ||
       !Number.isFinite(qty) ||
       qty <= 0 ||
-      !Number.isFinite(unitPrice) ||
-      unitPrice < 0
+      (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0))
     ) {
-      setError('请选择客户、物料并填写正数数量与非负单价');
+      setError('请选择客户、物料并填写正数数量（单价可空以取价目表）');
       return;
     }
     setBusyId('create-qt');
@@ -768,7 +1008,13 @@ export function SalesPanel() {
       const created = await salesQuoteApi.create({
         customerId: qtCustomerId,
         notes: qtNotes.trim() || undefined,
-        lines: [{ itemId: qtItemId, quantity: qty, unitPrice }],
+        lines: [
+          {
+            itemId: qtItemId,
+            quantity: qty,
+            ...(unitPrice === undefined ? {} : { unitPrice }),
+          },
+        ],
       });
       setMessage(`报价单 ${created.number} 已创建（DRAFT）`);
       setQtNotes('');
@@ -831,8 +1077,11 @@ export function SalesPanel() {
       const created = await salesInvoiceApi.create({
         salesOrderId: invSoId,
         notes: invNotes.trim() || undefined,
+        taxRateId: invTaxRateId || undefined,
       });
-      setMessage(`销售发票 ${created.number} 已创建（DRAFT）`);
+      setMessage(
+        `销售发票 ${created.number} 已创建（DRAFT；净额 ${created.netAmount} / 税额 ${created.taxAmount} / 含税 ${created.totalAmount}）`,
+      );
       setInvNotes('');
       await refresh();
     } catch (err) {
@@ -1123,8 +1372,8 @@ export function SalesPanel() {
         <div>
           <h1>销售</h1>
           <p className="lede">
-            多行草稿可编辑；确认前可按履约仓做缺料采购生成关联 DRAFT
-            PO；确认时预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
+            多行草稿可编辑；价目表取默认单价，确认时校验客户信用额度并预留库存；确认前可按履约仓做缺料采购生成关联
+            DRAFT PO；出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
           </p>
         </div>
       </div>
@@ -1148,6 +1397,8 @@ export function SalesPanel() {
             <TableRow>
               <TableHead>编码</TableHead>
               <TableHead>名称</TableHead>
+              <TableHead>价目表</TableHead>
+              <TableHead className="num">信用额度</TableHead>
               <TableHead>联系人</TableHead>
               <TableHead>电话</TableHead>
               <TableHead>地址</TableHead>
@@ -1159,6 +1410,10 @@ export function SalesPanel() {
               <TableRow key={customer.id}>
                 <TableCell className="mono">{customer.code}</TableCell>
                 <TableCell>{customer.name}</TableCell>
+                <TableCell className="mono">{priceListLabel(customer.priceListId)}</TableCell>
+                <TableCell className="num">
+                  {customer.creditLimit == null ? '不限' : customer.creditLimit}
+                </TableCell>
                 <TableCell>{customer.contactName ?? '—'}</TableCell>
                 <TableCell>{customer.contactPhone ?? '—'}</TableCell>
                 <TableCell>{customer.address ?? '—'}</TableCell>
@@ -1201,6 +1456,35 @@ export function SalesPanel() {
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
               required
+            />
+          </label>
+          <label>
+            价目表
+            <NativeSelect
+              name="customerPriceListId"
+              className="w-full"
+              value={customerPriceListId}
+              onChange={(e) => setCustomerPriceListId(e.target.value)}
+            >
+              <NativeSelectOption value="">无</NativeSelectOption>
+              {priceLists
+                .filter((list) => list.isActive)
+                .map((list) => (
+                  <NativeSelectOption key={list.id} value={list.id}>
+                    {list.code} · {list.name}
+                    {list.isDefault ? ' ·默认' : ''}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+          </label>
+          <label>
+            信用额度
+            <Input
+              name="customerCreditLimit"
+              className="field num"
+              value={customerCreditLimit}
+              onChange={(e) => setCustomerCreditLimit(e.target.value)}
+              placeholder="空=不限"
             />
           </label>
           <label>
@@ -1264,6 +1548,35 @@ export function SalesPanel() {
               />
             </label>
             <label>
+              价目表
+              <NativeSelect
+                name="editCustomerPriceListId"
+                className="w-full"
+                value={editCustomerPriceListId}
+                onChange={(e) => setEditCustomerPriceListId(e.target.value)}
+              >
+                <NativeSelectOption value="">无</NativeSelectOption>
+                {priceLists
+                  .filter((list) => list.isActive)
+                  .map((list) => (
+                    <NativeSelectOption key={list.id} value={list.id}>
+                      {list.code} · {list.name}
+                      {list.isDefault ? ' ·默认' : ''}
+                    </NativeSelectOption>
+                  ))}
+              </NativeSelect>
+            </label>
+            <label>
+              信用额度
+              <Input
+                name="editCustomerCreditLimit"
+                className="field num"
+                value={editCustomerCreditLimit}
+                onChange={(e) => setEditCustomerCreditLimit(e.target.value)}
+                placeholder="空=不限"
+              />
+            </label>
+            <label>
               联系人
               <Input name="editCustomerContactName"
                 className="field"
@@ -1312,6 +1625,173 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
+        <h2>价目表</h2>
+        <p className="lede">客户价目表优先；否则用默认价目表。销售单/报价可省略单价由服务端取价。</p>
+        <Table className="table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>编码</TableHead>
+              <TableHead>名称</TableHead>
+              <TableHead>默认</TableHead>
+              <TableHead>状态</TableHead>
+              <TableHead className="num">行数</TableHead>
+              <TableHead>操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {priceLists.map((list) => (
+              <TableRow key={list.id}>
+                <TableCell className="mono">{list.code}</TableCell>
+                <TableCell>{list.name}</TableCell>
+                <TableCell>{list.isDefault ? '是' : '—'}</TableCell>
+                <TableCell>{list.isActive ? '启用' : '停用'}</TableCell>
+                <TableCell className="num">{list.lines.length}</TableCell>
+                <TableCell className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => startEditPriceList(list)}>
+                    编辑
+                  </Button>
+                  <Button variant="ghost" onClick={() => void onDeletePriceList(list)}>
+                    删除
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <form className="form-grid mt-4" onSubmit={(e) => void onCreatePriceList(e)}>
+          <label>
+            编码
+            <Input
+              name="plCode"
+              className="field"
+              value={plCode}
+              onChange={(e) => setPlCode(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            名称
+            <Input
+              name="plName"
+              className="field"
+              value={plName}
+              onChange={(e) => setPlName(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            物料
+            <NativeSelect
+              name="plItemId"
+              className="w-full"
+              value={plItemId}
+              onChange={(e) => setPlItemId(e.target.value)}
+            >
+              {activeItems.map((item) => (
+                <NativeSelectOption key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            单价
+            <Input
+              name="plUnitPrice"
+              className="field num"
+              value={plUnitPrice}
+              onChange={(e) => setPlUnitPrice(e.target.value)}
+              placeholder="可选首行"
+            />
+          </label>
+          <Field orientation="horizontal" className="w-auto items-center gap-2">
+            <Checkbox
+              id="pl-is-default"
+              name="plIsDefault"
+              checked={plIsDefault}
+              onCheckedChange={(checked) => setPlIsDefault(checked === true)}
+            />
+            <FieldLabel htmlFor="pl-is-default">设为默认</FieldLabel>
+          </Field>
+          <div className="form-actions">
+            <Button type="submit">新建价目表</Button>
+          </div>
+        </form>
+        {editingPriceListId ? (
+          <form className="form-grid mt-4" onSubmit={(e) => void onUpdatePriceList(e)}>
+            <label>
+              编码
+              <Input
+                name="editPlCode"
+                className="field"
+                value={editPlCode}
+                onChange={(e) => setEditPlCode(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              名称
+              <Input
+                name="editPlName"
+                className="field"
+                value={editPlName}
+                onChange={(e) => setEditPlName(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              物料（upsert 行）
+              <NativeSelect
+                name="editPlItemId"
+                className="w-full"
+                value={editPlItemId}
+                onChange={(e) => setEditPlItemId(e.target.value)}
+              >
+                {activeItems.map((item) => (
+                  <NativeSelectOption key={item.id} value={item.id}>
+                    {item.sku} · {item.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label>
+              单价
+              <Input
+                name="editPlUnitPrice"
+                className="field num"
+                value={editPlUnitPrice}
+                onChange={(e) => setEditPlUnitPrice(e.target.value)}
+              />
+            </label>
+            <Field orientation="horizontal" className="w-auto items-center gap-2">
+              <Checkbox
+                id="edit-pl-default"
+                name="editPlIsDefault"
+                checked={editPlIsDefault}
+                onCheckedChange={(checked) => setEditPlIsDefault(checked === true)}
+              />
+              <FieldLabel htmlFor="edit-pl-default">默认</FieldLabel>
+            </Field>
+            <Field orientation="horizontal" className="w-auto items-center gap-2">
+              <Checkbox
+                id="edit-pl-active"
+                name="editPlIsActive"
+                checked={editPlIsActive}
+                onCheckedChange={(checked) => setEditPlIsActive(checked === true)}
+              />
+              <FieldLabel htmlFor="edit-pl-active">启用</FieldLabel>
+            </Field>
+            <div className="form-actions">
+              <Button type="submit">保存价目表</Button>
+              <Button type="button" variant="ghost" onClick={() => setEditingPriceListId(null)}>
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+
+      <div className="panel">
         <h2>新建销售单</h2>
         <form onSubmit={(e) => void onCreateOrder(e)}>
           <label>
@@ -1319,7 +1799,7 @@ export function SalesPanel() {
             <NativeSelect name="soCustomerId"
               className="w-full"
               value={soCustomerId}
-              onChange={(e) => setSoCustomerId(e.target.value)}
+              onChange={(e) => void onSoCustomerChange(e.target.value)}
               required
             >
               {customers.map((customer) => (
@@ -1345,7 +1825,7 @@ export function SalesPanel() {
                     <NativeSelect name="line-itemId"
                       className="w-full"
                       value={line.itemId}
-                      onChange={(e) => updateDraftLine(line.key, { itemId: e.target.value })}
+                      onChange={(e) => void updateDraftLine(line.key, { itemId: e.target.value })}
                       required
                     >
                       {activeItems.map((item) => (
@@ -1486,7 +1966,7 @@ export function SalesPanel() {
                   setShipBinId('');
                 }}
               >
-                {warehouses.map((warehouse) => (
+                {fulfillmentWarehouses.map((warehouse) => (
                   <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} · {warehouse.name}
                   </NativeSelectOption>
@@ -1790,7 +2270,7 @@ export function SalesPanel() {
                       <NativeSelect name="line-itemId-2"
                         className="w-full"
                         value={line.itemId}
-                        onChange={(e) => updateEditLine(line.key, { itemId: e.target.value })}
+                        onChange={(e) => void updateEditLine(line.key, { itemId: e.target.value })}
                         required
                       >
                         {activeItems.map((item) => (
@@ -2159,7 +2639,7 @@ export function SalesPanel() {
       <div className="panel">
         <h2>应收发票</h2>
         <p className="status-msg mt-0">
-          仅已出货/部分出货销售单可开票；金额 = Σ(已出货数量 × 单价)；同一 SO 至多一张未取消发票。
+          仅已出货/部分出货销售单可开票；金额 = Σ(已出货数量 × 单价) 为含税合计；可选税率，签发时拆净额/税额并过账。同一 SO 至多一张未取消发票。已签发并过账后不可取消（有付款亦不可取消）。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesInvoice}>
           <label>
@@ -2176,6 +2656,25 @@ export function SalesPanel() {
                   {order.number} · {order.status}
                 </NativeSelectOption>
               ))}
+            </NativeSelect>
+          </label>
+          <label>
+            税率
+            <NativeSelect
+              name="invTaxRateId"
+              className="w-full"
+              value={invTaxRateId}
+              onChange={(e) => setInvTaxRateId(e.target.value)}
+            >
+              <NativeSelectOption value="">无税率（税额 0）</NativeSelectOption>
+              {taxRates
+                .filter((rate) => rate.isActive)
+                .map((rate) => (
+                  <NativeSelectOption key={rate.id} value={rate.id}>
+                    {rate.code} · {(Number(rate.rate) * 100).toFixed(2)}%
+                    {rate.isDefault ? '（默认）' : ''}
+                  </NativeSelectOption>
+                ))}
             </NativeSelect>
           </label>
           <label>
@@ -2204,7 +2703,9 @@ export function SalesPanel() {
                 <TableHead>客户</TableHead>
                 <TableHead>销售单</TableHead>
                 <TableHead>状态</TableHead>
-                <TableHead className="num">金额</TableHead>
+                <TableHead className="num">净额</TableHead>
+                <TableHead className="num">税额</TableHead>
+                <TableHead className="num">含税</TableHead>
                 <TableHead className="num">已收</TableHead>
                 <TableHead>操作</TableHead>
               </TableRow>
@@ -2225,6 +2726,8 @@ export function SalesPanel() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
+                    <TableCell className="num">{doc.netAmount}</TableCell>
+                    <TableCell className="num">{doc.taxAmount}</TableCell>
                     <TableCell className="num">{doc.totalAmount}</TableCell>
                     <TableCell className="num">{doc.paidAmount}</TableCell>
                     <TableCell>
@@ -2252,15 +2755,6 @@ export function SalesPanel() {
                               删除
                             </Button>
                           </>
-                        ) : null}
-                        {doc.status === 'ISSUED' ? (
-                          <Button
-                            variant="destructive"
-                            disabled={busyId === doc.id}
-                            onClick={() => void runSalesInvoiceAction(doc, 'cancel')}
-                          >
-                            取消
-                          </Button>
                         ) : null}
                         {canPay ? (
                           <>
@@ -2553,7 +3047,7 @@ export function SalesPanel() {
       <div className="panel">
         <h2>贷项通知</h2>
         <p className="status-msg mt-0">
-          已入库/部分入库退货可开贷项；金额 = Σ(已收数量 × 单价)；同一退货单至多一张未取消贷项；退款不改库存与原发票金额。
+          已入库/部分入库退货可开贷项；金额 = Σ(已收数量 × 单价)；同一退货单至多一张未取消贷项；退款不改库存与原发票金额。已签发并过账后不可取消。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesCreditNote}>
           <label>
@@ -2650,15 +3144,6 @@ export function SalesPanel() {
                               删除
                             </Button>
                           </>
-                        ) : null}
-                        {doc.status === 'ISSUED' ? (
-                          <Button
-                            variant="destructive"
-                            disabled={busyId === doc.id}
-                            onClick={() => void runSalesCreditNoteAction(doc, 'cancel')}
-                          >
-                            取消
-                          </Button>
                         ) : null}
                         {canRefund ? (
                           <>

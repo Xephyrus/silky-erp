@@ -9,7 +9,8 @@
     "start": "node --import @swc-node/register/esm-register src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "echo \"lint: @silky/api skipped\"",
-    "test": "echo \"no tests yet\""
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.2",
@@ -23,6 +24,8 @@
     "@silky/config": "workspace:*",
     "@silky/contracts": "workspace:*",
     "@silky/database": "workspace:*",
+    "@swc-node/register": "^1.12.1",
+    "@swc/core": "^1.16.22",
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2",
@@ -31,15 +34,14 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "typeorm": "0.3.31",
-    "uuid": "^14.0.3",
-    "@swc-node/register": "^1.12.1",
-    "@swc/core": "^1.16.22"
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@types/express": "^5.0.2",
     "@types/node": "^24.0.0",
     "@types/passport-jwt": "^4.0.2",
     "tsx": "^4.19.4",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "3.2.4"
   }
 }

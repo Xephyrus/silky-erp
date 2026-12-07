@@ -4,7 +4,7 @@
 
 Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork; do not copy Gauzy source).
 
-Phase 1 modules: **organization / RBAC**, **inventory**, **purchase**, **sales**, **lite AR/AP** (create on sales/purchase panels; finance console for aging; no GL), with a home **ops dashboard**.
+Phase 1 modules: **organization / RBAC**, **HR lite** (employees + manual attendance), **inventory**, **purchase**, **sales**, **lite AR/AP** (create on sales/purchase panels; finance console for aging) plus a **GL/tax prototype** (COA + journals + tax rates), with a home **ops dashboard**.
 
 ## Stack
 
@@ -54,14 +54,18 @@ Never commit `.env` or paste credentials into chat/docs.
 # API  http://localhost:3333/api/v1  (SWC register — required for TypeORM decorators)
 pnpm dev:api
 
-# Web  http://localhost:3000/login → inventory / purchase / sales / finance / organization
+# Web  http://localhost:3000/login → inventory / purchase / sales / finance / HR / organization
 pnpm dev:web
 ```
 
 Health check: `GET http://localhost:3333/api/v1/health`. Before login, the web app
 polls `GET http://localhost:3333/api/v1/health/ready` until the database is available.
 
-Typecheck: `pnpm typecheck`
+```bash
+pnpm typecheck          # workspace typecheck
+pnpm test               # API critical pure-helper unit tests (Vitest)
+pnpm smoke:business     # business smoke (API must already listen on 127.0.0.1:3333)
+```
 
 ### Admin UI
 
@@ -95,9 +99,10 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | Org / RBAC | Org tree (org/dept), role CRUD + permission overwrite, user provision/disable/org+role binding; system-role guards |
 | Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; item category + safety/reorder; partner contact/address; codes unique with deleted; ref guards |
 | Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; does not change received qty); AP bills after receive; debit notes after return |
-| Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship; credit notes after return |
-| Inventory | Warehouse bins (DEFAULT on create) + lot codes; levels by item+warehouse+bin+lot (on-hand / reserved / available); reorder suggestions → DRAFT PO; stocktake by slice; manual adjust (**required `reason`**); transfer FIFO out / DEFAULT in; ship optional slice else FIFO; movement ledger |
-| Finance (lite) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; finance console AR/AP aging by issuedAt + open-doc pay; no GL/tax |
+| Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; does not change shipped qty); AR invoices after ship; credit notes after return; price lists (customer bind / default resolve) + customer credit limit (confirm checks open AR) |
+| Inventory | Warehouse bins (DEFAULT on create) + Lot master (item+code, ensure on inbound; `CLOSED` blocks further stock moves) and level lot codes; levels by item+warehouse+bin+lot (on-hand / reserved / available); reorder suggestions (reorder point − available − open PO → DRAFT PO); stocktake by slice; manual adjust (**required `reason`**); formal transfers via system in-transit WH then dest DEFAULT; ship optional slice else FIFO; movement ledger |
+| Finance (lite + GL prototype) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; inclusive totals optional tax-rate split to net/tax; auto-post on issue/pay; finance console AR/AP aging, tax rates, COA, journals, and account balances |
+| HR (lite) | Employee master: org link, optional login user, `ACTIVE/INACTIVE`, soft-delete/restore; attendance day records unique per employee+date (`PRESENT/ABSENT/HALF_DAY/REMOTE`), manual entry; console **HR** panel |
 
 Order lifecycle / stock:
 
@@ -109,13 +114,13 @@ Order lifecycle / stock:
 - `GET /api/v1/stock-reorder-suggestions` (reorder suggestions; optional `warehouseId`)
 - `GET /api/v1/stock-levels?itemId&warehouseId`, `GET /api/v1/stock-movements?...`
 
-Smoke: `pnpm smoke:business` (API must be running). See [docs/DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) for API memo and pitfalls.
+See [docs/DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) for API memo, domain service split, and pitfalls.
 
 ## Workspace layout
 
 ```text
-apps/api          NestJS API
-apps/web          Next.js admin UI
+apps/api          NestJS API (domain facades + sub-services; Vitest)
+apps/web          Next.js admin UI (inventory/purchase/sales/finance/HR/org)
 packages/common   enums, errors, constants
 packages/contracts shared DTO / API types
 packages/config   env loading (zod)

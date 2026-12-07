@@ -1,0 +1,50 @@
+import { Column, Entity, Index } from 'typeorm';
+import type { GlJournalStatus } from '@silky/common';
+import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+import { dateTimeType } from '../column-types.js';
+
+@Entity({ name: 'gl_journals' })
+@Index(['tenantId', 'number'], { unique: true })
+/**
+ * Auto-post idempotency for document-sourced journals.
+ * Manual journals leave sourceType/sourceId null (NULLs are distinct in UNIQUE).
+ */
+@Index(['tenantId', 'sourceType', 'sourceId'], { unique: true })
+export class GlJournalEntity extends TenantBaseEntity {
+  @Column({ type: 'varchar', length: 64 })
+  number!: string;
+
+  @Column({ type: 'varchar', length: 32 })
+  status!: GlJournalStatus;
+
+  /** e.g. sales_invoice / purchase_invoice / sales_payment / manual */
+  @Column({ name: 'source_type', type: 'varchar', length: 64, nullable: true })
+  sourceType!: string | null;
+
+  @Column({ name: 'source_id', type: 'varchar', length: 36, nullable: true })
+  sourceId!: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  memo!: string | null;
+
+  @Column({ name: 'posted_at', type: dateTimeType(), nullable: true })
+  postedAt!: Date | null;
+}
+
+@Entity({ name: 'gl_journal_lines' })
+export class GlJournalLineEntity extends TenantBaseEntity {
+  @Column({ name: 'journal_id', type: 'varchar', length: 36 })
+  journalId!: string;
+
+  @Column({ name: 'account_id', type: 'varchar', length: 36 })
+  accountId!: string;
+
+  @Column({ type: 'decimal', precision: 18, scale: 4, default: 0 })
+  debit!: string;
+
+  @Column({ type: 'decimal', precision: 18, scale: 4, default: 0 })
+  credit!: string;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  memo!: string | null;
+}

@@ -12,7 +12,11 @@ import {
 } from '@silky/database';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { PurchaseController } from './purchase.controller.js';
+import { PurchaseOrderService } from './purchase-order.service.js';
+import { PurchaseReturnService } from './purchase-return.service.js';
+import { PurchaseRfqService } from './purchase-rfq.service.js';
 import { PurchaseService } from './purchase.service.js';
+import { VendorService } from './vendor.service.js';
 
 @Module({
   imports: [
@@ -29,7 +33,13 @@ import { PurchaseService } from './purchase.service.js';
     ]),
   ],
   controllers: [PurchaseController],
-  providers: [PurchaseService],
+  providers: [
+    VendorService,
+    PurchaseOrderService,
+    PurchaseRfqService,
+    PurchaseReturnService,
+    PurchaseService,
+  ],
   exports: [PurchaseService],
 })
 export class PurchaseModule {}

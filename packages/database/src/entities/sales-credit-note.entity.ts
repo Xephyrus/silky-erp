@@ -40,6 +40,15 @@ export class SalesCreditNoteEntity extends TenantBaseEntity {
   @Column({ name: 'paid_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
   paidAmount!: string;
 
+  @Column({ name: 'tax_rate_id', type: 'varchar', length: 36, nullable: true })
+  taxRateId!: string | null;
+
+  @Column({ name: 'tax_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  taxAmount!: string;
+
+  @Column({ name: 'net_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  netAmount!: string;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
 

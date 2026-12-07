@@ -10,14 +10,18 @@ import type {
   ConfirmSalesReturnRequest,
   ConvertSalesQuoteResult,
   CreateCustomerRequest,
+  CreatePriceListRequest,
   CreateSalesOrderPurchaseRequest,
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
   CustomerDto,
   PageMeta,
+  PriceListDto,
   PurchaseOrderDto,
   ReceiveSalesReturnRequest,
+  ResolveSalesPriceDto,
+  ResolveSalesPriceRequest,
   SalesOrderDto,
   SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
@@ -25,6 +29,7 @@ import type {
   ShipSalesOrderRequest,
   UnshipSalesOrderRequest,
   UpdateCustomerRequest,
+  UpdatePriceListRequest,
   UpdateSalesOrderRequest,
   UpdateSalesQuoteRequest,
   UpdateSalesReturnRequest,
@@ -96,6 +101,73 @@ export class SalesController {
       data: await this.salesService.restoreCustomer(
         RequestContext.currentTenantId(),
         id,
+      ),
+    };
+  }
+
+  @Get('price-lists')
+  @RequirePermissions('customer:read')
+  async listPriceLists(): Promise<ApiSuccess<PriceListDto[]>> {
+    return {
+      data: await this.salesService.listPriceLists(RequestContext.currentTenantId()),
+    };
+  }
+
+  @Get('price-lists/:id')
+  @RequirePermissions('customer:read')
+  async getPriceList(@Param('id') id: string): Promise<ApiSuccess<PriceListDto>> {
+    return {
+      data: await this.salesService.getPriceList(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('price-lists')
+  @RequirePermissions('customer:create')
+  async createPriceList(
+    @Body() body: CreatePriceListRequest,
+  ): Promise<ApiSuccess<PriceListDto>> {
+    return {
+      data: await this.salesService.createPriceList(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('price-lists/:id')
+  @RequirePermissions('customer:update')
+  async updatePriceList(
+    @Param('id') id: string,
+    @Body() body: UpdatePriceListRequest,
+  ): Promise<ApiSuccess<PriceListDto>> {
+    return {
+      data: await this.salesService.updatePriceList(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('price-lists/:id')
+  @RequirePermissions('customer:delete')
+  async deletePriceList(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.salesService.deletePriceList(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('sales-prices/resolve')
+  @RequirePermissions('sales_order:read')
+  async resolveSalesPrice(
+    @Body() body: ResolveSalesPriceRequest,
+  ): Promise<ApiSuccess<ResolveSalesPriceDto>> {
+    return {
+      data: await this.salesService.resolveSalesPrice(
+        RequestContext.currentTenantId(),
+        body,
       ),
     };
   }

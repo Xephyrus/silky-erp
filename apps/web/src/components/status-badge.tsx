@@ -22,6 +22,13 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   CANCELLED: 'destructive',
   ACTIVE: 'default',
   INACTIVE: 'outline',
+  QUARANTINE: 'secondary',
+  EXPIRED: 'destructive',
+  CLOSED: 'outline',
+  PRESENT: 'default',
+  ABSENT: 'destructive',
+  HALF_DAY: 'secondary',
+  REMOTE: 'secondary',
 };
 
 export function StatusBadge({ status }: { status: string }) {

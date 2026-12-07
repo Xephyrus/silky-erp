@@ -20,4 +20,12 @@ export class CustomerEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   address!: string | null;
+
+  /** Optional bound price list for agreement pricing. */
+  @Column({ name: 'price_list_id', type: 'varchar', length: 36, nullable: true })
+  priceListId!: string | null;
+
+  /** Null = unlimited. Checked on sales-order confirm against open AR + order total. */
+  @Column({ name: 'credit_limit', type: 'decimal', precision: 18, scale: 4, nullable: true })
+  creditLimit!: string | null;
 }

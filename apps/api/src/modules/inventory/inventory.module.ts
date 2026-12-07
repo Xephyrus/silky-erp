@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   ItemEntity,
+  LotEntity,
   StockLevelEntity,
   StockMovementEntity,
   StockTransferEntity,
@@ -12,7 +13,11 @@ import {
   WarehouseEntity,
 } from '@silky/database';
 import { InventoryController } from './inventory.controller.js';
+import { InventoryMasterService } from './inventory-master.service.js';
 import { InventoryService } from './inventory.service.js';
+import { StockEngineService } from './stock-engine.service.js';
+import { StockTransferService } from './stock-transfer.service.js';
+import { StocktakeService } from './stocktake.service.js';
 
 @Module({
   imports: [
@@ -20,6 +25,7 @@ import { InventoryService } from './inventory.service.js';
       ItemEntity,
       WarehouseEntity,
       WarehouseBinEntity,
+      LotEntity,
       StockLevelEntity,
       StockMovementEntity,
       StocktakeEntity,
@@ -29,7 +35,13 @@ import { InventoryService } from './inventory.service.js';
     ]),
   ],
   controllers: [InventoryController],
-  providers: [InventoryService],
+  providers: [
+    InventoryMasterService,
+    StockEngineService,
+    StockTransferService,
+    StocktakeService,
+    InventoryService,
+  ],
   exports: [InventoryService],
 })
 export class InventoryModule {}

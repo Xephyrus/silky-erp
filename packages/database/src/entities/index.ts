@@ -6,6 +6,7 @@ export * from './permission.entity.js';
 export * from './item.entity.js';
 export * from './warehouse.entity.js';
 export * from './warehouse-bin.entity.js';
+export * from './lot.entity.js';
 export * from './stock-level.entity.js';
 export * from './stock-movement.entity.js';
 export * from './stocktake.entity.js';
@@ -15,6 +16,7 @@ export * from './purchase-order.entity.js';
 export * from './purchase-rfq.entity.js';
 export * from './purchase-return.entity.js';
 export * from './customer.entity.js';
+export * from './price-list.entity.js';
 export * from './sales-order.entity.js';
 export * from './sales-quote.entity.js';
 export * from './sales-return.entity.js';
@@ -22,6 +24,11 @@ export * from './sales-invoice.entity.js';
 export * from './purchase-invoice.entity.js';
 export * from './sales-credit-note.entity.js';
 export * from './purchase-debit-note.entity.js';
+export * from './gl-account.entity.js';
+export * from './gl-journal.entity.js';
+export * from './tax-rate.entity.js';
+export * from './employee.entity.js';
+export * from './attendance-record.entity.js';
 export * from './refresh-token.entity.js';
 
 import { TenantEntity } from './tenant.entity.js';
@@ -32,6 +39,7 @@ import { PermissionEntity } from './permission.entity.js';
 import { ItemEntity } from './item.entity.js';
 import { WarehouseEntity } from './warehouse.entity.js';
 import { WarehouseBinEntity } from './warehouse-bin.entity.js';
+import { LotEntity } from './lot.entity.js';
 import { StockLevelEntity } from './stock-level.entity.js';
 import { StockMovementEntity } from './stock-movement.entity.js';
 import { StocktakeEntity, StocktakeLineEntity } from './stocktake.entity.js';
@@ -47,6 +55,7 @@ import {
   PurchaseReturnLineEntity,
 } from './purchase-return.entity.js';
 import { CustomerEntity } from './customer.entity.js';
+import { PriceListEntity, PriceListLineEntity } from './price-list.entity.js';
 import { SalesOrderEntity, SalesOrderLineEntity } from './sales-order.entity.js';
 import { SalesQuoteEntity, SalesQuoteLineEntity } from './sales-quote.entity.js';
 import { SalesReturnEntity, SalesReturnLineEntity } from './sales-return.entity.js';
@@ -63,6 +72,11 @@ import {
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
 } from './purchase-debit-note.entity.js';
+import { GlAccountEntity } from './gl-account.entity.js';
+import { GlJournalEntity, GlJournalLineEntity } from './gl-journal.entity.js';
+import { TaxRateEntity } from './tax-rate.entity.js';
+import { EmployeeEntity } from './employee.entity.js';
+import { AttendanceRecordEntity } from './attendance-record.entity.js';
 import { RefreshTokenEntity } from './refresh-token.entity.js';
 
 export const ALL_ENTITIES = [
@@ -74,6 +88,7 @@ export const ALL_ENTITIES = [
   ItemEntity,
   WarehouseEntity,
   WarehouseBinEntity,
+  LotEntity,
   StockLevelEntity,
   StockMovementEntity,
   StocktakeEntity,
@@ -88,6 +103,8 @@ export const ALL_ENTITIES = [
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
   CustomerEntity,
+  PriceListEntity,
+  PriceListLineEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
   SalesQuoteEntity,
@@ -102,5 +119,11 @@ export const ALL_ENTITIES = [
   SalesCreditNotePaymentEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
+  GlAccountEntity,
+  GlJournalEntity,
+  GlJournalLineEntity,
+  TaxRateEntity,
+  EmployeeEntity,
+  AttendanceRecordEntity,
   RefreshTokenEntity,
 ] as const;

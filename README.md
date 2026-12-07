@@ -4,7 +4,7 @@
 
 借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 架构思路的**全新**多租户 ERP 单体仓库（非 fork，不拷贝其源码）。
 
-Phase 1 模块：**组织 / RBAC**、**库存**、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄；无总账），首页为**运营看板**。
+Phase 1 模块：**组织 / RBAC**、**人事雏形**（员工 + 手工考勤）、**库存**、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄）与 **总账/税务雏形**（COA + 凭证 + 税率），首页为**运营看板**。
 
 ## 技术栈
 
@@ -54,14 +54,18 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
 # API  http://localhost:3333/api/v1  （必须用 SWC，TypeORM 装饰器需要）
 pnpm dev:api
 
-# Web  http://localhost:3000/login → 库存 / 采购 / 销售 / 财务 / 组织权限
+# Web  http://localhost:3000/login → 库存 / 采购 / 销售 / 财务 / 人事 / 组织权限
 pnpm dev:web
 ```
 
 健康检查：`GET http://localhost:3333/api/v1/health`；登录前会轮询
 `GET http://localhost:3333/api/v1/health/ready`，确认数据库可用后再提交凭据。
 
-类型检查：`pnpm typecheck`
+```bash
+pnpm typecheck          # 全仓类型检查
+pnpm test               # API 关键纯函数单测（Vitest）
+pnpm smoke:business     # 业务冒烟（需 API 已在 127.0.0.1:3333 运行）
+```
 
 ### 管理端界面
 
@@ -95,9 +99,10 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 组织 / RBAC | 组织树（组织/部门）、角色 CRUD 与权限覆盖、用户开通/停用/挂组织与角色；系统角色保护 |
 | 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；物料分类与安全库存/再订货点；伙伴联系人地址；编码含已删仍唯一；引用守卫 |
 | 采购 | 询价单转 DRAFT PO；多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
-| 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款） |
-| 库存 | 库位（建仓 DEFAULT）+ 批次码；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；调拨 FIFO 出/DEFAULT 入；出库可指定切片否则 FIFO；库存流水 |
-| 财务（简易） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；财务台 AR/AP 账龄（按签发日）与开放单据收付；无总账/税务 |
+| 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款）；价目表（客户绑定 / 默认取价）+ 客户信用额度（确认 SO 校验开放 AR） |
+| 库存 | 库位（建仓 DEFAULT）+ 批次主档（物料+码，入库 ensure；`CLOSED` 不可再出入库）；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 − 可用 − 在途 PO → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；正式调拨经系统在途仓再入目标 DEFAULT；出库可指定切片否则 FIFO；库存流水 |
+| 财务（简易 + 总账雏形） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；签发/收付自动过账；财务台 AR/AP 账龄、税率、科目表、凭证与科目余额 |
+| 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`ACTIVE/INACTIVE`、软删/恢复；考勤日记录：按人按日唯一，`PRESENT/ABSENT/HALF_DAY/REMOTE`，手工录入；侧栏「人事」面板 |
 
 订单 / 库存主路径：
 
@@ -109,13 +114,13 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 - `GET /api/v1/stock-reorder-suggestions`（补货建议；可选 `warehouseId`）
 - `GET /api/v1/stock-levels?itemId&warehouseId`、`GET /api/v1/stock-movements?...`
 
-冒烟：`pnpm smoke:business`（需 API 在跑）。更多接口与踩坑见 [docs/DEV_NOTES.md](docs/DEV_NOTES.md)。
+更多接口、域服务拆分与踩坑见 [docs/DEV_NOTES.md](docs/DEV_NOTES.md)。
 
 ## 仓库结构
 
 ```text
-apps/api          NestJS API
-apps/web          Next.js 管理端
+apps/api          NestJS API（域模块：门面 + 子服务；Vitest 单测）
+apps/web          Next.js 管理端（控制台：库存/采购/销售/财务/人事/组织）
 packages/common   枚举、错误码、常量
 packages/contracts 共享 DTO / API 类型
 packages/config   环境变量加载（zod）

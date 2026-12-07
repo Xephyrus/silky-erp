@@ -22,6 +22,9 @@ export interface SalesInvoiceDto extends TenantScoped {
   status: SalesInvoiceStatus;
   totalAmount: number;
   paidAmount: number;
+  taxRateId: string | null;
+  taxAmount: number;
+  netAmount: number;
   notes: string | null;
   issuedAt: string | null;
   payments: SalesPaymentDto[];
@@ -40,10 +43,12 @@ export interface ListSalesInvoicesQuery {
 
 export interface CreateSalesInvoiceRequest {
   salesOrderId: string;
+  taxRateId?: string | null;
   notes?: string;
 }
 
 export interface UpdateSalesInvoiceRequest {
+  taxRateId?: string | null;
   notes?: string | null;
 }
 
@@ -68,6 +73,9 @@ export interface PurchaseInvoiceDto extends TenantScoped {
   status: PurchaseInvoiceStatus;
   totalAmount: number;
   paidAmount: number;
+  taxRateId: string | null;
+  taxAmount: number;
+  netAmount: number;
   notes: string | null;
   issuedAt: string | null;
   payments: PurchasePaymentDto[];
@@ -86,10 +94,12 @@ export interface ListPurchaseInvoicesQuery {
 
 export interface CreatePurchaseInvoiceRequest {
   purchaseOrderId: string;
+  taxRateId?: string | null;
   notes?: string;
 }
 
 export interface UpdatePurchaseInvoiceRequest {
+  taxRateId?: string | null;
   notes?: string | null;
 }
 
@@ -116,6 +126,9 @@ export interface SalesCreditNoteDto extends TenantScoped {
   status: SalesCreditNoteStatus;
   totalAmount: number;
   paidAmount: number;
+  taxRateId: string | null;
+  taxAmount: number;
+  netAmount: number;
   notes: string | null;
   issuedAt: string | null;
   payments: SalesCreditNotePaymentDto[];
@@ -134,10 +147,12 @@ export interface ListSalesCreditNotesQuery {
 
 export interface CreateSalesCreditNoteRequest {
   salesReturnId: string;
+  taxRateId?: string | null;
   notes?: string;
 }
 
 export interface UpdateSalesCreditNoteRequest {
+  taxRateId?: string | null;
   notes?: string | null;
 }
 
@@ -164,6 +179,9 @@ export interface PurchaseDebitNoteDto extends TenantScoped {
   status: PurchaseDebitNoteStatus;
   totalAmount: number;
   paidAmount: number;
+  taxRateId: string | null;
+  taxAmount: number;
+  netAmount: number;
   notes: string | null;
   issuedAt: string | null;
   payments: PurchaseDebitNotePaymentDto[];
@@ -182,10 +200,12 @@ export interface ListPurchaseDebitNotesQuery {
 
 export interface CreatePurchaseDebitNoteRequest {
   purchaseReturnId: string;
+  taxRateId?: string | null;
   notes?: string;
 }
 
 export interface UpdatePurchaseDebitNoteRequest {
+  taxRateId?: string | null;
   notes?: string | null;
 }
 

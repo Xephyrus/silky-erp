@@ -32,6 +32,17 @@ export class SalesInvoiceEntity extends TenantBaseEntity {
   @Column({ name: 'paid_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
   paidAmount!: string;
 
+  @Column({ name: 'tax_rate_id', type: 'varchar', length: 36, nullable: true })
+  taxRateId!: string | null;
+
+  /** Inclusive total split: tax portion (0 when no rate). */
+  @Column({ name: 'tax_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  taxAmount!: string;
+
+  /** Inclusive total split: net of tax. */
+  @Column({ name: 'net_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  netAmount!: string;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
 

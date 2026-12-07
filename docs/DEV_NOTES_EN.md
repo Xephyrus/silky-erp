@@ -16,7 +16,7 @@ Authoritative docs (Chinese default; English as sibling `*_EN.md`): `ARCHITECTUR
 | Frontend | React + Next.js App Router (`apps/web`) |
 | Backend | NestJS + TypeORM + CQRS reserved (`apps/api`) |
 | Package manager | **pnpm** workspaces (`packageManager` pinned) |
-| Phase 1 modules | Organization/RBAC, inventory, purchase, sales, lite AR/AP (`finance`; create on sales/purchase panels; finance console for aging) |
+| Phase 1 modules | Organization/RBAC, inventory, purchase, sales, lite AR/AP + GL/tax prototype (`finance`), HR lite (`hr`: employees + manual attendance) |
 | Multi-tenant | Shared schema + `tenantId`; tenant from JWT — never trust bare `x-tenant-id` |
 | Database | Neon PostgreSQL (`DB_TYPE=postgres`) + sql.js SQLite for local fast boot |
 
@@ -33,6 +33,19 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 ```
 
 See `apps/api/.swcrc` (`legacyDecorator` + `decoratorMetadata`).
+
+### Domain service split + Vitest critical unit tests
+
+`inventory` / `sales` / `finance` / `purchase` are split into Nest sub-services; facade class names (`InventoryService`, etc.) and public methods stay stable so Controllers / cross-module DI are unchanged.
+
+| Facade | Main sub-services |
+| --- | --- |
+| `InventoryService` | `InventoryMasterService` (masters + reorder), `StockEngineService` (levels/movements/adjust/reserve/reverse), `StockTransferService`, `StocktakeService` |
+| `SalesService` | `CustomerService`, `PriceListService`, `SalesOrderService`, `SalesQuoteService`, `SalesReturnService` |
+| `PurchaseService` | `VendorService`, `PurchaseOrderService`, `PurchaseRfqService`, `PurchaseReturnService` |
+| `FinanceService` | `ArDocumentService`, `ApDocumentService`, `AgingService`; `GlService` exported beside the facade (controller injects it directly) |
+
+Pure helpers live as sibling `*.util.ts` files (`gl-math`, `sales-credit`, `lot-filter`, `finance-notes`). `@silky/api` Vitest covers tax split, journal balance, credit exposure, CLOSED-lot FIFO filter (`pnpm --filter @silky/api test` or root `pnpm test`); end-to-end remains `pnpm smoke:business`.
 
 ### API is native ESM: relative imports need `.js` suffix
 
@@ -57,7 +70,7 @@ Unique key is now `tenantId + itemId + warehouseId + binId + lotCode`. Non-prod 
 
 **Keep data (preferred):** stop the API, run `pnpm db:backfill-bins` (`scripts/backfill-bin-lot-postgres.mjs`) to create `DEFAULT` bins and backfill levels/movements/stocktake lines, then restart the API.
 
-**Wipe OK:** `pnpm db:reinit-postgres`, then restart API for sync + seed. For local sqlite, delete the DB file and restart. No Lot master; empty `lotCode` means unlotted.
+**Wipe OK:** `pnpm db:reinit-postgres`, then restart API for sync + seed. For local sqlite, delete the DB file and restart. Empty `lotCode` means unlotted (no master row); non-empty lots have a Lot master — backfill historical levels with `pnpm db:backfill-lots`.
 
 Ship with explicit `binId`+`lotCode` releases reservation on **that slice** then outbound; omit → warehouse FIFO. PO unreceive / SO unship without a slice reverse prior movements LIFO (do not FIFO unrelated lots). Instant-transfer `from`/`to` levels are **warehouse aggregates** (`binId`/`lotCode` blank — not a real slice row).
 
@@ -113,34 +126,41 @@ Local / demo only — change passwords and disable/replace default seed before p
 | User roles | `PUT /api/v1/users/:id/roles` | `{ roleIds }`; `user:update` |
 | User profile | `PUT /api/v1/users/:id` | `displayName` / `isActive` / `organizationId` |
 | Items | `GET/POST /items`, `GET/PUT/DELETE /items/:id`, `POST /items/:id/restore` | Optional `category` / `safetyStock` / `reorderPoint` (when both set, reorder ≥ safety); soft-delete via `softRemove`; `isActive` ≠ deleted; SKU unique including deleted; positive stock or open docs → 400 |
-| Warehouses | same pattern | Positive stock → delete 400; **creating a warehouse seeds** a `DEFAULT` bin |
+| Warehouses | same pattern | Positive stock → delete 400; **creating a warehouse seeds** a `DEFAULT` bin; system `IN_TRANSIT` (`isTransit`) lazy-created — cannot update/delete or use for fulfillment |
 | Bins | `GET/POST /warehouses/:id/bins`, `PUT/DELETE .../bins/:binId` | `warehouse:read`/`update`; unique `(warehouseId, code)`; cannot delete DEFAULT; stock/reservation blocks delete |
+| Lots | `GET/POST /lots`, `GET/PUT/DELETE /lots/:id`, `POST /lots/:id/restore` | `stock:read`/`update`; unique `(itemId, code)`; status/expiry metadata; inbound non-empty lot auto-ensures; **`CLOSED` blocks inbound/outbound/reserve** (FIFO skips CLOSED slices); positive stock/reservation → delete 400; filters `?itemId&status&code&deletedOnly` |
 | Vendors | same pattern + `contactName`/`contactPhone`/`contactEmail`/`address` | Open POs → delete 400 |
-| Customers | same pattern + contact/address fields | Open SOs → delete 400 |
+| Customers | same pattern + contact/address; optional `priceListId` / `creditLimit` (null = unlimited) | Open SOs → delete 400 |
+| Price lists | `GET/POST /price-lists`, `GET/PUT/DELETE /price-lists/:id`, `POST /sales-prices/resolve` | Tenant lists + lines; at most one `isDefault`; resolve: customer list → default list; delete blocked while customers bound |
 | Create PO | `POST /api/v1/purchase-orders`, `GET ?salesOrderId=` | Starts **DRAFT**; list filter by linked sales order; shortage-generated POs set `salesOrderId` |
 | Edit PO lines | `PUT /api/v1/purchase-orders/:id` | DRAFT only; replace lines |
 | Submit / cancel / receive / unreceive | `POST .../submit\|cancel\|receive\|unreceive` | First receive locks `warehouseId`; later receive/unreceive must match; unreceive blocked when an active purchase invoice exists; full reverse → `SUBMITTED` and clears warehouse lock; insufficient stock → `409` |
 | Purchase returns | `GET/POST /purchase-returns`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|return` | Independent doc; optional `purchaseOrderId`; `return` → `OUTBOUND` + `purchase_return`; **does not** change PO `receivedQuantity` |
 | Sales quotes | `GET/POST /sales-quotes`, `PUT/DELETE /:id`, `POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`; only ACCEPTED converts to DRAFT SO (copies line prices); no double convert; does not auto-confirm/reserve |
 | Purchase RFQs | `GET/POST /purchase-rfqs`, `PUT/DELETE /:id`, `POST .../send\|accept\|reject\|cancel\|convert` | `DRAFT→SENT→ACCEPTED/REJECTED`; only ACCEPTED converts to DRAFT PO (copies line prices); no double convert; does not auto-submit/receive; permission `purchase_rfq` |
-| Create SO | `POST /api/v1/sales-orders` | Starts **DRAFT** |
-| Edit SO lines | `PUT /api/v1/sales-orders/:id` | DRAFT only |
-| Confirm | `POST .../confirm` | Body `{ warehouseId }` required; reserves open qty (`reserved_quantity`); ATP shortfall → `409`; stores order `warehouseId` |
+| Create SO | `POST /api/v1/sales-orders` | Starts **DRAFT**; line `unitPrice` may be omitted (server resolves from price list); qty > 0 and unit price ≥ 0 |
+| Edit SO lines | `PUT /api/v1/sales-orders/:id` | DRAFT only; same price resolve / validation as create |
+| Confirm | `POST .../confirm` | Body `{ warehouseId }` required; if customer has `creditLimit`, checks `open AR net + other uninvoiced CONFIRMED/PARTIALLY_SHIPPED/SHIPPED SO exposure + this order` (open credit notes reduce open AR); then reserves open qty (`reserved_quantity`); ATP shortfall → `409`; stores order `warehouseId` |
 | SO shortage → PO | `GET /sales-orders/:id/purchase-shortage?warehouseId=`, `POST /sales-orders/:id/purchase-orders` | **DRAFT** SO only; shortage = open − available − covered by non-cancelled linked POs; creates **DRAFT** PO with `salesOrderId`; one SO → many POs; no auto-submit / no SO status change; active linked POs block SO cancel/delete |
 | Cancel | `POST .../cancel` | `DRAFT` / `CONFIRMED` only; releases reservation when confirmed; active linked POs → 400 |
 | Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; active sales invoice blocks unship; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
 | Sales returns | `GET/POST /sales-returns`, `PUT/DELETE /:id`, `POST .../confirm\|cancel\|receive` | Independent doc; optional `salesOrderId`; confirm locks warehouse; `receive` → `INBOUND` + `sales_return`; **does not** change SO `shippedQuantity` |
-| Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price); `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel only when `paidAmount=0`; payments do not touch stock |
+| Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price) as **tax-inclusive total**; optional `taxRateId`; issue splits `taxAmount`/`netAmount` and auto-posts GL; `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel blocked when paid or POSTED journal exists; payments do not touch stock |
 | Finance aging | `GET /finance/ar-aging?asOf`, `GET /finance/ap-aging?asOf` | Open `ISSUED`/`PARTIALLY_PAID` (invoices + credit/debit notes); invoice `openAmount` positive, credit/debit notes negative; `totalOpenAmount` net + `invoiceOpenAmount`/`noteOpenAmount`; buckets by `issuedAt`; AR `sales_invoice:read`, AP `purchase_invoice:read` |
+| Tax rates | `GET/POST /tax-rates`, `PUT/DELETE /tax-rates/:id` | Master `code`/`name`/`rate` (e.g. 0.13)/`isDefault`/`isActive`; permission `tax_rate` |
+| GL accounts | `GET/POST /gl/accounts`, `PUT/DELETE /gl/accounts/:id`, `GET /gl/account-balances?asOf` | Types `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`; tenant-seeded defaults (1001/1122/2202/2221/2222/6001/6401); balances from POSTED journals; permission `gl_account` |
+| GL journals | `GET/POST /gl/journals`, `PUT/DELETE /:id`, `POST .../post` | Manual journals must balance; `DRAFT→POSTED`; invoice issue/pay auto-creates POSTED (**DB unique on `sourceType+sourceId` + conflict = idempotent**; manual source nullable); permission `gl_journal` |
+| Employees | `GET/POST /employees`, `GET/PUT/DELETE /employees/:id`, `POST .../restore` | Requires `organizationId`; optional unique `userId`; `ACTIVE\|INACTIVE`; soft-delete clears `userId` for reuse; `?deletedOnly=true`; permission `employee` |
+| Attendance days | `GET/POST /attendance-records`, `PUT/DELETE /attendance-records/:id` | Unique per employee+date; `PRESENT\|ABSENT\|HALF_DAY\|REMOTE`; optional `hours`; only ACTIVE non-deleted employees; list filters `employeeId`/`from`/`to`; permission `attendance_record` |
 | Ops dashboard | `GET /dashboard/summary` | Open PO (`SUBMITTED`/`PARTIALLY_RECEIVED`) and SO (`CONFIRMED`/`PARTIALLY_SHIPPED`) counts, reorder suggestion count, AR/AP open totals; requires `purchase_order:read`+`sales_order:read`+`stock:read`+`sales_invoice:read` |
 | Sales credit notes | `GET/POST /sales-credit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active CN per return; `paidAmount` = refunded; does not mutate invoice totals or stock |
 | Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); same uniqueness/txn rules as sales invoices |
 | Purchase debit notes | `GET/POST /purchase-debit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RETURNED`/`RETURNED`; amount = Σ(returned×price); one active DN per return; `paidAmount` = vendor credit applied; does not mutate bill totals or stock |
 | Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId&binId&lotCode` | Equality filters; DTO includes `binId` / `lotCode` / on-hand / reserved / available; unique key includes bin+lot |
-| Reorder suggestions | `GET /api/v1/stock-reorder-suggestions?warehouseId` | Active items with `reorderPoint` where available is below reorder point; default tenant-wide ATP sum, optional warehouse; `suggestedQuantity = reorderPoint - available`; open PO qty not subtracted; `stock:read` |
+| Reorder suggestions | `GET /api/v1/stock-reorder-suggestions?warehouseId` | Active items with `reorderPoint`; `projectedAvailable = available + openPurchase` (`SUBMITTED`/`PARTIALLY_RECEIVED` unreceived); default tenant-wide ATP (excludes in-transit WH) + all open POs; optional warehouse only counts POs locked to that WH; `suggestedQuantity = reorderPoint - projectedAvailable`; `stock:read` |
 | Adjust stock | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, quantity, reason }`; signed qty; `reason` required (trim nonempty, ≤200) → `ADJUSTMENT` movement |
 | Stocktake | `GET/POST /stocktakes`, `PUT/DELETE /:id`, `POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`; **post refreshes system qty from current on-hand** then posts `ADJUSTMENT` + `referenceType=stocktake`; does not change reserved; negative variance cannot drive on-hand below reserved |
-| Transfer orders | `GET/POST /stock-transfer-orders`, `PUT/DELETE /:id`, `POST .../issue\|receive\|cancel` | Issue FIFO from source; receive into destination DEFAULT preserving lots; `referenceType=stock_transfer`; no in-transit WH / no reserve |
+| Transfer orders | `GET/POST /stock-transfer-orders`, `PUT/DELETE /:id`, `POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`; issue FIFO source → in-transit (same lots); receive transit → dest DEFAULT; `referenceType=stock_transfer`; DRAFT does not reserve |
 | Instant transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`; wraps create→issue→receive; permission remains `stock:update` |
 | Movements | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | `{ data, meta }`; DTO includes `reason` (set for manual adjust; usually `null` elsewhere) |
 
@@ -153,7 +173,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
-- Home ops dashboard, master soft-delete/restore (“show deleted”), stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, finance console aging + open-doc pay, org tree + RBAC provisioning
+- Home ops dashboard, master soft-delete/restore (“show deleted”), HR employees + manual attendance days, stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, finance console aging + tax rates + COA + journals + balances + open-doc pay, org tree + RBAC provisioning
 
 Smoke:
 

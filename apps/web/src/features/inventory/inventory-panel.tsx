@@ -29,6 +29,7 @@ import { PageContentLoading, TableSkeleton } from '../../components/page-loading
 import type {
   ItemDto,
   ListStockMovementsQuery,
+  LotDto,
   PageMeta,
   ReorderSuggestionDto,
   StockLevelDto,
@@ -39,6 +40,7 @@ import type {
   WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
+import { LotStatus } from '@silky/common';
 import {
   ApiError,
   inventoryApi,
@@ -49,10 +51,17 @@ import {
 import { StatusBadge } from '../../components/status-badge';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
+const LOT_STATUSES = [
+  LotStatus.ACTIVE,
+  LotStatus.QUARANTINE,
+  LotStatus.EXPIRED,
+  LotStatus.CLOSED,
+] as const;
 type MovementTypeFilter = (typeof MOVEMENT_TYPES)[number] | '';
 type InitialLoadKey =
   | 'masters'
   | 'bins'
+  | 'lots'
   | 'levels'
   | 'reorder'
   | 'movements'
@@ -97,7 +106,16 @@ export function InventoryPanel() {
   const [loading, setLoading] = useState(true);
   const [initialLoadComplete, setInitialLoadComplete] = useState(false);
   const pendingInitialLoads = useRef<Set<InitialLoadKey>>(
-    new Set(['masters', 'bins', 'levels', 'reorder', 'movements', 'stocktakes', 'transfers']),
+    new Set([
+      'masters',
+      'bins',
+      'lots',
+      'levels',
+      'reorder',
+      'movements',
+      'stocktakes',
+      'transfers',
+    ]),
   );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +174,20 @@ export function InventoryPanel() {
   const [binCode, setBinCode] = useState('');
   const [binName, setBinName] = useState('');
 
+  const [lots, setLots] = useState<LotDto[]>([]);
+  const [showDeletedLots, setShowDeletedLots] = useState(false);
+  const [lotFilterItemId, setLotFilterItemId] = useState('');
+  const [lotItemId, setLotItemId] = useState('');
+  const [lotCode, setLotCode] = useState('');
+  const [lotExpiryDate, setLotExpiryDate] = useState('');
+  const [lotStatus, setLotStatus] = useState<LotStatus>(LotStatus.ACTIVE);
+  const [lotNotes, setLotNotes] = useState('');
+  const [editingLotId, setEditingLotId] = useState<string | null>(null);
+  const [editLotCode, setEditLotCode] = useState('');
+  const [editLotExpiryDate, setEditLotExpiryDate] = useState('');
+  const [editLotStatus, setEditLotStatus] = useState<LotStatus>(LotStatus.ACTIVE);
+  const [editLotNotes, setEditLotNotes] = useState('');
+
   const [transferItemId, setTransferItemId] = useState('');
   const [fromWarehouseId, setFromWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
@@ -183,6 +215,10 @@ export function InventoryPanel() {
   }, []);
 
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
+  const fulfillmentWarehouses = useMemo(
+    () => warehouses.filter((warehouse) => !warehouse.isTransit),
+    [warehouses],
+  );
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(
     () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
@@ -196,6 +232,10 @@ export function InventoryPanel() {
     return map;
   }, [binsByWarehouse]);
   const adjustBins = binsByWarehouse[adjustWarehouseId] ?? [];
+  const adjustLotSuggestions = useMemo(
+    () => lots.filter((lot) => lot.itemId === adjustItemId),
+    [lots, adjustItemId],
+  );
 
   const loadBins = useCallback(async (warehouseId: string) => {
     if (!warehouseId) return;
@@ -304,13 +344,16 @@ export function InventoryPanel() {
       setAdjustItemId((value) => value || firstActive?.id || '');
       setTransferItemId((value) => value || firstActive?.id || '');
       setInstantItemId((value) => value || firstActive?.id || '');
-      setAdjustWarehouseId((value) => value || nextWarehouses[0]?.id || '');
-      setStkWarehouseId((value) => value || nextWarehouses[0]?.id || '');
+      setLotItemId((value) => value || firstActive?.id || '');
+      const operable = nextWarehouses.filter((warehouse) => !warehouse.isTransit);
+      setAdjustWarehouseId((value) => value || operable[0]?.id || '');
+      setStkWarehouseId((value) => value || operable[0]?.id || '');
       setStkItemId((value) => value || firstActive?.id || '');
-      setFromWarehouseId((value) => value || nextWarehouses[0]?.id || '');
-      setToWarehouseId((value) => value || nextWarehouses[1]?.id || nextWarehouses[0]?.id || '');
-      setInstantFromId((value) => value || nextWarehouses[0]?.id || '');
-      setInstantToId((value) => value || nextWarehouses[1]?.id || nextWarehouses[0]?.id || '');
+      setBinWarehouseId((value) => value || operable[0]?.id || '');
+      setFromWarehouseId((value) => value || operable[0]?.id || '');
+      setToWarehouseId((value) => value || operable[1]?.id || operable[0]?.id || '');
+      setInstantFromId((value) => value || operable[0]?.id || '');
+      setInstantToId((value) => value || operable[1]?.id || operable[0]?.id || '');
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -345,9 +388,24 @@ export function InventoryPanel() {
     }
   }, [completeInitialLoad]);
 
+  const loadLots = useCallback(async () => {
+    try {
+      const next = await inventoryApi.listLots({
+        itemId: lotFilterItemId || undefined,
+        deletedOnly: showDeletedLots || undefined,
+      });
+      setLots(next);
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      completeInitialLoad('lots');
+    }
+  }, [completeInitialLoad, lotFilterItemId, showDeletedLots]);
+
   const refresh = useCallback(async () => {
     await Promise.all([
       refreshMasters(),
+      loadLots(),
       loadLevels(),
       loadReorderSuggestions(),
       loadMovements(),
@@ -356,6 +414,7 @@ export function InventoryPanel() {
     ]);
   }, [
     loadLevels,
+    loadLots,
     loadMovements,
     loadReorderSuggestions,
     loadStocktakes,
@@ -386,6 +445,10 @@ export function InventoryPanel() {
   useEffect(() => {
     void loadTransferOrders();
   }, [loadTransferOrders]);
+
+  useEffect(() => {
+    void loadLots();
+  }, [loadLots]);
 
   useEffect(() => {
     if (!binWarehouseId && warehouses[0]) {
@@ -762,6 +825,7 @@ export function InventoryPanel() {
       setMessage('库存已调整');
       await refresh();
       if (adjustWarehouseId) await loadBins(adjustWarehouseId);
+      await loadLots();
     } catch (err) {
       setError(errMessage(err));
     }
@@ -789,6 +853,92 @@ export function InventoryPanel() {
       setBinName('');
       setMessage('库位已创建');
       await loadBins(binWarehouseId);
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  function startEditLot(lot: LotDto) {
+    setEditingLotId(lot.id);
+    setEditLotCode(lot.code);
+    setEditLotExpiryDate(lot.expiryDate ?? '');
+    setEditLotStatus(lot.status);
+    setEditLotNotes(lot.notes ?? '');
+  }
+
+  async function onCreateLot(event: SubmitEvent) {
+    event.preventDefault();
+    setMessage(null);
+    setError(null);
+    if (!lotItemId) {
+      setError('请选择物料');
+      return;
+    }
+    const code = lotCode.trim();
+    if (!code) {
+      setError('请填写批次编码');
+      return;
+    }
+    try {
+      await inventoryApi.createLot({
+        itemId: lotItemId,
+        code,
+        expiryDate: lotExpiryDate.trim() || null,
+        status: lotStatus,
+        notes: lotNotes.trim() || null,
+      });
+      setLotCode('');
+      setLotExpiryDate('');
+      setLotStatus(LotStatus.ACTIVE);
+      setLotNotes('');
+      setMessage('批次主档已创建');
+      await loadLots();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onUpdateLot(event: SubmitEvent) {
+    event.preventDefault();
+    if (!editingLotId) return;
+    setMessage(null);
+    setError(null);
+    try {
+      await inventoryApi.updateLot(editingLotId, {
+        code: editLotCode.trim(),
+        expiryDate: editLotExpiryDate.trim() || null,
+        status: editLotStatus,
+        notes: editLotNotes.trim() || null,
+      });
+      setEditingLotId(null);
+      setMessage('批次主档已更新');
+      await loadLots();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onDeleteLot(lot: LotDto) {
+    if (!window.confirm(`确认删除批次 ${lot.code}？`)) return;
+    setMessage(null);
+    setError(null);
+    try {
+      await inventoryApi.deleteLot(lot.id);
+      if (editingLotId === lot.id) setEditingLotId(null);
+      setMessage(`批次 ${lot.code} 已删除`);
+      await loadLots();
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onRestoreLot(lot: LotDto) {
+    setMessage(null);
+    setError(null);
+    try {
+      await inventoryApi.restoreLot(lot.id);
+      setMessage(`批次 ${lot.code} 已恢复`);
+      await loadLots();
     } catch (err) {
       setError(errMessage(err));
     }
@@ -1150,6 +1300,7 @@ export function InventoryPanel() {
             <TableRow>
               <TableHead>编码</TableHead>
               <TableHead>名称</TableHead>
+              <TableHead>类型</TableHead>
               <TableHead>操作</TableHead>
             </TableRow>
           </TableHeader>
@@ -1158,8 +1309,11 @@ export function InventoryPanel() {
               <TableRow key={warehouse.id}>
                 <TableCell className="mono">{warehouse.code}</TableCell>
                 <TableCell>{warehouse.name}</TableCell>
+                <TableCell>{warehouse.isTransit ? '在途' : '普通'}</TableCell>
                 <TableCell className="flex flex-wrap gap-2">
-                  {showDeletedWarehouses ? (
+                  {warehouse.isTransit ? (
+                    <span className="status-msg">系统仓</span>
+                  ) : showDeletedWarehouses ? (
                     <Button
                       variant="secondary"
                       onClick={() => void onRestoreWarehouse(warehouse)}
@@ -1257,7 +1411,7 @@ export function InventoryPanel() {
               value={binWarehouseId}
               onChange={(e) => setBinWarehouseId(e.target.value)}
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -1337,6 +1491,222 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
+        <div className="panel-toolbar">
+          <h2>批次主档</h2>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              id="show-deleted-lots"
+              name="showDeletedLots"
+              checked={showDeletedLots}
+              onCheckedChange={(checked) => setShowDeletedLots(checked === true)}
+            />
+            <FieldLabel htmlFor="show-deleted-lots">显示已删除</FieldLabel>
+          </label>
+        </div>
+        <p className="lede">
+          按物料+批次码唯一；空批次仍表示无主档。入库非空批次会自动 ensure。出库暂不按状态拦截。
+        </p>
+        <div className="form-grid mb-3">
+          <label>
+            筛选物料
+            <NativeSelect
+              name="lotFilterItemId"
+              className="w-full"
+              value={lotFilterItemId}
+              onChange={(e) => setLotFilterItemId(e.target.value)}
+            >
+              <NativeSelectOption value="">全部</NativeSelectOption>
+              {items.map((item) => (
+                <NativeSelectOption key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+        </div>
+        {lots.length === 0 ? (
+          <p className="status-msg">暂无批次主档</p>
+        ) : (
+          <Table className="table mb-3">
+            <TableHeader>
+              <TableRow>
+                <TableHead>物料</TableHead>
+                <TableHead>批次</TableHead>
+                <TableHead>到期日</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>备注</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {lots.map((lot) => {
+                const item = itemMap.get(lot.itemId);
+                return (
+                  <TableRow key={lot.id}>
+                    <TableCell className="mono">
+                      {item ? `${item.sku}` : shortId(lot.itemId)}
+                    </TableCell>
+                    <TableCell className="mono">{lot.code}</TableCell>
+                    <TableCell className="mono">{lot.expiryDate || '—'}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={lot.status} />
+                    </TableCell>
+                    <TableCell>{lot.notes || '—'}</TableCell>
+                    <TableCell className="flex flex-wrap gap-2">
+                      {showDeletedLots ? (
+                        <Button
+                          variant="secondary"
+                          onClick={() => void onRestoreLot(lot)}
+                        >
+                          恢复
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            variant="secondary"
+                            onClick={() => startEditLot(lot)}
+                          >
+                            编辑
+                          </Button>
+                          <Button variant="ghost" onClick={() => void onDeleteLot(lot)}>
+                            删除
+                          </Button>
+                        </>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        <form className="form-grid" onSubmit={(e) => void onCreateLot(e)}>
+          <label>
+            物料
+            <NativeSelect
+              name="lotItemId"
+              className="w-full"
+              value={lotItemId}
+              onChange={(e) => setLotItemId(e.target.value)}
+              required
+            >
+              {activeItems.map((item) => (
+                <NativeSelectOption key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            批次码
+            <Input
+              name="lotCode"
+              className="field mono"
+              value={lotCode}
+              onChange={(e) => setLotCode(e.target.value)}
+              required
+              maxLength={64}
+            />
+          </label>
+          <label>
+            到期日
+            <Input
+              name="lotExpiryDate"
+              className="field"
+              type="date"
+              value={lotExpiryDate}
+              onChange={(e) => setLotExpiryDate(e.target.value)}
+            />
+          </label>
+          <label>
+            状态
+            <NativeSelect
+              name="lotStatus"
+              className="w-full"
+              value={lotStatus}
+              onChange={(e) => setLotStatus(e.target.value as LotStatus)}
+            >
+              {LOT_STATUSES.map((status) => (
+                <NativeSelectOption key={status} value={status}>
+                  {status}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            备注
+            <Input
+              name="lotNotes"
+              className="field"
+              value={lotNotes}
+              onChange={(e) => setLotNotes(e.target.value)}
+              maxLength={500}
+              placeholder="可选"
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit">新建批次</Button>
+          </div>
+        </form>
+        {editingLotId ? (
+          <form className="form-grid mt-4" onSubmit={(e) => void onUpdateLot(e)}>
+            <label>
+              批次码
+              <Input
+                name="editLotCode"
+                className="field mono"
+                value={editLotCode}
+                onChange={(e) => setEditLotCode(e.target.value)}
+                required
+                maxLength={64}
+              />
+            </label>
+            <label>
+              到期日
+              <Input
+                name="editLotExpiryDate"
+                className="field"
+                type="date"
+                value={editLotExpiryDate}
+                onChange={(e) => setEditLotExpiryDate(e.target.value)}
+              />
+            </label>
+            <label>
+              状态
+              <NativeSelect
+                name="editLotStatus"
+                className="w-full"
+                value={editLotStatus}
+                onChange={(e) => setEditLotStatus(e.target.value as LotStatus)}
+              >
+                {LOT_STATUSES.map((status) => (
+                  <NativeSelectOption key={status} value={status}>
+                    {status}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label>
+              备注
+              <Input
+                name="editLotNotes"
+                className="field"
+                value={editLotNotes}
+                onChange={(e) => setEditLotNotes(e.target.value)}
+                maxLength={500}
+              />
+            </label>
+            <div className="form-actions">
+              <Button type="submit">保存批次</Button>
+              <Button type="button" variant="ghost" onClick={() => setEditingLotId(null)}>
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+
+      <div className="panel">
         <h2>库存水位</h2>
         <div className="form-grid mb-3">
           <label>
@@ -1365,6 +1735,7 @@ export function InventoryPanel() {
               {warehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
+                  {warehouse.isTransit ? ' ·在途' : ''}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -1403,7 +1774,7 @@ export function InventoryPanel() {
                     <TableCell>{item?.name ?? '—'}</TableCell>
                     <TableCell>
                       {warehouse
-                        ? `${warehouse.code} · ${warehouse.name}`
+                        ? `${warehouse.code} · ${warehouse.name}${warehouse.isTransit ? ' ·在途' : ''}`
                         : level.warehouseId.slice(0, 8)}
                     </TableCell>
                     <TableCell className="mono">
@@ -1440,7 +1811,7 @@ export function InventoryPanel() {
               onChange={(e) => setReorderWarehouseId(e.target.value)}
             >
               <NativeSelectOption value="">全仓合计</NativeSelectOption>
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -1492,6 +1863,8 @@ export function InventoryPanel() {
                   <TableHead>SKU</TableHead>
                   <TableHead>物料</TableHead>
                   <TableHead className="num">可用</TableHead>
+                  <TableHead className="num">在途 PO</TableHead>
+                  <TableHead className="num">预计可用</TableHead>
                   <TableHead className="num">再订货点</TableHead>
                   <TableHead className="num">建议数量</TableHead>
                   <TableHead className="num">单价</TableHead>
@@ -1523,6 +1896,10 @@ export function InventoryPanel() {
                       <span className="status-msg"> · {row.unit}</span>
                     </TableCell>
                     <TableCell className="num">{row.availableQuantity}</TableCell>
+                    <TableCell className="num">{row.openPurchaseQuantity}</TableCell>
+                    <TableCell className="num">
+                      {row.projectedAvailableQuantity}
+                    </TableCell>
                     <TableCell className="num">{row.reorderPoint}</TableCell>
                     <TableCell className="num">
                       <Input name="reorderQtyByItem"
@@ -1732,7 +2109,7 @@ export function InventoryPanel() {
               onChange={(e) => setStkWarehouseId(e.target.value)}
               required
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -1935,7 +2312,7 @@ export function InventoryPanel() {
               }}
               required
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -1960,13 +2337,23 @@ export function InventoryPanel() {
           </label>
           <label>
             批次
-            <Input name="adjustLotCode"
+            <Input
+              name="adjustLotCode"
               className="field"
+              list="adjust-lot-suggestions"
               value={adjustLotCode}
               onChange={(e) => setAdjustLotCode(e.target.value)}
-              placeholder="空=无批次"
+              placeholder="空=无批次；可选手输新码"
               maxLength={64}
             />
+            <datalist id="adjust-lot-suggestions">
+              {adjustLotSuggestions.map((lot) => (
+                <option key={lot.id} value={lot.code}>
+                  {lot.status}
+                  {lot.expiryDate ? ` · ${lot.expiryDate}` : ''}
+                </option>
+              ))}
+            </datalist>
           </label>
           <label>
             数量（有符号）
@@ -1996,8 +2383,8 @@ export function InventoryPanel() {
 
       <div className="panel">
         <h2>调拨单</h2>
-        <p className="status-msg mt-0">
-          DRAFT → 发出（源仓出库）→ 部分/全部接收（目标仓入库）。发出后不可取消；无在途仓。
+        <p className="lede">
+          DRAFT → 发出（源仓出库进入在途仓）→ 部分/全部接收（在途出库入目标仓 DEFAULT）。发出后不可取消。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateTransferOrder}>
           <label>
@@ -2008,7 +2395,7 @@ export function InventoryPanel() {
               onChange={(e) => setFromWarehouseId(e.target.value)}
               required
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -2023,7 +2410,7 @@ export function InventoryPanel() {
               onChange={(e) => setToWarehouseId(e.target.value)}
               required
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -2190,8 +2577,8 @@ export function InventoryPanel() {
 
       <div className="panel">
         <h2>即时调拨</h2>
-        <p className="status-msg mt-0">
-          一次完成发出+接收（内部走正式调拨单封装），适合无在途场景的快捷操作。
+        <p className="lede">
+          一次完成发出+接收（封装正式调拨单）；事务内经在途后入目标仓，适合快捷操作。
         </p>
         <form className="form-grid" onSubmit={onInstantTransfer}>
           <label>
@@ -2217,7 +2604,7 @@ export function InventoryPanel() {
               onChange={(e) => setInstantFromId(e.target.value)}
               required
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>
@@ -2232,7 +2619,7 @@ export function InventoryPanel() {
               onChange={(e) => setInstantToId(e.target.value)}
               required
             >
-              {warehouses.map((warehouse) => (
+              {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
                 </NativeSelectOption>

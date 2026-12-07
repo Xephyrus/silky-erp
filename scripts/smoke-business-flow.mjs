@@ -89,6 +89,25 @@ function findSlice(levels, itemId, warehouseId, binId, lotCode) {
   );
 }
 
+/** Prefer API body.message when req() throws (Error.message is only METHOD path -> status). */
+function apiErrorMessage(error) {
+  const bodyMsg = error?.body?.message;
+  if (typeof bodyMsg === 'string' && bodyMsg.trim()) return bodyMsg;
+  if (Array.isArray(bodyMsg) && bodyMsg.length) return bodyMsg.join('; ');
+  return String(error?.message || '');
+}
+
+/** Inclusive total → tax/net at 4dp (matches GlService.splitInclusiveTax). */
+function splitInclusiveTax(totalAmount, rate) {
+  const total = Math.round(Number(totalAmount) * 10000) / 10000;
+  if (!rate || rate <= 0 || total <= 0) {
+    return { taxAmount: 0, netAmount: total };
+  }
+  const taxAmount = Math.round(((total * rate) / (1 + rate)) * 10000) / 10000;
+  const netAmount = Math.round((total - taxAmount) * 10000) / 10000;
+  return { taxAmount, netAmount };
+}
+
 const results = [];
 
 try {
@@ -607,10 +626,14 @@ try {
   });
 
   const warehouses = await req('/warehouses', { token });
-  let warehouse = warehouses.find((w) => w.code === 'MAIN') ?? warehouses[0];
+  const fulfillmentWarehouses = (Array.isArray(warehouses) ? warehouses : []).filter(
+    (w) => !w.isTransit && w.code !== 'IN_TRANSIT',
+  );
+  let warehouse =
+    fulfillmentWarehouses.find((w) => w.code === 'MAIN') ?? fulfillmentWarehouses[0];
   results.push({ step: 'warehouse', ok: Boolean(warehouse?.id), id: warehouse?.id });
 
-  let secondary = warehouses.find((w) => w.id !== warehouse.id);
+  let secondary = fulfillmentWarehouses.find((w) => w.id !== warehouse.id);
   if (!secondary) {
     secondary = await req('/warehouses', {
       method: 'POST',
@@ -873,6 +896,98 @@ try {
       fetchedCustomer.address === 'Customer Ave 2',
     name: updatedCustomer.name,
   });
+
+  const priceList = await req('/price-lists', {
+    method: 'POST',
+    token,
+    body: {
+      code: `PL-${Date.now()}`,
+      name: 'Smoke Default List',
+      isDefault: true,
+      lines: [{ itemId: item.id, unitPrice: 19.5 }],
+    },
+  });
+  results.push({
+    step: 'create-default-price-list',
+    ok:
+      priceList.isDefault === true &&
+      Number(priceList.lines?.[0]?.unitPrice) === 19.5,
+    isDefault: priceList.isDefault,
+  });
+
+  const customerWithList = await req(`/customers/${customer.id}`, {
+    method: 'PUT',
+    token,
+    body: {
+      priceListId: priceList.id,
+      creditLimit: 10,
+    },
+  });
+  results.push({
+    step: 'bind-customer-price-list-credit',
+    ok:
+      customerWithList.priceListId === priceList.id &&
+      Number(customerWithList.creditLimit) === 10,
+    priceListId: customerWithList.priceListId,
+    creditLimit: customerWithList.creditLimit,
+  });
+
+  const resolvedPrice = await req('/sales-prices/resolve', {
+    method: 'POST',
+    token,
+    body: { customerId: customer.id, itemId: item.id },
+  });
+  results.push({
+    step: 'resolve-sales-price',
+    ok:
+      Number(resolvedPrice.unitPrice) === 19.5 &&
+      resolvedPrice.source === 'customer' &&
+      resolvedPrice.priceListId === priceList.id,
+    unitPrice: resolvedPrice.unitPrice,
+    source: resolvedPrice.source,
+  });
+
+  const pricedSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 2 }],
+    },
+  });
+  results.push({
+    step: 'create-so-omit-unit-price',
+    ok:
+      pricedSo.status === 'DRAFT' &&
+      Number(pricedSo.lines?.[0]?.unitPrice) === 19.5 &&
+      Number(pricedSo.lines?.[0]?.quantity) === 2,
+    unitPrice: pricedSo.lines?.[0]?.unitPrice,
+  });
+
+  let creditBlocked = false;
+  let creditMessage = '';
+  try {
+    await req(`/sales-orders/${pricedSo.id}/confirm`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    creditBlocked = error.status === 400;
+    creditMessage = apiErrorMessage(error);
+  }
+  results.push({
+    step: 'confirm-so-credit-limit-blocked',
+    ok: creditBlocked && /credit limit/i.test(creditMessage),
+    message: creditMessage,
+  });
+
+  await req(`/customers/${customer.id}`, {
+    method: 'PUT',
+    token,
+    body: { creditLimit: null },
+  });
+  await req(`/sales-orders/${pricedSo.id}`, { method: 'DELETE', token });
 
   const quote = await req('/sales-quotes', {
     method: 'POST',
@@ -1180,6 +1295,7 @@ try {
   });
 
   let deleteSubmittedPoBlocked = false;
+  let submittedPoForDeleteBlock = null;
   try {
     const tmp = await req('/purchase-orders', {
       method: 'POST',
@@ -1189,10 +1305,19 @@ try {
         lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
       },
     });
-    await req(`/purchase-orders/${tmp.id}/submit`, { method: 'POST', token });
+    submittedPoForDeleteBlock = await req(`/purchase-orders/${tmp.id}/submit`, {
+      method: 'POST',
+      token,
+    });
     await req(`/purchase-orders/${tmp.id}`, { method: 'DELETE', token });
   } catch (error) {
     deleteSubmittedPoBlocked = error.status === 400;
+  }
+  if (submittedPoForDeleteBlock?.id) {
+    await req(`/purchase-orders/${submittedPoForDeleteBlock.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
   }
   results.push({
     step: 'delete-non-draft-po-blocked',
@@ -1300,6 +1425,79 @@ try {
     ok: Boolean(lotSliceAfterReceive?.id) && Number(lotSliceAfterReceive?.quantity) === 10,
     binId: lotSliceAfterReceive?.binId,
     lotCode: lotSliceAfterReceive?.lotCode,
+  });
+
+  const lotsAfterReceive = await req(`/lots?itemId=${encodeURIComponent(item.id)}`, {
+    token,
+  });
+  const ensuredLot = Array.isArray(lotsAfterReceive)
+    ? lotsAfterReceive.find((row) => row.code === 'LOT-SMOKE')
+    : null;
+  results.push({
+    step: 'lot-master-ensured-on-receive',
+    ok: Boolean(ensuredLot?.id) && ensuredLot.status === 'ACTIVE',
+    lotId: ensuredLot?.id,
+    status: ensuredLot?.status,
+  });
+
+  const closedLot = await req('/lots', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      code: `LOT-CLOSED-${Date.now()}`,
+      status: 'CLOSED',
+      notes: 'smoke closed lot',
+    },
+  });
+  results.push({
+    step: 'create-closed-lot-master',
+    ok: closedLot.status === 'CLOSED' && closedLot.itemId === item.id,
+    status: closedLot.status,
+  });
+
+  let closedLotInboundBlocked = false;
+  let closedLotInboundMessage = '';
+  try {
+    await req('/stock-adjustments', {
+      method: 'POST',
+      token,
+      body: {
+        itemId: item.id,
+        warehouseId: warehouse.id,
+        binId: mainDefaultBin.id,
+        lotCode: closedLot.code,
+        quantity: 1,
+        reason: 'smoke closed lot inbound',
+      },
+    });
+  } catch (error) {
+    closedLotInboundBlocked = error.status === 400;
+    closedLotInboundMessage = apiErrorMessage(error);
+  }
+  results.push({
+    step: 'closed-lot-inbound-blocked',
+    ok: closedLotInboundBlocked && /CLOSED/i.test(closedLotInboundMessage),
+    message: closedLotInboundMessage,
+  });
+
+  let deleteLotWithStockBlocked = false;
+  let deleteLotMessage = '';
+  if (ensuredLot?.id) {
+    try {
+      await req(`/lots/${ensuredLot.id}`, { method: 'DELETE', token });
+    } catch (error) {
+      deleteLotWithStockBlocked = error.status === 400;
+      deleteLotMessage = apiErrorMessage(error);
+    }
+  }
+  results.push({
+    step: 'delete-lot-with-stock-blocked',
+    ok:
+      Boolean(ensuredLot?.id) &&
+      deleteLotWithStockBlocked &&
+      /stock|reservation/i.test(deleteLotMessage),
+    message: deleteLotMessage,
   });
 
   // Decoy lot: unreceive without slice must reverse LOT-SMOKE history, not FIFO this lot.
@@ -1686,6 +1884,67 @@ try {
     { token },
   );
   const onHandBeforeAdjust = sumStockQty(stockBeforeAdjust, item.id, warehouse.id);
+
+  // Credit limit must count uninvoiced CONFIRMED SO exposure (needs stock to reserve).
+  await req(`/customers/${customer.id}`, {
+    method: 'PUT',
+    token,
+    body: { creditLimit: 40 },
+  });
+  const soCreditOpenA = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 2, unitPrice: 19.5 }],
+    },
+  });
+  const confirmedCreditOpenA = await req(`/sales-orders/${soCreditOpenA.id}/confirm`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'confirm-so-under-credit-for-open-exposure',
+    ok: confirmedCreditOpenA.status === 'CONFIRMED',
+    status: confirmedCreditOpenA.status,
+  });
+  const soCreditOpenB = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 19.5 }],
+    },
+  });
+  let openSoCreditBlocked = false;
+  let openSoCreditMessage = '';
+  try {
+    await req(`/sales-orders/${soCreditOpenB.id}/confirm`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    openSoCreditBlocked = error.status === 400;
+    openSoCreditMessage = apiErrorMessage(error);
+  }
+  results.push({
+    step: 'confirm-so-credit-open-so-exposure-blocked',
+    ok:
+      openSoCreditBlocked &&
+      /credit limit/i.test(openSoCreditMessage) &&
+      /open SO/i.test(openSoCreditMessage),
+    message: openSoCreditMessage,
+  });
+  await req(`/sales-orders/${soCreditOpenA.id}/cancel`, { method: 'POST', token });
+  await req(`/sales-orders/${soCreditOpenB.id}`, { method: 'DELETE', token });
+  await req(`/customers/${customer.id}`, {
+    method: 'PUT',
+    token,
+    body: { creditLimit: null },
+  });
+
   const adjustReason = 'smoke cycle count';
   const adjusted = await req('/stock-adjustments', {
     method: 'POST',
@@ -2007,6 +2266,20 @@ try {
       row.warehouseId === warehouse.id &&
       Number(row.quantity) === 4,
   );
+  const warehousesAfterIssue = await req('/warehouses', { token });
+  const transitWh = (Array.isArray(warehousesAfterIssue) ? warehousesAfterIssue : []).find(
+    (row) => row.isTransit === true || row.code === 'IN_TRANSIT',
+  );
+  const afterIssueTransit = transitWh
+    ? sumStockQty(
+        await req(
+          `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(transitWh.id)}`,
+          { token },
+        ),
+        item.id,
+        transitWh.id,
+      )
+    : 0;
   results.push({
     step: 'issue-stock-transfer-order',
     ok:
@@ -2014,9 +2287,13 @@ try {
       Number(issuedTrf.lines?.[0]?.shippedQuantity) === 4 &&
       afterIssueFrom === onHandBeforeTransfer - 4 &&
       afterIssueTo === secondaryBeforeTransfer &&
-      Boolean(issueOut),
+      Boolean(issueOut) &&
+      Boolean(transitWh?.id) &&
+      afterIssueTransit === 4,
     status: issuedTrf.status,
     from: afterIssueFrom,
+    transit: afterIssueTransit,
+    transitWarehouseId: transitWh?.id,
   });
 
   let cancelIssuedTrfBlocked = false;
@@ -2080,15 +2357,27 @@ try {
       Number(row.quantity) > 0,
   );
   const receiveInQty = receiveIns.reduce((sum, row) => sum + Number(row.quantity), 0);
+  const afterFullTransit = transitWh
+    ? sumStockQty(
+        await req(
+          `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(transitWh.id)}`,
+          { token },
+        ),
+        item.id,
+        transitWh.id,
+      )
+    : -1;
   results.push({
     step: 'receive-stock-transfer-full',
     ok:
       fullTrf.status === 'RECEIVED' &&
       Number(fullTrf.lines?.[0]?.receivedQuantity) === 4 &&
       afterFullTo === secondaryBeforeTransfer + 4 &&
-      receiveInQty === 4,
+      receiveInQty === 4 &&
+      afterFullTransit === 0,
     status: fullTrf.status,
     to: afterFullTo,
+    transit: afterFullTransit,
   });
 
   const onHandBeforeInstant = sumStockQty(
@@ -2154,9 +2443,13 @@ try {
       Boolean(suggestion) &&
       Number(suggestion.suggestedQuantity) === 5 &&
       Number(suggestion.availableQuantity) === availableForReorder &&
+      Number(suggestion.openPurchaseQuantity) === 0 &&
+      Number(suggestion.projectedAvailableQuantity) === availableForReorder &&
       suggestion.belowSafety === (availableForReorder + 1e-9 < 2),
     suggestedQuantity: suggestion?.suggestedQuantity,
     availableQuantity: suggestion?.availableQuantity,
+    openPurchaseQuantity: suggestion?.openPurchaseQuantity,
+    projectedAvailableQuantity: suggestion?.projectedAvailableQuantity,
   });
 
   const dashboardAfterReorder = await req('/dashboard/summary', { token });
@@ -2192,6 +2485,43 @@ try {
     number: reorderPo.number,
     status: reorderPo.status,
   });
+
+  const suggestionsWithDraftPo = await req('/stock-reorder-suggestions', { token });
+  const suggestionWithDraft = (Array.isArray(suggestionsWithDraftPo)
+    ? suggestionsWithDraftPo
+    : []
+  ).find((row) => row.itemId === item.id);
+  results.push({
+    step: 'reorder-suggestions-ignore-draft-po',
+    ok:
+      Boolean(suggestionWithDraft) &&
+      Number(suggestionWithDraft.openPurchaseQuantity) === 0 &&
+      Number(suggestionWithDraft.suggestedQuantity) === 5,
+    openPurchaseQuantity: suggestionWithDraft?.openPurchaseQuantity,
+    suggestedQuantity: suggestionWithDraft?.suggestedQuantity,
+  });
+
+  const submittedReorderPo = await req(`/purchase-orders/${reorderPo.id}/submit`, {
+    method: 'POST',
+    token,
+  });
+  const suggestionsWithOpenPo = await req('/stock-reorder-suggestions', { token });
+  const suggestionWithOpenPo = (Array.isArray(suggestionsWithOpenPo)
+    ? suggestionsWithOpenPo
+    : []
+  ).find((row) => row.itemId === item.id);
+  results.push({
+    step: 'reorder-suggestions-subtract-open-po',
+    ok:
+      submittedReorderPo.status === 'SUBMITTED' &&
+      suggestionWithOpenPo == null,
+    poStatus: submittedReorderPo.status,
+    stillSuggested: Boolean(suggestionWithOpenPo),
+    openPurchaseQuantity: suggestionWithOpenPo?.openPurchaseQuantity,
+  });
+
+  // Clear open PO so later shortage / stock flows are not polluted.
+  await req(`/purchase-orders/${reorderPo.id}/cancel`, { method: 'POST', token });
 
   const so = await req('/sales-orders', {
     method: 'POST',
@@ -2803,17 +3133,45 @@ try {
     (sum, line) => sum + Number(line.shippedQuantity) * Number(line.unitPrice),
     0,
   );
+
+  const smokeTaxRate = await req('/tax-rates', {
+    method: 'POST',
+    token,
+    body: {
+      code: `VAT13-${Date.now().toString(36)}`,
+      name: 'Smoke VAT 13%',
+      rate: 0.13,
+      isDefault: true,
+      isActive: true,
+    },
+  });
+  results.push({
+    step: 'create-default-tax-rate',
+    ok:
+      Number(smokeTaxRate.rate) === 0.13 &&
+      smokeTaxRate.isDefault === true &&
+      smokeTaxRate.isActive === true,
+    code: smokeTaxRate.code,
+  });
+
+  const expectedSalesTax = splitInclusiveTax(expectedSalesInvoiceTotal, 0.13);
+
   const salesInvoiceDraft = await req('/sales-invoices', {
     method: 'POST',
     token,
-    body: { salesOrderId: completeSo.id, notes: 'smoke AR' },
+    body: {
+      salesOrderId: completeSo.id,
+      notes: 'smoke AR',
+      taxRateId: smokeTaxRate.id,
+    },
   });
   results.push({
     step: 'create-sales-invoice-draft',
     ok:
       salesInvoiceDraft.status === 'DRAFT' &&
       salesInvoiceDraft.salesOrderId === completeSo.id &&
-      Number(salesInvoiceDraft.totalAmount) === expectedSalesInvoiceTotal,
+      Number(salesInvoiceDraft.totalAmount) === expectedSalesInvoiceTotal &&
+      salesInvoiceDraft.taxRateId === smokeTaxRate.id,
     status: salesInvoiceDraft.status,
     totalAmount: salesInvoiceDraft.totalAmount,
   });
@@ -2830,7 +3188,7 @@ try {
   const salesInvoice = await req('/sales-invoices', {
     method: 'POST',
     token,
-    body: { salesOrderId: completeSo.id },
+    body: { salesOrderId: completeSo.id, taxRateId: smokeTaxRate.id },
   });
   const issuedSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/issue`, {
     method: 'POST',
@@ -2841,8 +3199,103 @@ try {
     ok:
       issuedSalesInvoice.status === 'ISSUED' &&
       Number(issuedSalesInvoice.totalAmount) === expectedSalesInvoiceTotal &&
+      Number(issuedSalesInvoice.taxAmount) === expectedSalesTax.taxAmount &&
+      Number(issuedSalesInvoice.netAmount) === expectedSalesTax.netAmount &&
       Boolean(issuedSalesInvoice.issuedAt),
     status: issuedSalesInvoice.status,
+    taxAmount: issuedSalesInvoice.taxAmount,
+    netAmount: issuedSalesInvoice.netAmount,
+  });
+
+  const glJournalsAfterIssue = await reqPaged(
+    `/gl/journals?sourceType=sales_invoice&sourceId=${encodeURIComponent(salesInvoice.id)}`,
+    { token },
+  );
+  const salesInvoiceJournal = glJournalsAfterIssue.items.find(
+    (row) => row.sourceType === 'sales_invoice' && row.sourceId === salesInvoice.id,
+  );
+  const journalDebit = (salesInvoiceJournal?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.debit),
+    0,
+  );
+  const journalCredit = (salesInvoiceJournal?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.credit),
+    0,
+  );
+  results.push({
+    step: 'gl-journal-after-sales-invoice-issue',
+    ok:
+      Boolean(salesInvoiceJournal) &&
+      salesInvoiceJournal.status === 'POSTED' &&
+      Math.abs(journalDebit - journalCredit) < 0.0001 &&
+      Math.abs(journalDebit - expectedSalesInvoiceTotal) < 0.0001 &&
+      (salesInvoiceJournal.lines?.length ?? 0) >= 2,
+    number: salesInvoiceJournal?.number,
+    debit: journalDebit,
+    credit: journalCredit,
+    lines: salesInvoiceJournal?.lines?.length,
+  });
+
+  const glBalancesAfterIssue = await req('/gl/account-balances', { token });
+  const balByCode = new Map(
+    (Array.isArray(glBalancesAfterIssue) ? glBalancesAfterIssue : []).map((row) => [
+      row.code,
+      row,
+    ]),
+  );
+  results.push({
+    step: 'gl-balances-after-sales-invoice-issue',
+    ok:
+      Number(balByCode.get('1122')?.debitTotal ?? 0) >= expectedSalesInvoiceTotal &&
+      Number(balByCode.get('6001')?.creditTotal ?? 0) >= expectedSalesTax.netAmount &&
+      Number(balByCode.get('2221')?.creditTotal ?? 0) >= expectedSalesTax.taxAmount,
+    arDebit: balByCode.get('1122')?.debitTotal,
+    revenueCredit: balByCode.get('6001')?.creditTotal,
+    outputTaxCredit: balByCode.get('2221')?.creditTotal,
+  });
+
+  let cancelIssuedWithJournalBlocked = false;
+  try {
+    await req(`/sales-invoices/${salesInvoice.id}/cancel`, { method: 'POST', token });
+  } catch (error) {
+    cancelIssuedWithJournalBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-issued-sales-invoice-with-journal-blocked',
+    ok: cancelIssuedWithJournalBlocked,
+  });
+
+  const glAccounts = await req('/gl/accounts', { token });
+  const cashAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
+    (row) => row.code === '1001',
+  );
+  const arAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
+    (row) => row.code === '1122',
+  );
+  const manualJournalDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke manual journal',
+      lines: [
+        { accountId: cashAccount.id, debit: 1 },
+        { accountId: arAccount.id, credit: 1 },
+      ],
+    },
+  });
+  results.push({
+    step: 'create-manual-gl-journal-draft',
+    ok: manualJournalDraft.status === 'DRAFT' && !manualJournalDraft.sourceType,
+    status: manualJournalDraft.status,
+  });
+  const manualJournalPosted = await req(`/gl/journals/${manualJournalDraft.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'post-manual-gl-journal',
+    ok: manualJournalPosted.status === 'POSTED' && Boolean(manualJournalPosted.postedAt),
+    status: manualJournalPosted.status,
   });
 
   const arAgingAfterIssue = await req('/finance/ar-aging', { token });
@@ -3036,25 +3489,21 @@ try {
     ok: duplicateCreditNoteBlocked,
   });
 
-  const cancelledCreditNote = await req(`/sales-credit-notes/${creditNoteDraft.id}/cancel`, {
-    method: 'POST',
-    token,
-  });
+  let cancelIssuedCreditNoteWithJournalBlocked = false;
+  try {
+    await req(`/sales-credit-notes/${creditNoteDraft.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelIssuedCreditNoteWithJournalBlocked = error.status === 400;
+  }
   results.push({
-    step: 'cancel-sales-credit-note',
-    ok: cancelledCreditNote.status === 'CANCELLED',
-    status: cancelledCreditNote.status,
+    step: 'cancel-issued-sales-credit-note-with-journal-blocked',
+    ok: cancelIssuedCreditNoteWithJournalBlocked,
   });
 
-  const creditNote = await req('/sales-credit-notes', {
-    method: 'POST',
-    token,
-    body: { salesReturnId: salesReturn.id },
-  });
-  const reissuedCreditNote = await req(`/sales-credit-notes/${creditNote.id}/issue`, {
-    method: 'POST',
-    token,
-  });
+  const creditNote = issuedCreditNote;
   const partialCnRefund = Number((expectedCreditNoteTotal / 2).toFixed(4));
   const remainderCnRefund = Number(
     (expectedCreditNoteTotal - partialCnRefund).toFixed(4),
@@ -3067,7 +3516,7 @@ try {
   results.push({
     step: 'partial-refund-sales-credit-note',
     ok:
-      reissuedCreditNote.status === 'ISSUED' &&
+      creditNote.status === 'ISSUED' &&
       partiallyRefundedCn.status === 'PARTIALLY_PAID' &&
       Number(partiallyRefundedCn.paidAmount) === partialCnRefund,
     status: partiallyRefundedCn.status,
@@ -3390,6 +3839,132 @@ try {
     step: 'cancel-so-after-linked-po-cancelled',
     ok: cancelledGuardSo.status === 'CANCELLED',
     status: cancelledGuardSo.status,
+  });
+
+  const hrOrgs = await req('/organizations', { token });
+  const hrOrg =
+    (Array.isArray(hrOrgs) ? hrOrgs : []).find((row) => row.code === 'HQ') ??
+    (Array.isArray(hrOrgs) ? hrOrgs : [])[0];
+  const meForHr = await req('/auth/me', { token });
+  const smokeEmployee = await req('/employees', {
+    method: 'POST',
+    token,
+    body: {
+      code: `EMP-${Date.now().toString(36)}`,
+      name: 'Smoke Employee',
+      organizationId: hrOrg.id,
+      userId: meForHr.id,
+      status: 'ACTIVE',
+      hireDate: '2026-01-15',
+    },
+  });
+  results.push({
+    step: 'create-employee',
+    ok:
+      Boolean(smokeEmployee?.id) &&
+      smokeEmployee.organizationId === hrOrg.id &&
+      smokeEmployee.userId === meForHr.id &&
+      smokeEmployee.status === 'ACTIVE',
+    id: smokeEmployee?.id,
+    code: smokeEmployee?.code,
+  });
+
+  const workDate = '2026-12-01';
+  const attendance = await req('/attendance-records', {
+    method: 'POST',
+    token,
+    body: {
+      employeeId: smokeEmployee.id,
+      workDate,
+      status: 'PRESENT',
+      hours: 8,
+      notes: 'smoke day',
+    },
+  });
+  results.push({
+    step: 'create-attendance-record',
+    ok:
+      attendance.employeeId === smokeEmployee.id &&
+      attendance.workDate === workDate &&
+      attendance.status === 'PRESENT' &&
+      Number(attendance.hours) === 8,
+    id: attendance?.id,
+  });
+
+  let duplicateAttendanceBlocked = false;
+  try {
+    await req('/attendance-records', {
+      method: 'POST',
+      token,
+      body: {
+        employeeId: smokeEmployee.id,
+        workDate,
+        status: 'ABSENT',
+      },
+    });
+  } catch (error) {
+    duplicateAttendanceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'duplicate-attendance-same-day-blocked',
+    ok: duplicateAttendanceBlocked,
+  });
+
+  await req(`/employees/${smokeEmployee.id}`, { method: 'DELETE', token });
+  const deletedEmployees = await req('/employees?deletedOnly=true', { token });
+  const deletedEmp = (Array.isArray(deletedEmployees) ? deletedEmployees : []).find(
+    (row) => row.id === smokeEmployee.id,
+  );
+  results.push({
+    step: 'soft-delete-employee',
+    ok: Boolean(deletedEmp) && deletedEmp.userId == null,
+    userId: deletedEmp?.userId,
+  });
+
+  const reuseUserEmployee = await req('/employees', {
+    method: 'POST',
+    token,
+    body: {
+      code: `EMP-REUSE-${Date.now().toString(36)}`,
+      name: 'Smoke Employee Reuse User',
+      organizationId: hrOrg.id,
+      userId: meForHr.id,
+      status: 'ACTIVE',
+    },
+  });
+  results.push({
+    step: 'soft-delete-employee-releases-userId',
+    ok: reuseUserEmployee.userId === meForHr.id,
+    userId: reuseUserEmployee?.userId,
+  });
+  await req(`/employees/${reuseUserEmployee.id}`, { method: 'DELETE', token });
+
+  const restoredEmployee = await req(`/employees/${smokeEmployee.id}/restore`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'restore-employee',
+    ok:
+      restoredEmployee.id === smokeEmployee.id &&
+      restoredEmployee.code === smokeEmployee.code &&
+      restoredEmployee.userId == null,
+    code: restoredEmployee?.code,
+  });
+
+  const permissionCatalog = await req('/permissions', { token });
+  const permissionKeys = new Set(
+    (Array.isArray(permissionCatalog) ? permissionCatalog : []).map(
+      (row) => `${row.resource}:${row.action}`,
+    ),
+  );
+  results.push({
+    step: 'hr-permissions-seeded',
+    ok:
+      permissionKeys.has('employee:read') &&
+      permissionKeys.has('employee:create') &&
+      permissionKeys.has('attendance_record:read') &&
+      permissionKeys.has('attendance_record:create'),
   });
 
   let overshipBlocked = false;

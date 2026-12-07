@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
+  GlJournalStatus,
   PurchaseDebitNoteStatus,
   PurchaseInvoiceStatus,
   SalesCreditNoteStatus,
@@ -7,11 +8,17 @@ import type {
 } from '@silky/common';
 import type {
   ApiSuccess,
+  CreateGlAccountRequest,
+  CreateGlJournalRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  CreateTaxRateRequest,
   FinanceAgingSummaryDto,
+  GlAccountBalanceDto,
+  GlAccountDto,
+  GlJournalDto,
   PageMeta,
   PurchaseDebitNoteDto,
   PurchaseInvoiceDto,
@@ -21,18 +28,26 @@ import type {
   RecordSalesPaymentRequest,
   SalesCreditNoteDto,
   SalesInvoiceDto,
+  TaxRateDto,
+  UpdateGlAccountRequest,
+  UpdateGlJournalRequest,
   UpdatePurchaseDebitNoteRequest,
   UpdatePurchaseInvoiceRequest,
   UpdateSalesCreditNoteRequest,
   UpdateSalesInvoiceRequest,
+  UpdateTaxRateRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
 import { FinanceService } from './finance.service.js';
+import { GlService } from './gl.service.js';
 
 @Controller()
 export class FinanceController {
-  constructor(private readonly financeService: FinanceService) {}
+  constructor(
+    private readonly financeService: FinanceService,
+    private readonly glService: GlService,
+  ) {}
 
   @Get('finance/ar-aging')
   @RequirePermissions('sales_invoice:read')
@@ -532,6 +547,178 @@ export class FinanceController {
         id,
         body,
       ),
+    };
+  }
+
+  @Get('tax-rates')
+  @RequirePermissions('tax_rate:read')
+  async listTaxRates(): Promise<ApiSuccess<TaxRateDto[]>> {
+    return {
+      data: await this.glService.listTaxRates(RequestContext.currentTenantId()),
+    };
+  }
+
+  @Post('tax-rates')
+  @RequirePermissions('tax_rate:create')
+  async createTaxRate(
+    @Body() body: CreateTaxRateRequest,
+  ): Promise<ApiSuccess<TaxRateDto>> {
+    return {
+      data: await this.glService.createTaxRate(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('tax-rates/:id')
+  @RequirePermissions('tax_rate:update')
+  async updateTaxRate(
+    @Param('id') id: string,
+    @Body() body: UpdateTaxRateRequest,
+  ): Promise<ApiSuccess<TaxRateDto>> {
+    return {
+      data: await this.glService.updateTaxRate(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('tax-rates/:id')
+  @RequirePermissions('tax_rate:delete')
+  async deleteTaxRate(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.glService.deleteTaxRate(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Get('gl/accounts')
+  @RequirePermissions('gl_account:read')
+  async listGlAccounts(): Promise<ApiSuccess<GlAccountDto[]>> {
+    return {
+      data: await this.glService.listAccounts(RequestContext.currentTenantId()),
+    };
+  }
+
+  @Post('gl/accounts')
+  @RequirePermissions('gl_account:create')
+  async createGlAccount(
+    @Body() body: CreateGlAccountRequest,
+  ): Promise<ApiSuccess<GlAccountDto>> {
+    return {
+      data: await this.glService.createAccount(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('gl/accounts/:id')
+  @RequirePermissions('gl_account:update')
+  async updateGlAccount(
+    @Param('id') id: string,
+    @Body() body: UpdateGlAccountRequest,
+  ): Promise<ApiSuccess<GlAccountDto>> {
+    return {
+      data: await this.glService.updateAccount(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('gl/accounts/:id')
+  @RequirePermissions('gl_account:delete')
+  async deleteGlAccount(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.glService.deleteAccount(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Get('gl/account-balances')
+  @RequirePermissions('gl_account:read')
+  async getGlAccountBalances(
+    @Query('asOf') asOf?: string,
+  ): Promise<ApiSuccess<GlAccountBalanceDto[]>> {
+    return {
+      data: await this.glService.getAccountBalances(
+        RequestContext.currentTenantId(),
+        { asOf: asOf || undefined },
+      ),
+    };
+  }
+
+  @Get('gl/journals')
+  @RequirePermissions('gl_journal:read')
+  async listGlJournals(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: string,
+    @Query('sourceType') sourceType?: string,
+    @Query('sourceId') sourceId?: string,
+  ): Promise<{ data: GlJournalDto[]; meta: PageMeta }> {
+    const result = await this.glService.listJournals(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status: (status as GlJournalStatus) || undefined,
+        sourceType: sourceType || undefined,
+        sourceId: sourceId || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('gl/journals/:id')
+  @RequirePermissions('gl_journal:read')
+  async getGlJournal(@Param('id') id: string): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.getJournal(RequestContext.currentTenantId(), id),
+    };
+  }
+
+  @Post('gl/journals')
+  @RequirePermissions('gl_journal:create')
+  async createGlJournal(
+    @Body() body: CreateGlJournalRequest,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.createJournal(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('gl/journals/:id')
+  @RequirePermissions('gl_journal:update')
+  async updateGlJournal(
+    @Param('id') id: string,
+    @Body() body: UpdateGlJournalRequest,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.updateJournal(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('gl/journals/:id')
+  @RequirePermissions('gl_journal:delete')
+  async deleteGlJournal(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.glService.deleteJournal(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('gl/journals/:id/post')
+  @RequirePermissions('gl_journal:update')
+  async postGlJournal(@Param('id') id: string): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.postJournal(RequestContext.currentTenantId(), id),
     };
   }
 }

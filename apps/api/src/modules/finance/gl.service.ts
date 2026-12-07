@@ -1,0 +1,1106 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type EntityManager, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  GlAccountType,
+  GlJournalStatus,
+  MAX_PAGE_SIZE,
+} from '@silky/common';
+import type {
+  CreateGlAccountRequest,
+  CreateGlJournalRequest,
+  CreateTaxRateRequest,
+  GlAccountBalanceDto,
+  GlAccountBalancesQuery,
+  GlAccountDto,
+  GlJournalDto,
+  GlJournalLineDto,
+  ListGlJournalsQuery,
+  PageMeta,
+  TaxRateDto,
+  UpdateGlAccountRequest,
+  UpdateGlJournalRequest,
+  UpdateTaxRateRequest,
+} from '@silky/contracts';
+import {
+  GlAccountEntity,
+  GlJournalEntity,
+  GlJournalLineEntity,
+  TaxRateEntity,
+} from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import {
+  assertJournalBalanced,
+  normalizeJournalLines as normalizeJournalLineInputs,
+  normalizeMemo,
+  round4,
+  splitInclusiveTax as computeInclusiveTaxSplit,
+} from './gl-math.util.js';
+
+const SYSTEM_ACCOUNTS: Array<{
+  code: string;
+  name: string;
+  type: GlAccountType;
+}> = [
+  { code: '1001', name: '现金/银行存款', type: GlAccountType.ASSET },
+  { code: '1122', name: '应收账款', type: GlAccountType.ASSET },
+  { code: '2202', name: '应付账款', type: GlAccountType.LIABILITY },
+  { code: '2221', name: '应交税费-销项', type: GlAccountType.LIABILITY },
+  { code: '2222', name: '应交税费-进项', type: GlAccountType.ASSET },
+  { code: '6001', name: '主营业务收入', type: GlAccountType.REVENUE },
+  { code: '6401', name: '采购/费用', type: GlAccountType.EXPENSE },
+];
+
+type JournalLineInput = {
+  accountId: string;
+  debit?: number;
+  credit?: number;
+  memo?: string | null;
+};
+
+export type TaxSplit = {
+  taxRateId: string | null;
+  taxAmount: number;
+  netAmount: number;
+};
+
+function isUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const anyErr = err as {
+    code?: string;
+    driverError?: { code?: string; message?: string };
+    message?: string;
+  };
+  const code = anyErr.code ?? anyErr.driverError?.code;
+  if (
+    code === '23505' ||
+    code === 'SQLITE_CONSTRAINT' ||
+    code === 'SQLITE_CONSTRAINT_UNIQUE'
+  ) {
+    return true;
+  }
+  const msg = String(anyErr.message ?? anyErr.driverError?.message ?? '');
+  return /unique|duplicate/i.test(msg);
+}
+
+@Injectable()
+export class GlService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(GlAccountEntity)
+    private readonly accounts: Repository<GlAccountEntity>,
+    @InjectRepository(GlJournalEntity)
+    private readonly journals: Repository<GlJournalEntity>,
+    @InjectRepository(GlJournalLineEntity)
+    private readonly journalLines: Repository<GlJournalLineEntity>,
+    @InjectRepository(TaxRateEntity)
+    private readonly taxRates: Repository<TaxRateEntity>,
+  ) {}
+
+  /** Inclusive totalAmount → tax + net (4dp). No rate → tax 0. */
+  splitInclusiveTax(totalAmount: number, rate: number | null | undefined): {
+    taxAmount: number;
+    netAmount: number;
+  } {
+    return computeInclusiveTaxSplit(totalAmount, rate);
+  }
+
+  async resolveTaxSplit(
+    tenantId: string,
+    totalAmount: number,
+    taxRateId: string | null | undefined,
+    manager?: EntityManager,
+  ): Promise<TaxSplit> {
+    if (!taxRateId) {
+      const split = this.splitInclusiveTax(totalAmount, 0);
+      return { taxRateId: null, ...split };
+    }
+    const rates = manager
+      ? manager.getRepository(TaxRateEntity)
+      : this.taxRates;
+    const rate = await rates.findOne({ where: { id: taxRateId, tenantId } });
+    if (!rate) {
+      throw new BadRequestException('Tax rate not found');
+    }
+    if (!rate.isActive) {
+      throw new BadRequestException('Tax rate is inactive');
+    }
+    const split = this.splitInclusiveTax(totalAmount, Number(rate.rate));
+    return { taxRateId: rate.id, ...split };
+  }
+
+  async ensureDefaultAccounts(
+    tenantId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repo = manager
+      ? manager.getRepository(GlAccountEntity)
+      : this.accounts;
+    const existing = await repo.find({ where: { tenantId } });
+    const byCode = new Map(existing.map((row) => [row.code, row]));
+    const toCreate: GlAccountEntity[] = [];
+    for (const seed of SYSTEM_ACCOUNTS) {
+      if (byCode.has(seed.code)) continue;
+      toCreate.push(
+        repo.create({
+          tenantId,
+          code: seed.code,
+          name: seed.name,
+          type: seed.type,
+          isPostable: true,
+          isSystem: true,
+        }),
+      );
+    }
+    if (toCreate.length > 0) {
+      await repo.save(toCreate);
+    }
+  }
+
+  async requireAccountByCode(
+    tenantId: string,
+    code: string,
+    manager?: EntityManager,
+  ): Promise<GlAccountEntity> {
+    await this.ensureDefaultAccounts(tenantId, manager);
+    const repo = manager
+      ? manager.getRepository(GlAccountEntity)
+      : this.accounts;
+    const row = await repo.findOne({ where: { tenantId, code } });
+    if (!row) {
+      throw new BadRequestException(`GL account ${code} not found`);
+    }
+    return row;
+  }
+
+  async hasPostedJournal(
+    tenantId: string,
+    sourceType: string,
+    sourceId: string,
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    const repo = manager
+      ? manager.getRepository(GlJournalEntity)
+      : this.journals;
+    const row = await repo.findOne({
+      where: {
+        tenantId,
+        sourceType,
+        sourceId,
+        status: GlJournalStatus.POSTED,
+      },
+    });
+    return Boolean(row);
+  }
+
+  async assertCancelAllowed(
+    tenantId: string,
+    sourceType: string,
+    sourceId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    if (await this.hasPostedJournal(tenantId, sourceType, sourceId, manager)) {
+      throw new BadRequestException(
+        'Cannot cancel document with posted GL journal',
+      );
+    }
+  }
+
+  /**
+   * Idempotent: skips when a POSTED journal already exists for sourceType+sourceId.
+   */
+  async postBalancedJournal(
+    tenantId: string,
+    input: {
+      sourceType: string;
+      sourceId: string;
+      memo: string;
+      lines: JournalLineInput[];
+    },
+    manager: EntityManager,
+  ): Promise<GlJournalEntity | null> {
+    const journals = manager.getRepository(GlJournalEntity);
+    const linesRepo = manager.getRepository(GlJournalLineEntity);
+
+    const existing = await journals.findOne({
+      where: {
+        tenantId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        status: GlJournalStatus.POSTED,
+      },
+    });
+    if (existing) {
+      return null;
+    }
+
+    const normalized = this.normalizeLines(input.lines);
+    this.assertBalanced(normalized);
+
+    let journal: GlJournalEntity;
+    try {
+      journal = await journals.save(
+        journals.create({
+          tenantId,
+          number: nextDocumentNumber('GJ'),
+          status: GlJournalStatus.POSTED,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          memo: input.memo,
+          postedAt: new Date(),
+        }),
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        const raced = await journals.findOne({
+          where: {
+            tenantId,
+            sourceType: input.sourceType,
+            sourceId: input.sourceId,
+            status: GlJournalStatus.POSTED,
+          },
+        });
+        if (raced) {
+          return null;
+        }
+      }
+      throw err;
+    }
+
+    await linesRepo.save(
+      normalized.map((line) =>
+        linesRepo.create({
+          tenantId,
+          journalId: journal.id,
+          accountId: line.accountId,
+          debit: String(line.debit),
+          credit: String(line.credit),
+          memo: line.memo,
+        }),
+      ),
+    );
+
+    return journal;
+  }
+
+  async postSalesInvoiceIssue(
+    tenantId: string,
+    invoice: {
+      id: string;
+      number: string;
+      totalAmount: number;
+      netAmount: number;
+      taxAmount: number;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const ar = await this.requireAccountByCode(tenantId, '1122', manager);
+    const revenue = await this.requireAccountByCode(tenantId, '6001', manager);
+    const outputVat = await this.requireAccountByCode(tenantId, '2221', manager);
+    const lines: JournalLineInput[] = [
+      { accountId: ar.id, debit: invoice.totalAmount },
+      { accountId: revenue.id, credit: invoice.netAmount },
+    ];
+    if (invoice.taxAmount > 0) {
+      lines.push({ accountId: outputVat.id, credit: invoice.taxAmount });
+    }
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_invoice',
+        sourceId: invoice.id,
+        memo: `Issue sales invoice ${invoice.number}`,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  async postPurchaseInvoiceIssue(
+    tenantId: string,
+    invoice: {
+      id: string;
+      number: string;
+      totalAmount: number;
+      netAmount: number;
+      taxAmount: number;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const ap = await this.requireAccountByCode(tenantId, '2202', manager);
+    const expense = await this.requireAccountByCode(tenantId, '6401', manager);
+    const inputVat = await this.requireAccountByCode(tenantId, '2222', manager);
+    const lines: JournalLineInput[] = [
+      { accountId: expense.id, debit: invoice.netAmount },
+      { accountId: ap.id, credit: invoice.totalAmount },
+    ];
+    if (invoice.taxAmount > 0) {
+      lines.push({ accountId: inputVat.id, debit: invoice.taxAmount });
+    }
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'purchase_invoice',
+        sourceId: invoice.id,
+        memo: `Issue purchase invoice ${invoice.number}`,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  async postSalesCreditNoteIssue(
+    tenantId: string,
+    note: {
+      id: string;
+      number: string;
+      totalAmount: number;
+      netAmount: number;
+      taxAmount: number;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const ar = await this.requireAccountByCode(tenantId, '1122', manager);
+    const revenue = await this.requireAccountByCode(tenantId, '6001', manager);
+    const outputVat = await this.requireAccountByCode(tenantId, '2221', manager);
+    const lines: JournalLineInput[] = [
+      { accountId: revenue.id, debit: note.netAmount },
+      { accountId: ar.id, credit: note.totalAmount },
+    ];
+    if (note.taxAmount > 0) {
+      lines.push({ accountId: outputVat.id, debit: note.taxAmount });
+    }
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_credit_note',
+        sourceId: note.id,
+        memo: `Issue sales credit note ${note.number}`,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  async postPurchaseDebitNoteIssue(
+    tenantId: string,
+    note: {
+      id: string;
+      number: string;
+      totalAmount: number;
+      netAmount: number;
+      taxAmount: number;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const ap = await this.requireAccountByCode(tenantId, '2202', manager);
+    const expense = await this.requireAccountByCode(tenantId, '6401', manager);
+    const inputVat = await this.requireAccountByCode(tenantId, '2222', manager);
+    const lines: JournalLineInput[] = [
+      { accountId: ap.id, debit: note.totalAmount },
+      { accountId: expense.id, credit: note.netAmount },
+    ];
+    if (note.taxAmount > 0) {
+      lines.push({ accountId: inputVat.id, credit: note.taxAmount });
+    }
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'purchase_debit_note',
+        sourceId: note.id,
+        memo: `Issue purchase debit note ${note.number}`,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  async postArReceipt(
+    tenantId: string,
+    payment: { id: string; amount: number; invoiceNumber: string },
+    manager: EntityManager,
+  ): Promise<void> {
+    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const ar = await this.requireAccountByCode(tenantId, '1122', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_payment',
+        sourceId: payment.id,
+        memo: `AR receipt for ${payment.invoiceNumber}`,
+        lines: [
+          { accountId: bank.id, debit: payment.amount },
+          { accountId: ar.id, credit: payment.amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  async postApPayment(
+    tenantId: string,
+    payment: { id: string; amount: number; invoiceNumber: string },
+    manager: EntityManager,
+  ): Promise<void> {
+    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const ap = await this.requireAccountByCode(tenantId, '2202', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'purchase_payment',
+        sourceId: payment.id,
+        memo: `AP payment for ${payment.invoiceNumber}`,
+        lines: [
+          { accountId: ap.id, debit: payment.amount },
+          { accountId: bank.id, credit: payment.amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  async postCreditNoteRefund(
+    tenantId: string,
+    payment: { id: string; amount: number; noteNumber: string },
+    manager: EntityManager,
+  ): Promise<void> {
+    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const ar = await this.requireAccountByCode(tenantId, '1122', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_credit_note_payment',
+        sourceId: payment.id,
+        memo: `Credit note refund for ${payment.noteNumber}`,
+        lines: [
+          { accountId: ar.id, debit: payment.amount },
+          { accountId: bank.id, credit: payment.amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  async postDebitNoteSettlement(
+    tenantId: string,
+    payment: { id: string; amount: number; noteNumber: string },
+    manager: EntityManager,
+  ): Promise<void> {
+    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const ap = await this.requireAccountByCode(tenantId, '2202', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'purchase_debit_note_payment',
+        sourceId: payment.id,
+        memo: `Debit note settlement for ${payment.noteNumber}`,
+        lines: [
+          { accountId: bank.id, debit: payment.amount },
+          { accountId: ap.id, credit: payment.amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  // --- Tax rates ---
+
+  async listTaxRates(tenantId: string): Promise<TaxRateDto[]> {
+    const rows = await this.taxRates.find({
+      where: { tenantId },
+      order: { code: 'ASC' },
+    });
+    return rows.map((row) => this.toTaxRateDto(row));
+  }
+
+  async createTaxRate(
+    tenantId: string,
+    input: CreateTaxRateRequest,
+  ): Promise<TaxRateDto> {
+    const code = this.requireCode(input.code);
+    const name = this.requireName(input.name);
+    const rate = this.requireRate(input.rate);
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(TaxRateEntity);
+      const dup = await repo.findOne({ where: { tenantId, code } });
+      if (dup) {
+        throw new BadRequestException(`Tax rate code ${code} already exists`);
+      }
+      const isDefault = Boolean(input.isDefault);
+      if (isDefault) {
+        await this.clearDefaultTaxRates(tenantId, repo);
+      }
+      const saved = await repo.save(
+        repo.create({
+          tenantId,
+          code,
+          name,
+          rate: String(rate),
+          isDefault,
+          isActive: input.isActive !== false,
+        }),
+      );
+      return this.toTaxRateDto(saved);
+    });
+  }
+
+  async updateTaxRate(
+    tenantId: string,
+    id: string,
+    input: UpdateTaxRateRequest,
+  ): Promise<TaxRateDto> {
+    if (
+      input.code === undefined &&
+      input.name === undefined &&
+      input.rate === undefined &&
+      input.isDefault === undefined &&
+      input.isActive === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(TaxRateEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Tax rate not found');
+      }
+      if (input.code !== undefined) {
+        const code = this.requireCode(input.code);
+        const dup = await repo.findOne({ where: { tenantId, code } });
+        if (dup && dup.id !== row.id) {
+          throw new BadRequestException(`Tax rate code ${code} already exists`);
+        }
+        row.code = code;
+      }
+      if (input.name !== undefined) {
+        row.name = this.requireName(input.name);
+      }
+      if (input.rate !== undefined) {
+        row.rate = String(this.requireRate(input.rate));
+      }
+      if (input.isActive !== undefined) {
+        row.isActive = Boolean(input.isActive);
+      }
+      if (input.isDefault === true) {
+        await this.clearDefaultTaxRates(tenantId, repo);
+        row.isDefault = true;
+      } else if (input.isDefault === false) {
+        row.isDefault = false;
+      }
+      return this.toTaxRateDto(await repo.save(row));
+    });
+  }
+
+  async deleteTaxRate(tenantId: string, id: string): Promise<void> {
+    const row = await this.taxRates.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Tax rate not found');
+    }
+    await this.taxRates.remove(row);
+  }
+
+  // --- Chart of accounts ---
+
+  async listAccounts(tenantId: string): Promise<GlAccountDto[]> {
+    await this.ensureDefaultAccounts(tenantId);
+    const rows = await this.accounts.find({
+      where: { tenantId },
+      order: { code: 'ASC' },
+    });
+    return rows.map((row) => this.toAccountDto(row));
+  }
+
+  async createAccount(
+    tenantId: string,
+    input: CreateGlAccountRequest,
+  ): Promise<GlAccountDto> {
+    await this.ensureDefaultAccounts(tenantId);
+    const code = this.requireCode(input.code);
+    const name = this.requireName(input.name);
+    const type = this.requireAccountType(input.type);
+    const dup = await this.accounts.findOne({ where: { tenantId, code } });
+    if (dup) {
+      throw new BadRequestException(`Account code ${code} already exists`);
+    }
+    const saved = await this.accounts.save(
+      this.accounts.create({
+        tenantId,
+        code,
+        name,
+        type,
+        isPostable: input.isPostable !== false,
+        isSystem: false,
+      }),
+    );
+    return this.toAccountDto(saved);
+  }
+
+  async updateAccount(
+    tenantId: string,
+    id: string,
+    input: UpdateGlAccountRequest,
+  ): Promise<GlAccountDto> {
+    if (
+      input.code === undefined &&
+      input.name === undefined &&
+      input.type === undefined &&
+      input.isPostable === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+    const row = await this.accounts.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('GL account not found');
+    }
+    if (row.isSystem && (input.code !== undefined || input.type !== undefined)) {
+      throw new BadRequestException('Cannot change code/type of system account');
+    }
+    if (input.code !== undefined) {
+      const code = this.requireCode(input.code);
+      const dup = await this.accounts.findOne({ where: { tenantId, code } });
+      if (dup && dup.id !== row.id) {
+        throw new BadRequestException(`Account code ${code} already exists`);
+      }
+      row.code = code;
+    }
+    if (input.name !== undefined) {
+      row.name = this.requireName(input.name);
+    }
+    if (input.type !== undefined) {
+      row.type = this.requireAccountType(input.type);
+    }
+    if (input.isPostable !== undefined) {
+      row.isPostable = Boolean(input.isPostable);
+    }
+    return this.toAccountDto(await this.accounts.save(row));
+  }
+
+  async deleteAccount(tenantId: string, id: string): Promise<void> {
+    const row = await this.accounts.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('GL account not found');
+    }
+    if (row.isSystem) {
+      throw new BadRequestException('Cannot delete system account');
+    }
+    const used = await this.journalLines.findOne({
+      where: { tenantId, accountId: row.id },
+    });
+    if (used) {
+      throw new BadRequestException('Account is used on journal lines');
+    }
+    await this.accounts.remove(row);
+  }
+
+  // --- Journals ---
+
+  async listJournals(
+    tenantId: string,
+    query: ListGlJournalsQuery = {},
+  ): Promise<{ items: GlJournalDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const qb = this.journals
+      .createQueryBuilder('j')
+      .where('j.tenantId = :tenantId', { tenantId });
+    if (query.status) {
+      if (!Object.values(GlJournalStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('j.status = :status', { status: query.status });
+    }
+    if (query.sourceType) {
+      qb.andWhere('j.sourceType = :sourceType', {
+        sourceType: query.sourceType,
+      });
+    }
+    if (query.sourceId) {
+      qb.andWhere('j.sourceId = :sourceId', { sourceId: query.sourceId });
+    }
+    qb.orderBy('j.createdAt', 'DESC');
+    const total = await qb.getCount();
+    const rows = await qb
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getMany();
+    const items = await Promise.all(
+      rows.map((row) => this.toJournalDto(row)),
+    );
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getJournal(tenantId: string, id: string): Promise<GlJournalDto> {
+    const row = await this.journals.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('GL journal not found');
+    }
+    return this.toJournalDto(row);
+  }
+
+  async createJournal(
+    tenantId: string,
+    input: CreateGlJournalRequest,
+  ): Promise<GlJournalDto> {
+    await this.ensureDefaultAccounts(tenantId);
+    const normalized = this.normalizeLines(input.lines ?? []);
+    this.assertBalanced(normalized);
+    await this.assertPostableAccounts(tenantId, normalized);
+
+    return this.dataSource.transaction(async (manager) => {
+      const journals = manager.getRepository(GlJournalEntity);
+      const linesRepo = manager.getRepository(GlJournalLineEntity);
+      const journal = await journals.save(
+        journals.create({
+          tenantId,
+          number: nextDocumentNumber('GJ'),
+          status: GlJournalStatus.DRAFT,
+          sourceType: null,
+          sourceId: null,
+          memo: this.normalizeMemo(input.memo),
+          postedAt: null,
+        }),
+      );
+      await linesRepo.save(
+        normalized.map((line) =>
+          linesRepo.create({
+            tenantId,
+            journalId: journal.id,
+            accountId: line.accountId,
+            debit: String(line.debit),
+            credit: String(line.credit),
+            memo: line.memo,
+          }),
+        ),
+      );
+      return this.toJournalDto(journal, await linesRepo.find({
+        where: { journalId: journal.id, tenantId },
+        order: { createdAt: 'ASC' },
+      }));
+    });
+  }
+
+  async updateJournal(
+    tenantId: string,
+    id: string,
+    input: UpdateGlJournalRequest,
+  ): Promise<GlJournalDto> {
+    if (input.memo === undefined && input.lines === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const journals = manager.getRepository(GlJournalEntity);
+      const linesRepo = manager.getRepository(GlJournalLineEntity);
+      const row = await findOneForUpdate(manager, journals, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('GL journal not found');
+      }
+      if (row.status !== GlJournalStatus.DRAFT) {
+        throw new BadRequestException('Only DRAFT journals can be updated');
+      }
+      if (input.memo !== undefined) {
+        row.memo = this.normalizeMemo(input.memo);
+      }
+      if (input.lines !== undefined) {
+        const normalized = this.normalizeLines(input.lines);
+        this.assertBalanced(normalized);
+        await this.assertPostableAccounts(tenantId, normalized, manager);
+        await linesRepo.delete({ journalId: row.id, tenantId });
+        await linesRepo.save(
+          normalized.map((line) =>
+            linesRepo.create({
+              tenantId,
+              journalId: row.id,
+              accountId: line.accountId,
+              debit: String(line.debit),
+              credit: String(line.credit),
+              memo: line.memo,
+            }),
+          ),
+        );
+      }
+      const saved = await journals.save(row);
+      return this.toJournalDto(saved);
+    });
+  }
+
+  async deleteJournal(tenantId: string, id: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const journals = manager.getRepository(GlJournalEntity);
+      const linesRepo = manager.getRepository(GlJournalLineEntity);
+      const row = await findOneForUpdate(manager, journals, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('GL journal not found');
+      }
+      if (row.status !== GlJournalStatus.DRAFT) {
+        throw new BadRequestException('Only DRAFT journals can be deleted');
+      }
+      await linesRepo.delete({ journalId: row.id, tenantId });
+      await journals.remove(row);
+    });
+  }
+
+  async postJournal(tenantId: string, id: string): Promise<GlJournalDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const journals = manager.getRepository(GlJournalEntity);
+      const linesRepo = manager.getRepository(GlJournalLineEntity);
+      const row = await findOneForUpdate(manager, journals, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('GL journal not found');
+      }
+      if (row.status !== GlJournalStatus.DRAFT) {
+        throw new BadRequestException(`Cannot post journal in status ${row.status}`);
+      }
+      const lines = await linesRepo.find({
+        where: { journalId: row.id, tenantId },
+      });
+      this.assertBalanced(
+        lines.map((line) => ({
+          accountId: line.accountId,
+          debit: Number(line.debit),
+          credit: Number(line.credit),
+          memo: line.memo,
+        })),
+      );
+      row.status = GlJournalStatus.POSTED;
+      row.postedAt = new Date();
+      return this.toJournalDto(await journals.save(row), lines);
+    });
+  }
+
+  async getAccountBalances(
+    tenantId: string,
+    query: GlAccountBalancesQuery = {},
+  ): Promise<GlAccountBalanceDto[]> {
+    await this.ensureDefaultAccounts(tenantId);
+    const asOf = query.asOf ? new Date(query.asOf) : new Date();
+    if (Number.isNaN(asOf.getTime())) {
+      throw new BadRequestException('Invalid asOf datetime');
+    }
+
+    const accounts = await this.accounts.find({
+      where: { tenantId },
+      order: { code: 'ASC' },
+    });
+
+    const rows: Array<{
+      accountId: string;
+      debitTotal: string;
+      creditTotal: string;
+    }> = await this.journalLines
+      .createQueryBuilder('line')
+      .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
+      .select('line.accountId', 'accountId')
+      .addSelect('COALESCE(SUM(line.debit), 0)', 'debitTotal')
+      .addSelect('COALESCE(SUM(line.credit), 0)', 'creditTotal')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+      .andWhere('j.postedAt <= :asOf', { asOf })
+      .groupBy('line.accountId')
+      .getRawMany();
+
+    const byAccount = new Map(
+      rows.map((row) => [
+        row.accountId,
+        {
+          debitTotal: Number(row.debitTotal) || 0,
+          creditTotal: Number(row.creditTotal) || 0,
+        },
+      ]),
+    );
+
+    return accounts.map((account) => {
+      const totals = byAccount.get(account.id) ?? {
+        debitTotal: 0,
+        creditTotal: 0,
+      };
+      return {
+        accountId: account.id,
+        code: account.code,
+        name: account.name,
+        type: account.type,
+        debitTotal: round4(totals.debitTotal),
+        creditTotal: round4(totals.creditTotal),
+        balance: round4(totals.debitTotal - totals.creditTotal),
+      };
+    });
+  }
+
+  private async clearDefaultTaxRates(
+    tenantId: string,
+    repo: Repository<TaxRateEntity>,
+  ): Promise<void> {
+    const defaults = await repo.find({ where: { tenantId, isDefault: true } });
+    for (const row of defaults) {
+      row.isDefault = false;
+    }
+    if (defaults.length > 0) {
+      await repo.save(defaults);
+    }
+  }
+
+  private normalizeLines(
+    lines: JournalLineInput[],
+  ): Array<{
+    accountId: string;
+    debit: number;
+    credit: number;
+    memo: string | null;
+  }> {
+    try {
+      return normalizeJournalLineInputs(lines);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private assertBalanced(
+    lines: Array<{ debit: number; credit: number }>,
+  ): void {
+    try {
+      assertJournalBalanced(lines);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async assertPostableAccounts(
+    tenantId: string,
+    lines: Array<{ accountId: string }>,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repo = manager
+      ? manager.getRepository(GlAccountEntity)
+      : this.accounts;
+    for (const line of lines) {
+      const account = await repo.findOne({
+        where: { id: line.accountId, tenantId },
+      });
+      if (!account) {
+        throw new BadRequestException(`Account ${line.accountId} not found`);
+      }
+      if (!account.isPostable) {
+        throw new BadRequestException(
+          `Account ${account.code} is not postable`,
+        );
+      }
+    }
+  }
+
+  private requireCode(value: string): string {
+    const code = String(value || '').trim();
+    if (!code || code.length > 32) {
+      throw new BadRequestException('Code is required (max 32 chars)');
+    }
+    return code;
+  }
+
+  private requireName(value: string): string {
+    const name = String(value || '').trim();
+    if (!name || name.length > 200) {
+      throw new BadRequestException('Name is required (max 200 chars)');
+    }
+    return name;
+  }
+
+  private requireRate(value: number): number {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new BadRequestException('Rate must be between 0 and 1');
+    }
+    return round6(value);
+  }
+
+  private requireAccountType(value: GlAccountType): GlAccountType {
+    if (!Object.values(GlAccountType).includes(value)) {
+      throw new BadRequestException(`Invalid account type: ${value}`);
+    }
+    return value;
+  }
+
+  private normalizeMemo(value: string | null | undefined): string | null {
+    try {
+      return normalizeMemo(value);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private toTaxRateDto(row: TaxRateEntity): TaxRateDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      code: row.code,
+      name: row.name,
+      rate: Number(row.rate),
+      isDefault: row.isDefault,
+      isActive: row.isActive,
+    };
+  }
+
+  private toAccountDto(row: GlAccountEntity): GlAccountDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      code: row.code,
+      name: row.name,
+      type: row.type,
+      isPostable: row.isPostable,
+      isSystem: row.isSystem,
+    };
+  }
+
+  private async toJournalDto(
+    row: GlJournalEntity,
+    lines?: GlJournalLineEntity[],
+  ): Promise<GlJournalDto> {
+    const resolved =
+      lines ??
+      (await this.journalLines.find({
+        where: { journalId: row.id, tenantId: row.tenantId },
+        order: { createdAt: 'ASC' },
+      }));
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      status: row.status,
+      sourceType: row.sourceType,
+      sourceId: row.sourceId,
+      memo: row.memo,
+      postedAt: row.postedAt?.toISOString() ?? null,
+      lines: resolved.map((line) => this.toJournalLineDto(line)),
+    };
+  }
+
+  private toJournalLineDto(row: GlJournalLineEntity): GlJournalLineDto {
+    return {
+      id: row.id,
+      accountId: row.accountId,
+      debit: Number(row.debit),
+      credit: Number(row.credit),
+      memo: row.memo,
+    };
+  }
+}
+
+function round6(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1_000_000) / 1_000_000;
+}

@@ -2,7 +2,11 @@ import type {
   AdjustStockRequest,
   AssignRolesRequest,
   AuthUserDto,
+  AttendanceRecordDto,
+  CreateAttendanceRecordRequest,
   CreateCustomerRequest,
+  CreateEmployeeRequest,
+  CreatePriceListRequest,
   CreateOrganizationRequest,
   CreateUserRequest,
   CreateItemRequest,
@@ -21,13 +25,22 @@ import type {
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
+  CreateGlAccountRequest,
+  CreateGlJournalRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  CreateTaxRateRequest,
   DashboardSummaryDto,
+  EmployeeDto,
   FinanceAgingQuery,
   FinanceAgingSummaryDto,
+  GlAccountBalanceDto,
+  GlAccountDto,
+  GlJournalDto,
+  ListAttendanceRecordsQuery,
+  ListGlJournalsQuery,
   ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListPurchaseReturnsQuery,
@@ -49,15 +62,27 @@ import type {
   SalesOrderPurchaseShortageDto,
   SalesQuoteDto,
   SalesReturnDto,
+  TaxRateDto,
+  UpdateGlAccountRequest,
+  UpdateGlJournalRequest,
   UpdatePurchaseDebitNoteRequest,
   UpdatePurchaseInvoiceRequest,
   UpdateSalesCreditNoteRequest,
   UpdateSalesInvoiceRequest,
   UpdateSalesQuoteRequest,
+  UpdateAttendanceRecordRequest,
+  UpdateEmployeeRequest,
+  UpdateTaxRateRequest,
   CreateVendorRequest,
+  CreateLotRequest,
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   CustomerDto,
+  ListLotsQuery,
+  LotDto,
+  PriceListDto,
+  ResolveSalesPriceDto,
+  ResolveSalesPriceRequest,
   ItemDto,
   ListMasterQuery,
   ListPurchaseOrdersQuery,
@@ -96,12 +121,14 @@ import type {
   UpdateStocktakeRequest,
   UpdateStockTransferRequest,
   UpdateCustomerRequest,
+  UpdatePriceListRequest,
   UpdateItemRequest,
   UpdatePurchaseOrderRequest,
   UpdatePurchaseRfqRequest,
   UpdateSalesOrderRequest,
   UpdateUserRequest,
   UpdateVendorRequest,
+  UpdateLotRequest,
   UpdateWarehouseBinRequest,
   UpdateWarehouseRequest,
   UserDto,
@@ -487,6 +514,14 @@ export const inventoryApi = {
   ) => apiPut<WarehouseBinDto>(`/warehouses/${warehouseId}/bins/${binId}`, body),
   deleteWarehouseBin: (warehouseId: string, binId: string) =>
     apiDelete(`/warehouses/${warehouseId}/bins/${binId}`),
+  listLots: (params?: ListLotsQuery) =>
+    apiGet<LotDto[]>(`/lots${lotsListQuery(params)}`),
+  getLot: (id: string) => apiGet<LotDto>(`/lots/${id}`),
+  createLot: (body: CreateLotRequest) => apiPost<LotDto>('/lots', body),
+  updateLot: (id: string, body: UpdateLotRequest) =>
+    apiPut<LotDto>(`/lots/${id}`, body),
+  deleteLot: (id: string) => apiDelete(`/lots/${id}`),
+  restoreLot: (id: string) => apiPost<LotDto>(`/lots/${id}/restore`, {}),
   listStockLevels: (params?: ListStockLevelsQuery) =>
     apiGet<StockLevelDto[]>(`/stock-levels${stockLevelsQuery(params)}`),
   listReorderSuggestions: (params?: ListReorderSuggestionsQuery) =>
@@ -571,6 +606,16 @@ function stockLevelsQuery(params?: ListStockLevelsQuery): string {
   if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
   if (params?.binId) q.set('binId', params.binId);
   if (params?.lotCode !== undefined) q.set('lotCode', params.lotCode);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function lotsListQuery(params?: ListLotsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.itemId) q.set('itemId', params.itemId);
+  if (params?.status) q.set('status', params.status);
+  if (params?.code !== undefined) q.set('code', params.code);
+  if (params?.deletedOnly) q.set('deletedOnly', 'true');
   const s = q.toString();
   return s ? `?${s}` : '';
 }
@@ -901,6 +946,53 @@ export const financeAgingApi = {
     apiGet<FinanceAgingSummaryDto>(`/finance/ap-aging${financeAgingQuery(params)}`),
 };
 
+export const taxRateApi = {
+  list: () => apiGet<TaxRateDto[]>('/tax-rates'),
+  create: (body: CreateTaxRateRequest) => apiPost<TaxRateDto>('/tax-rates', body),
+  update: (id: string, body: UpdateTaxRateRequest) =>
+    apiPut<TaxRateDto>(`/tax-rates/${id}`, body),
+  delete: (id: string) => apiDelete(`/tax-rates/${id}`),
+};
+
+export const glAccountApi = {
+  list: () => apiGet<GlAccountDto[]>('/gl/accounts'),
+  create: (body: CreateGlAccountRequest) =>
+    apiPost<GlAccountDto>('/gl/accounts', body),
+  update: (id: string, body: UpdateGlAccountRequest) =>
+    apiPut<GlAccountDto>(`/gl/accounts/${id}`, body),
+  delete: (id: string) => apiDelete(`/gl/accounts/${id}`),
+  balances: (params?: { asOf?: string }) => {
+    const q = params?.asOf
+      ? `?asOf=${encodeURIComponent(params.asOf)}`
+      : '';
+    return apiGet<GlAccountBalanceDto[]>(`/gl/account-balances${q}`);
+  },
+};
+
+function glJournalListQuery(params?: ListGlJournalsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.sourceType) q.set('sourceType', params.sourceType);
+  if (params.sourceId) q.set('sourceId', params.sourceId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const glJournalApi = {
+  list: (params?: ListGlJournalsQuery) =>
+    requestPaged<GlJournalDto>(`/gl/journals${glJournalListQuery(params)}`),
+  get: (id: string) => apiGet<GlJournalDto>(`/gl/journals/${id}`),
+  create: (body: CreateGlJournalRequest) =>
+    apiPost<GlJournalDto>('/gl/journals', body),
+  update: (id: string, body: UpdateGlJournalRequest) =>
+    apiPut<GlJournalDto>(`/gl/journals/${id}`, body),
+  delete: (id: string) => apiDelete(`/gl/journals/${id}`),
+  post: (id: string) => apiPost<GlJournalDto>(`/gl/journals/${id}/post`, {}),
+};
+
 export const dashboardApi = {
   summary: () => apiGet<DashboardSummaryDto>('/dashboard/summary'),
 };
@@ -916,6 +1008,15 @@ export const salesApi = {
   deleteCustomer: (id: string) => apiDelete(`/customers/${id}`),
   restoreCustomer: (id: string) =>
     apiPost<CustomerDto>(`/customers/${id}/restore`, {}),
+  listPriceLists: () => apiGet<PriceListDto[]>('/price-lists'),
+  getPriceList: (id: string) => apiGet<PriceListDto>(`/price-lists/${id}`),
+  createPriceList: (body: CreatePriceListRequest) =>
+    apiPost<PriceListDto>('/price-lists', body),
+  updatePriceList: (id: string, body: UpdatePriceListRequest) =>
+    apiPut<PriceListDto>(`/price-lists/${id}`, body),
+  deletePriceList: (id: string) => apiDelete(`/price-lists/${id}`),
+  resolvePrice: (body: ResolveSalesPriceRequest) =>
+    apiPost<ResolveSalesPriceDto>('/sales-prices/resolve', body),
   listOrders: (params?: ListSalesOrdersQuery) =>
     requestPaged<SalesOrderDto>(`/sales-orders${salesOrderListQuery(params)}`),
   createOrder: (body: CreateSalesOrderRequest) =>
@@ -949,6 +1050,42 @@ export const organizationApi = {
   updateOrganization: (id: string, body: UpdateOrganizationRequest) =>
     apiPut<OrganizationDto>(`/organizations/${id}`, body),
   deleteOrganization: (id: string) => apiDelete(`/organizations/${id}`),
+};
+
+function attendanceListQuery(params?: ListAttendanceRecordsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const employeeApi = {
+  list: (params?: ListMasterQuery) =>
+    apiGet<EmployeeDto[]>(`/employees${masterListQuery(params)}`),
+  get: (id: string) => apiGet<EmployeeDto>(`/employees/${id}`),
+  create: (body: CreateEmployeeRequest) =>
+    apiPost<EmployeeDto>('/employees', body),
+  update: (id: string, body: UpdateEmployeeRequest) =>
+    apiPut<EmployeeDto>(`/employees/${id}`, body),
+  delete: (id: string) => apiDelete(`/employees/${id}`),
+  restore: (id: string) => apiPost<EmployeeDto>(`/employees/${id}/restore`, {}),
+};
+
+export const attendanceApi = {
+  list: (params?: ListAttendanceRecordsQuery) =>
+    requestPaged<AttendanceRecordDto>(
+      `/attendance-records${attendanceListQuery(params)}`,
+    ),
+  create: (body: CreateAttendanceRecordRequest) =>
+    apiPost<AttendanceRecordDto>('/attendance-records', body),
+  update: (id: string, body: UpdateAttendanceRecordRequest) =>
+    apiPut<AttendanceRecordDto>(`/attendance-records/${id}`, body),
+  delete: (id: string) => apiDelete(`/attendance-records/${id}`),
 };
 
 export const rbacApi = {

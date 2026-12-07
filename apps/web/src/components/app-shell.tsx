@@ -11,6 +11,7 @@ import { ThemeToggle } from './theme-toggle';
 const nav = [
   { href: '/', label: '概览' },
   { href: '/organization', label: '组织权限' },
+  { href: '/hr', label: '人事' },
   { href: '/inventory', label: '库存' },
   { href: '/purchase', label: '采购' },
   { href: '/sales', label: '销售' },

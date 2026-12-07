@@ -29,6 +29,7 @@ import type {
   PurchaseOrderDto,
   PurchaseReturnDto,
   PurchaseRfqDto,
+  TaxRateDto,
   VendorDto,
   WarehouseDto,
 } from '@silky/contracts';
@@ -41,6 +42,7 @@ import {
   purchaseReturnApi,
   purchaseRfqApi,
   salesApi,
+  taxRateApi,
 } from '../../lib/api';
 
 const PO_STATUSES = [
@@ -147,6 +149,8 @@ export function PurchasePanel() {
   const [invoices, setInvoices] = useState<PurchaseInvoiceDto[]>([]);
   const [invPoId, setInvPoId] = useState('');
   const [invNotes, setInvNotes] = useState('');
+  const [invTaxRateId, setInvTaxRateId] = useState('');
+  const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
   const [debitNotes, setDebitNotes] = useState<PurchaseDebitNoteDto[]>([]);
@@ -160,6 +164,10 @@ export function PurchasePanel() {
   const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
+  const fulfillmentWarehouses = useMemo(
+    () => warehouses.filter((warehouse) => !warehouse.isTransit),
+    [warehouses],
+  );
   const receivablePos = useMemo(
     () =>
       orders.filter(
@@ -201,6 +209,7 @@ export function PurchasePanel() {
         nextVendors,
         nextItems,
         nextWarehouses,
+        nextTaxRates,
         pagedOrders,
         pagedRfqs,
         pagedReturns,
@@ -210,6 +219,7 @@ export function PurchasePanel() {
         purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
+        taxRateApi.list(),
         purchaseApi.listOrders({
           page: orderPage,
           pageSize: 20,
@@ -244,6 +254,14 @@ export function PurchasePanel() {
       setVendors(nextVendors);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
+      setTaxRates(nextTaxRates);
+      setInvTaxRateId(
+        (value) =>
+          value ||
+          nextTaxRates.find((rate) => rate.isDefault && rate.isActive)?.id ||
+          nextTaxRates.find((rate) => rate.isActive)?.id ||
+          '',
+      );
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
       setRfqs(pagedRfqs.items);
@@ -275,7 +293,10 @@ export function PurchasePanel() {
           line.itemId ? line : { ...line, itemId: firstActive?.id ?? '' },
         );
       });
-      setReceiveWarehouseId((value) => value || nextWarehouses[0]?.id || '');
+      setReceiveWarehouseId(
+        (value) =>
+          value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
+      );
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -747,8 +768,11 @@ export function PurchasePanel() {
       const created = await purchaseInvoiceApi.create({
         purchaseOrderId: invPoId,
         notes: invNotes.trim() || undefined,
+        taxRateId: invTaxRateId || undefined,
       });
-      setMessage(`采购账单 ${created.number} 已创建（DRAFT）`);
+      setMessage(
+        `采购账单 ${created.number} 已创建（DRAFT；净额 ${created.netAmount} / 税额 ${created.taxAmount} / 含税 ${created.totalAmount}）`,
+      );
       setInvNotes('');
       await refresh();
     } catch (err) {
@@ -1558,7 +1582,7 @@ export function PurchasePanel() {
                   setReceiveBinId('');
                 }}
               >
-                {warehouses.map((warehouse) => (
+                {fulfillmentWarehouses.map((warehouse) => (
                   <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} · {warehouse.name}
                   </NativeSelectOption>
@@ -1961,7 +1985,7 @@ export function PurchasePanel() {
       <div className="panel">
         <h2>应付账单</h2>
         <p className="status-msg mt-0">
-          仅已收货/部分收货采购单可开账；金额 = Σ(已收货数量 × 单价)；同一 PO 至多一张未取消账单。
+          仅已收货/部分收货采购单可开账；金额 = Σ(已收货数量 × 单价) 为含税合计；可选税率，签发时拆净额/税额并过账。同一 PO 至多一张未取消账单。已签发并过账后不可取消（有付款亦不可取消）。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseInvoice}>
           <label>
@@ -1978,6 +2002,25 @@ export function PurchasePanel() {
                   {order.number} · {order.status}
                 </NativeSelectOption>
               ))}
+            </NativeSelect>
+          </label>
+          <label>
+            税率
+            <NativeSelect
+              name="invTaxRateId"
+              className="w-full"
+              value={invTaxRateId}
+              onChange={(e) => setInvTaxRateId(e.target.value)}
+            >
+              <NativeSelectOption value="">无税率（税额 0）</NativeSelectOption>
+              {taxRates
+                .filter((rate) => rate.isActive)
+                .map((rate) => (
+                  <NativeSelectOption key={rate.id} value={rate.id}>
+                    {rate.code} · {(Number(rate.rate) * 100).toFixed(2)}%
+                    {rate.isDefault ? '（默认）' : ''}
+                  </NativeSelectOption>
+                ))}
             </NativeSelect>
           </label>
           <label>
@@ -2006,7 +2049,9 @@ export function PurchasePanel() {
                 <TableHead>供应商</TableHead>
                 <TableHead>采购单</TableHead>
                 <TableHead>状态</TableHead>
-                <TableHead className="num">金额</TableHead>
+                <TableHead className="num">净额</TableHead>
+                <TableHead className="num">税额</TableHead>
+                <TableHead className="num">含税</TableHead>
                 <TableHead className="num">已付</TableHead>
                 <TableHead>操作</TableHead>
               </TableRow>
@@ -2028,6 +2073,8 @@ export function PurchasePanel() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
+                    <TableCell className="num">{doc.netAmount}</TableCell>
+                    <TableCell className="num">{doc.taxAmount}</TableCell>
                     <TableCell className="num">{doc.totalAmount}</TableCell>
                     <TableCell className="num">{doc.paidAmount}</TableCell>
                     <TableCell>
@@ -2055,15 +2102,6 @@ export function PurchasePanel() {
                               删除
                             </Button>
                           </>
-                        ) : null}
-                        {doc.status === 'ISSUED' ? (
-                          <Button
-                            variant="destructive"
-                            disabled={busyId === doc.id}
-                            onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
-                          >
-                            取消
-                          </Button>
                         ) : null}
                         {canPay ? (
                           <>
@@ -2281,7 +2319,7 @@ export function PurchasePanel() {
                 )}
                 onChange={(e) => setReceiveWarehouseId(e.target.value)}
               >
-                {warehouses.map((warehouse) => (
+                {fulfillmentWarehouses.map((warehouse) => (
                   <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} · {warehouse.name}
                   </NativeSelectOption>
@@ -2341,7 +2379,7 @@ export function PurchasePanel() {
       <div className="panel">
         <h2>借项通知</h2>
         <p className="status-msg mt-0">
-          已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。
+          已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。已签发并过账后不可取消。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseDebitNote}>
           <label>
@@ -2438,15 +2476,6 @@ export function PurchasePanel() {
                               删除
                             </Button>
                           </>
-                        ) : null}
-                        {doc.status === 'ISSUED' ? (
-                          <Button
-                            variant="destructive"
-                            disabled={busyId === doc.id}
-                            onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
-                          >
-                            取消
-                          </Button>
                         ) : null}
                         {canRefund ? (
                           <>

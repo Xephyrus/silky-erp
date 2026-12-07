@@ -1,0 +1,907 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  PurchaseDebitNoteStatus,
+  PurchaseInvoiceStatus,
+  PurchaseOrderStatus,
+  PurchaseReturnStatus,
+} from '@silky/common';
+import type {
+  CreatePurchaseDebitNoteRequest,
+  CreatePurchaseInvoiceRequest,
+  ListPurchaseDebitNotesQuery,
+  ListPurchaseInvoicesQuery,
+  PageMeta,
+  PurchaseDebitNoteDto,
+  PurchaseDebitNotePaymentDto,
+  PurchaseInvoiceDto,
+  PurchasePaymentDto,
+  RecordPurchaseDebitNotePaymentRequest,
+  RecordPurchasePaymentRequest,
+  UpdatePurchaseDebitNoteRequest,
+  UpdatePurchaseInvoiceRequest,
+} from '@silky/contracts';
+import {
+  PurchaseDebitNoteEntity,
+  PurchaseDebitNotePaymentEntity,
+  PurchaseInvoiceEntity,
+  PurchaseOrderEntity,
+  PurchaseOrderLineEntity,
+  PurchasePaymentEntity,
+  PurchaseReturnEntity,
+  PurchaseReturnLineEntity,
+} from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import { normalizeNotes } from './finance-notes.util.js';
+import { GlService } from './gl.service.js';
+
+@Injectable()
+export class ApDocumentService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly glService: GlService,
+    @InjectRepository(PurchaseInvoiceEntity)
+    private readonly purchaseInvoices: Repository<PurchaseInvoiceEntity>,
+    @InjectRepository(PurchasePaymentEntity)
+    private readonly purchasePayments: Repository<PurchasePaymentEntity>,
+    @InjectRepository(PurchaseDebitNoteEntity)
+    private readonly purchaseDebitNotes: Repository<PurchaseDebitNoteEntity>,
+    @InjectRepository(PurchaseDebitNotePaymentEntity)
+    private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
+  ) {}
+
+  async listPurchaseInvoices(
+    tenantId: string,
+    query: ListPurchaseInvoicesQuery = {},
+  ): Promise<{ items: PurchaseInvoiceDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.purchaseInvoices
+      .createQueryBuilder('inv')
+      .where('inv.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(PurchaseInvoiceStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('inv.status = :status', { status: query.status });
+    }
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(inv.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+    if (query.vendorId) {
+      qb.andWhere('inv.vendorId = :vendorId', { vendorId: query.vendorId });
+    }
+    if (query.purchaseOrderId) {
+      qb.andWhere('inv.purchaseOrderId = :purchaseOrderId', {
+        purchaseOrderId: query.purchaseOrderId,
+      });
+    }
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('inv.createdAt >= :from', { from });
+    }
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('inv.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('inv.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    const items = await Promise.all(rows.map((row) => this.toPurchaseInvoiceDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getPurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
+    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase invoice not found');
+    }
+    return this.toPurchaseInvoiceDto(row);
+  }
+
+  async createPurchaseInvoice(
+    tenantId: string,
+    input: CreatePurchaseInvoiceRequest,
+  ): Promise<PurchaseInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const orderLines = manager.getRepository(PurchaseOrderLineEntity);
+
+      const order = await findOneForUpdate(manager, orders, { id: input.purchaseOrderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      this.assertPurchaseOrderBillable(order);
+
+      const existing = await findOneForUpdate(manager, invoices, {
+          tenantId,
+          purchaseOrderId: order.id,
+          status: Not(PurchaseInvoiceStatus.CANCELLED),
+        });
+      if (existing) {
+        throw new BadRequestException(
+          'Purchase order already has an active purchase invoice',
+        );
+      }
+
+      const lines = await orderLines.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReceivedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase order has no received amount to invoice');
+      }
+
+      const tax = await this.glService.resolveTaxSplit(
+        tenantId,
+        totalAmount,
+        input.taxRateId,
+        manager,
+      );
+
+      const saved = await invoices.save(
+        invoices.create({
+          tenantId,
+          number: nextDocumentNumber('PINV'),
+          vendorId: order.vendorId,
+          purchaseOrderId: order.id,
+          activeSourceKey: order.id,
+          status: PurchaseInvoiceStatus.DRAFT,
+          totalAmount: String(totalAmount),
+          paidAmount: '0',
+          taxRateId: tax.taxRateId,
+          taxAmount: String(tax.taxAmount),
+          netAmount: String(tax.netAmount),
+          notes: normalizeNotes(input.notes),
+          issuedAt: null,
+        }),
+      );
+      return this.toPurchaseInvoiceDto(saved, []);
+    });
+  }
+
+  async updatePurchaseInvoice(
+    tenantId: string,
+    id: string,
+    input: UpdatePurchaseInvoiceRequest,
+  ): Promise<PurchaseInvoiceDto> {
+    if (input.notes === undefined && input.taxRateId === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase invoice not found');
+    }
+    if (row.status !== PurchaseInvoiceStatus.DRAFT) {
+      throw new BadRequestException(`Cannot update invoice in status ${row.status}`);
+    }
+    if (input.notes !== undefined) {
+      row.notes = normalizeNotes(input.notes);
+    }
+    if (input.taxRateId !== undefined) {
+      const tax = await this.glService.resolveTaxSplit(
+        tenantId,
+        Number(row.totalAmount),
+        input.taxRateId,
+      );
+      row.taxRateId = tax.taxRateId;
+      row.taxAmount = String(tax.taxAmount);
+      row.netAmount = String(tax.netAmount);
+    }
+    return this.toPurchaseInvoiceDto(await this.purchaseInvoices.save(row));
+  }
+
+  async deletePurchaseInvoice(tenantId: string, id: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchasePaymentEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (row.status !== PurchaseInvoiceStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
+      }
+      await payments.delete({ purchaseInvoiceId: row.id, tenantId });
+      await invoices.remove(row);
+    });
+  }
+
+  async issuePurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const orders = manager.getRepository(PurchaseOrderEntity);
+      const orderLines = manager.getRepository(PurchaseOrderLineEntity);
+
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (row.status !== PurchaseInvoiceStatus.DRAFT) {
+        throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
+      }
+
+      const order = await findOneForUpdate(manager, orders, { id: row.purchaseOrderId, tenantId });
+      if (!order) {
+        throw new NotFoundException('Purchase order not found');
+      }
+      this.assertPurchaseOrderBillable(order);
+
+      const lines = await orderLines.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReceivedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase order has no received amount to invoice');
+      }
+
+      row.totalAmount = String(totalAmount);
+      const tax = await this.glService.resolveTaxSplit(
+        tenantId,
+        totalAmount,
+        row.taxRateId,
+        manager,
+      );
+      row.taxRateId = tax.taxRateId;
+      row.taxAmount = String(tax.taxAmount);
+      row.netAmount = String(tax.netAmount);
+      row.status = PurchaseInvoiceStatus.ISSUED;
+      row.activeSourceKey = order.id;
+      row.issuedAt = new Date();
+      const saved = await invoices.save(row);
+      await this.glService.postPurchaseInvoiceIssue(
+        tenantId,
+        {
+          id: saved.id,
+          number: saved.number,
+          totalAmount: Number(saved.totalAmount),
+          netAmount: Number(saved.netAmount),
+          taxAmount: Number(saved.taxAmount),
+        },
+        manager,
+      );
+      return this.toPurchaseInvoiceDto(saved);
+    });
+  }
+
+  async cancelPurchaseInvoice(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (
+        row.status !== PurchaseInvoiceStatus.DRAFT &&
+        row.status !== PurchaseInvoiceStatus.ISSUED
+      ) {
+        throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('Cannot cancel invoice with payments');
+      }
+      if (row.status === PurchaseInvoiceStatus.ISSUED) {
+        await this.glService.assertCancelAllowed(
+          tenantId,
+          'purchase_invoice',
+          row.id,
+          manager,
+        );
+      }
+      row.status = PurchaseInvoiceStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toPurchaseInvoiceDto(await invoices.save(row));
+    });
+  }
+
+  async recordPurchasePayment(
+    tenantId: string,
+    id: string,
+    input: RecordPurchasePaymentRequest,
+  ): Promise<PurchaseInvoiceDto> {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+      throw new BadRequestException('Payment amount must be positive');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchasePaymentEntity);
+
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase invoice not found');
+      }
+      if (
+        row.status !== PurchaseInvoiceStatus.ISSUED &&
+        row.status !== PurchaseInvoiceStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+      }
+
+      const total = Number(row.totalAmount);
+      const paid = Number(row.paidAmount);
+      const nextPaid = paid + input.amount;
+      if (nextPaid > total + 1e-9) {
+        throw new BadRequestException(
+          `Payment ${input.amount} exceeds open balance ${total - paid}`,
+        );
+      }
+
+      const payment = await payments.save(
+        payments.create({
+          tenantId,
+          purchaseInvoiceId: row.id,
+          amount: String(input.amount),
+          paidAt: new Date(),
+          notes: normalizeNotes(input.notes),
+        }),
+      );
+
+      row.paidAmount = String(nextPaid);
+      this.applyPurchaseInvoicePaidStatus(row);
+      const saved = await invoices.save(row);
+      await this.glService.postApPayment(
+        tenantId,
+        {
+          id: payment.id,
+          amount: Number(payment.amount),
+          invoiceNumber: saved.number,
+        },
+        manager,
+      );
+      return this.toPurchaseInvoiceDto(saved);
+    });
+  }
+
+  async listPurchaseDebitNotes(
+    tenantId: string,
+    query: ListPurchaseDebitNotesQuery = {},
+  ): Promise<{ items: PurchaseDebitNoteDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.purchaseDebitNotes
+      .createQueryBuilder('dn')
+      .where('dn.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(PurchaseDebitNoteStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid status: ${query.status}`);
+      }
+      qb.andWhere('dn.status = :status', { status: query.status });
+    }
+    const number = query.number?.trim();
+    if (number) {
+      qb.andWhere('LOWER(dn.number) LIKE :number', {
+        number: `%${number.toLowerCase()}%`,
+      });
+    }
+    if (query.vendorId) {
+      qb.andWhere('dn.vendorId = :vendorId', { vendorId: query.vendorId });
+    }
+    if (query.purchaseReturnId) {
+      qb.andWhere('dn.purchaseReturnId = :purchaseReturnId', {
+        purchaseReturnId: query.purchaseReturnId,
+      });
+    }
+    if (query.from) {
+      const from = new Date(query.from);
+      if (Number.isNaN(from.getTime())) {
+        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+      }
+      qb.andWhere('dn.createdAt >= :from', { from });
+    }
+    if (query.to) {
+      const to = new Date(query.to);
+      if (Number.isNaN(to.getTime())) {
+        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+      }
+      qb.andWhere('dn.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('dn.createdAt', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    const items = await Promise.all(rows.map((row) => this.toPurchaseDebitNoteDto(row)));
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async getPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase debit note not found');
+    }
+    return this.toPurchaseDebitNoteDto(row);
+  }
+
+  async createPurchaseDebitNote(
+    tenantId: string,
+    input: CreatePurchaseDebitNoteRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const returnLines = manager.getRepository(PurchaseReturnLineEntity);
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+
+      const doc = await findOneForUpdate(manager, returns, {
+        id: input.purchaseReturnId,
+        tenantId,
+      });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      this.assertPurchaseReturnDebitable(doc);
+
+      const existing = await findOneForUpdate(manager, notes, {
+        tenantId,
+        purchaseReturnId: doc.id,
+        status: Not(PurchaseDebitNoteStatus.CANCELLED),
+      });
+      if (existing) {
+        throw new BadRequestException(
+          'Purchase return already has an active purchase debit note',
+        );
+      }
+
+      const lines = await returnLines.find({
+        where: { purchaseReturnId: doc.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase return has no returned amount to debit');
+      }
+
+      let purchaseInvoiceId: string | null = null;
+      if (doc.purchaseOrderId) {
+        const invoice = await invoices.findOne({
+          where: {
+            tenantId,
+            purchaseOrderId: doc.purchaseOrderId,
+            status: Not(PurchaseInvoiceStatus.CANCELLED),
+          },
+        });
+        purchaseInvoiceId = invoice?.id ?? null;
+      }
+
+      const tax = await this.glService.resolveTaxSplit(
+        tenantId,
+        totalAmount,
+        input.taxRateId,
+        manager,
+      );
+
+      const saved = await notes.save(
+        notes.create({
+          tenantId,
+          number: nextDocumentNumber('DN'),
+          vendorId: doc.vendorId,
+          purchaseReturnId: doc.id,
+          purchaseOrderId: doc.purchaseOrderId,
+          purchaseInvoiceId,
+          activeSourceKey: doc.id,
+          status: PurchaseDebitNoteStatus.DRAFT,
+          totalAmount: String(totalAmount),
+          paidAmount: '0',
+          taxRateId: tax.taxRateId,
+          taxAmount: String(tax.taxAmount),
+          netAmount: String(tax.netAmount),
+          notes: normalizeNotes(input.notes),
+          issuedAt: null,
+        }),
+      );
+      return this.toPurchaseDebitNoteDto(saved, []);
+    });
+  }
+
+  async updatePurchaseDebitNote(
+    tenantId: string,
+    id: string,
+    input: UpdatePurchaseDebitNoteRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    if (input.notes === undefined && input.taxRateId === undefined) {
+      throw new BadRequestException('At least one field is required');
+    }
+    const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('Purchase debit note not found');
+    }
+    if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+      throw new BadRequestException(`Cannot update debit note in status ${row.status}`);
+    }
+    if (input.notes !== undefined) {
+      row.notes = normalizeNotes(input.notes);
+    }
+    if (input.taxRateId !== undefined) {
+      const tax = await this.glService.resolveTaxSplit(
+        tenantId,
+        Number(row.totalAmount),
+        input.taxRateId,
+      );
+      row.taxRateId = tax.taxRateId;
+      row.taxAmount = String(tax.taxAmount);
+      row.netAmount = String(tax.netAmount);
+    }
+    return this.toPurchaseDebitNoteDto(await this.purchaseDebitNotes.save(row));
+  }
+
+  async deletePurchaseDebitNote(tenantId: string, id: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+        throw new BadRequestException(`Cannot delete debit note in status ${row.status}`);
+      }
+      await payments.delete({ purchaseDebitNoteId: row.id, tenantId });
+      await notes.remove(row);
+    });
+  }
+
+  async issuePurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const returns = manager.getRepository(PurchaseReturnEntity);
+      const returnLines = manager.getRepository(PurchaseReturnLineEntity);
+
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+        throw new BadRequestException(`Cannot issue debit note in status ${row.status}`);
+      }
+
+      const doc = await findOneForUpdate(manager, returns, {
+        id: row.purchaseReturnId,
+        tenantId,
+      });
+      if (!doc) {
+        throw new NotFoundException('Purchase return not found');
+      }
+      this.assertPurchaseReturnDebitable(doc);
+
+      const lines = await returnLines.find({
+        where: { purchaseReturnId: doc.id, tenantId },
+      });
+      const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Purchase return has no returned amount to debit');
+      }
+
+      row.totalAmount = String(totalAmount);
+      const tax = await this.glService.resolveTaxSplit(
+        tenantId,
+        totalAmount,
+        row.taxRateId,
+        manager,
+      );
+      row.taxRateId = tax.taxRateId;
+      row.taxAmount = String(tax.taxAmount);
+      row.netAmount = String(tax.netAmount);
+      row.status = PurchaseDebitNoteStatus.ISSUED;
+      row.activeSourceKey = doc.id;
+      row.issuedAt = new Date();
+      const saved = await notes.save(row);
+      await this.glService.postPurchaseDebitNoteIssue(
+        tenantId,
+        {
+          id: saved.id,
+          number: saved.number,
+          totalAmount: Number(saved.totalAmount),
+          netAmount: Number(saved.netAmount),
+          taxAmount: Number(saved.taxAmount),
+        },
+        manager,
+      );
+      return this.toPurchaseDebitNoteDto(saved);
+    });
+  }
+
+  async cancelPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (
+        row.status !== PurchaseDebitNoteStatus.DRAFT &&
+        row.status !== PurchaseDebitNoteStatus.ISSUED
+      ) {
+        throw new BadRequestException(`Cannot cancel debit note in status ${row.status}`);
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('Cannot cancel debit note with payments');
+      }
+      if (row.status === PurchaseDebitNoteStatus.ISSUED) {
+        await this.glService.assertCancelAllowed(
+          tenantId,
+          'purchase_debit_note',
+          row.id,
+          manager,
+        );
+      }
+      row.status = PurchaseDebitNoteStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toPurchaseDebitNoteDto(await notes.save(row));
+    });
+  }
+
+  async recordPurchaseDebitNotePayment(
+    tenantId: string,
+    id: string,
+    input: RecordPurchaseDebitNotePaymentRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+      throw new BadRequestException('Payment amount must be positive');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
+
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('Purchase debit note not found');
+      }
+      if (
+        row.status !== PurchaseDebitNoteStatus.ISSUED &&
+        row.status !== PurchaseDebitNoteStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+      }
+
+      const total = Number(row.totalAmount);
+      const paid = Number(row.paidAmount);
+      const nextPaid = paid + input.amount;
+      if (nextPaid > total + 1e-9) {
+        throw new BadRequestException(
+          `Payment ${input.amount} exceeds open balance ${total - paid}`,
+        );
+      }
+
+      const payment = await payments.save(
+        payments.create({
+          tenantId,
+          purchaseDebitNoteId: row.id,
+          amount: String(input.amount),
+          paidAt: new Date(),
+          notes: normalizeNotes(input.notes),
+        }),
+      );
+
+      row.paidAmount = String(nextPaid);
+      this.applyPurchaseDebitNotePaidStatus(row);
+      const saved = await notes.save(row);
+      await this.glService.postDebitNoteSettlement(
+        tenantId,
+        {
+          id: payment.id,
+          amount: Number(payment.amount),
+          noteNumber: saved.number,
+        },
+        manager,
+      );
+      return this.toPurchaseDebitNoteDto(saved);
+    });
+  }
+
+  private assertPurchaseOrderBillable(order: PurchaseOrderEntity): void {
+    if (
+      order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED &&
+      order.status !== PurchaseOrderStatus.RECEIVED
+    ) {
+      throw new BadRequestException(
+        `Purchase order must be partially received or received (status ${order.status})`,
+      );
+    }
+  }
+
+  private sumPurchaseReceivedAmount(lines: PurchaseOrderLineEntity[]): number {
+    return lines.reduce(
+      (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
+      0,
+    );
+  }
+
+  private assertPurchaseReturnDebitable(doc: PurchaseReturnEntity): void {
+    if (
+      doc.status !== PurchaseReturnStatus.PARTIALLY_RETURNED &&
+      doc.status !== PurchaseReturnStatus.RETURNED
+    ) {
+      throw new BadRequestException(
+        `Purchase return must be partially returned or returned (status ${doc.status})`,
+      );
+    }
+  }
+
+  private sumPurchaseReturnReturnedAmount(lines: PurchaseReturnLineEntity[]): number {
+    return lines.reduce(
+      (sum, line) => sum + Number(line.returnedQuantity) * Number(line.unitPrice),
+      0,
+    );
+  }
+
+  private applyPurchaseInvoicePaidStatus(row: PurchaseInvoiceEntity): void {
+    const total = Number(row.totalAmount);
+    const paid = Number(row.paidAmount);
+    if (paid + 1e-9 >= total) {
+      row.status = PurchaseInvoiceStatus.PAID;
+    } else if (paid > 0) {
+      row.status = PurchaseInvoiceStatus.PARTIALLY_PAID;
+    } else {
+      row.status = PurchaseInvoiceStatus.ISSUED;
+    }
+  }
+
+  private applyPurchaseDebitNotePaidStatus(row: PurchaseDebitNoteEntity): void {
+    const total = Number(row.totalAmount);
+    const paid = Number(row.paidAmount);
+    if (paid + 1e-9 >= total) {
+      row.status = PurchaseDebitNoteStatus.PAID;
+    } else if (paid > 0) {
+      row.status = PurchaseDebitNoteStatus.PARTIALLY_PAID;
+    } else {
+      row.status = PurchaseDebitNoteStatus.ISSUED;
+    }
+  }
+
+  private normalizeNotes(value?: string | null): string | null {
+    if (value == null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    if (trimmed.length > 500) {
+      throw new BadRequestException('Notes must be at most 500 characters');
+    }
+    return trimmed;
+  }
+
+  private async toPurchaseInvoiceDto(
+    row: PurchaseInvoiceEntity,
+    payments?: PurchasePaymentEntity[],
+  ): Promise<PurchaseInvoiceDto> {
+    const resolved =
+      payments ??
+      (await this.purchasePayments.find({
+        where: { purchaseInvoiceId: row.id, tenantId: row.tenantId },
+        order: { paidAt: 'ASC' },
+      }));
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      vendorId: row.vendorId,
+      purchaseOrderId: row.purchaseOrderId,
+      status: row.status,
+      totalAmount: Number(row.totalAmount),
+      paidAmount: Number(row.paidAmount),
+      taxRateId: row.taxRateId ?? null,
+      taxAmount: Number(row.taxAmount ?? 0),
+      netAmount: Number(row.netAmount ?? row.totalAmount),
+      notes: row.notes ?? null,
+      issuedAt: row.issuedAt?.toISOString() ?? null,
+      payments: resolved.map((payment) => this.toPurchasePaymentDto(payment)),
+    };
+  }
+
+  private toPurchasePaymentDto(row: PurchasePaymentEntity): PurchasePaymentDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      purchaseInvoiceId: row.purchaseInvoiceId,
+      amount: Number(row.amount),
+      paidAt: row.paidAt.toISOString(),
+      notes: row.notes ?? null,
+    };
+  }
+
+  private async toPurchaseDebitNoteDto(
+    row: PurchaseDebitNoteEntity,
+    payments?: PurchaseDebitNotePaymentEntity[],
+  ): Promise<PurchaseDebitNoteDto> {
+    const resolved =
+      payments ??
+      (await this.purchaseDebitNotePayments.find({
+        where: { purchaseDebitNoteId: row.id, tenantId: row.tenantId },
+        order: { paidAt: 'ASC' },
+      }));
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      vendorId: row.vendorId,
+      purchaseReturnId: row.purchaseReturnId,
+      purchaseOrderId: row.purchaseOrderId ?? null,
+      purchaseInvoiceId: row.purchaseInvoiceId ?? null,
+      status: row.status,
+      totalAmount: Number(row.totalAmount),
+      paidAmount: Number(row.paidAmount),
+      taxRateId: row.taxRateId ?? null,
+      taxAmount: Number(row.taxAmount ?? 0),
+      netAmount: Number(row.netAmount ?? row.totalAmount),
+      notes: row.notes ?? null,
+      issuedAt: row.issuedAt?.toISOString() ?? null,
+      payments: resolved.map((payment) => this.toPurchaseDebitNotePaymentDto(payment)),
+    };
+  }
+
+  private toPurchaseDebitNotePaymentDto(
+    row: PurchaseDebitNotePaymentEntity,
+  ): PurchaseDebitNotePaymentDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      purchaseDebitNoteId: row.purchaseDebitNoteId,
+      amount: Number(row.amount),
+      paidAt: row.paidAt.toISOString(),
+      notes: row.notes ?? null,
+    };
+  }
+}

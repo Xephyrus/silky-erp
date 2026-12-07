@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     default: 'Silky ERP',
     template: '%s · Silky ERP',
   },
-  description: 'Silky ERP — organization, inventory, purchase, sales & lite finance',
+  description: 'Silky ERP — organization, HR, inventory, purchase, sales & lite finance',
   applicationName: 'Silky ERP',
   icons: {
     icon: [

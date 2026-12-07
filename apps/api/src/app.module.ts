@@ -16,6 +16,7 @@ import { PurchaseModule } from './modules/purchase/purchase.module.js';
 import { RbacModule } from './modules/rbac/rbac.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
+import { HrModule } from './modules/hr/hr.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 
 @Module({
@@ -34,6 +35,7 @@ import { SalesModule } from './modules/sales/sales.module.js';
     PurchaseModule,
     SalesModule,
     FinanceModule,
+    HrModule,
     DashboardModule,
   ],
   providers: [

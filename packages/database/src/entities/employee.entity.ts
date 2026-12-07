@@ -1,0 +1,37 @@
+import { Column, Entity, Index } from 'typeorm';
+import type { EmployeeStatus } from '@silky/common';
+import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+
+@Entity({ name: 'employees' })
+@Index(['tenantId', 'code'], { unique: true })
+@Index(['tenantId', 'userId'], { unique: true })
+export class EmployeeEntity extends TenantBaseEntity {
+  @Column({ type: 'varchar', length: 64 })
+  code!: string;
+
+  @Column({ type: 'varchar', length: 200 })
+  name!: string;
+
+  @Column({ name: 'organization_id', type: 'varchar', length: 36 })
+  organizationId!: string;
+
+  /** Optional 1:1 link to a login user in the same tenant. */
+  @Column({ name: 'user_id', type: 'varchar', length: 36, nullable: true })
+  userId!: string | null;
+
+  @Column({ type: 'varchar', length: 32, default: 'ACTIVE' })
+  status!: EmployeeStatus;
+
+  /** ISO date (YYYY-MM-DD) or null. */
+  @Column({ name: 'hire_date', type: 'varchar', length: 10, nullable: true })
+  hireDate!: string | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  phone!: string | null;
+
+  @Column({ type: 'varchar', length: 320, nullable: true })
+  email!: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  notes!: string | null;
+}

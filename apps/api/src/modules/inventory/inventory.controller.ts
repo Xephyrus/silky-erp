@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
+  LotStatus,
   StockMovementType,
   StockTransferStatus,
   StocktakeStatus,
@@ -8,11 +9,13 @@ import type {
   AdjustStockRequest,
   ApiSuccess,
   CreateItemRequest,
+  CreateLotRequest,
   CreateStockTransferRequest,
   CreateStocktakeRequest,
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   ItemDto,
+  LotDto,
   PageMeta,
   ReceiveStockTransferRequest,
   ReorderSuggestionDto,
@@ -23,6 +26,7 @@ import type {
   TransferStockRequest,
   TransferStockResult,
   UpdateItemRequest,
+  UpdateLotRequest,
   UpdateStockTransferRequest,
   UpdateStocktakeRequest,
   UpdateWarehouseBinRequest,
@@ -225,6 +229,76 @@ export class InventoryController {
       binId,
     );
     return { data: { ok: true } };
+  }
+
+  @Get('lots')
+  @RequirePermissions('stock:read')
+  async listLots(
+    @Query('itemId') itemId?: string,
+    @Query('status') status?: string,
+    @Query('code') code?: string,
+    @Query('deletedOnly') deletedOnly?: string,
+  ): Promise<ApiSuccess<LotDto[]>> {
+    return {
+      data: await this.inventoryService.listLots(RequestContext.currentTenantId(), {
+        itemId: itemId || undefined,
+        status: (status as LotStatus | undefined) || undefined,
+        code: code !== undefined ? code : undefined,
+        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      }),
+    };
+  }
+
+  @Get('lots/:id')
+  @RequirePermissions('stock:read')
+  async getLot(@Param('id') id: string): Promise<ApiSuccess<LotDto>> {
+    return {
+      data: await this.inventoryService.getLot(RequestContext.currentTenantId(), id),
+    };
+  }
+
+  @Post('lots')
+  @RequirePermissions('stock:update')
+  async createLot(@Body() body: CreateLotRequest): Promise<ApiSuccess<LotDto>> {
+    return {
+      data: await this.inventoryService.createLot(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('lots/:id')
+  @RequirePermissions('stock:update')
+  async updateLot(
+    @Param('id') id: string,
+    @Body() body: UpdateLotRequest,
+  ): Promise<ApiSuccess<LotDto>> {
+    return {
+      data: await this.inventoryService.updateLot(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('lots/:id')
+  @RequirePermissions('stock:update')
+  async deleteLot(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteLot(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('lots/:id/restore')
+  @RequirePermissions('stock:update')
+  async restoreLot(@Param('id') id: string): Promise<ApiSuccess<LotDto>> {
+    return {
+      data: await this.inventoryService.restoreLot(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
   }
 
   @Get('stock-levels')
