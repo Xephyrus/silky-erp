@@ -89,7 +89,7 @@ export function HrPanel() {
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
 
   const [attEmployeeId, setAttEmployeeId] = useState('');
-  const [attWorkDate, setAttWorkDate] = useState(todayIsoDate);
+  const [attWorkDate, setAttWorkDate] = useState(() => todayIsoDate());
   const [attStatus, setAttStatus] = useState<AttendanceStatus>(AttendanceStatus.PRESENT);
   const [attHours, setAttHours] = useState('');
   const [attNotes, setAttNotes] = useState('');

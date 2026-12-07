@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   // Include workspace packages when tracing the standalone server.
   outputFileTracingRoot: path.join(__dirname, '../..'),
+  // Workspace packages use NodeNext `.js` import specifiers that map to `.ts` sources.
+  webpack: (config) => {
+    config.resolve.extensionAlias = {
+      ...config.resolve.extensionAlias,
+      '.js': ['.ts', '.tsx', '.js', '.jsx'],
+    };
+    return config;
+  },
 };
 
 export default nextConfig;
