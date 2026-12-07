@@ -155,7 +155,7 @@ export function FinancePanel() {
         purchaseApi.listVendors(),
         taxRateApi.list(),
         glAccountApi.list(),
-        glJournalApi.list({ page: 1, pageSize: 30 }),
+        glJournalApi.list({ page: 1, pageSize: 20 }),
         glAccountApi.balances(),
       ]);
       setAr(nextAr);

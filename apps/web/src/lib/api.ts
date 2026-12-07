@@ -142,6 +142,8 @@ const AUTH_STORAGE_KEY = 'silky.auth';
 const API_READY_TIMEOUT_MS = 30_000;
 const API_READY_RETRY_MS = 750;
 const API_READY_REQUEST_TIMEOUT_MS = 2_500;
+/** Short-lived GET cache: kills StrictMode/parallel-panel duplicate reads. */
+const GET_CACHE_TTL_MS = 2_000;
 
 export type AuthSession = {
   accessToken: string;
@@ -162,6 +164,51 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
   }
+}
+
+type CachedGet = { value: unknown; expiresAt: number };
+
+const getCache = new Map<string, CachedGet>();
+const getInFlight = new Map<string, Promise<unknown>>();
+let getCacheVersion = 0;
+
+function invalidateGetCache(): void {
+  getCacheVersion += 1;
+  getCache.clear();
+  getInFlight.clear();
+}
+
+async function cachedGet<T>(key: string, loader: () => Promise<T>): Promise<T> {
+  const entry = getCache.get(key);
+  if (entry && entry.expiresAt > Date.now()) {
+    return entry.value as T;
+  }
+  if (entry) {
+    getCache.delete(key);
+  }
+  const existing = getInFlight.get(key);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const version = getCacheVersion;
+  const promise = loader()
+    .then((value) => {
+      if (version === getCacheVersion) {
+        getCache.set(key, {
+          value,
+          expiresAt: Date.now() + GET_CACHE_TTL_MS,
+        });
+      }
+      return value;
+    })
+    .finally(() => {
+      if (getInFlight.get(key) === promise) {
+        getInFlight.delete(key);
+      }
+    });
+  getInFlight.set(key, promise);
+  return promise;
 }
 
 export function setAuthSession(session: AuthSession | null): void {
@@ -298,6 +345,13 @@ async function rawRequest<T>(
     throw await parseError(path, response);
   }
 
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    // Any successful write invalidates read caches so the follow-up refresh
+    // in the panels never renders stale list data.
+    invalidateGetCache();
+  }
+
   if (response.status === 204) {
     return undefined as T;
   }
@@ -373,7 +427,7 @@ async function request<T>(
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  return request<T>(path);
+  return cachedGet(`get:${path}`, () => request<T>(path));
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
@@ -399,7 +453,7 @@ export type PagedResult<T> = {
   meta: PageMeta;
 };
 
-async function requestPaged<T>(path: string): Promise<PagedResult<T>> {
+async function requestPagedUncached<T>(path: string): Promise<PagedResult<T>> {
   const doFetch = async (): Promise<PagedResult<T>> => {
     const token = memorySession?.accessToken;
     if (!token) {
@@ -435,6 +489,10 @@ async function requestPaged<T>(path: string): Promise<PagedResult<T>> {
     }
     return doFetch();
   }
+}
+
+async function requestPaged<T>(path: string): Promise<PagedResult<T>> {
+  return cachedGet(`paged:${path}`, () => requestPagedUncached<T>(path));
 }
 
 export async function login(

@@ -123,7 +123,7 @@ export function HrPanel() {
             : Promise.resolve(null),
           attendanceApi.list({
             page: 1,
-            pageSize: 50,
+            pageSize: 20,
             employeeId: attFilterEmployeeId || undefined,
             from: attFrom || undefined,
             to: attTo || undefined,

@@ -16,6 +16,17 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((v) => v === 'true'),
+    /** node-postgres pool size (Postgres only). */
+    DB_POOL_MAX: z.coerce.number().int().positive().max(50).default(10),
+    /** TCP/connect timeout passed to node-postgres (milliseconds). */
+    DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
+    /**
+     * Optional dev-only Neon keepalive. When unset, development Postgres pings
+     * every 4 minutes; set 0 to disable or a positive minute value to override.
+     */
+    DB_KEEPALIVE_MINUTES: z.coerce.number().int().min(0).optional(),
+    /** In-process TTL for read-mostly reference lists (0 disables caching). */
+    CACHE_TTL_MS: z.coerce.number().int().min(0).default(300_000),
     JWT_SECRET: z.string().min(16).default('dev-only-change-me-32b'),
     /** Access token TTL (e.g. 15m, 1h). */
     JWT_EXPIRES_IN: z.string().default('15m'),

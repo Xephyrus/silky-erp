@@ -102,7 +102,8 @@ flowchart TB
 - 补货建议：活跃物料设了 `reorderPoint` 且 `available + 在途 PO 未收量` 低于再订货点时列出建议；默认全仓 ATP（排除在途仓）+ `SUBMITTED`/`PARTIALLY_RECEIVED` 未收量；`suggestedQuantity = reorderPoint - projectedAvailable`；Web 可勾选生成 DRAFT PO。
 - 销售确认按仓预留（切片上 `reserved_quantity` FIFO）；可用 = 在手 − 预留；出货先释放预留再出库（可指定库位+批次，否则 FIFO）。
 - 采购/销售支持按行部分收发；冲回按行减已收/已发数量并反向记账；独立退货单不改源单已收/已发数量。
-- 销售报价可转为 DRAFT SO；采购询价可转为 DRAFT PO；DRAFT SO 可按仓 ATP 缺料生成关联 DRAFT PO（一 SO 多 PO，收货后再确认）；简易发票/账单一源单至多一张未取消单据；贷项/借项一退货至多一张未取消单据；收付款与退款冲账均不动库存、不改写原发票金额。
+- 销售报价可转为 DRAFT SO；采购询价可转为 DRAFT PO；DRAFT SO 可按仓 ATP 缺料生成关联 DRAFT PO（一 SO 多 PO，收货后再确认）；销售发票按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；贷项/借项一退货至多一张未取消单据；收付款与退款冲账均不动库存、不改写原发票金额。
+- 读多写少的参考列表使用进程内 TTL 缓存（写操作按租户失效）；认证、用户、角色列表使用投影查询，`/auth/me` 直接返回 JWT 声明；Web 端 GET 短缓存去重，采购/销售列表分页只请求当前页。Neon 使用 `-pooler` 主机并在启动时预热连接。
 - 权限变更后需 refresh / 重新登录才会反映到 JWT（本阶段无即时重签）。
 
 ## 请求链路

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -40,6 +40,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import { GlService } from './gl.service.js';
 
@@ -57,6 +58,16 @@ export class ArDocumentService {
     @InjectRepository(SalesCreditNotePaymentEntity)
     private readonly salesCreditNotePayments: Repository<SalesCreditNotePaymentEntity>,
   ) {}
+
+  /**
+   * Amounts of ISSUED/PARTIALLY_PAID/PAID invoices are already in open AR.
+   * Drafts never reserve shipped quantity until they are issued.
+   */
+  private readonly issuedInvoiceStatuses = [
+    SalesInvoiceStatus.ISSUED,
+    SalesInvoiceStatus.PARTIALLY_PAID,
+    SalesInvoiceStatus.PAID,
+  ];
 
   async listSalesInvoices(
     tenantId: string,
@@ -147,24 +158,42 @@ export class ArDocumentService {
       }
       this.assertSalesOrderBillable(order);
 
-      const existing = await findOneForUpdate(manager, invoices, {
+      // The order row lock above serialises draft creation, so a plain read is
+      // enough (and avoids lock-order inversion with issue, which locks the
+      // invoice first and then the order).
+      const existingDraft = await invoices.findOne({
+        where: {
           tenantId,
           salesOrderId: order.id,
-          status: Not(SalesInvoiceStatus.CANCELLED),
-        });
-      if (existing) {
+          status: SalesInvoiceStatus.DRAFT,
+        },
+      });
+      if (existingDraft) {
         throw new BadRequestException(
-          'Sales order already has an active sales invoice',
+          'Sales order already has a draft sales invoice; issue or cancel it first',
         );
       }
 
       const lines = await orderLines.find({
         where: { salesOrderId: order.id, tenantId },
       });
-      const totalAmount = this.sumSalesShippedAmount(lines);
+      const shippedAmount = this.sumSalesShippedAmount(lines);
+      const invoicedAmount = await this.sumIssuedSalesInvoiceAmount(
+        manager,
+        tenantId,
+        order.id,
+      );
+      const totalAmount = computeUninvoicedAmount(shippedAmount, invoicedAmount);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Sales order has no shipped amount to invoice');
+        throw new BadRequestException(
+          'Sales order has no un-invoiced shipped amount to invoice',
+        );
       }
+
+      // Keep the unique active_source_key index as the one-draft-at-a-time
+      // guard. Earlier issued invoices for this order release the key first;
+      // their amounts stay in open AR.
+      await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
 
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
@@ -264,9 +293,18 @@ export class ArDocumentService {
       const lines = await orderLines.find({
         where: { salesOrderId: order.id, tenantId },
       });
-      const totalAmount = this.sumSalesShippedAmount(lines);
+      const shippedAmount = this.sumSalesShippedAmount(lines);
+      const invoicedAmount = await this.sumIssuedSalesInvoiceAmount(
+        manager,
+        tenantId,
+        order.id,
+        row.id,
+      );
+      const totalAmount = computeUninvoicedAmount(shippedAmount, invoicedAmount);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Sales order has no shipped amount to invoice');
+        throw new BadRequestException(
+          'Sales order has no un-invoiced shipped amount to issue',
+        );
       }
 
       row.totalAmount = String(totalAmount);
@@ -280,6 +318,7 @@ export class ArDocumentService {
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
       row.status = SalesInvoiceStatus.ISSUED;
+      await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
       row.activeSourceKey = order.id;
       row.issuedAt = new Date();
       const saved = await invoices.save(row);
@@ -752,6 +791,50 @@ export class ArDocumentService {
     return lines.reduce(
       (sum, line) => sum + Number(line.shippedQuantity) * Number(line.unitPrice),
       0,
+    );
+  }
+
+  /**
+   * Sum of already-issued invoice totals for an order. Drafts are excluded
+   * because only issue consumes shipped quantity.
+   */
+  private async sumIssuedSalesInvoiceAmount(
+    manager: EntityManager,
+    tenantId: string,
+    salesOrderId: string,
+    excludeInvoiceId?: string,
+  ): Promise<number> {
+    const rows = await manager.getRepository(SalesInvoiceEntity).find({
+      where: {
+        tenantId,
+        salesOrderId,
+        status: In(this.issuedInvoiceStatuses),
+        ...(excludeInvoiceId ? { id: Not(excludeInvoiceId) } : {}),
+      },
+      select: ['totalAmount'],
+    });
+    return rows.reduce((sum, row) => sum + Number(row.totalAmount), 0);
+  }
+
+  /**
+   * Releases the per-order unique key held by older non-cancelled invoices so
+   * a new draft (or a newly issued invoice) can take it. This keeps the DB
+   * unique index as a one-draft-at-a-time guard while allowing multiple
+   * issued invoices for partial shipments.
+   */
+  private async releaseOrderInvoiceSourceKey(
+    manager: EntityManager,
+    tenantId: string,
+    salesOrderId: string,
+  ): Promise<void> {
+    await manager.getRepository(SalesInvoiceEntity).update(
+      {
+        tenantId,
+        salesOrderId,
+        status: Not(SalesInvoiceStatus.CANCELLED),
+        activeSourceKey: Not(IsNull()),
+      },
+      { activeSourceKey: null },
     );
   }
 

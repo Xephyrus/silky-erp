@@ -10,6 +10,9 @@ async function bootstrap(): Promise<void> {
 
   const app = await NestFactory.create(AppModule, { cors: { origin: env.CORS_ORIGIN } });
   app.setGlobalPrefix(env.API_PREFIX.replace(/^\//, ''));
+  // ValidationPipe only sees class-validator metadata on runtime classes.
+  // TypeScript interfaces used as @Body() types are erased and skip this pipe
+  // entirely, so request bodies must use DTO classes (modules/*/dto).
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

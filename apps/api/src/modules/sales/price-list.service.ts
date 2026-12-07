@@ -19,6 +19,7 @@ import {
   TenantEntity,
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 function requireTrimmed(value: unknown, field: string): string {
@@ -45,12 +46,16 @@ export class PriceListService {
     private readonly priceListLines: Repository<PriceListLineEntity>,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listPriceLists(tenantId: string): Promise<PriceListDto[]> {
-    const rows = await this.priceLists.find({
-      where: { tenantId },
-      order: { code: 'ASC' },
+    return this.referenceCache.getOrLoad(`price-lists:${tenantId}`, async () => {
+      const rows = await this.priceLists.find({
+        where: { tenantId },
+        order: { code: 'ASC' },
+      });
+      return Promise.all(rows.map((row) => this.toPriceListDto(row)));
     });
-    return Promise.all(rows.map((row) => this.toPriceListDto(row)));
   }
 
   async getPriceList(tenantId: string, priceListId: string): Promise<PriceListDto> {
@@ -72,7 +77,7 @@ export class PriceListService {
     }
     const isDefault = Boolean(input.isDefault);
 
-    return this.dataSource.transaction(async (manager) => {
+    const savedDto = await this.dataSource.transaction(async (manager) => {
       const priceLists = manager.getRepository(PriceListEntity);
       const priceListLines = manager.getRepository(PriceListLineEntity);
       await this.assertUniquePriceListCode(tenantId, code, undefined, manager);
@@ -100,6 +105,8 @@ export class PriceListService {
       }
       return this.toPriceListDto(saved, priceListLines);
     });
+    this.referenceCache.deletePrefix(`price-lists:${tenantId}`);
+    return savedDto;
   }
 
   async updatePriceList(
@@ -120,7 +127,7 @@ export class PriceListService {
       await this.assertPriceListLines(tenantId, input.lines);
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const savedDto = await this.dataSource.transaction(async (manager) => {
       const priceLists = manager.getRepository(PriceListEntity);
       const priceListLines = manager.getRepository(PriceListLineEntity);
       const row = await findOneForUpdate(manager, priceLists, {
@@ -161,6 +168,8 @@ export class PriceListService {
       }
       return this.toPriceListDto(row, priceListLines);
     });
+    this.referenceCache.deletePrefix(`price-lists:${tenantId}`);
+    return savedDto;
   }
 
   async deletePriceList(tenantId: string, priceListId: string): Promise<void> {
@@ -177,6 +186,7 @@ export class PriceListService {
     }
     await this.priceListLines.delete({ tenantId, priceListId });
     await this.priceLists.softRemove(row);
+    this.referenceCache.deletePrefix(`price-lists:${tenantId}`);
   }
 
   async resolveSalesPrice(

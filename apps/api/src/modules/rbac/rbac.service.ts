@@ -15,6 +15,7 @@ import type {
   UserDto,
 } from '@silky/contracts';
 import { PermissionEntity, RoleEntity, UserEntity } from '@silky/database';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 
 @Injectable()
 export class RbacService {
@@ -27,20 +28,73 @@ export class RbacService {
     private readonly users: Repository<UserEntity>,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listPermissions(): Promise<PermissionDto[]> {
-    const rows = await this.permissions.find({
-      order: { resource: 'ASC', action: 'ASC' },
+    return this.referenceCache.getOrLoad('permissions', async () => {
+      const rows = await this.permissions.find({
+        order: { resource: 'ASC', action: 'ASC' },
+      });
+      return rows.map((row) => this.toPermissionDto(row));
     });
-    return rows.map((row) => this.toPermissionDto(row));
   }
 
   async listRoles(tenantId: string): Promise<RoleDto[]> {
-    const rows = await this.roles.find({
-      where: { tenantId },
-      relations: ['permissions'],
-      order: { code: 'ASC' },
+    return this.referenceCache.getOrLoad(`roles:${tenantId}`, async () => {
+      const rows = await this.roles
+        .createQueryBuilder('role')
+        .leftJoin('role.permissions', 'permission')
+        .select('role.id', 'roleId')
+        .addSelect('role.code', 'roleCode')
+        .addSelect('role.name', 'roleName')
+        .addSelect('permission.id', 'permissionId')
+        .addSelect('permission.resource', 'resource')
+        .addSelect('permission.action', 'action')
+        .where('role.tenantId = :tenantId', { tenantId })
+        .orderBy('role.code', 'ASC')
+        .getRawMany<{
+          roleId: string;
+          roleCode: string;
+          roleName: string;
+          permissionId: string | null;
+          resource: string | null;
+          action: string | null;
+        }>();
+
+      const byRole = new Map<
+        string,
+        { id: string; code: string; name: string; permissions: PermissionDto[] }
+      >();
+      for (const row of rows) {
+        let role = byRole.get(row.roleId);
+        if (!role) {
+          role = {
+            id: row.roleId,
+            code: row.roleCode,
+            name: row.roleName,
+            permissions: [],
+          };
+          byRole.set(row.roleId, role);
+        }
+        if (row.permissionId && row.resource && row.action) {
+          role.permissions.push({
+            id: row.permissionId,
+            resource: row.resource as PermissionDto['resource'],
+            action: row.action as PermissionDto['action'],
+          });
+        }
+      }
+
+      return [...byRole.values()].map((role) => ({
+        id: role.id,
+        tenantId,
+        code: role.code,
+        name: role.name,
+        permissions: role.permissions.sort((a, b) =>
+          `${a.resource}:${a.action}`.localeCompare(`${b.resource}:${b.action}`),
+        ),
+      }));
     });
-    return rows.map((row) => this.toRoleDto(row));
   }
 
   async createRole(tenantId: string, input: CreateRoleRequest): Promise<RoleDto> {
@@ -63,6 +117,7 @@ export class RbacService {
         permissions: permissionRows,
       }),
     );
+    this.referenceCache.deletePrefix(`roles:${tenantId}`);
     return this.toRoleDto(saved);
   }
 
@@ -109,7 +164,10 @@ export class RbacService {
       role.name = nextName;
     }
 
-    return this.toRoleDto(await this.roles.save(role));
+    const saved = await this.roles.save(role);
+    this.referenceCache.deletePrefix(`roles:${tenantId}`);
+    this.referenceCache.deletePrefix(`users:${tenantId}`);
+    return this.toRoleDto(saved);
   }
 
   async setRolePermissions(
@@ -127,6 +185,7 @@ export class RbacService {
 
     role.permissions = await this.resolvePermissions(input.permissionIds ?? []);
     const saved = await this.roles.save(role);
+    this.referenceCache.deletePrefix(`roles:${tenantId}`);
     return this.toRoleDto(saved);
   }
 
@@ -158,6 +217,7 @@ export class RbacService {
     role.permissions = [];
     await this.roles.save(role);
     await this.roles.remove(role);
+    this.referenceCache.deletePrefix(`roles:${tenantId}`);
   }
 
   async assignUserRoles(
@@ -167,7 +227,7 @@ export class RbacService {
   ): Promise<UserDto> {
     const user = await this.users.findOne({
       where: { id: userId, tenantId },
-      relations: ['roles', 'roles.permissions'],
+      relations: ['roles'],
     });
     if (!user) {
       throw new NotFoundException('User not found');
@@ -179,7 +239,6 @@ export class RbacService {
         ? []
         : await this.roles.find({
             where: { tenantId, id: In(roleIds) },
-            relations: ['permissions'],
           });
 
     if (nextRoles.length !== roleIds.length) {
@@ -205,6 +264,7 @@ export class RbacService {
 
     user.roles = nextRoles;
     const saved = await this.users.save(user);
+    this.referenceCache.deletePrefix(`users:${tenantId}`);
     return this.toUserDto(saved);
   }
 

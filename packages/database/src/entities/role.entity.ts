@@ -10,7 +10,7 @@ export class RoleEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 120 })
   name!: string;
 
-  @ManyToMany(() => PermissionEntity, { eager: true })
+  @ManyToMany(() => PermissionEntity)
   @JoinTable({
     name: 'role_permissions',
     joinColumn: { name: 'role_id' },

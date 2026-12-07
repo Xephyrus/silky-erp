@@ -17,8 +17,9 @@ export class SalesInvoiceEntity extends TenantBaseEntity {
   salesOrderId!: string;
 
   /**
-   * Equals salesOrderId while invoice is not CANCELLED; null when cancelled.
-   * Enforces at most one active invoice per SO (NULLs are distinct in UNIQUE).
+   * Holds salesOrderId for the order's current draft while one exists; older
+   * issued invoices release it (null) so the unique index permits at most one
+   * DRAFT per sales order without preventing later invoices for new shipments.
    */
   @Column({ name: 'active_source_key', type: 'varchar', length: 36, nullable: true })
   activeSourceKey!: string | null;

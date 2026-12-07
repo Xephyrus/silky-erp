@@ -64,6 +64,16 @@ import { AuthModule } from './auth/auth.module.js';
 
 `.env` 放在仓库根；从 `apps/api` 启动时由 `@silky/config` 回退查找 `../../.env`。
 
+### Neon / Postgres 延迟优化（连接池 / 预热 / 缓存）
+
+- `DATABASE_URL` 使用 Neon 的 `-pooler` 主机；跨境直连会放大 TLS 与建连开销。
+- node-postgres 池统一在 `packages/database/src/data-source.ts` 配置：`DB_POOL_MAX`、`DB_CONNECT_TIMEOUT_MS`（默认 20s）以及 TCP keepalive。不设客户端 query timeout，避免极慢的跨境查询被客户端提前中断。
+- `UserEntity.roles` / `RoleEntity.permissions` **不再使用 `eager: true`**：TypeORM 0.3.31 在 eager 关系上再显式传 `relations` 会卡死查询。所有读取必须按需显式写 `relations`（登录/刷新用 `['roles','roles.permissions']`，用户列表只用 `['roles']`）。
+- `DatabaseWarmupService` 在应用启动时执行一次 `SELECT 1` 预热连接。开发环境 Postgres 默认每 4 分钟 ping 一次，用于缓解 Neon 免费计划无法关闭 scale-to-zero 的问题；该保活会消耗 Neon 计算额度，可用 `DB_KEEPALIVE_MINUTES=0` 关闭，或设置正数自定义间隔。生产环境默认不开启。
+- 销售/采购/财务/组织面板高频读取的参考列表（物料、仓库、客户、供应商、价目表、税率、科目、角色、权限、用户、组织）使用 `apps/api/src/common/ttl-cache.ts` 的进程内 TTL 缓存，默认 `CACHE_TTL_MS=300000`（5 分钟）。写操作按租户前缀失效；并发未命中会合并为一次查询。应用启动后会预热权限/角色/用户/组织列表，避免首次打开组织页时再等一条 100+ 权限的关系查询。
+- Web 的 `apps/web/src/lib/api.ts` 对 GET 做 2 秒去重/短缓存：React StrictMode 的双次 effect、同页多个面板同时读取 `/users`、`/organizations` 时只会发一次网络请求；任何写请求成功后立即清空 GET 缓存，面板随后的 `refresh()` 仍读到最新数据。
+- 进程内缓存不跨实例：多 API 副本部署时应换 Redis / `@nestjs/cache-manager`，或接受每个实例最长一个 TTL 的短暂陈旧。
+
 ### 水位维度变更（库位+批次）
 
 水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若 Neon/Postgres 已有**无** `bin_id` 的 `stock_levels` 行，会报 `column "bin_id" ... contains null values`。
@@ -150,7 +160,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售出货 | `POST /api/v1/sales-orders/:id/ship` | 拒 `DRAFT`/`CANCELLED`/`SHIPPED`；`warehouseId` 必须与确认仓一致；先释放预留再 `OUTBOUND`；不足则 `409` |
 | 销售冲回 | `POST /api/v1/sales-orders/:id/unship` | 仅 `PARTIALLY_SHIPPED`/`SHIPPED`；仓须一致；有未取消销售发票则 400；`INBOUND` 后按冲回数量重新预留；全冲回 → `CONFIRMED` |
 | 销售退货 | `GET/POST /sales-returns`、`PUT/DELETE /:id`、`POST .../confirm\|cancel\|receive` | 独立单据；可选 `salesOrderId`；关联 SO 时每行必须关联 SO 行，累计未取消退货量不得超过源行已发量，单价取源 SO 行；确认与收货过账时事务内重新校验；confirm 锁仓；`receive` → `INBOUND` + `sales_return`；**不改** SO `shippedQuantity`；不介入预留 |
-| 销售发票 | `GET/POST /sales-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 SO 须 `PARTIALLY_SHIPPED`/`SHIPPED`；金额快照 Σ(shipped×price) 为**含税合计**；可选 `taxRateId`，签发时拆 `taxAmount`/`netAmount` 并自动过账；`active_source_key` + 事务防重；`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；有付款或已生成过账凭证则不可 cancel；收款不动库存 |
+| 销售发票 | `GET/POST /sales-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 SO 须 `PARTIALLY_SHIPPED`/`SHIPPED`；金额 = Σ(**未开票**的已出货数量 × 单价) 为**含税合计**，支持部分发货后分批开票；同一 SO 同时至多一张 DRAFT 发票，`active_source_key` 仅作草稿防重，签发后释放给后续发票；可选 `taxRateId`，签发时按本次金额拆 `taxAmount`/`netAmount` 并自动过账；`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；有付款或已生成过账凭证则不可 cancel；收款不动库存 |
 | 财务账龄 | `GET /finance/ar-aging?asOf`、`GET /finance/ap-aging?asOf` | 开放 `ISSUED`/`PARTIALLY_PAID`（发票+贷项/借项）；发票 `openAmount` 为正、贷/借项为负；`totalOpenAmount` 净额 + `invoiceOpenAmount`/`noteOpenAmount`；按 `issuedAt` 分桶；AR `sales_invoice:read`，AP `purchase_invoice:read` |
 | 税率 | `GET/POST /tax-rates`、`PUT/DELETE /tax-rates/:id` | 主档 `code`/`name`/`rate`（如 0.13）/`isDefault`/`isActive`；权限 `tax_rate` |
 | 总账科目 | `GET/POST /gl/accounts`、`PUT/DELETE /gl/accounts/:id`、`GET /gl/account-balances?asOf` | 科目类型 `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`；租户种子默认科目（1001/1122/2202/2221/2222/6001/6401）；余额按已过账凭证汇总；权限 `gl_account` |
@@ -159,7 +169,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 考勤日记录 | `GET/POST /attendance-records`、`PUT/DELETE /attendance-records/:id` | 按人按日唯一；`PRESENT\|ABSENT\|HALF_DAY\|REMOTE`；可选 `hours`；仅 ACTIVE 未删员工可写；列表可按 `employeeId`/`from`/`to`；权限 `attendance_record` |
 | 运营看板 | `GET /dashboard/summary` | 开放 PO（SUBMITTED/PARTIALLY_RECEIVED）与 SO（CONFIRMED/PARTIALLY_SHIPPED）计数、补货建议数、AR/AP 未结合计；需 `purchase_order:read`+`sales_order:read`+`stock:read`+`sales_invoice:read` |
 | 销售贷项 | `GET/POST /sales-credit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一退货至多一张未取消贷项；`paidAmount`=已退款；不改原发票金额与库存 |
-| 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；防重与事务规则对称销售发票 |
+| 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一 PO 至多一张未取消账单（事务/过账规则同销售发票） |
 | 采购借项 | `GET/POST /purchase-debit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RETURNED`/`RETURNED`；金额 Σ(returned×price)；一退货至多一张未取消借项；`paidAmount`=已冲账；不改原账单金额与库存 |
 | 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId&binId&lotCode` | 等值筛选可组合；无分页；DTO 含 `binId` / `lotCode` / `quantity` / `reservedQuantity` / `availableQuantity`；唯一键含库位+批次 |
 | 补货建议 | `GET /api/v1/stock-reorder-suggestions?warehouseId` | 活跃物料且设了 `reorderPoint`；`projectedAvailable = available + openPurchase`（`SUBMITTED`/`PARTIALLY_RECEIVED` 未收量）；默认全仓 ATP（**排除在途仓**）+ 全部未结 PO，可选单仓仅计该仓锁定 PO；`suggestedQuantity = reorderPoint - projectedAvailable`；权限 `stock:read` |
@@ -169,7 +179,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 即时调拨 | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`；内部 create→issue→receive（经在途）；权限仍 `stock:update` |
 | 库存流水 | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | 返回 `{ data, meta }`；DTO 含 `reason`（手工调整有值，收发/调拨多为 `null`）；按 `occurredAt` 倒序；`from`/`to` 为 ISO；非法 `type`/日期 400 |
 
-请求体校验：登录、组织写入及价目表写入使用 `class-validator` DTO 校验；字段类型、必填值及价目表行的 UUID / 非负单价在进入服务前检查。服务层仍负责 trim 后非空、租户范围、引用关系和业务约束。
+请求体校验：登录、组织写入、价目表写入及销售退货写入使用 `class-validator` DTO 校验；字段类型、必填值、价目表行的 UUID / 非负单价、退货行数量/非负单价在进入服务前检查。**TypeScript interface 在运行时会被擦除**，`@Body()` 不能只声明为接口，否则全局 `ValidationPipe` 会跳过校验；新增写接口请使用 `modules/*/dto` 中的 DTO 类。服务层仍负责 trim 后非空、租户范围、引用关系和业务约束。
 
 ### Web 操作台
 
@@ -182,6 +192,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 - 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
 - 可操作：首页运营看板、主数据编辑/软删/恢复（物料/仓库/库位/供应商/客户/员工）、人事考勤日录入、库存水位（库位+批次切片 + 在手/预留/可用）、补货建议、盘点（按切片）、库存调整/调拨、采购收货填库位+批次、销售出货可选切片否则 FIFO、财务台账龄/税率/科目/凭证/余额与开放单据收付
 - 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在确认时锁定
+- 采购/销售列表翻页使用独立的列表加载函数，只请求当前页；不要把 `orderPage` 放进整页 refresh 的依赖，否则每次翻页都会重拉供应商/物料/仓库/税率/其它单据。整页 refresh 只用于首次加载和写操作后的全量同步。
 - 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
 - `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
 - 下单物料下拉仅展示启用（`isActive`）物料

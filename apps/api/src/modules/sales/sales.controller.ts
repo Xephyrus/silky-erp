@@ -7,18 +7,15 @@ import type {
 import type {
   ApiSuccess,
   ConfirmSalesOrderRequest,
-  ConfirmSalesReturnRequest,
   ConvertSalesQuoteResult,
   CreateCustomerRequest,
   CreateSalesOrderPurchaseRequest,
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
-  CreateSalesReturnRequest,
   CustomerDto,
   PageMeta,
   PriceListDto,
   PurchaseOrderDto,
-  ReceiveSalesReturnRequest,
   ResolveSalesPriceDto,
   ResolveSalesPriceRequest,
   SalesOrderDto,
@@ -30,7 +27,6 @@ import type {
   UpdateCustomerRequest,
   UpdateSalesOrderRequest,
   UpdateSalesQuoteRequest,
-  UpdateSalesReturnRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
@@ -38,6 +34,12 @@ import {
   CreatePriceListDto,
   UpdatePriceListDto,
 } from './dto/price-list.dto.js';
+import {
+  ConfirmSalesReturnDto,
+  CreateSalesReturnDto,
+  ReceiveSalesReturnDto,
+  UpdateSalesReturnDto,
+} from './dto/sales-return.dto.js';
 import { SalesService } from './sales.service.js';
 
 @Controller()
@@ -362,7 +364,7 @@ export class SalesController {
   @Post('sales-returns')
   @RequirePermissions('sales_return:create')
   async createSalesReturn(
-    @Body() body: CreateSalesReturnRequest,
+    @Body() body: CreateSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
       data: await this.salesService.createSalesReturn(
@@ -376,7 +378,7 @@ export class SalesController {
   @RequirePermissions('sales_return:update')
   async updateSalesReturn(
     @Param('id') id: string,
-    @Body() body: UpdateSalesReturnRequest,
+    @Body() body: UpdateSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
       data: await this.salesService.updateSalesReturn(
@@ -398,7 +400,7 @@ export class SalesController {
   @RequirePermissions('sales_return:update')
   async confirmSalesReturn(
     @Param('id') id: string,
-    @Body() body: ConfirmSalesReturnRequest,
+    @Body() body: ConfirmSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
       data: await this.salesService.confirmSalesReturn(
@@ -424,7 +426,7 @@ export class SalesController {
   @RequirePermissions('sales_return:update')
   async receiveSalesReturn(
     @Param('id') id: string,
-    @Body() body: ReceiveSalesReturnRequest,
+    @Body() body: ReceiveSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
       data: await this.salesService.receiveSalesReturn(

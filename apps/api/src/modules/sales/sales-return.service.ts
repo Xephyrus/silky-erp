@@ -147,9 +147,7 @@ export class SalesReturnService {
       await this.inventoryService.assertItem(tenantId, line.itemId, {
         requireActive: true,
       });
-      if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
-        throw new BadRequestException('Line quantity must be positive');
-      }
+      this.assertSalesReturnLineInput(line);
     }
 
     const reason = input.reason?.trim() || null;
@@ -268,9 +266,7 @@ export class SalesReturnService {
           await this.inventoryService.assertItem(tenantId, line.itemId, {
             requireActive: true,
           });
-          if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
-            throw new BadRequestException('Line quantity must be positive');
-          }
+          this.assertSalesReturnLineInput(line);
         }
       }
 
@@ -477,6 +473,28 @@ export class SalesReturnService {
     });
   }
 
+  /**
+   * Service-level guard in addition to the DTO: unlinked returns take the
+   * caller's unit price, so reject non-finite or negative prices before they
+   * can reach a return line.
+   */
+  private assertSalesReturnLineInput(line: {
+    quantity: number | string;
+    unitPrice: number | string | null | undefined;
+  }): void {
+    const quantity = Number(line.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new BadRequestException('Line quantity must be positive');
+    }
+    if (line.unitPrice == null || line.unitPrice === '') {
+      throw new BadRequestException('Line unit price must be a finite number >= 0');
+    }
+    const unitPrice = Number(line.unitPrice);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      throw new BadRequestException('Line unit price must be a finite number >= 0');
+    }
+  }
+
   private async assertSalesReturnSource(
     tenantId: string,
     customerId: string,
@@ -590,12 +608,13 @@ export class SalesReturnService {
     }> = [];
 
     for (const line of lines) {
+      this.assertSalesReturnLineInput(line);
       const sourceId = line.salesOrderLineId?.trim() || null;
       if (!sourceId) {
         priced.push({
           itemId: line.itemId,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
+          quantity: Number(line.quantity),
+          unitPrice: Number(line.unitPrice),
           salesOrderLineId: null,
         });
         continue;

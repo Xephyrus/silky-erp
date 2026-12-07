@@ -45,7 +45,8 @@ Default DB mode is **SQLite** for fast local startup. To use Neon PostgreSQL, se
 
 ```env
 DB_TYPE=postgres
-DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
+# Prefer the Neon -pooler host to reuse connections and reduce cross-region handshakes
+DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DB?sslmode=require
 ```
 
 Never commit `.env` or paste credentials into chat/docs.
@@ -76,6 +77,15 @@ pnpm smoke:business     # business smoke (API must already listen on 127.0.0.1:3
 - Scrollbar colors follow the active theme. Semantic theme variables live in `packages/ui/src/styles/globals.css`.
 - Stable loading placeholders and skeletons reduce page jumps while multiple API requests resolve.
 
+### Performance & request dedupe
+
+- Use the Neon `-pooler` host; node-postgres is configured with connect timeout, pool size, and TCP keepalive.
+- A boot-time database ping warms the connection; development defaults to a 4-minute Neon keepalive to mitigate free-plan scale-to-zero. It consumes compute quota and can be disabled with `DB_KEEPALIVE_MINUTES=0`.
+- Read-mostly lists (items, warehouses, customers, vendors, price lists, tax rates, GL accounts, roles, permissions, users, organizations) use an in-process TTL cache (5 minutes by default) with tenant-prefix invalidation on writes; permissions/roles/users/organizations are warmed during boot.
+- `/auth/me` returns signed JWT claims without a DB query; `/users` and `/roles` use projected queries instead of hydrating 100+ permission relations.
+- The web client dedupes GETs for 2 seconds and clears that cache after writes; purchase/sales pagination requests only the current page instead of refetching every panel list.
+- Tuning knobs: `DB_POOL_MAX`, `DB_CONNECT_TIMEOUT_MS`, `DB_KEEPALIVE_MINUTES`, `CACHE_TTL_MS` (see `.env.example`).
+
 ## Auth (JWT)
 
 Demo seed (created on API boot if missing):
@@ -103,7 +113,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; cumulative quantity is capped by the source PO line's received quantity and uses its unit price; does not change received qty); AP bills after receive; debit notes after return |
 | Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; cumulative quantity is capped by the source SO line's shipped quantity and uses its unit price; does not change shipped qty); AR invoices after ship; credit notes after return; price lists (customer bind / default resolve) + customer credit limit (confirmation checks open AR and uninvoiced order exposure in a transaction) |
 | Inventory | Warehouse bins (DEFAULT on create) + Lot master (item+code, ensure on inbound; `CLOSED` blocks further stock moves) and level lot codes; levels by item+warehouse+bin+lot (on-hand / reserved / available); reorder suggestions (reorder point − available − open PO → DRAFT PO); stocktake by slice; manual adjust (**required `reason`**); formal transfers via system in-transit WH then dest DEFAULT; ship optional slice else FIFO; movement ledger |
-| Finance (lite + GL prototype) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; one active document per source; payments and refunds do not touch stock or rewrite invoice totals; inclusive totals optional tax-rate split to net/tax; auto-post on issue/pay; finance console AR/AP aging, tax rates, COA, journals, and account balances |
+| Finance (lite + GL prototype) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; sales invoices can be issued in segments for the un-invoiced shipped amount (one draft per SO at a time), while purchase bills / credit / debit notes keep one active document per source; payments and refunds do not touch stock or rewrite invoice totals; inclusive totals optional tax-rate split to net/tax; auto-post on issue/pay; finance console AR/AP aging, tax rates, COA, journals, and account balances |
 | HR (lite) | Employee master: org link, optional login user, `ACTIVE/INACTIVE`, soft-delete/restore; attendance day records unique per employee+date (`PRESENT/ABSENT/HALF_DAY/REMOTE`), manual entry; console **HR** panel |
 
 Order lifecycle / stock:

@@ -15,7 +15,7 @@ import {
   TableRow,
 } from '@silky/ui';
 
-import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
@@ -91,7 +91,10 @@ export function PurchasePanel() {
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
   const [loading, setLoading] = useState(true);
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const initialLoadStarted = useRef(false);
+  const hasLoadedRef = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -201,6 +204,62 @@ export function PurchasePanel() {
     [returns],
   );
 
+  const fetchOrders = useCallback(async () => {
+    const pagedOrders = await purchaseApi.listOrders({
+      page: orderPage,
+      pageSize: 20,
+      status: orderStatus
+        ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
+        : undefined,
+      number: orderNumber.trim() || undefined,
+      vendorId: filterVendorId || undefined,
+      from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
+      to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
+    });
+    const linkedSoIds = [
+      ...new Set(
+        pagedOrders.items
+          .map((order) => order.salesOrderId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    let nextSoNumbers = new Map<string, string>();
+    if (linkedSoIds.length) {
+      const soPage = await salesApi.listOrders({ page: 1, pageSize: 20 });
+      nextSoNumbers = new Map(
+        soPage.items.map((order) => [order.id, order.number] as const),
+      );
+    }
+    return { pagedOrders, nextSoNumbers };
+  }, [
+    filterFrom,
+    filterTo,
+    filterVendorId,
+    orderNumber,
+    orderPage,
+    orderStatus,
+  ]);
+
+  /** Pagination/filter changes only refresh the PO page, not every panel list. */
+  const loadOrders = useCallback(async () => {
+    setOrdersLoading(true);
+    setError(null);
+    try {
+      const { pagedOrders, nextSoNumbers } = await fetchOrders();
+      setOrders(pagedOrders.items);
+      setOrderMeta(pagedOrders.meta);
+      setSalesOrderNumberById(nextSoNumbers);
+      const firstBillable = pagedOrders.items.find(
+        (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
+      );
+      setInvPoId((value) => value || firstBillable?.id || '');
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [fetchOrders]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -210,7 +269,7 @@ export function PurchasePanel() {
         nextItems,
         nextWarehouses,
         nextTaxRates,
-        pagedOrders,
+        { pagedOrders, nextSoNumbers },
         pagedRfqs,
         pagedReturns,
         pagedInvoices,
@@ -220,36 +279,12 @@ export function PurchasePanel() {
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
         taxRateApi.list(),
-        purchaseApi.listOrders({
-          page: orderPage,
-          pageSize: 20,
-          status: orderStatus
-            ? (orderStatus as NonNullable<ListPurchaseOrdersQuery['status']>)
-            : undefined,
-          number: orderNumber.trim() || undefined,
-          vendorId: filterVendorId || undefined,
-          from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
-          to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
-        }),
+        fetchOrders(),
         purchaseRfqApi.list({ page: 1, pageSize: 20 }),
         purchaseReturnApi.list({ page: 1, pageSize: 20 }),
         purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
         purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
-      const linkedSoIds = [
-        ...new Set(
-          pagedOrders.items
-            .map((order) => order.salesOrderId)
-            .filter((id): id is string => Boolean(id)),
-        ),
-      ];
-      let nextSoNumbers = new Map<string, string>();
-      if (linkedSoIds.length) {
-        const soPage = await salesApi.listOrders({ page: 1, pageSize: 100 });
-        nextSoNumbers = new Map(
-          soPage.items.map((order) => [order.id, order.number] as const),
-        );
-      }
 
       setVendors(nextVendors);
       setItems(nextItems);
@@ -300,22 +335,33 @@ export function PurchasePanel() {
     } catch (err) {
       setError(errMessage(err));
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [
-    filterFrom,
-    filterTo,
-    filterVendorId,
-    orderNumber,
-    orderPage,
-    orderStatus,
-    showDeletedVendors,
-  ]);
+  }, [fetchOrders, showDeletedVendors]);
 
   useEffect(() => {
+    if (initialLoadStarted.current) {
+      return;
+    }
+    initialLoadStarted.current = true;
     void refresh();
-  }, [refresh]);
+  }, []);
+
+  useEffect(() => {
+    if (!initialLoadStarted.current || !hasLoadedRef.current) {
+      return;
+    }
+    void loadOrders();
+  }, [loadOrders]);
+
+  useEffect(() => {
+    if (!initialLoadStarted.current || !hasLoadedRef.current) {
+      return;
+    }
+    void refresh();
+  }, [showDeletedVendors]);
 
   useEffect(() => {
     if (!receiveWarehouseId) {
@@ -1061,7 +1107,11 @@ export function PurchasePanel() {
           </p>
         </div>
       </div>
-      <StatusBanner error={error} message={message} loading={loading ? '刷新中…' : null} />
+      <StatusBanner
+        error={error}
+        message={message}
+        loading={loading || ordersLoading ? '刷新中…' : null}
+      />
 
       <div className="panel">
         <div className="panel-toolbar">
@@ -1730,7 +1780,7 @@ export function PurchasePanel() {
             <Button
               type="button"
               variant="ghost"
-              disabled={orderPage <= 1 || loading}
+              disabled={orderPage <= 1 || loading || ordersLoading}
               onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
             >
               上一页
@@ -1738,7 +1788,7 @@ export function PurchasePanel() {
             <Button
               type="button"
               variant="ghost"
-              disabled={orderPage >= orderMeta.totalPages || loading}
+              disabled={orderPage >= orderMeta.totalPages || loading || ordersLoading}
               onClick={() => setOrderPage((p) => p + 1)}
             >
               下一页

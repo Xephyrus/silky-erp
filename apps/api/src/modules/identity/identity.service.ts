@@ -15,6 +15,7 @@ import type {
 import { OrganizationEntity, UserEntity } from '@silky/database';
 import { AuthService } from '../../auth/auth.service.js';
 import { RbacService } from '../rbac/rbac.service.js';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -29,13 +30,56 @@ export class IdentityService {
     private readonly authService: AuthService,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listUsers(tenantId: string): Promise<UserDto[]> {
-    const rows = await this.users.find({
-      where: { tenantId },
-      relations: ['roles'],
-      order: { email: 'ASC' },
+    return this.referenceCache.getOrLoad(`users:${tenantId}`, async () => {
+      const rows = await this.users
+        .createQueryBuilder('user')
+        .leftJoin('user.roles', 'role')
+        .select('user.id', 'id')
+        .addSelect('user.tenantId', 'tenantId')
+        .addSelect('user.email', 'email')
+        .addSelect('user.displayName', 'displayName')
+        .addSelect('user.isActive', 'isActive')
+        .addSelect('user.organizationId', 'organizationId')
+        .addSelect('role.code', 'roleCode')
+        .where('user.tenantId = :tenantId', { tenantId })
+        .orderBy('user.email', 'ASC')
+        .getRawMany<{
+          id: string;
+          tenantId: string;
+          email: string;
+          displayName: string;
+          isActive: boolean | number;
+          organizationId: string | null;
+          roleCode: string | null;
+        }>();
+
+      const byUser = new Map<string, UserDto>();
+      for (const row of rows) {
+        let user = byUser.get(row.id);
+        if (!user) {
+          user = {
+            id: row.id,
+            tenantId: row.tenantId,
+            email: row.email,
+            displayName: row.displayName,
+            isActive: Boolean(row.isActive),
+            organizationId: row.organizationId,
+            roles: [],
+          };
+          byUser.set(row.id, user);
+        }
+        if (row.roleCode && !user.roles.includes(row.roleCode)) {
+          user.roles.push(row.roleCode);
+        }
+      }
+      for (const user of byUser.values()) {
+        user.roles.sort();
+      }
+      return [...byUser.values()];
     });
-    return rows.map((row) => this.rbacService.toUserDto(row));
   }
 
   async createUser(tenantId: string, input: CreateUserRequest): Promise<UserDto> {
@@ -73,13 +117,18 @@ export class IdentityService {
 
     const roleIds = input.roleIds ?? [];
     if (roleIds.length > 0) {
-      return this.rbacService.assignUserRoles(tenantId, saved.id, { roleIds });
+      const created = await this.rbacService.assignUserRoles(tenantId, saved.id, {
+        roleIds,
+      });
+      this.referenceCache.deletePrefix(`users:${tenantId}`);
+      return created;
     }
 
     const withRoles = await this.users.findOne({
       where: { id: saved.id, tenantId },
       relations: ['roles'],
     });
+    this.referenceCache.deletePrefix(`users:${tenantId}`);
     return this.rbacService.toUserDto(withRoles ?? saved);
   }
 
@@ -128,6 +177,7 @@ export class IdentityService {
       where: { id: saved.id, tenantId },
       relations: ['roles'],
     });
+    this.referenceCache.deletePrefix(`users:${tenantId}`);
     return this.rbacService.toUserDto(withRoles ?? saved);
   }
 

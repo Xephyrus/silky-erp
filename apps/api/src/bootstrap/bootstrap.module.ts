@@ -10,6 +10,7 @@ import {
   WarehouseEntity,
 } from '@silky/database';
 import { SeedService } from './seed.service.js';
+import { DatabaseWarmupService } from './database-warmup.service.js';
 
 @Module({
   imports: [
@@ -23,6 +24,6 @@ import { SeedService } from './seed.service.js';
       WarehouseBinEntity,
     ]),
   ],
-  providers: [SeedService],
+  providers: [SeedService, DatabaseWarmupService],
 })
 export class BootstrapModule {}

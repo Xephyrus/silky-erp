@@ -8,6 +8,7 @@ export interface JwtPayload {
   sub: string;
   tenantId: string;
   email: string;
+  displayName: string;
   roles: string[];
   permissions: string[];
 }
@@ -28,6 +29,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       userId: payload.sub,
       tenantId: payload.tenantId,
       email: payload.email,
+      displayName: payload.displayName ?? payload.email,
       roles: payload.roles ?? [],
       permissions: payload.permissions ?? [],
     };

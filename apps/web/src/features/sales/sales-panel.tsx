@@ -15,7 +15,7 @@ import {
   TableRow,
 } from '@silky/ui';
 
-import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
@@ -102,7 +102,10 @@ export function SalesPanel() {
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
   const [loading, setLoading] = useState(true);
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const initialLoadStarted = useRef(false);
+  const hasLoadedRef = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -238,6 +241,46 @@ export function SalesPanel() {
     [returns],
   );
 
+  const fetchOrders = useCallback(async () => {
+    return salesApi.listOrders({
+      page: orderPage,
+      pageSize: 20,
+      status: orderStatus
+        ? (orderStatus as NonNullable<ListSalesOrdersQuery['status']>)
+        : undefined,
+      number: orderNumber.trim() || undefined,
+      customerId: filterCustomerId || undefined,
+      from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
+      to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
+    });
+  }, [
+    filterCustomerId,
+    filterFrom,
+    filterTo,
+    orderNumber,
+    orderPage,
+    orderStatus,
+  ]);
+
+  /** Pagination/filter changes only refresh the SO page, not every panel list. */
+  const loadOrders = useCallback(async () => {
+    setOrdersLoading(true);
+    setError(null);
+    try {
+      const pagedOrders = await fetchOrders();
+      setOrders(pagedOrders.items);
+      setOrderMeta(pagedOrders.meta);
+      const firstBillable = pagedOrders.items.find(
+        (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
+      );
+      setInvSoId((value) => value || firstBillable?.id || '');
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [fetchOrders]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -261,17 +304,7 @@ export function SalesPanel() {
         purchaseApi.listVendors(),
         salesApi.listPriceLists(),
         taxRateApi.list(),
-        salesApi.listOrders({
-          page: orderPage,
-          pageSize: 20,
-          status: orderStatus
-            ? (orderStatus as NonNullable<ListSalesOrdersQuery['status']>)
-            : undefined,
-          number: orderNumber.trim() || undefined,
-          customerId: filterCustomerId || undefined,
-          from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
-          to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
-        }),
+        fetchOrders(),
         salesReturnApi.list({ page: 1, pageSize: 20 }),
         salesQuoteApi.list({ page: 1, pageSize: 20 }),
         salesInvoiceApi.list({ page: 1, pageSize: 20 }),
@@ -328,22 +361,33 @@ export function SalesPanel() {
     } catch (err) {
       setError(errMessage(err));
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [
-    filterCustomerId,
-    filterFrom,
-    filterTo,
-    orderNumber,
-    orderPage,
-    orderStatus,
-    showDeletedCustomers,
-  ]);
+  }, [fetchOrders, showDeletedCustomers]);
 
   useEffect(() => {
+    if (initialLoadStarted.current) {
+      return;
+    }
+    initialLoadStarted.current = true;
     void refresh();
-  }, [refresh]);
+  }, []);
+
+  useEffect(() => {
+    if (!initialLoadStarted.current || !hasLoadedRef.current) {
+      return;
+    }
+    void loadOrders();
+  }, [loadOrders]);
+
+  useEffect(() => {
+    if (!initialLoadStarted.current || !hasLoadedRef.current) {
+      return;
+    }
+    void refresh();
+  }, [showDeletedCustomers]);
 
   useEffect(() => {
     if (!shipWarehouseId) {
@@ -1377,7 +1421,11 @@ export function SalesPanel() {
           </p>
         </div>
       </div>
-      <StatusBanner error={error} message={message} loading={loading ? '刷新中…' : null} />
+      <StatusBanner
+        error={error}
+        message={message}
+        loading={loading || ordersLoading ? '刷新中…' : null}
+      />
 
       <div className="panel">
         <div className="panel-toolbar">
@@ -2134,7 +2182,7 @@ export function SalesPanel() {
             <Button
               type="button"
               variant="ghost"
-              disabled={orderPage <= 1 || loading}
+              disabled={orderPage <= 1 || loading || ordersLoading}
               onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
             >
               上一页
@@ -2142,7 +2190,7 @@ export function SalesPanel() {
             <Button
               type="button"
               variant="ghost"
-              disabled={orderPage >= orderMeta.totalPages || loading}
+              disabled={orderPage >= orderMeta.totalPages || loading || ordersLoading}
               onClick={() => setOrderPage((p) => p + 1)}
             >
               下一页
@@ -2639,7 +2687,7 @@ export function SalesPanel() {
       <div className="panel">
         <h2>应收发票</h2>
         <p className="status-msg mt-0">
-          仅已出货/部分出货销售单可开票；金额 = Σ(已出货数量 × 单价) 为含税合计；可选税率，签发时拆净额/税额并过账。同一 SO 至多一张未取消发票。已签发并过账后不可取消（有付款亦不可取消）。
+          仅已出货/部分出货销售单可开票；金额 = Σ(未开票的已出货数量 × 单价) 为含税合计；可选税率，签发时拆净额/税额并过账。同一 SO 可分批开票（先开一部分、继续发货后再开剩余），但同一时间至多一张草稿发票。已签发并过账后不可取消（有付款亦不可取消）。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesInvoice}>
           <label>

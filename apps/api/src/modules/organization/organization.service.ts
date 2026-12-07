@@ -13,6 +13,7 @@ import type {
   UpdateOrganizationRequest,
 } from '@silky/contracts';
 import { OrganizationEntity, TenantEntity, UserEntity } from '@silky/database';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 
 const ORGANIZATION_TYPES = new Set<OrganizationType>(['ORGANIZATION', 'DEPARTMENT']);
 
@@ -38,6 +39,8 @@ export class OrganizationService {
     private readonly users: Repository<UserEntity>,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listTenants(): Promise<TenantDto[]> {
     const rows = await this.tenants.find();
     return rows.map((row) => ({
@@ -56,8 +59,11 @@ export class OrganizationService {
       type && ORGANIZATION_TYPES.has(type)
         ? { tenantId, type }
         : { tenantId };
-    const rows = await this.organizations.find({ where });
-    return rows.map((row) => this.toDto(row));
+    const key = `organizations:${tenantId}:${type && ORGANIZATION_TYPES.has(type) ? type : 'all'}`;
+    return this.referenceCache.getOrLoad(key, async () => {
+      const rows = await this.organizations.find({ where });
+      return rows.map((row) => this.toDto(row));
+    });
   }
 
   async createOrganization(
@@ -82,6 +88,7 @@ export class OrganizationService {
       parentId,
     });
     const saved = await this.organizations.save(entity);
+    this.referenceCache.deletePrefix(`organizations:${tenantId}:`);
     return this.toDto(saved);
   }
 
@@ -128,7 +135,9 @@ export class OrganizationService {
 
     this.assertDepartmentHasParent(this.asType(row.type), row.parentId);
 
-    return this.toDto(await this.organizations.save(row));
+    const saved = await this.organizations.save(row);
+    this.referenceCache.deletePrefix(`organizations:${tenantId}:`);
+    return this.toDto(saved);
   }
 
   async deleteOrganization(tenantId: string, orgId: string): Promise<void> {
@@ -154,6 +163,7 @@ export class OrganizationService {
     }
 
     await this.organizations.remove(row);
+    this.referenceCache.deletePrefix(`organizations:${tenantId}:`);
   }
 
   private normalizeType(type: string): OrganizationType {

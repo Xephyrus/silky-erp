@@ -13,6 +13,7 @@ import type {
   VendorDto,
 } from '@silky/contracts';
 import { PurchaseOrderEntity, VendorEntity } from '@silky/database';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 
 @Injectable()
 export class VendorService {
@@ -23,18 +24,26 @@ export class VendorService {
     private readonly purchaseOrders: Repository<PurchaseOrderEntity>,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listVendors(
     tenantId: string,
     query: ListMasterQuery = {},
   ): Promise<VendorDto[]> {
-    const rows = await this.vendors.find({
-      where: query.deletedOnly
-        ? { tenantId, deletedAt: Not(IsNull()) }
-        : { tenantId },
-      withDeleted: Boolean(query.deletedOnly),
-      order: { code: 'ASC' },
-    });
-    return rows.map((row) => this.toVendorDto(row));
+    const deletedOnly = Boolean(query.deletedOnly);
+    return this.referenceCache.getOrLoad(
+      `vendors:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      async () => {
+        const rows = await this.vendors.find({
+          where: deletedOnly
+            ? { tenantId, deletedAt: Not(IsNull()) }
+            : { tenantId },
+          withDeleted: deletedOnly,
+          order: { code: 'ASC' },
+        });
+        return rows.map((row) => this.toVendorDto(row));
+      },
+    );
   }
 
   async getVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
@@ -57,6 +66,7 @@ export class VendorService {
         ...contact,
       }),
     );
+    this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
     return this.toVendorDto(saved);
   }
 
@@ -99,7 +109,9 @@ export class VendorService {
     if (input.address !== undefined) {
       row.address = this.normalizeOptionalText(input.address, 500);
     }
-    return this.toVendorDto(await this.vendors.save(row));
+    const saved = await this.vendors.save(row);
+    this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
+    return this.toVendorDto(saved);
   }
 
   async deleteVendor(tenantId: string, vendorId: string): Promise<void> {
@@ -124,6 +136,7 @@ export class VendorService {
     }
 
     await this.vendors.softRemove(row);
+    this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
   }
 
   async restoreVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
@@ -138,6 +151,7 @@ export class VendorService {
       throw new BadRequestException('Vendor is not deleted');
     }
     await this.vendors.recover(row);
+    this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
     return this.toVendorDto(row);
   }
 

@@ -38,6 +38,6 @@ export class AuthController {
 
   @Get('me')
   async me(@CurrentUser() user: RequestActor): Promise<ApiSuccess<AuthUserDto>> {
-    return { data: await this.authService.me(user.userId, user.tenantId) };
+    return { data: await this.authService.me(user) };
   }
 }

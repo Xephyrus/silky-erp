@@ -17,6 +17,7 @@ import {
   PriceListEntity,
   SalesOrderEntity,
 } from '@silky/database';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 
 @Injectable()
 export class CustomerService {
@@ -29,18 +30,26 @@ export class CustomerService {
     private readonly salesOrders: Repository<SalesOrderEntity>,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listCustomers(
     tenantId: string,
     query: ListMasterQuery = {},
   ): Promise<CustomerDto[]> {
-    const rows = await this.customers.find({
-      where: query.deletedOnly
-        ? { tenantId, deletedAt: Not(IsNull()) }
-        : { tenantId },
-      withDeleted: Boolean(query.deletedOnly),
-      order: { code: 'ASC' },
-    });
-    return rows.map((row) => this.toCustomerDto(row));
+    const deletedOnly = Boolean(query.deletedOnly);
+    return this.referenceCache.getOrLoad(
+      `customers:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      async () => {
+        const rows = await this.customers.find({
+          where: deletedOnly
+            ? { tenantId, deletedAt: Not(IsNull()) }
+            : { tenantId },
+          withDeleted: deletedOnly,
+          order: { code: 'ASC' },
+        });
+        return rows.map((row) => this.toCustomerDto(row));
+      },
+    );
   }
 
   async getCustomer(tenantId: string, customerId: string): Promise<CustomerDto> {
@@ -73,6 +82,7 @@ export class CustomerService {
         creditLimit,
       }),
     );
+    this.referenceCache.deletePrefix(`customers:${tenantId}:`);
     return this.toCustomerDto(saved);
   }
 
@@ -126,7 +136,9 @@ export class CustomerService {
     if (input.creditLimit !== undefined) {
       row.creditLimit = this.normalizeCreditLimit(input.creditLimit);
     }
-    return this.toCustomerDto(await this.customers.save(row));
+    const saved = await this.customers.save(row);
+    this.referenceCache.deletePrefix(`customers:${tenantId}:`);
+    return this.toCustomerDto(saved);
   }
 
   async deleteCustomer(tenantId: string, customerId: string): Promise<void> {
@@ -151,6 +163,7 @@ export class CustomerService {
     }
 
     await this.customers.softRemove(row);
+    this.referenceCache.deletePrefix(`customers:${tenantId}:`);
   }
 
   async restoreCustomer(tenantId: string, customerId: string): Promise<CustomerDto> {
@@ -165,6 +178,7 @@ export class CustomerService {
       throw new BadRequestException('Customer is not deleted');
     }
     await this.customers.recover(row);
+    this.referenceCache.deletePrefix(`customers:${tenantId}:`);
     return this.toCustomerDto(row);
   }
 

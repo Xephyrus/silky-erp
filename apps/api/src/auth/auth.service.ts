@@ -18,6 +18,7 @@ import type {
   RefreshResponse,
 } from '@silky/contracts';
 import { RefreshTokenEntity, TenantEntity, UserEntity } from '@silky/database';
+import type { RequestActor } from '../common/request-context.js';
 import type { JwtPayload } from './jwt.strategy.js';
 
 function requireTrimmed(value: unknown, field: string): string {
@@ -51,6 +52,31 @@ function hashRefreshToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+type AuthAccessRow = {
+  userId: string;
+  tenantId: string;
+  email: string;
+  displayName: string;
+  passwordHash: string;
+  isActive: boolean | number;
+  roleCode: string | null;
+  resource: string | null;
+  action: string | null;
+};
+
+type AuthRecord = {
+  user: {
+    id: string;
+    tenantId: string;
+    email: string;
+    displayName: string;
+    passwordHash: string;
+    isActive: boolean;
+  };
+  roles: string[];
+  permissions: string[];
+};
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -76,20 +102,20 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const user = await this.users.findOne({
-      where: { tenantId: tenant.id, email },
-      relations: ['roles', 'roles.permissions'],
+    const record = await this.loadAuthRecord({
+      tenantId: tenant.id,
+      email,
     });
-    if (!user || !user.isActive) {
+    if (!record || !record.user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const ok = await bcrypt.compare(input.password, user.passwordHash);
+    const ok = await bcrypt.compare(password, record.user.passwordHash);
     if (!ok) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    return this.issueSession(user);
+    return this.issueSession(record);
   }
 
   async refresh(input: RefreshRequest): Promise<RefreshResponse> {
@@ -115,11 +141,11 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token expired');
     }
 
-    const user = await this.users.findOne({
-      where: { id: existing.userId, tenantId: existing.tenantId },
-      relations: ['roles', 'roles.permissions'],
+    const record = await this.loadAuthRecord({
+      tenantId: existing.tenantId,
+      userId: existing.userId,
     });
-    if (!user || !user.isActive) {
+    if (!record || !record.user.isActive) {
       existing.revokedAt = new Date();
       await this.refreshTokens.save(existing);
       throw new UnauthorizedException('Invalid credentials');
@@ -128,7 +154,7 @@ export class AuthService {
     existing.revokedAt = new Date();
     await this.refreshTokens.save(existing);
 
-    return this.issueSession(user);
+    return this.issueSession(record);
   }
 
   async logout(input: LogoutRequest): Promise<void> {
@@ -145,22 +171,100 @@ export class AuthService {
     await this.refreshTokens.save(existing);
   }
 
-  async me(userId: string, tenantId: string): Promise<AuthUserDto> {
-    const user = await this.users.findOne({
-      where: { id: userId, tenantId },
-      relations: ['roles', 'roles.permissions'],
-    });
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('User not found');
-    }
-    return this.toAuthUser(user);
+  async me(actor: RequestActor): Promise<AuthUserDto> {
+    // The access token already carries the signed identity/roles/permissions.
+    // Avoid a DB round trip (and relation hydration) on every page load.
+    return {
+      id: actor.userId,
+      tenantId: actor.tenantId,
+      email: actor.email,
+      displayName: actor.displayName,
+      roles: actor.roles,
+      permissions: actor.permissions,
+    };
   }
 
-  private async issueSession(user: UserEntity): Promise<LoginResponse> {
+  /**
+   * One projected query for user + role codes + permission keys. This avoids
+   * TypeORM's slow many-to-many hydration for the admin role (125 permissions).
+   */
+  private async loadAuthRecord(where: {
+    tenantId: string;
+    userId?: string;
+    email?: string;
+  }): Promise<AuthRecord | null> {
+    const qb = this.users
+      .createQueryBuilder('user')
+      .leftJoin('user.roles', 'role')
+      .leftJoin('role.permissions', 'permission')
+      .select('user.id', 'userId')
+      .addSelect('user.tenantId', 'tenantId')
+      .addSelect('user.email', 'email')
+      .addSelect('user.displayName', 'displayName')
+      .addSelect('user.passwordHash', 'passwordHash')
+      .addSelect('user.isActive', 'isActive')
+      .addSelect('role.code', 'roleCode')
+      .addSelect('permission.resource', 'resource')
+      .addSelect('permission.action', 'action')
+      .where('user.tenantId = :tenantId', { tenantId: where.tenantId });
+    if (where.userId) {
+      qb.andWhere('user.id = :userId', { userId: where.userId });
+    }
+    if (where.email) {
+      qb.andWhere('user.email = :email', { email: where.email });
+    }
+
+    const rows = await qb.getRawMany<AuthAccessRow>();
+    const first = rows[0];
+    if (!first) {
+      return null;
+    }
+
+    return {
+      user: {
+        id: first.userId,
+        tenantId: first.tenantId,
+        email: first.email,
+        displayName: first.displayName,
+        passwordHash: first.passwordHash,
+        isActive: Boolean(first.isActive),
+      },
+      roles: [
+        ...new Set(
+          rows.flatMap((row) => (row.roleCode ? [row.roleCode] : [])),
+        ),
+      ].sort(),
+      permissions: [
+        ...new Set(
+          rows.flatMap((row) =>
+            row.resource && row.action
+              ? [`${row.resource}:${row.action}`]
+              : [],
+          ),
+        ),
+      ].sort(),
+    };
+  }
+
+  private toAuthUser(record: AuthRecord): AuthUserDto {
+    return {
+      id: record.user.id,
+      tenantId: record.user.tenantId,
+      email: record.user.email,
+      displayName: record.user.displayName,
+      roles: record.roles,
+      permissions: record.permissions,
+    };
+  }
+
+  private async issueSession(record: AuthRecord): Promise<LoginResponse> {
     const env = loadEnv();
-    const authUser = this.toAuthUser(user);
+    const authUser = this.toAuthUser(record);
     const accessToken = await this.issueAccessToken(authUser);
-    const refreshToken = await this.createRefreshToken(user);
+    const refreshToken = await this.createRefreshToken(
+      record.user.tenantId,
+      record.user.id,
+    );
 
     return {
       accessToken,
@@ -177,20 +281,24 @@ export class AuthService {
       sub: authUser.id,
       tenantId: authUser.tenantId,
       email: authUser.email,
+      displayName: authUser.displayName,
       roles: authUser.roles,
       permissions: authUser.permissions,
     };
     return this.jwtService.signAsync(payload);
   }
 
-  private async createRefreshToken(user: UserEntity): Promise<string> {
+  private async createRefreshToken(
+    tenantId: string,
+    userId: string,
+  ): Promise<string> {
     const env = loadEnv();
     const raw = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + parseDurationToMs(env.JWT_REFRESH_EXPIRES_IN));
     await this.refreshTokens.save(
       this.refreshTokens.create({
-        tenantId: user.tenantId,
-        userId: user.id,
+        tenantId,
+        userId,
         tokenHash: hashRefreshToken(raw),
         expiresAt,
         revokedAt: null,
@@ -218,25 +326,5 @@ export class AuthService {
       row.revokedAt = now;
     }
     await this.refreshTokens.save(active);
-  }
-
-  private toAuthUser(user: UserEntity): AuthUserDto {
-    const roles = (user.roles ?? []).map((role) => role.code);
-    const permissions = [
-      ...new Set(
-        (user.roles ?? []).flatMap((role) =>
-          (role.permissions ?? []).map((p) => `${p.resource}:${p.action}`),
-        ),
-      ),
-    ];
-
-    return {
-      id: user.id,
-      tenantId: user.tenantId,
-      email: user.email,
-      displayName: user.displayName,
-      roles,
-      permissions,
-    };
   }
 }

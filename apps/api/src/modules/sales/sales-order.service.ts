@@ -38,6 +38,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
@@ -818,8 +819,10 @@ export class SalesOrderService {
 
   /**
    * Uninvoiced commitment on CONFIRMED / PARTIALLY_SHIPPED / SHIPPED orders.
-   * SOs that already have an ISSUED/PARTIALLY_PAID/PAID invoice are excluded
-   * (those amounts live in open AR instead).
+   * For each open order, exposure = ordered total - already-issued invoice
+   * amounts. Issued amounts are counted in open AR instead, so subtracting
+   * them avoids double counting while still counting the remaining (possibly
+   * unshipped) order value.
    */
   private async getCustomerOpenSalesOrderExposure(
     tenantId: string,
@@ -853,30 +856,49 @@ export class SalesOrderService {
     if (orders.length === 0) {
       return 0;
     }
-    const invoiced = await invoicesRepo.find({
-      where: {
-        tenantId,
-        salesOrderId: In(orders.map((row) => row.id)),
-        status: In([
-          SalesInvoiceStatus.ISSUED,
-          SalesInvoiceStatus.PARTIALLY_PAID,
-          SalesInvoiceStatus.PAID,
-        ]),
-      },
-      select: ['salesOrderId'],
-    });
-    const invoicedIds = new Set(invoiced.map((row) => row.salesOrderId));
-    const openOrderIds = orders
-      .filter((row) => !invoicedIds.has(row.id))
-      .map((row) => row.id);
-    if (openOrderIds.length === 0) {
-      return 0;
+    const orderIds = orders.map((row) => row.id);
+    const [lines, invoices] = await Promise.all([
+      linesRepo.find({
+        where: { tenantId, salesOrderId: In(orderIds) },
+      }),
+      invoicesRepo.find({
+        where: {
+          tenantId,
+          salesOrderId: In(orderIds),
+          status: In([
+            SalesInvoiceStatus.ISSUED,
+            SalesInvoiceStatus.PARTIALLY_PAID,
+            SalesInvoiceStatus.PAID,
+          ]),
+        },
+        select: ['salesOrderId', 'totalAmount'],
+      }),
+    ]);
+
+    const orderedByOrder = new Map<string, number>();
+    for (const line of lines) {
+      orderedByOrder.set(
+        line.salesOrderId,
+        (orderedByOrder.get(line.salesOrderId) ?? 0) +
+          Number(line.quantity) * Number(line.unitPrice),
+      );
     }
-    const lines = await linesRepo.find({
-      where: { tenantId, salesOrderId: In(openOrderIds) },
-    });
-    return lines.reduce(
-      (sum, line) => sum + Number(line.quantity) * Number(line.unitPrice),
+    const invoicedByOrder = new Map<string, number>();
+    for (const invoice of invoices) {
+      invoicedByOrder.set(
+        invoice.salesOrderId,
+        (invoicedByOrder.get(invoice.salesOrderId) ?? 0) +
+          Number(invoice.totalAmount),
+      );
+    }
+
+    return orders.reduce(
+      (sum, order) =>
+        sum +
+        computeUninvoicedAmount(
+          orderedByOrder.get(order.id) ?? 0,
+          invoicedByOrder.get(order.id) ?? 0,
+        ),
       0,
     );
   }

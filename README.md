@@ -45,7 +45,8 @@ cp .env.example .env
 
 ```env
 DB_TYPE=postgres
-DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
+# 优先使用 Neon 的 -pooler 主机，复用连接、减少跨境握手
+DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DB?sslmode=require
 ```
 
 切勿提交 `.env`，也不要把真实凭据贴进聊天或文档。
@@ -76,6 +77,15 @@ pnpm smoke:business     # 业务冒烟（需 API 已在 127.0.0.1:3333 运行）
 - 滚动条样式随主题变化；主题语义变量统一维护于 `packages/ui/src/styles/globals.css`。
 - 首屏加载使用稳定占位和骨架，避免多个接口分批返回时页面整体反复跳动。
 
+### 性能与请求去重
+
+- Neon 使用 `-pooler` 主机；node-postgres 配置连接超时、池大小与 TCP keepalive。
+- 启动时执行一次数据库预热；开发环境默认每 4 分钟 ping 一次 Neon，缓解免费计划 scale-to-zero。保活会消耗计算额度，可用 `DB_KEEPALIVE_MINUTES=0` 关闭。
+- 物料 / 仓库 / 客户 / 供应商 / 价目表 / 税率 / 科目 / 角色 / 权限 / 用户 / 组织等读多写少列表使用进程内 TTL 缓存（默认 5 分钟），写操作按租户失效；启动时会预热权限、角色、用户、组织。
+- `/auth/me` 直接返回 JWT 中的签名声明，不再查库；`/users`、`/roles` 使用投影查询，避免 100+ 权限的 TypeORM 关系 hydration。
+- Web 端 GET 请求有 2 秒去重/短缓存，写操作后立即失效；采购 / 销售列表翻页只请求当前页，不再重拉整页主数据与其他单据。
+- 可调参数见 `.env.example`：`DB_POOL_MAX`、`DB_CONNECT_TIMEOUT_MS`、`DB_KEEPALIVE_MINUTES`、`CACHE_TTL_MS`。
+
 ## 认证（JWT）
 
 API 启动时若缺失会写入演示种子：
@@ -103,7 +113,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 采购 | 询价单转 DRAFT PO；多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，按源 PO 行累计限制退货量并沿用源行单价，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
 | 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，按源 SO 行累计限制退货量并沿用源行单价，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款）；价目表（客户绑定 / 默认取价）+ 客户信用额度（确认 SO 时事务内校验开放 AR 与未开票订单敞口） |
 | 库存 | 库位（建仓 DEFAULT）+ 批次主档（物料+码，入库 ensure；`CLOSED` 不可再出入库）；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 − 可用 − 在途 PO → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；正式调拨经系统在途仓再入目标 DEFAULT；出库可指定切片否则 FIFO；库存流水 |
-| 财务（简易 + 总账雏形） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；签发/收付自动过账；财务台 AR/AP 账龄、税率、科目表、凭证与科目余额 |
+| 财务（简易 + 总账雏形） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；销售发票可按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；签发/收付自动过账；财务台 AR/AP 账龄、税率、科目表、凭证与科目余额 |
 | 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`ACTIVE/INACTIVE`、软删/恢复；考勤日记录：按人按日唯一，`PRESENT/ABSENT/HALF_DAY/REMOTE`，手工录入；侧栏「人事」面板 |
 
 订单 / 库存主路径：

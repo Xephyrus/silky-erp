@@ -35,6 +35,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 import {
   assertJournalBalanced,
   normalizeJournalLines as normalizeJournalLineInputs,
@@ -104,6 +105,8 @@ export class GlService {
     @InjectRepository(TaxRateEntity)
     private readonly taxRates: Repository<TaxRateEntity>,
   ) {}
+
+  private readonly referenceCache = createReferenceCache();
 
   /** Inclusive totalAmount → tax + net (4dp). No rate → tax 0. */
   splitInclusiveTax(totalAmount: number, rate: number | null | undefined): {
@@ -514,11 +517,13 @@ export class GlService {
   // --- Tax rates ---
 
   async listTaxRates(tenantId: string): Promise<TaxRateDto[]> {
-    const rows = await this.taxRates.find({
-      where: { tenantId },
-      order: { code: 'ASC' },
+    return this.referenceCache.getOrLoad(`tax-rates:${tenantId}`, async () => {
+      const rows = await this.taxRates.find({
+        where: { tenantId },
+        order: { code: 'ASC' },
+      });
+      return rows.map((row) => this.toTaxRateDto(row));
     });
-    return rows.map((row) => this.toTaxRateDto(row));
   }
 
   async createTaxRate(
@@ -528,7 +533,7 @@ export class GlService {
     const code = this.requireCode(input.code);
     const name = this.requireName(input.name);
     const rate = this.requireRate(input.rate);
-    return this.dataSource.transaction(async (manager) => {
+    const savedDto = await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(TaxRateEntity);
       const dup = await repo.findOne({ where: { tenantId, code } });
       if (dup) {
@@ -550,6 +555,8 @@ export class GlService {
       );
       return this.toTaxRateDto(saved);
     });
+    this.referenceCache.deletePrefix(`tax-rates:${tenantId}`);
+    return savedDto;
   }
 
   async updateTaxRate(
@@ -566,7 +573,7 @@ export class GlService {
     ) {
       throw new BadRequestException('At least one field is required');
     }
-    return this.dataSource.transaction(async (manager) => {
+    const savedDto = await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(TaxRateEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
       if (!row) {
@@ -597,6 +604,8 @@ export class GlService {
       }
       return this.toTaxRateDto(await repo.save(row));
     });
+    this.referenceCache.deletePrefix(`tax-rates:${tenantId}`);
+    return savedDto;
   }
 
   async deleteTaxRate(tenantId: string, id: string): Promise<void> {
@@ -605,17 +614,20 @@ export class GlService {
       throw new NotFoundException('Tax rate not found');
     }
     await this.taxRates.remove(row);
+    this.referenceCache.deletePrefix(`tax-rates:${tenantId}`);
   }
 
   // --- Chart of accounts ---
 
   async listAccounts(tenantId: string): Promise<GlAccountDto[]> {
-    await this.ensureDefaultAccounts(tenantId);
-    const rows = await this.accounts.find({
-      where: { tenantId },
-      order: { code: 'ASC' },
+    return this.referenceCache.getOrLoad(`gl-accounts:${tenantId}`, async () => {
+      await this.ensureDefaultAccounts(tenantId);
+      const rows = await this.accounts.find({
+        where: { tenantId },
+        order: { code: 'ASC' },
+      });
+      return rows.map((row) => this.toAccountDto(row));
     });
-    return rows.map((row) => this.toAccountDto(row));
   }
 
   async createAccount(
@@ -640,6 +652,7 @@ export class GlService {
         isSystem: false,
       }),
     );
+    this.referenceCache.deletePrefix(`gl-accounts:${tenantId}`);
     return this.toAccountDto(saved);
   }
 
@@ -680,7 +693,9 @@ export class GlService {
     if (input.isPostable !== undefined) {
       row.isPostable = Boolean(input.isPostable);
     }
-    return this.toAccountDto(await this.accounts.save(row));
+    const saved = await this.accounts.save(row);
+    this.referenceCache.deletePrefix(`gl-accounts:${tenantId}`);
+    return this.toAccountDto(saved);
   }
 
   async deleteAccount(tenantId: string, id: string): Promise<void> {
@@ -698,6 +713,7 @@ export class GlService {
       throw new BadRequestException('Account is used on journal lines');
     }
     await this.accounts.remove(row);
+    this.referenceCache.deletePrefix(`gl-accounts:${tenantId}`);
   }
 
   // --- Journals ---

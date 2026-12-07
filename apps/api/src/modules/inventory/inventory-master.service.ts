@@ -39,6 +39,7 @@ import {
   WarehouseBinEntity,
   WarehouseEntity,
 } from '@silky/database';
+import { createReferenceCache } from '../../common/ttl-cache.js';
 
 const DEFAULT_BIN_CODE = 'DEFAULT';
 const TRANSIT_WAREHOUSE_CODE = 'IN_TRANSIT';
@@ -59,18 +60,26 @@ export class InventoryMasterService {
     private readonly stockLevels: Repository<StockLevelEntity>,
   ) {}
 
+  private readonly referenceCache = createReferenceCache();
+
   async listItems(
     tenantId: string,
     query: ListMasterQuery = {},
   ): Promise<ItemDto[]> {
-    const rows = await this.items.find({
-      where: query.deletedOnly
-        ? { tenantId, deletedAt: Not(IsNull()) }
-        : { tenantId },
-      withDeleted: Boolean(query.deletedOnly),
-      order: { sku: 'ASC' },
-    });
-    return rows.map((row) => this.toItemDto(row));
+    const deletedOnly = Boolean(query.deletedOnly);
+    return this.referenceCache.getOrLoad(
+      `items:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      async () => {
+        const rows = await this.items.find({
+          where: deletedOnly
+            ? { tenantId, deletedAt: Not(IsNull()) }
+            : { tenantId },
+          withDeleted: deletedOnly,
+          order: { sku: 'ASC' },
+        });
+        return rows.map((row) => this.toItemDto(row));
+      },
+    );
   }
 
   async getItem(tenantId: string, itemId: string): Promise<ItemDto> {
@@ -98,7 +107,9 @@ export class InventoryMasterService {
       reorderPoint: planning.reorderPoint,
       isActive: true,
     });
-    return this.toItemDto(await this.items.save(entity));
+    const saved = await this.items.save(entity);
+    this.referenceCache.deletePrefix(`items:${tenantId}:`);
+    return this.toItemDto(saved);
   }
 
   async updateItem(
@@ -165,7 +176,9 @@ export class InventoryMasterService {
     if (input.isActive !== undefined) {
       row.isActive = input.isActive;
     }
-    return this.toItemDto(await this.items.save(row));
+    const saved = await this.items.save(row);
+    this.referenceCache.deletePrefix(`items:${tenantId}:`);
+    return this.toItemDto(saved);
   }
 
   async deleteItem(tenantId: string, itemId: string): Promise<void> {
@@ -214,6 +227,7 @@ export class InventoryMasterService {
     }
 
     await this.items.softRemove(row);
+    this.referenceCache.deletePrefix(`items:${tenantId}:`);
   }
 
   async restoreItem(tenantId: string, itemId: string): Promise<ItemDto> {
@@ -228,6 +242,7 @@ export class InventoryMasterService {
       throw new BadRequestException('Item is not deleted');
     }
     await this.items.recover(row);
+    this.referenceCache.deletePrefix(`items:${tenantId}:`);
     return this.toItemDto(row);
   }
 
@@ -235,14 +250,20 @@ export class InventoryMasterService {
     tenantId: string,
     query: ListMasterQuery = {},
   ): Promise<WarehouseDto[]> {
-    const rows = await this.warehouses.find({
-      where: query.deletedOnly
-        ? { tenantId, deletedAt: Not(IsNull()) }
-        : { tenantId },
-      withDeleted: Boolean(query.deletedOnly),
-      order: { code: 'ASC' },
-    });
-    return rows.map((row) => this.toWarehouseDto(row));
+    const deletedOnly = Boolean(query.deletedOnly);
+    return this.referenceCache.getOrLoad(
+      `warehouses:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      async () => {
+        const rows = await this.warehouses.find({
+          where: deletedOnly
+            ? { tenantId, deletedAt: Not(IsNull()) }
+            : { tenantId },
+          withDeleted: deletedOnly,
+          order: { code: 'ASC' },
+        });
+        return rows.map((row) => this.toWarehouseDto(row));
+      },
+    );
   }
 
   async getWarehouse(tenantId: string, warehouseId: string): Promise<WarehouseDto> {
@@ -264,7 +285,7 @@ export class InventoryMasterService {
       );
     }
     await this.assertUniqueWarehouseCode(tenantId, code);
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const warehouses = manager.getRepository(WarehouseEntity);
       const bins = manager.getRepository(WarehouseBinEntity);
       const entity = await warehouses.save(
@@ -286,6 +307,8 @@ export class InventoryMasterService {
       );
       return this.toWarehouseDto(entity);
     });
+    this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
+    return saved;
   }
 
   async listWarehouseBins(
@@ -582,7 +605,9 @@ export class InventoryMasterService {
     if (input.name !== undefined) {
       row.name = input.name.trim();
     }
-    return this.toWarehouseDto(await this.warehouses.save(row));
+    const saved = await this.warehouses.save(row);
+    this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
+    return this.toWarehouseDto(saved);
   }
 
   async deleteWarehouse(tenantId: string, warehouseId: string): Promise<void> {
@@ -600,6 +625,7 @@ export class InventoryMasterService {
     }
 
     await this.warehouses.softRemove(row);
+    this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
   }
 
   async restoreWarehouse(tenantId: string, warehouseId: string): Promise<WarehouseDto> {
@@ -614,6 +640,7 @@ export class InventoryMasterService {
       throw new BadRequestException('Warehouse is not deleted');
     }
     await this.warehouses.recover(row);
+    this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
     return this.toWarehouseDto(row);
   }
 
@@ -654,6 +681,7 @@ export class InventoryMasterService {
     let row = await warehouses.findOne({
       where: { tenantId, isTransit: true },
     });
+    let changed = false;
     if (!row) {
       row = await warehouses.findOne({
         where: { tenantId, code: TRANSIT_WAREHOUSE_CODE },
@@ -662,6 +690,7 @@ export class InventoryMasterService {
       if (row?.deletedAt) {
         await warehouses.recover(row);
         row = await warehouses.findOneOrFail({ where: { id: row.id, tenantId } });
+        changed = true;
       }
     }
     if (!row) {
@@ -673,10 +702,12 @@ export class InventoryMasterService {
           isTransit: true,
         }),
       );
+      changed = true;
     } else if (!row.isTransit) {
       row.isTransit = true;
       row.name = row.name?.trim() || '在途';
       row = await warehouses.save(row);
+      changed = true;
     }
 
     let bin = await bins.findOne({
@@ -692,6 +723,9 @@ export class InventoryMasterService {
           isDefault: true,
         }),
       );
+    }
+    if (changed) {
+      this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
     }
     return row;
   }

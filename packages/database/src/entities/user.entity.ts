@@ -19,7 +19,7 @@ export class UserEntity extends TenantBaseEntity {
   @Column({ name: 'organization_id', type: 'varchar', length: 36, nullable: true })
   organizationId!: string | null;
 
-  @ManyToMany(() => RoleEntity, { eager: true })
+  @ManyToMany(() => RoleEntity)
   @JoinTable({
     name: 'user_roles',
     joinColumn: { name: 'user_id' },

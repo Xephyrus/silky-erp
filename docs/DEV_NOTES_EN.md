@@ -64,6 +64,16 @@ Entity decorators read `DB_TYPE` at import time (`dateTimeType()`). `main.ts` mu
 
 `.env` lives at repo root; starting from `apps/api`, `@silky/config` falls back to `../../.env`.
 
+### Neon / Postgres latency tuning (pool / warm-up / cache)
+
+- Use the Neon `-pooler` host in `DATABASE_URL`; a direct cross-region connection amplifies TLS and handshake cost.
+- The node-postgres pool is configured in `packages/database/src/data-source.ts`: `DB_POOL_MAX`, `DB_CONNECT_TIMEOUT_MS` (20s default), and TCP keepalive. No client-side query timeout is set, so very slow cross-region queries are not aborted prematurely by the client.
+- `UserEntity.roles` / `RoleEntity.permissions` are **no longer `eager: true`**: TypeORM 0.3.31 can hang when an eager relation is also passed explicitly in `relations`. Every read must specify relations explicitly (login/refresh use `['roles','roles.permissions']`; the user list needs only `['roles']`).
+- `DatabaseWarmupService` runs one `SELECT 1` during application bootstrap. In development Postgres it then pings every 4 minutes by default, which mitigates Neon free-plan scale-to-zero (the setting itself cannot be changed on that plan). The keepalive consumes Neon compute quota: set `DB_KEEPALIVE_MINUTES=0` to disable it, or a positive value to override the interval. Production defaults to off.
+- High-frequency reference lists on the sales/purchase/finance/organization panels (items, warehouses, customers, vendors, price lists, tax rates, GL accounts, roles, permissions, users, organizations) use the in-process TTL cache in `apps/api/src/common/ttl-cache.ts` (`CACHE_TTL_MS=300000`, 5 minutes, by default). Writes invalidate by tenant prefix, and concurrent misses are coalesced into one query. Boot warms permissions/roles/users/organizations so the first organization-page visit does not pay the 100+ permission relation query.
+- The web client (`apps/web/src/lib/api.ts`) dedupes GETs for 2 seconds: React StrictMode double effects and multiple panels reading `/users` or `/organizations` on the same page issue one network request. Any successful write clears the GET cache, so the panels' follow-up `refresh()` still sees fresh data.
+- This cache is per process: with multiple API replicas, use Redis / `@nestjs/cache-manager` or accept up to one TTL of staleness per replica.
+
 ### Stock level grain (bin + lot)
 
 Unique key is now `tenantId + itemId + warehouseId + binId + lotCode`. Non-prod relies on TypeORM `synchronize`: existing Postgres rows without `bin_id` fail with `column "bin_id" ... contains null values`.
@@ -145,7 +155,7 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Cancel | `POST .../cancel` | `DRAFT` / `CONFIRMED` only; releases reservation when confirmed; active linked POs → 400 |
 | Ship / unship | `POST .../ship\|unship` | Warehouse must match confirm; active sales invoice blocks unship; ship releases reservation then `OUTBOUND`; unship `INBOUND` then re-reserves; full unship → `CONFIRMED` |
 | Sales returns | `GET/POST /sales-returns`, `PUT/DELETE /:id`, `POST .../confirm\|cancel\|receive` | Independent doc; optional `salesOrderId`; linked lines must reference SO lines, cumulative non-cancelled returns cannot exceed shipped quantity, and unit price comes from the source SO line; capacity is rechecked transactionally on confirm and receipt posting; confirm locks warehouse; `receive` → `INBOUND` + `sales_return`; **does not** change SO `shippedQuantity` |
-| Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(shipped×price) as **tax-inclusive total**; optional `taxRateId`; issue splits `taxAmount`/`netAmount` and auto-posts GL; `active_source_key` + txn guard; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel blocked when paid or POSTED journal exists; payments do not touch stock |
+| Sales invoices | `GET/POST /sales-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source SO must be `PARTIALLY_SHIPPED`/`SHIPPED`; amount = Σ(**un-invoiced** shipped qty × price) as **tax-inclusive total**, allowing segment invoices after later shipments; one DRAFT invoice per SO at a time (`active_source_key` guards draft uniqueness and is released after issue); optional `taxRateId`; issue splits `taxAmount`/`netAmount` for that segment and auto-posts GL; `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; cancel blocked when paid or POSTED journal exists; payments do not touch stock |
 | Finance aging | `GET /finance/ar-aging?asOf`, `GET /finance/ap-aging?asOf` | Open `ISSUED`/`PARTIALLY_PAID` (invoices + credit/debit notes); invoice `openAmount` positive, credit/debit notes negative; `totalOpenAmount` net + `invoiceOpenAmount`/`noteOpenAmount`; buckets by `issuedAt`; AR `sales_invoice:read`, AP `purchase_invoice:read` |
 | Tax rates | `GET/POST /tax-rates`, `PUT/DELETE /tax-rates/:id` | Master `code`/`name`/`rate` (e.g. 0.13)/`isDefault`/`isActive`; permission `tax_rate` |
 | GL accounts | `GET/POST /gl/accounts`, `PUT/DELETE /gl/accounts/:id`, `GET /gl/account-balances?asOf` | Types `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`; tenant-seeded defaults (1001/1122/2202/2221/2222/6001/6401); balances from POSTED journals; permission `gl_account` |
@@ -154,7 +164,7 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Attendance days | `GET/POST /attendance-records`, `PUT/DELETE /attendance-records/:id` | Unique per employee+date; `PRESENT\|ABSENT\|HALF_DAY\|REMOTE`; optional `hours`; only ACTIVE non-deleted employees; list filters `employeeId`/`from`/`to`; permission `attendance_record` |
 | Ops dashboard | `GET /dashboard/summary` | Open PO (`SUBMITTED`/`PARTIALLY_RECEIVED`) and SO (`CONFIRMED`/`PARTIALLY_SHIPPED`) counts, reorder suggestion count, AR/AP open totals; requires `purchase_order:read`+`sales_order:read`+`stock:read`+`sales_invoice:read` |
 | Sales credit notes | `GET/POST /sales-credit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active CN per return; `paidAmount` = refunded; does not mutate invoice totals or stock |
-| Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); same uniqueness/txn rules as sales invoices |
+| Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one non-cancelled bill per PO (same transaction/posting rules as sales invoices) |
 | Purchase debit notes | `GET/POST /purchase-debit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RETURNED`/`RETURNED`; amount = Σ(returned×price); one active DN per return; `paidAmount` = vendor credit applied; does not mutate bill totals or stock |
 | Stock levels | `GET /api/v1/stock-levels?itemId&warehouseId&binId&lotCode` | Equality filters; DTO includes `binId` / `lotCode` / on-hand / reserved / available; unique key includes bin+lot |
 | Reorder suggestions | `GET /api/v1/stock-reorder-suggestions?warehouseId` | Active items with `reorderPoint`; `projectedAvailable = available + openPurchase` (`SUBMITTED`/`PARTIALLY_RECEIVED` unreceived); default tenant-wide ATP (excludes in-transit WH) + all open POs; optional warehouse only counts POs locked to that WH; `suggestedQuantity = reorderPoint - projectedAvailable`; `stock:read` |
@@ -164,7 +174,7 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Instant transfer | `POST /api/v1/stock-transfers` | `{ itemId, fromWarehouseId, toWarehouseId, quantity }`; wraps create→issue→receive; permission remains `stock:update` |
 | Movements | `GET /api/v1/stock-movements?page&pageSize&itemId&warehouseId&type&from&to` | `{ data, meta }`; DTO includes `reason` (set for manual adjust; usually `null` elsewhere) |
 
-Request-body validation: login, organization writes, and price-list writes use `class-validator` DTOs to check field types, required values, and price-list line UUIDs / non-negative unit prices before service calls. Services still enforce trimmed non-empty values, tenant scope, references, and business rules.
+Request-body validation: login, organization writes, price-list writes, and sales-return writes use `class-validator` DTOs to check field types, required values, price-list line UUIDs / non-negative unit prices, and return line quantity / non-negative unit price before service calls. **TypeScript interfaces are erased at runtime**, so `@Body()` must use DTO classes (see `modules/*/dto`) or the global `ValidationPipe` silently skips validation. Services still enforce trimmed non-empty values, tenant scope, references, and business rules.
 
 ### Web console
 
@@ -176,6 +186,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
 - Home ops dashboard, master soft-delete/restore (“show deleted”), HR employees + manual attendance days, stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, finance console aging + tax rates + COA + journals + balances + open-doc pay, org tree + RBAC provisioning
+- Purchase/sales pagination uses a dedicated list loader and only requests the current page; do not put `orderPage` in the full-page refresh dependency, or every page click refetches vendors/items/warehouses/tax rates/other documents. Full refresh is only for the first load and post-write synchronization.
 
 Smoke:
 

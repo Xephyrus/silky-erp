@@ -1,12 +1,15 @@
 const API = process.env.SILKY_API_URL ?? 'http://127.0.0.1:3333/api/v1';
+const REQUEST_TIMEOUT_MS = Number(process.env.SMOKE_REQUEST_TIMEOUT_MS ?? 60_000);
 
 async function req(path, { method = 'GET', token, body } = {}) {
+  if (process.env.SMOKE_DEBUG === '1') console.error(`[smoke] ${method} ${path}`);
   const headers = { 'content-type': 'application/json' };
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${API}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const text = await res.text();
   let json;
@@ -25,12 +28,16 @@ async function req(path, { method = 'GET', token, body } = {}) {
 }
 
 async function reqPaged(path, opts = {}) {
+  if (process.env.SMOKE_DEBUG === '1') {
+    console.error(`[smoke] ${opts.method ?? 'GET'} ${path}`);
+  }
   const headers = { 'content-type': 'application/json' };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   const res = await fetch(`${API}${path}`, {
     method: opts.method ?? 'GET',
     headers,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const text = await res.text();
   let json;
@@ -111,7 +118,10 @@ function splitInclusiveTax(totalAmount, rate) {
 const results = [];
 
 try {
-  const unauth = await fetch(`${API}/items`);
+  const unauth = await fetch(`${API}/items`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await unauth.text();
   results.push({ step: 'unauth-items', status: unauth.status, ok: unauth.status === 401 });
 
   const login = await req('/auth/login', {
@@ -3009,6 +3019,23 @@ try {
 
   const soLineUnitPrice = Number(reshipped.lines?.[0]?.unitPrice);
   const soShippedQty = Number(reshipped.lines?.[0]?.shippedQuantity);
+  let negativeReturnUnitPriceBlocked = false;
+  try {
+    await req('/sales-returns', {
+      method: 'POST',
+      token,
+      body: {
+        customerId: customer.id,
+        lines: [{ itemId: item.id, quantity: 1, unitPrice: -1 }],
+      },
+    });
+  } catch (error) {
+    negativeReturnUnitPriceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'sales-return-negative-unit-price-blocked',
+    ok: negativeReturnUnitPriceBlocked,
+  });
   const salesReturn = await req('/sales-returns', {
     method: 'POST',
     token,
@@ -3551,6 +3578,181 @@ try {
   results.push({
     step: 'cancel-paid-sales-invoice-blocked',
     ok: cancelPaidSalesInvoiceBlocked,
+  });
+
+  // P1: a partially shipped order can be invoiced in segments. The second
+  // shipment must be invoiceable, while the first invoice total stays fixed.
+  // The uninvoiced remainder still counts toward credit exposure.
+  const splitInvoiceCustomer = await req('/customers', {
+    method: 'POST',
+    token,
+    body: {
+      code: `CUST-SPLIT-${Date.now()}`,
+      name: 'Smoke Split Invoice',
+      creditLimit: 100,
+    },
+  });
+  const splitInvoiceSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: splitInvoiceCustomer.id,
+      lines: [{ itemId: item.id, quantity: 4, unitPrice: 25 }],
+    },
+  });
+  const confirmedSplitSo = await req(`/sales-orders/${splitInvoiceSo.id}/confirm`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const splitSoLineId = confirmedSplitSo.lines[0].id;
+  const splitShipFirst = await req(`/sales-orders/${splitInvoiceSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: splitSoLineId, quantity: 1 }],
+    },
+  });
+  results.push({
+    step: 'ship-first-segment-for-split-invoice',
+    ok: splitShipFirst.status === 'PARTIALLY_SHIPPED',
+    status: splitShipFirst.status,
+  });
+
+  const splitFirstDraft = await req('/sales-invoices', {
+    method: 'POST',
+    token,
+    body: { salesOrderId: splitInvoiceSo.id },
+  });
+  results.push({
+    step: 'create-first-segment-invoice-draft',
+    ok:
+      splitFirstDraft.status === 'DRAFT' &&
+      Number(splitFirstDraft.totalAmount) === 25,
+    totalAmount: splitFirstDraft.totalAmount,
+  });
+
+  let secondDraftBlocked = false;
+  try {
+    await req('/sales-invoices', {
+      method: 'POST',
+      token,
+      body: { salesOrderId: splitInvoiceSo.id },
+    });
+  } catch (error) {
+    secondDraftBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'second-draft-invoice-blocked',
+    ok: secondDraftBlocked,
+  });
+
+  const splitFirstIssued = await req(
+    `/sales-invoices/${splitFirstDraft.id}/issue`,
+    { method: 'POST', token },
+  );
+  results.push({
+    step: 'issue-first-segment-invoice',
+    ok:
+      splitFirstIssued.status === 'ISSUED' &&
+      Number(splitFirstIssued.totalAmount) === 25,
+    totalAmount: splitFirstIssued.totalAmount,
+  });
+
+  const splitCreditProbe = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: splitInvoiceCustomer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 10 }],
+    },
+  });
+  let splitCreditBlocked = false;
+  let splitCreditMessage = '';
+  try {
+    await req(`/sales-orders/${splitCreditProbe.id}/confirm`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    splitCreditBlocked = error.status === 400;
+    splitCreditMessage = apiErrorMessage(error);
+  }
+  await req(`/sales-orders/${splitCreditProbe.id}`, { method: 'DELETE', token });
+  results.push({
+    step: 'credit-counts-uninvoiced-remainder-after-partial-invoice',
+    ok:
+      splitCreditBlocked &&
+      /credit limit/i.test(splitCreditMessage) &&
+      /open SO 75/i.test(splitCreditMessage),
+    message: splitCreditMessage,
+  });
+
+  const splitShipRest = await req(`/sales-orders/${splitInvoiceSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: splitSoLineId, quantity: 3 }],
+    },
+  });
+  results.push({
+    step: 'ship-remaining-after-first-invoice',
+    ok:
+      splitShipRest.status === 'SHIPPED' &&
+      Number(splitShipRest.lines?.[0]?.shippedQuantity) === 4,
+    status: splitShipRest.status,
+  });
+
+  const splitSecondDraft = await req('/sales-invoices', {
+    method: 'POST',
+    token,
+    body: { salesOrderId: splitInvoiceSo.id },
+  });
+  results.push({
+    step: 'create-second-segment-invoice-draft',
+    ok:
+      splitSecondDraft.status === 'DRAFT' &&
+      Number(splitSecondDraft.totalAmount) === 75,
+    totalAmount: splitSecondDraft.totalAmount,
+  });
+
+  const splitSecondIssued = await req(
+    `/sales-invoices/${splitSecondDraft.id}/issue`,
+    { method: 'POST', token },
+  );
+  results.push({
+    step: 'issue-second-segment-invoice',
+    ok:
+      splitSecondIssued.status === 'ISSUED' &&
+      Number(splitSecondIssued.totalAmount) === 75,
+    totalAmount: splitSecondIssued.totalAmount,
+  });
+
+  const splitFirstReloaded = await req(`/sales-invoices/${splitFirstDraft.id}`, {
+    token,
+  });
+  results.push({
+    step: 'first-invoice-total-unchanged',
+    ok: Number(splitFirstReloaded.totalAmount) === 25,
+    totalAmount: splitFirstReloaded.totalAmount,
+  });
+
+  let fullyInvoicedBlocked = false;
+  try {
+    await req('/sales-invoices', {
+      method: 'POST',
+      token,
+      body: { salesOrderId: splitInvoiceSo.id },
+    });
+  } catch (error) {
+    fullyInvoicedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'fully-invoiced-no-extra-invoice',
+    ok: fullyInvoicedBlocked,
   });
 
   const expectedCreditNoteTotal = receivedSr.lines.reduce(

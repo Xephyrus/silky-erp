@@ -39,6 +39,15 @@ function buildPostgresOptions(env: SilkyEnv): DataSourceOptions {
     entities: [...ALL_ENTITIES],
     synchronize: env.NODE_ENV !== 'production',
     logging: env.NODE_ENV === 'development',
+    // node-postgres pool tuning: cross-region Neon links need a generous
+    // connect timeout and TCP keepalive.
+    extra: {
+      max: env.DB_POOL_MAX,
+      connectionTimeoutMillis: env.DB_CONNECT_TIMEOUT_MS,
+      idleTimeoutMillis: 30_000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+    },
   };
 }
 
