@@ -531,15 +531,14 @@ export class SalesOrderService {
 
         const sliceSpecified =
           Boolean(plan.binId?.trim()) && plan.lotCode !== undefined;
+        // Soft reserve on confirm is warehouse-FIFO (anonymous). Always release
+        // FIFO here; optional bin/lot only selects the physical outbound slice.
         await this.inventoryService.releaseReservation({
           tenantId,
           itemId: line.itemId,
           warehouseId: order.warehouseId,
           quantity: qty,
           manager,
-          ...(sliceSpecified
-            ? { binId: plan.binId!.trim(), lotCode: plan.lotCode }
-            : {}),
         });
 
         await this.inventoryService.adjustStock({

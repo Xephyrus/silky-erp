@@ -36,7 +36,7 @@ silky-erp/
 │   ├── contracts/           # 共享 DTO / API 类型 (@silky/contracts)
 │   ├── common/              # 枚举、错误、纯工具 (@silky/common)
 │   ├── config/              # 环境 schema 与加载 (@silky/config)
-│   ├── database/            # 实体、迁移、DataSource (@silky/database)
+│   ├── database/            # 实体、Postgres 迁移、DataSource (@silky/database)
 │   └── ui/                  # 共享 React 组件 / token (@silky/ui)
 ├── docs/                    # 架构与规范（中文默认，*_EN.md 英文）
 ├── .cursor/rules/           # Agent 强制规则

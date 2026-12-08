@@ -39,6 +39,15 @@ Routing (`deploy/nginx/nginx.conf`):
 
 Prefer `DB_TYPE=postgres` + Neon (or other managed Postgres) inside containers. Never put real connection strings in the repo.
 
+## Production database and seed
+
+- Do **not** rely on TypeORM `synchronize` in production (`NODE_ENV=production` disables it).
+- The API container entrypoint [`scripts/api-entrypoint.sh`](../scripts/api-entrypoint.sh) runs `pnpm migration:run` before Nest starts (baseline under `packages/database/src/migrations/`).
+- Local/CI: `pnpm migration:run` (requires `DB_TYPE=postgres` + `DATABASE_URL`).
+- **`SEED_DEMO`**: defaults to `false` in production (see `.env.docker.example`); only `true` creates the demo tenant and `admin@silky.local`.
+- First-boot admin: set `BOOTSTRAP_ADMIN_EMAIL` + `BOOTSTRAP_ADMIN_PASSWORD` (optional `BOOTSTRAP_TENANT_SLUG`); creates once if missing; **passwords are never logged**.
+- Permission catalog sync (`ensurePermissions`) always runs.
+
 ## Image paths
 
 | Service | Dockerfile |
@@ -61,6 +70,7 @@ Workflow: `.github/workflows/ci.yml`
 ## Ops notes
 
 - Secrets only in `.env.docker` / platform Secrets; rotate any exposed credentials.
-- Demo seed accounts are for local use; change passwords or disable default seed in production.
+- Demo seed is local-only: `SEED_DEMO=true`; production uses `SEED_DEMO=false` + `BOOTSTRAP_ADMIN_*`.
+- Empty Postgres must migrate before the API starts; do not expect production `synchronize` to create tables.
 - API runtime depends on SWC (`@swc-node/register`); do not switch to plain `tsx` / bare `node` for decorated entities.
 - TLS may terminate at an outer LB; if this nginx enables `ssl_early_data`, keep a pinned image ≥1.30.8.

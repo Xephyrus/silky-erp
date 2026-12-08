@@ -68,7 +68,10 @@ pnpm dev:web
 pnpm typecheck          # 全仓类型检查
 pnpm test               # API 关键纯函数单测（Vitest）
 pnpm smoke:business     # 业务冒烟（需 API 已在 127.0.0.1:3333 运行）
+pnpm migration:run      # 应用 Postgres 迁移；Docker 启动时会自动执行
 ```
+
+本地 SQLite 开发使用 TypeORM synchronize；Postgres 环境需先配置 `DB_TYPE=postgres` 和 `DATABASE_URL`，再运行迁移。
 
 ### 管理端界面
 
@@ -88,11 +91,13 @@ pnpm smoke:business     # 业务冒烟（需 API 已在 127.0.0.1:3333 运行）
 
 ## 认证（JWT）
 
-API 启动时若缺失会写入演示种子：
+本地默认 `SEED_DEMO=true`（非生产）时，API 启动若缺失会写入演示种子：
 
 - 租户 slug：`demo`
-- 管理员：`admin@silky.local` / `admin123456`（全权限）
+- 管理员：`admin@silky.local` / `admin123456`（全权限；**勿用于生产**）
 - 只读：`viewer@silky.local` / `admin123456`（写接口 403）
+
+生产请设 `SEED_DEMO=false`，并用 `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` 一次性创建管理员；Docker 入口会先跑 `pnpm migration:run`。
 
 ```bash
 # 登录

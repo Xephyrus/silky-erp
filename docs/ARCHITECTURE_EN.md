@@ -36,7 +36,7 @@ silky-erp/
 │   ├── contracts/           # Shared DTO / API types (@silky/contracts)
 │   ├── common/              # Enums, errors, pure utils (@silky/common)
 │   ├── config/              # Env schema & loaders (@silky/config)
-│   ├── database/            # Entities, migrations, DataSource (@silky/database)
+│   ├── database/            # Entities, Postgres migrations, DataSource (@silky/database)
 │   └── ui/                  # Shared React components / tokens (@silky/ui)
 ├── docs/                    # Architecture & norms (Chinese default, *_EN.md English)
 ├── .cursor/rules/           # Agent-enforced project rules

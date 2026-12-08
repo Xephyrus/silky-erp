@@ -34,6 +34,20 @@ const envSchema = z
     JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
     CORS_ORIGIN: z.string().default('http://localhost:3000'),
     WEB_URL: z.string().default('http://localhost:3000'),
+    /**
+     * Seed demo tenant + admin/viewer. Defaults on in non-production, off in
+     * production. Never commit real passwords; demo password is local-only.
+     */
+    SEED_DEMO: z.preprocess((val) => {
+      if (val === undefined || val === '') {
+        return process.env.NODE_ENV === 'production' ? 'false' : 'true';
+      }
+      return val;
+    }, z.enum(['true', 'false']).transform((v) => v === 'true')),
+    /** One-shot production admin when SEED_DEMO=false. */
+    BOOTSTRAP_ADMIN_EMAIL: z.string().default(''),
+    BOOTSTRAP_ADMIN_PASSWORD: z.string().default(''),
+    BOOTSTRAP_TENANT_SLUG: z.string().default(''),
   })
   .superRefine((value, ctx) => {
     if (value.DB_TYPE === 'postgres' && !value.DATABASE_URL) {
@@ -41,6 +55,30 @@ const envSchema = z
         code: 'custom',
         path: ['DATABASE_URL'],
         message: 'DATABASE_URL is required when DB_TYPE=postgres',
+      });
+    }
+    const email = value.BOOTSTRAP_ADMIN_EMAIL.trim();
+    const password = value.BOOTSTRAP_ADMIN_PASSWORD.trim();
+    if ((email && !password) || (!email && password)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BOOTSTRAP_ADMIN_EMAIL'],
+        message:
+          'BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together',
+      });
+    }
+    if (email && !z.string().email().safeParse(email).success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BOOTSTRAP_ADMIN_EMAIL'],
+        message: 'BOOTSTRAP_ADMIN_EMAIL must be a valid email',
+      });
+    }
+    if (password && password.length < 8) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BOOTSTRAP_ADMIN_PASSWORD'],
+        message: 'BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters',
       });
     }
   });

@@ -16,7 +16,10 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "echo \"lint: @silky/database skipped\"",
-    "test": "echo \"no tests yet\""
+    "test": "echo \"no tests yet\"",
+    "migration:run": "node --import @swc-node/register/esm-register ./node_modules/typeorm/cli.js migration:run -d ./src/data-source.cli.ts",
+    "migration:revert": "node --import @swc-node/register/esm-register ./node_modules/typeorm/cli.js migration:revert -d ./src/data-source.cli.ts",
+    "migration:generate": "node --import @swc-node/register/esm-register ./node_modules/typeorm/cli.js migration:generate -d ./src/data-source.cli.ts"
   },
   "dependencies": {
     "@silky/common": "workspace:*",
@@ -28,6 +31,7 @@
     "uuid": "^14.0.3"
   },
   "devDependencies": {
+    "@swc-node/register": "^1.12.1",
     "@types/pg": "^8.15.2",
     "@types/sql.js": "^1.16.1",
     "typescript": "^5.8.3"

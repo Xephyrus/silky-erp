@@ -6,6 +6,7 @@ import { dateTimeType } from '../column-types.js';
 @Entity({ name: 'payroll_runs' })
 @Index(['tenantId', 'number'], { unique: true })
 @Index(['tenantId', 'year', 'month'])
+@Index(['tenantId', 'activePeriodKey'], { unique: true })
 export class PayrollRunEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;
@@ -15,6 +16,13 @@ export class PayrollRunEntity extends TenantBaseEntity {
 
   @Column({ type: 'int' })
   month!: number;
+
+  /**
+   * Soft unique period key while DRAFT/POSTED (`YYYY-MM`).
+   * Cleared to null on CANCELLED so a new run can reuse the period.
+   */
+  @Column({ name: 'active_period_key', type: 'varchar', length: 16, nullable: true })
+  activePeriodKey!: string | null;
 
   @Column({ type: 'varchar', length: 32 })
   status!: PayrollRunStatus;

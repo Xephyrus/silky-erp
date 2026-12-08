@@ -84,7 +84,9 @@ Unique key is now `tenantId + itemId + warehouseId + binId + lotCode`. Non-prod 
 
 **Wipe OK:** `pnpm db:reinit-postgres`, then restart API for sync + seed. For local sqlite, delete the DB file and restart. Empty `lotCode` means unlotted (no master row); non-empty lots have a Lot master — backfill historical levels with `pnpm db:backfill-lots`.
 
-Ship with explicit `binId`+`lotCode` releases reservation on **that slice** then outbound; omit → warehouse FIFO. PO unreceive / SO unship without a slice reverse prior movements LIFO (do not FIFO unrelated lots). Instant-transfer `from`/`to` levels are **warehouse aggregates** (`binId`/`lotCode` blank — not a real slice row).
+SO confirm/approve soft-reserves warehouse-FIFO (anonymous counters). Ship **always releases that soft reserve FIFO**; optional `binId`+`lotCode` only selects the physical outbound slice (may differ from the reserved slice). Omit slice → warehouse FIFO outbound. PO unreceive / SO unship without a slice reverse prior movements LIFO (do not FIFO unrelated lots). Instant-transfer `from`/`to` levels are **warehouse aggregates** (`binId`/`lotCode` blank — not a real slice row).
+
+Production Postgres: `synchronize=false`, use `packages/database/src/migrations` + `pnpm migration:run` (Docker entrypoint runs it). Local non-prod sqlite still uses synchronize. Payroll runs use nullable unique `activePeriodKey` to block concurrent duplicate periods.
 
 Soft-deleted bins still occupy `(warehouseId, code)` uniqueness (same pattern as item sku / warehouse code): you cannot recreate the same code after delete unless a partial unique index is added later.
 
@@ -349,7 +351,9 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 | `packages/ui/src/components/*` | shadcn component sources |
 | `.cursor/skills/shadcn/` | official shadcn Cursor skill |
 | `apps/api/src/auth/*` | JWT |
-| `apps/api/src/bootstrap/seed.service.ts` | demo seed |
+| `apps/api/src/bootstrap/seed.service.ts` | permission sync + `SEED_DEMO` / `BOOTSTRAP_ADMIN_*` |
+| `packages/database/src/migrations/` | Postgres baseline migrations |
+| `scripts/api-entrypoint.sh` | production migrate-then-start |
 | `scripts/smoke-business-flow.mjs` | business smoke |
 | `scripts/test-neon-connection.mjs` | Neon connectivity |
 | `scripts/bench-neon-latency.mjs` | Neon real RTT (`pnpm smoke:neon:latency`) |

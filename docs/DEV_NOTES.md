@@ -84,7 +84,9 @@ import { AuthModule } from './auth/auth.module.js';
 
 **可清空库**：`pnpm db:reinit-postgres` 后重启 API 同步建表 + seed。本地 sqlite 则删库文件后重启。`lotCode=''` 表示无批次（不建主档）；非空批次有 Lot 主档，历史水位可用 `pnpm db:backfill-lots` 回填。
 
-发货指定 `binId`+`lotCode` 时从**同一切片**释放预留再出库；省略则仓内 FIFO。PO unreceive / SO unship 省略切片时按历史流水 LIFO 反演，避免误扣其它批次。即时调拨返回的 `from`/`to` 水位是**仓级合计**（`binId`/`lotCode` 为空，不是真实切片行）。
+SO 确认/批准时按仓内 FIFO **软预留**（匿名计数）。出货时**始终 FIFO 释放预留**；可选 `binId`+`lotCode` 只决定物理出库切片（可与预留切片不同）。省略切片则仓内 FIFO 出库。PO unreceive / SO unship 省略切片时按历史流水 LIFO 反演，避免误扣其它批次。即时调拨返回的 `from`/`to` 水位是**仓级合计**（`binId`/`lotCode` 为空，不是真实切片行）。
+
+生产 Postgres：`synchronize=false`，依赖 `packages/database/src/migrations` + `pnpm migration:run`（Docker 入口自动执行）。本地非生产 sqlite 仍可用 synchronize。薪资运行用 `activePeriodKey`（可空唯一）防止同租户同月并发双开。
 
 软删库位后 `(warehouseId, code)` 仍占用唯一约束（与物料/仓库 sku/code 相同）：删后无法重建同 code，除非改唯一策略为「仅未删」部分索引（Postgres，Phase-1 未做）。
 
@@ -401,7 +403,9 @@ pull access denied for silky-erp-nginx ... exit 125
 | `packages/ui/src/components/*` | shadcn 组件源码 |
 | `.cursor/skills/shadcn/` | 官方 shadcn Cursor skill |
 | `apps/api/src/auth/*` | JWT |
-| `apps/api/src/bootstrap/seed.service.ts` | 演示种子 |
+| `apps/api/src/bootstrap/seed.service.ts` | 权限同步 + `SEED_DEMO` / `BOOTSTRAP_ADMIN_*` |
+| `packages/database/src/migrations/` | Postgres 基准迁移 |
+| `scripts/api-entrypoint.sh` | 生产先 migrate 再启 API |
 | `scripts/smoke-business-flow.mjs` | 业务冒烟 |
 | `scripts/test-neon-connection.mjs` | Neon 连通性 |
 | `scripts/bench-neon-latency.mjs` | Neon 真实 RTT（`pnpm smoke:neon:latency`） |

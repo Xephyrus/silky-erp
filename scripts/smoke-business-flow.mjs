@@ -3167,6 +3167,69 @@ try {
     status: reshipped.status,
   });
 
+  // Soft reserve is warehouse-FIFO; picking a non-FIFO bin must still ship
+  // (release FIFO, outbound from the chosen slice). After main SO ship/unship
+  // cycle so stocktake/onHandForSoCycle baselines stay intact.
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      warehouseId: warehouse.id,
+      binId: extraBin.id,
+      lotCode: 'LOT-PICK',
+      quantity: 2,
+      reason: 'smoke pick-bin stock',
+    },
+  });
+  const pickProbeSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/sales-orders/${pickProbeSo.id}/submit`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  await approveDocument(token, 'SALES_ORDER', pickProbeSo.id);
+  const pickShipped = await req(`/sales-orders/${pickProbeSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: pickProbeSo.lines[0].id,
+          quantity: 1,
+          binId: extraBin.id,
+          lotCode: 'LOT-PICK',
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'ship-so-pick-bin-after-fifo-reserve',
+    ok: pickShipped.status === 'SHIPPED',
+    status: pickShipped.status,
+  });
+  // Remove leftover LOT-PICK unit so later return/shortage baselines stay stable.
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      warehouseId: warehouse.id,
+      binId: extraBin.id,
+      lotCode: 'LOT-PICK',
+      quantity: -1,
+      reason: 'smoke pick-bin cleanup',
+    },
+  });
+
   const soShippedBeforeSr = reshipped.lines.map((line) => ({
     id: line.id,
     shippedQuantity: Number(line.shippedQuantity),

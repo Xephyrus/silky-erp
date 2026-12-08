@@ -29,6 +29,9 @@ ENV PORT=3333
 ENV API_PREFIX=/api/v1
 EXPOSE 3333
 
-WORKDIR /app/apps/api
+COPY scripts/api-entrypoint.sh /app/scripts/api-entrypoint.sh
+RUN chmod +x /app/scripts/api-entrypoint.sh
+
 # SWC register required — plain node/tsx cannot emit Nest/TypeORM legacy decorators.
-CMD ["node", "--import", "@swc-node/register/esm-register", "src/main.ts"]
+# Entrypoint runs Postgres migrations before starting the API.
+CMD ["/app/scripts/api-entrypoint.sh"]

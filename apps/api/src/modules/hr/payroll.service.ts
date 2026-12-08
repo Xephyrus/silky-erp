@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import {
   PayrollLineEntity,
   PayrollRunEntity,
 } from '@silky/database';
+import { isUniqueViolation } from '../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { round4 } from './hr-date.util.js';
@@ -36,6 +38,10 @@ import {
   overtimePay,
   unpaidLeaveDeduction,
 } from './payroll-math.util.js';
+
+function payrollPeriodKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
 
 @Injectable()
 export class PayrollService {
@@ -129,16 +135,28 @@ export class PayrollService {
         );
       }
 
-      const run = await runs.save(
-        runs.create({
-          tenantId,
-          number: nextDocumentNumber('PR'),
-          year,
-          month,
-          status: PayrollRunStatus.DRAFT,
-          postedAt: null,
-        }),
-      );
+      const periodKey = payrollPeriodKey(year, month);
+      let run: PayrollRunEntity;
+      try {
+        run = await runs.save(
+          runs.create({
+            tenantId,
+            number: nextDocumentNumber('PR'),
+            year,
+            month,
+            activePeriodKey: periodKey,
+            status: PayrollRunStatus.DRAFT,
+            postedAt: null,
+          }),
+        );
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictException(
+            `Active payroll run already exists for ${periodKey}`,
+          );
+        }
+        throw err;
+      }
       await this.buildLines(tenantId, run, manager);
       return this.toDto(run, linesRepo);
     });
@@ -193,6 +211,7 @@ export class PayrollService {
         throw new BadRequestException('Only DRAFT payroll runs can be cancelled');
       }
       run.status = PayrollRunStatus.CANCELLED;
+      run.activePeriodKey = null;
       const saved = await runs.save(run);
       return this.toDto(saved, linesRepo);
     });

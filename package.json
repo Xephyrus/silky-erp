@@ -22,6 +22,9 @@
     "db:backfill-bins": "node scripts/backfill-bin-lot-postgres.mjs",
     "db:backfill-lots": "node scripts/backfill-lots.mjs",
     "db:reinit-postgres": "node scripts/reinit-postgres.mjs",
+    "migration:run": "pnpm --filter @silky/database migration:run",
+    "migration:revert": "pnpm --filter @silky/database migration:revert",
+    "migration:generate": "pnpm --filter @silky/database migration:generate",
     "docker:up": "docker compose --env-file .env.docker up --build",
     "docker:down": "docker compose --env-file .env.docker down"
   },

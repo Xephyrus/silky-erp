@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
 import { PermissionAction, PermissionResource } from '@silky/common';
+import { loadEnv } from '@silky/config';
 import {
   OrganizationEntity,
   PermissionEntity,
@@ -18,6 +19,7 @@ const DEMO_ADMIN_EMAIL = 'admin@silky.local';
 const DEMO_VIEWER_EMAIL = 'viewer@silky.local';
 const DEMO_ADMIN_PASSWORD = 'admin123456';
 const DEFAULT_BIN_CODE = 'DEFAULT';
+const DEFAULT_BOOTSTRAP_TENANT_SLUG = 'default';
 
 @Injectable()
 export class SeedService implements OnModuleInit {
@@ -41,10 +43,31 @@ export class SeedService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    await this.ensureDemoTenant();
+    const env = loadEnv();
+    const permissionRows = await this.ensurePermissions();
+
+    if (env.SEED_DEMO) {
+      await this.ensureDemoTenant(permissionRows);
+      return;
+    }
+
+    const email = env.BOOTSTRAP_ADMIN_EMAIL?.trim() ?? '';
+    const password = env.BOOTSTRAP_ADMIN_PASSWORD?.trim() ?? '';
+    if (email && password) {
+      const slug =
+        env.BOOTSTRAP_TENANT_SLUG?.trim() || DEFAULT_BOOTSTRAP_TENANT_SLUG;
+      await this.ensureBootstrapAdmin(slug, email, password, permissionRows);
+      return;
+    }
+
+    this.logger.log(
+      'SEED_DEMO=false and no BOOTSTRAP_ADMIN_* — synced permissions only',
+    );
   }
 
-  private async ensureDemoTenant(): Promise<void> {
+  private async ensureDemoTenant(
+    permissionRows: PermissionEntity[],
+  ): Promise<void> {
     let tenant = await this.tenants.findOne({ where: { slug: DEMO_TENANT_SLUG } });
     if (!tenant) {
       tenant = await this.tenants.save(
@@ -56,20 +79,78 @@ export class SeedService implements OnModuleInit {
       this.logger.log(`Created demo tenant (${DEMO_TENANT_SLUG})`);
     }
 
-    const permissionRows = await this.ensurePermissions();
     const adminRole = await this.ensureAdminRole(tenant.id, permissionRows);
     const viewerRole = await this.ensureViewerRole(tenant.id, permissionRows);
-    const org = await this.ensureOrganization(tenant.id);
+    const org = await this.ensureOrganization(tenant.id, 'Silky HQ', 'HQ');
     await this.ensureDemoDepartment(tenant.id, org.id);
-    await this.ensureAdminUser(tenant.id, org.id, adminRole);
-    await this.ensureViewerUser(tenant.id, org.id, viewerRole);
+    await this.ensureDemoUser(
+      tenant.id,
+      org.id,
+      adminRole,
+      DEMO_ADMIN_EMAIL,
+      'Silky Admin',
+      DEMO_ADMIN_PASSWORD,
+    );
+    await this.ensureDemoUser(
+      tenant.id,
+      org.id,
+      viewerRole,
+      DEMO_VIEWER_EMAIL,
+      'Silky Viewer',
+      DEMO_ADMIN_PASSWORD,
+    );
+    await this.ensureMainWarehouse(tenant.id);
+  }
+
+  private async ensureBootstrapAdmin(
+    tenantSlug: string,
+    email: string,
+    password: string,
+    permissionRows: PermissionEntity[],
+  ): Promise<void> {
+    let tenant = await this.tenants.findOne({ where: { slug: tenantSlug } });
+    if (!tenant) {
+      tenant = await this.tenants.save(
+        this.tenants.create({
+          name: tenantSlug,
+          slug: tenantSlug,
+        }),
+      );
+      this.logger.log(`Created bootstrap tenant (${tenantSlug})`);
+    }
+
+    const adminRole = await this.ensureAdminRole(tenant.id, permissionRows);
+    const org = await this.ensureOrganization(tenant.id, 'Headquarters', 'HQ');
+    const existing = await this.users.findOne({
+      where: { tenantId: tenant.id, email },
+    });
+    if (existing) {
+      this.logger.log(`Bootstrap admin already exists (${email})`);
+      await this.ensureMainWarehouse(tenant.id);
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    await this.users.save(
+      this.users.create({
+        tenantId: tenant.id,
+        email,
+        displayName: 'Administrator',
+        passwordHash,
+        isActive: true,
+        organizationId: org.id,
+        roles: [adminRole],
+      }),
+    );
+    this.logger.log(`Created bootstrap admin (${email}, tenant ${tenantSlug})`);
     await this.ensureMainWarehouse(tenant.id);
   }
 
   private async ensurePermissions(): Promise<PermissionEntity[]> {
     const existing = await this.permissions.find();
     const have = new Set(existing.map((row) => `${row.resource}:${row.action}`));
-    const missing: Array<{ resource: PermissionResource; action: PermissionAction }> = [];
+    const missing: Array<{ resource: PermissionResource; action: PermissionAction }> =
+      [];
 
     for (const resource of Object.values(PermissionResource)) {
       for (const action of Object.values(PermissionAction)) {
@@ -81,11 +162,15 @@ export class SeedService implements OnModuleInit {
     }
 
     if (missing.length > 0) {
-      await this.permissions.save(missing.map((row) => this.permissions.create(row)));
+      await this.permissions.save(
+        missing.map((row) => this.permissions.create(row)),
+      );
       this.logger.log(`Seeded ${missing.length} missing permission(s)`);
     }
 
-    return this.permissions.find();
+    return this.permissions.find({
+      order: { resource: 'ASC', action: 'ASC' },
+    });
   }
 
   private async ensureAdminRole(
@@ -109,10 +194,10 @@ export class SeedService implements OnModuleInit {
       return role;
     }
 
-    const haveIds = new Set((role.permissions ?? []).map((permission) => permission.id));
-    const missing = permissionRows.filter((permission) => !haveIds.has(permission.id));
-    if (missing.length > 0 || !(role.permissions?.length)) {
-      role.permissions = permissionRows;
+    const have = new Set(role.permissions.map((p) => p.id));
+    const missing = permissionRows.filter((p) => !have.has(p.id));
+    if (missing.length > 0) {
+      role.permissions = [...role.permissions, ...missing];
       role = await this.roles.save(role);
       this.logger.log(`Synced admin role permissions (+${missing.length})`);
     }
@@ -124,9 +209,8 @@ export class SeedService implements OnModuleInit {
     permissionRows: PermissionEntity[],
   ): Promise<RoleEntity> {
     const readOnly = permissionRows.filter(
-      (permission) => permission.action === PermissionAction.READ,
+      (row) => row.action === PermissionAction.READ,
     );
-
     let role = await this.roles.findOne({
       where: { tenantId, code: 'viewer' },
       relations: ['permissions'],
@@ -144,33 +228,32 @@ export class SeedService implements OnModuleInit {
       return role;
     }
 
-    const haveIds = new Set((role.permissions ?? []).map((permission) => permission.id));
-    const missing = readOnly.filter((permission) => !haveIds.has(permission.id));
-    if (missing.length > 0 || !(role.permissions?.length)) {
-      role.permissions = readOnly;
+    const have = new Set(role.permissions.map((p) => p.id));
+    const missing = readOnly.filter((p) => !have.has(p.id));
+    if (missing.length > 0) {
+      role.permissions = [...role.permissions, ...missing];
       role = await this.roles.save(role);
       this.logger.log(`Synced viewer role permissions (+${missing.length})`);
     }
     return role;
   }
 
-  private async ensureOrganization(tenantId: string): Promise<OrganizationEntity> {
+  private async ensureOrganization(
+    tenantId: string,
+    name: string,
+    code: string,
+  ): Promise<OrganizationEntity> {
     const existing = await this.organizations.findOne({
-      where: { tenantId, code: 'HQ' },
+      where: { tenantId, code },
     });
     if (existing) {
-      if (existing.type !== 'ORGANIZATION') {
-        existing.type = 'ORGANIZATION';
-        return this.organizations.save(existing);
-      }
       return existing;
     }
-
     return this.organizations.save(
       this.organizations.create({
         tenantId,
-        code: 'HQ',
-        name: 'Headquarters',
+        name,
+        code,
         type: 'ORGANIZATION',
         parentId: null,
       }),
@@ -180,88 +263,53 @@ export class SeedService implements OnModuleInit {
   private async ensureDemoDepartment(
     tenantId: string,
     parentId: string,
-  ): Promise<OrganizationEntity> {
+  ): Promise<void> {
     const existing = await this.organizations.findOne({
       where: { tenantId, code: 'HQ-OPS' },
     });
     if (existing) {
-      if (existing.type !== 'DEPARTMENT' || existing.parentId !== parentId) {
-        existing.type = 'DEPARTMENT';
-        existing.parentId = parentId;
-        return this.organizations.save(existing);
-      }
-      return existing;
+      return;
     }
-
-    return this.organizations.save(
+    await this.organizations.save(
       this.organizations.create({
         tenantId,
-        code: 'HQ-OPS',
         name: 'Operations',
+        code: 'HQ-OPS',
         type: 'DEPARTMENT',
         parentId,
       }),
     );
   }
 
-  private async ensureAdminUser(
+  private async ensureDemoUser(
     tenantId: string,
     organizationId: string,
-    adminRole: RoleEntity,
+    role: RoleEntity,
+    email: string,
+    displayName: string,
+    password: string,
   ): Promise<void> {
     const existing = await this.users.findOne({
-      where: { tenantId, email: DEMO_ADMIN_EMAIL },
+      where: { tenantId, email },
     });
     if (existing) {
       return;
     }
 
-    const passwordHash = await bcrypt.hash(DEMO_ADMIN_PASSWORD, 10);
+    const passwordHash = await bcrypt.hash(password, 10);
     await this.users.save(
       this.users.create({
         tenantId,
-        email: DEMO_ADMIN_EMAIL,
-        displayName: 'Silky Admin',
+        email,
+        displayName,
         passwordHash,
         isActive: true,
         organizationId,
-        roles: [adminRole],
+        roles: [role],
       }),
     );
 
-    this.logger.log(
-      `Seeded admin user ${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASSWORD} (tenant slug: ${DEMO_TENANT_SLUG})`,
-    );
-  }
-
-  private async ensureViewerUser(
-    tenantId: string,
-    organizationId: string,
-    viewerRole: RoleEntity,
-  ): Promise<void> {
-    const existing = await this.users.findOne({
-      where: { tenantId, email: DEMO_VIEWER_EMAIL },
-    });
-    if (existing) {
-      return;
-    }
-
-    const passwordHash = await bcrypt.hash(DEMO_ADMIN_PASSWORD, 10);
-    await this.users.save(
-      this.users.create({
-        tenantId,
-        email: DEMO_VIEWER_EMAIL,
-        displayName: 'Silky Viewer',
-        passwordHash,
-        isActive: true,
-        organizationId,
-        roles: [viewerRole],
-      }),
-    );
-
-    this.logger.log(
-      `Seeded viewer user ${DEMO_VIEWER_EMAIL} / ${DEMO_ADMIN_PASSWORD} (read-only demo)`,
-    );
+    this.logger.log(`Seeded user ${email} (tenant slug: ${DEMO_TENANT_SLUG})`);
   }
 
   private async ensureMainWarehouse(tenantId: string): Promise<void> {
@@ -278,14 +326,16 @@ export class SeedService implements OnModuleInit {
       );
     }
     await this.ensureDefaultBin(tenantId, warehouse.id);
-    // Backfill DEFAULT bins for any other warehouses missing one.
     const all = await this.warehouses.find({ where: { tenantId } });
     for (const row of all) {
       await this.ensureDefaultBin(tenantId, row.id);
     }
   }
 
-  private async ensureDefaultBin(tenantId: string, warehouseId: string): Promise<void> {
+  private async ensureDefaultBin(
+    tenantId: string,
+    warehouseId: string,
+  ): Promise<void> {
     const existing = await this.warehouseBins.findOne({
       where: { tenantId, warehouseId, isDefault: true },
     });

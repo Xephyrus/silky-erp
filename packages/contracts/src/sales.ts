@@ -189,7 +189,9 @@ export interface ShipSalesOrderRequest {
   warehouseId: string;
   /**
    * Omit to ship remaining quantity on every line.
-   * Omit binId/lotCode on a line to FIFO-deplete across slices in the warehouse.
+   * Confirm/approve reserves warehouse-FIFO; ship always releases that soft
+   * reserve FIFO. Optional binId/lotCode only selects the physical outbound
+   * slice (omit both to FIFO-deplete on-hand across slices).
    */
   lines?: Array<{
     lineId: string;

@@ -68,7 +68,10 @@ polls `GET http://localhost:3333/api/v1/health/ready` until the database is avai
 pnpm typecheck          # workspace typecheck
 pnpm test               # API critical pure-helper unit tests (Vitest)
 pnpm smoke:business     # business smoke (API must already listen on 127.0.0.1:3333)
+pnpm migration:run      # apply Postgres migrations; Docker runs this automatically
 ```
+
+Local SQLite development uses TypeORM synchronize. For Postgres, set `DB_TYPE=postgres` and `DATABASE_URL` before running migrations.
 
 ### Admin UI
 
@@ -88,11 +91,13 @@ pnpm smoke:business     # business smoke (API must already listen on 127.0.0.1:3
 
 ## Auth (JWT)
 
-Demo seed (created on API boot if missing):
+With local default `SEED_DEMO=true` (non-production), the API creates a demo seed if missing:
 
 - tenant slug: `demo`
-- admin: `admin@silky.local` / `admin123456` (full permissions)
+- admin: `admin@silky.local` / `admin123456` (full permissions; **not for production**)
 - viewer: `viewer@silky.local` / `admin123456` (read-only; write APIs return 403)
+
+Production: set `SEED_DEMO=false` and use `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` for a one-shot admin; the Docker entrypoint runs `pnpm migration:run` first.
 
 ```bash
 # Login

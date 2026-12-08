@@ -2022,7 +2022,7 @@ export function SalesPanel() {
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              出货库位
+              拣货库位（预留仍按 FIFO 释放）
               <NativeSelect name="shipBinId"
                 className="w-full"
                 value={shipBinId}
