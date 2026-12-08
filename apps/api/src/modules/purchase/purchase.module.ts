@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   PurchaseInvoiceEntity,
@@ -10,6 +10,7 @@ import {
   PurchaseRfqLineEntity,
   VendorEntity,
 } from '@silky/database';
+import { ApprovalModule } from '../approval/approval.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { PurchaseController } from './purchase.controller.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
@@ -21,6 +22,7 @@ import { VendorService } from './vendor.service.js';
 @Module({
   imports: [
     InventoryModule,
+    forwardRef(() => ApprovalModule),
     TypeOrmModule.forFeature([
       VendorEntity,
       PurchaseInvoiceEntity,

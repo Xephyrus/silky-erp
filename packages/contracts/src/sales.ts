@@ -176,12 +176,15 @@ export interface UpdateSalesOrderRequest {
   }>;
 }
 
-/** Confirm DRAFT → CONFIRMED and reserve open qty at warehouse. */
-export interface ConfirmSalesOrderRequest {
+/** Submit DRAFT → PENDING_APPROVAL (stores warehouse; reserve on approve). */
+export interface SubmitSalesOrderRequest {
   warehouseId: string;
 }
 
-/** Created orders start as DRAFT; call confirm before ship. */
+/** @deprecated Prefer submit + approval; kept for type compatibility. */
+export type ConfirmSalesOrderRequest = SubmitSalesOrderRequest;
+
+/** Created orders start as DRAFT; submit→approve before ship. */
 export interface ShipSalesOrderRequest {
   warehouseId: string;
   /**
@@ -267,10 +270,13 @@ export interface UpdateSalesReturnRequest {
   }>;
 }
 
-/** Confirm DRAFT → CONFIRMED and lock warehouse. */
-export interface ConfirmSalesReturnRequest {
+/** Submit DRAFT → PENDING_APPROVAL (stores warehouse; confirm on approve). */
+export interface SubmitSalesReturnRequest {
   warehouseId: string;
 }
+
+/** @deprecated Prefer submit + approval. */
+export type ConfirmSalesReturnRequest = SubmitSalesReturnRequest;
 
 /** Receive remaining or selected return qty (INBOUND). Warehouse must match confirm. */
 export interface ReceiveSalesReturnRequest {

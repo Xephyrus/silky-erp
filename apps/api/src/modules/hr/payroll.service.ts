@@ -1,0 +1,341 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  EmployeeStatus,
+  LeaveRequestStatus,
+  LeaveType,
+  MAX_PAGE_SIZE,
+  OvertimeRequestStatus,
+  PayrollRunStatus,
+} from '@silky/common';
+import type {
+  CreatePayrollRunRequest,
+  ListPayrollRunsQuery,
+  PageMeta,
+  PayrollLineDto,
+  PayrollRunDto,
+} from '@silky/contracts';
+import {
+  EmployeeEntity,
+  LeaveRequestEntity,
+  OvertimeRequestEntity,
+  PayrollLineEntity,
+  PayrollRunEntity,
+} from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import { round4 } from './hr-date.util.js';
+import {
+  grossPay,
+  overtimePay,
+  unpaidLeaveDeduction,
+} from './payroll-math.util.js';
+
+@Injectable()
+export class PayrollService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(PayrollRunEntity)
+    private readonly payrollRuns: Repository<PayrollRunEntity>,
+    @InjectRepository(PayrollLineEntity)
+    private readonly payrollLines: Repository<PayrollLineEntity>,
+    @InjectRepository(EmployeeEntity)
+    private readonly employees: Repository<EmployeeEntity>,
+    @InjectRepository(LeaveRequestEntity)
+    private readonly leaveRequests: Repository<LeaveRequestEntity>,
+    @InjectRepository(OvertimeRequestEntity)
+    private readonly overtimeRequests: Repository<OvertimeRequestEntity>,
+  ) {}
+
+  async list(
+    tenantId: string,
+    query: ListPayrollRunsQuery = {},
+  ): Promise<{ items: PayrollRunDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const qb = this.payrollRuns
+      .createQueryBuilder('pr')
+      .where('pr.tenantId = :tenantId', { tenantId });
+    if (query.year != null) {
+      qb.andWhere('pr.year = :year', { year: Number(query.year) });
+    }
+    if (query.month != null) {
+      qb.andWhere('pr.month = :month', { month: Number(query.month) });
+    }
+    if (query.status) {
+      if (!Object.values(PayrollRunStatus).includes(query.status)) {
+        throw new BadRequestException(`Invalid payroll status: ${query.status}`);
+      }
+      qb.andWhere('pr.status = :status', { status: query.status });
+    }
+    qb.orderBy('pr.year', 'DESC')
+      .addOrderBy('pr.month', 'DESC')
+      .addOrderBy('pr.createdAt', 'DESC');
+    const total = await qb.getCount();
+    const rows = await qb
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getMany();
+    const items = await Promise.all(
+      rows.map((row) => this.toDto(row, this.payrollLines)),
+    );
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async get(tenantId: string, id: string): Promise<PayrollRunDto> {
+    const row = await this.payrollRuns.findOne({ where: { id, tenantId } });
+    if (!row) throw new NotFoundException('Payroll run not found');
+    return this.toDto(row, this.payrollLines);
+  }
+
+  async create(
+    tenantId: string,
+    input: CreatePayrollRunRequest,
+  ): Promise<PayrollRunDto> {
+    const year = this.requireYear(input.year);
+    const month = this.requireMonth(input.month);
+
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const existing = await runs.findOne({
+        where: {
+          tenantId,
+          year,
+          month,
+          status: Not(PayrollRunStatus.CANCELLED),
+        },
+      });
+      if (existing) {
+        throw new BadRequestException(
+          `Active payroll run already exists for ${year}-${String(month).padStart(2, '0')}`,
+        );
+      }
+
+      const run = await runs.save(
+        runs.create({
+          tenantId,
+          number: nextDocumentNumber('PR'),
+          year,
+          month,
+          status: PayrollRunStatus.DRAFT,
+          postedAt: null,
+        }),
+      );
+      await this.buildLines(tenantId, run, manager);
+      return this.toDto(run, linesRepo);
+    });
+  }
+
+  async recalculate(tenantId: string, id: string): Promise<PayrollRunDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const run = await findOneForUpdate(manager, runs, { id, tenantId });
+      if (!run) throw new NotFoundException('Payroll run not found');
+      if (run.status !== PayrollRunStatus.DRAFT) {
+        throw new BadRequestException('Only DRAFT payroll runs can be recalculated');
+      }
+      await linesRepo.delete({ payrollRunId: run.id, tenantId });
+      await this.buildLines(tenantId, run, manager);
+      return this.toDto(run, linesRepo);
+    });
+  }
+
+  async post(tenantId: string, id: string): Promise<PayrollRunDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const run = await findOneForUpdate(manager, runs, { id, tenantId });
+      if (!run) throw new NotFoundException('Payroll run not found');
+      if (run.status !== PayrollRunStatus.DRAFT) {
+        throw new BadRequestException(
+          `Cannot post payroll run in status ${run.status}`,
+        );
+      }
+      const lines = await linesRepo.find({
+        where: { payrollRunId: run.id, tenantId },
+      });
+      if (lines.length === 0) {
+        throw new BadRequestException('Payroll run has no lines');
+      }
+      run.status = PayrollRunStatus.POSTED;
+      run.postedAt = new Date();
+      const saved = await runs.save(run);
+      return this.toDto(saved, linesRepo, lines);
+    });
+  }
+
+  async cancel(tenantId: string, id: string): Promise<PayrollRunDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const run = await findOneForUpdate(manager, runs, { id, tenantId });
+      if (!run) throw new NotFoundException('Payroll run not found');
+      if (run.status !== PayrollRunStatus.DRAFT) {
+        throw new BadRequestException('Only DRAFT payroll runs can be cancelled');
+      }
+      run.status = PayrollRunStatus.CANCELLED;
+      const saved = await runs.save(run);
+      return this.toDto(saved, linesRepo);
+    });
+  }
+
+  private async buildLines(
+    tenantId: string,
+    run: PayrollRunEntity,
+    manager: EntityManager,
+  ): Promise<void> {
+    const employees = manager.getRepository(EmployeeEntity);
+    const leaves = manager.getRepository(LeaveRequestEntity);
+    const overtime = manager.getRepository(OvertimeRequestEntity);
+    const linesRepo = manager.getRepository(PayrollLineEntity);
+
+    const staff = await employees.find({
+      where: { tenantId, status: EmployeeStatus.ACTIVE },
+      order: { code: 'ASC' },
+    });
+    const eligible = staff.filter(
+      (row) => row.baseSalary != null && Number(row.baseSalary) > 0,
+    );
+    if (eligible.length === 0) {
+      throw new BadRequestException(
+        'No ACTIVE employees with baseSalary for payroll',
+      );
+    }
+
+    const monthPrefix = `${run.year}-${String(run.month).padStart(2, '0')}`;
+    const monthStart = `${monthPrefix}-01`;
+    const monthEnd = this.lastDayOfMonth(run.year, run.month);
+
+    const approvedLeaves = await leaves.find({
+      where: {
+        tenantId,
+        leaveType: LeaveType.UNPAID,
+        status: LeaveRequestStatus.APPROVED,
+      },
+    });
+    const approvedOt = await overtime.find({
+      where: {
+        tenantId,
+        status: OvertimeRequestStatus.APPROVED,
+      },
+    });
+
+    const created: PayrollLineEntity[] = [];
+    for (const emp of eligible) {
+      const base = Number(emp.baseSalary);
+      const otHours = round4(
+        approvedOt
+          .filter(
+            (row) =>
+              row.employeeId === emp.id &&
+              row.workDate >= monthStart &&
+              row.workDate <= monthEnd,
+          )
+          .reduce((sum, row) => sum + Number(row.hours), 0),
+      );
+      const unpaidDays = round4(
+        approvedLeaves
+          .filter(
+            (row) =>
+              row.employeeId === emp.id &&
+              row.startDate >= monthStart &&
+              row.endDate <= monthEnd,
+          )
+          .reduce((sum, row) => sum + Number(row.days), 0),
+      );
+      const otPay = overtimePay(base, otHours);
+      const leaveDeduction = unpaidLeaveDeduction(base, unpaidDays);
+      const gross = grossPay(base, otPay, leaveDeduction);
+      created.push(
+        linesRepo.create({
+          tenantId,
+          payrollRunId: run.id,
+          employeeId: emp.id,
+          baseSalary: String(round4(base)),
+          overtimeHours: String(otHours),
+          overtimePay: String(otPay),
+          unpaidLeaveDays: String(unpaidDays),
+          unpaidLeaveDeduction: String(leaveDeduction),
+          grossPay: String(gross),
+        }),
+      );
+    }
+    await linesRepo.save(created);
+  }
+
+  private lastDayOfMonth(year: number, month: number): string {
+    const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  private requireYear(value: unknown): number {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 2000 || n > 2100) {
+      throw new BadRequestException('year must be an integer between 2000 and 2100');
+    }
+    return n;
+  }
+
+  private requireMonth(value: unknown): number {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 12) {
+      throw new BadRequestException('month must be an integer between 1 and 12');
+    }
+    return n;
+  }
+
+  private async toDto(
+    row: PayrollRunEntity,
+    linesRepo: Repository<PayrollLineEntity>,
+    lines?: PayrollLineEntity[],
+  ): Promise<PayrollRunDto> {
+    const resolved =
+      lines ??
+      (await linesRepo.find({
+        where: { payrollRunId: row.id, tenantId: row.tenantId },
+        order: { createdAt: 'ASC' },
+      }));
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      year: row.year,
+      month: row.month,
+      status: row.status,
+      postedAt: row.postedAt ? row.postedAt.toISOString() : null,
+      lines: resolved.map((line) => this.toLineDto(line)),
+    };
+  }
+
+  private toLineDto(line: PayrollLineEntity): PayrollLineDto {
+    return {
+      id: line.id,
+      employeeId: line.employeeId,
+      baseSalary: Number(line.baseSalary),
+      overtimeHours: Number(line.overtimeHours),
+      overtimePay: Number(line.overtimePay),
+      unpaidLeaveDays: Number(line.unpaidLeaveDays),
+      unpaidLeaveDeduction: Number(line.unpaidLeaveDeduction),
+      grossPay: Number(line.grossPay),
+    };
+  }
+}

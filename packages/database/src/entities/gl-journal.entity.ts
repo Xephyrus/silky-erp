@@ -27,6 +27,20 @@ export class GlJournalEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 500, nullable: true })
   memo!: string | null;
 
+  /** Accounting date YYYY-MM-DD (period close key). */
+  @Column({
+    name: 'entry_date',
+    type: 'varchar',
+    length: 10,
+    /** Default eases sql.js/Postgres synchronize when adding the column onto old rows. */
+    default: '1970-01-01',
+  })
+  entryDate!: string;
+
+  /** When set, this journal reverses another POSTED journal. */
+  @Column({ name: 'reverses_journal_id', type: 'varchar', length: 36, nullable: true })
+  reversesJournalId!: string | null;
+
   @Column({ name: 'posted_at', type: dateTimeType(), nullable: true })
   postedAt!: Date | null;
 }

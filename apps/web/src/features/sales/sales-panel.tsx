@@ -777,24 +777,24 @@ export function SalesPanel() {
     }
   }
 
-  async function runOrderAction(order: SalesOrderDto, action: 'confirm' | 'cancel' | 'delete') {
+  async function runOrderAction(order: SalesOrderDto, action: 'submit' | 'cancel' | 'delete') {
     setError(null);
     setMessage(null);
     if (action === 'delete') {
       const ok = window.confirm(`确认删除草稿 ${order.number}？`);
       if (!ok) return;
     }
-    if (action === 'confirm') {
+    if (action === 'submit') {
       if (!shipWarehouseId) {
-        setError('确认前请选择履约仓库（将按该仓预留库存）');
+        setError('提交审批前请选择履约仓库（批准时按该仓预留库存）');
         return;
       }
     }
     setBusyId(order.id);
     try {
-      if (action === 'confirm') {
-        await salesApi.confirmOrder(order.id, { warehouseId: shipWarehouseId });
-        setMessage(`${order.number} 已确认并预留库存`);
+      if (action === 'submit') {
+        await salesApi.submitOrder(order.id, { warehouseId: shipWarehouseId });
+        setMessage(`${order.number} 已提交审批`);
       } else if (action === 'cancel') {
         await salesApi.cancelOrder(order.id);
         setMessage(`${order.number} 已取消`);
@@ -1308,7 +1308,7 @@ export function SalesPanel() {
 
   async function runSalesReturnAction(
     doc: SalesReturnDto,
-    action: 'confirm' | 'cancel' | 'delete',
+    action: 'submit' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     setError(null);
@@ -1318,13 +1318,13 @@ export function SalesPanel() {
         if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
         await salesReturnApi.delete(doc.id);
         setMessage(`${doc.number} 已删除`);
-      } else if (action === 'confirm') {
+      } else if (action === 'submit') {
         if (!shipWarehouseId) {
-          setError('确认前请选择履约仓库');
+          setError('提交审批前请选择履约仓库');
           return;
         }
-        await salesReturnApi.confirm(doc.id, { warehouseId: shipWarehouseId });
-        setMessage(`${doc.number} 已确认`);
+        await salesReturnApi.submit(doc.id, { warehouseId: shipWarehouseId });
+        setMessage(`${doc.number} 已提交审批`);
       } else {
         await salesReturnApi.cancel(doc.id);
         setMessage(`${doc.number} 已取消`);
@@ -1399,8 +1399,8 @@ export function SalesPanel() {
           <div>
             <h1>销售</h1>
             <p className="lede">
-              多行草稿可编辑；确认前可按履约仓做缺料采购生成关联 DRAFT
-              PO；确认时预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
+              多行草稿可编辑；提交审批前可按履约仓做缺料采购生成关联 DRAFT
+              PO；批准后预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
             </p>
           </div>
         </div>
@@ -1416,7 +1416,7 @@ export function SalesPanel() {
         <div>
           <h1>销售</h1>
           <p className="lede">
-            多行草稿可编辑；价目表取默认单价，确认时校验客户信用额度并预留库存；确认前可按履约仓做缺料采购生成关联
+            多行草稿可编辑；价目表取默认单价；提交审批通过后校验信用并预留库存；提交前可按履约仓做缺料采购生成关联
             DRAFT PO；出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
           </p>
         </div>
@@ -2078,10 +2078,13 @@ export function SalesPanel() {
                     return `${item?.sku ?? 'item'}×${line.shippedQuantity}/${line.quantity}`;
                   })
                   .join(', ');
-                const canConfirm = order.status === 'DRAFT';
+                const canSubmit = order.status === 'DRAFT';
                 const canEdit = order.status === 'DRAFT';
                 const canShortagePurchase = order.status === 'DRAFT';
-                const canCancel = order.status === 'DRAFT' || order.status === 'CONFIRMED';
+                const canCancel =
+                  order.status === 'DRAFT' ||
+                  order.status === 'PENDING_APPROVAL' ||
+                  order.status === 'CONFIRMED';
                 const canShip =
                   order.status === 'CONFIRMED' || order.status === 'PARTIALLY_SHIPPED';
                 const canUnship = order.lines.some((line) => line.shippedQuantity > 0);
@@ -2131,13 +2134,13 @@ export function SalesPanel() {
                             缺料采购
                           </Button>
                         ) : null}
-                        {canConfirm ? (
+                        {canSubmit ? (
                           <Button
                             variant="secondary"
                             disabled={busyId === order.id || !shipWarehouseId}
-                            onClick={() => void runOrderAction(order, 'confirm')}
+                            onClick={() => void runOrderAction(order, 'submit')}
                           >
-                            确认
+                            提交审批
                           </Button>
                         ) : null}
                         {canShip ? (
@@ -2838,7 +2841,7 @@ export function SalesPanel() {
       <div className="panel">
         <h2>销售退货单</h2>
         <p className="status-msg mt-0">
-          可独立创建或关联已出货销售单；确认锁仓后收货入库，不影响源单 shippedQuantity。
+          可独立创建或关联已出货销售单；提交审批通过后锁仓并收货入库，不影响源单 shippedQuantity。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesReturn}>
           <label>
@@ -2947,11 +2950,13 @@ export function SalesPanel() {
                     return `${item?.sku ?? 'item'}×${line.receivedQuantity}/${line.quantity}`;
                   })
                   .join(', ');
-                const canConfirm = doc.status === 'DRAFT';
+                const canSubmit = doc.status === 'DRAFT';
                 const canReceive =
                   doc.status === 'CONFIRMED' || doc.status === 'PARTIALLY_RECEIVED';
                 const canCancel =
-                  (doc.status === 'DRAFT' || doc.status === 'CONFIRMED') &&
+                  (doc.status === 'DRAFT' ||
+                    doc.status === 'PENDING_APPROVAL' ||
+                    doc.status === 'CONFIRMED') &&
                   doc.lines.every((line) => line.receivedQuantity === 0);
                 return (
                   <TableRow key={doc.id}>
@@ -2964,13 +2969,13 @@ export function SalesPanel() {
                     <TableCell>{summary || '—'}</TableCell>
                     <TableCell>
                       <div className="form-actions">
-                        {canConfirm ? (
+                        {canSubmit ? (
                           <Button
                             variant="secondary"
                             disabled={busyId === doc.id || !shipWarehouseId}
-                            onClick={() => void runSalesReturnAction(doc, 'confirm')}
+                            onClick={() => void runSalesReturnAction(doc, 'submit')}
                           >
-                            确认
+                            提交审批
                           </Button>
                         ) : null}
                         {canReceive ? (
@@ -2990,7 +2995,7 @@ export function SalesPanel() {
                             取消
                           </Button>
                         ) : null}
-                        {canConfirm ? (
+                        {canSubmit ? (
                           <Button
                             variant="ghost"
                             disabled={busyId === doc.id}

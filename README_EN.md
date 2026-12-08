@@ -6,7 +6,7 @@
 
 Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy) architecture, implemented as a **greenfield** monorepo (not a fork; do not copy Gauzy source).
 
-Phase 1 modules: **organization / RBAC**, **HR lite** (employees + manual attendance), **inventory**, **purchase**, **sales**, **lite AR/AP** (create on sales/purchase panels; finance console for aging) plus a **GL/tax prototype** (COA + journals + tax rates), with a home **ops dashboard**.
+Phase 1 modules: **organization / RBAC**, **approvals** (trading single-level approval), **HR lite** (employee base salary + manual attendance + leave/OT approval + simple monthly payroll), **inventory**, **manufacturing lite** (BOM + work-order issue/complete), **purchase**, **sales**, **lite AR/AP** (create on sales/purchase panels; finance console for aging) plus a **GL/tax prototype** (COA + journals + tax rates), with a home **ops dashboard**.
 
 ## Stack
 
@@ -57,7 +57,7 @@ Never commit `.env` or paste credentials into chat/docs.
 # API  http://localhost:3333/api/v1  (SWC register — required for TypeORM decorators)
 pnpm dev:api
 
-# Web  http://localhost:3000/login → inventory / purchase / sales / finance / HR / organization
+# Web  http://localhost:3000/login → inventory / manufacturing / purchase / sales / finance / HR / approvals / organization
 pnpm dev:web
 ```
 
@@ -110,18 +110,24 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | --- | --- |
 | Org / RBAC | Org tree (org/dept), role CRUD + permission overwrite, user provision/disable/org+role binding; system-role guards |
 | Master data | Item / warehouse / vendor / customer: CRUD, soft-delete, restore, `deletedOnly`; item category + safety/reorder; partner contact/address; codes unique with deleted; ref guards |
-| Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit / receive / unreceive / cancel; independent purchase returns (optional PO link; cumulative quantity is capped by the source PO line's received quantity and uses its unit price; does not change received qty); AP bills after receive; debit notes after return |
-| Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; confirm (warehouse reserve / ATP) / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; cumulative quantity is capped by the source SO line's shipped quantity and uses its unit price; does not change shipped qty); AR invoices after ship; credit notes after return; price lists (customer bind / default resolve) + customer credit limit (confirmation checks open AR and uninvoiced order exposure in a transaction) |
-| Inventory | Warehouse bins (DEFAULT on create) + Lot master (item+code, ensure on inbound; `CLOSED` blocks further stock moves) and level lot codes; levels by item+warehouse+bin+lot (on-hand / reserved / available); reorder suggestions (reorder point − available − open PO → DRAFT PO); stocktake by slice; manual adjust (**required `reason`**); formal transfers via system in-transit WH then dest DEFAULT; ship optional slice else FIFO; movement ledger |
-| Finance (lite + GL prototype) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; sales invoices can be issued in segments for the un-invoiced shipped amount (one draft per SO at a time), while purchase bills / credit / debit notes keep one active document per source; payments and refunds do not touch stock or rewrite invoice totals; inclusive totals optional tax-rate split to net/tax; auto-post on issue/pay; finance console AR/AP aging, tax rates, COA, journals, and account balances |
-| HR (lite) | Employee master: org link, optional login user, `ACTIVE/INACTIVE`, soft-delete/restore; attendance day records unique per employee+date (`PRESENT/ABSENT/HALF_DAY/REMOTE`), manual entry; console **HR** panel |
+| Purchase | RFQ → DRAFT PO; multi-line PO; list search; DRAFT edit/delete; submit for approval → receive after approve / unreceive / cancel; independent purchase returns (optional PO link; cumulative quantity is capped by the source PO line's received quantity and uses its unit price; does not change received qty); AP bills after receive; debit notes after return |
+| Sales | Multi-line SO; list search; DRAFT edit/delete; shortage purchase → linked DRAFT PO; submit for approval (warehouse) → reserve on approve / ship / unship / cancel; quotes convert to DRAFT SO; independent sales returns (optional SO link; cumulative quantity is capped by the source SO line's shipped quantity and uses its unit price; does not change shipped qty); AR invoices after ship; credit notes after return; price lists (customer bind / default resolve) + customer credit limit (SO approve checks open AR and uninvoiced order exposure in a transaction) |
+| Inventory | Warehouse bins (DEFAULT on create) + Lot master (item+code, ensure on inbound; `CLOSED` blocks further stock moves) and level lot codes; levels by item+warehouse+bin+lot (on-hand / reserved / available); reorder suggestions (reorder point − available − open PO → DRAFT PO); stocktake by slice; manual adjust (**required `reason`**); formal transfers submit→approve then via system in-transit WH to dest DEFAULT; ship optional slice else FIFO; movement ledger |
+| Approvals | Shared `ApprovalRequest` single-level flow for PO/SO/transfer/returns/WO; console **Approvals** inbox; approve auto-activates docs; reject/cancel returns to DRAFT |
+| Manufacturing (lite) | BOM master (finished good + single-level components; at most one active BOM per FG); work orders `DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`: approve release then partial issue outbound / complete inbound (issued must cover `required×completed/planned`); cancel when no issue/complete; stock via `InventoryService` with `referenceType=work_order`; console **Manufacturing** panel |
+| Finance (lite + GL deepen) | Sales/purchase invoices / credit / debit notes: `DRAFT→ISSUED→PARTIALLY_PAID→PAID`; sales invoices can be issued in segments for the un-invoiced shipped amount (one draft per SO at a time), while purchase bills / credit / debit notes keep one active document per source; payments and refunds do not touch stock or rewrite invoice totals; inclusive totals optional tax-rate split to net/tax; auto-post on issue/pay; journal `entryDate` + reverse; monthly soft period close (blocks posting; reopen allowed); bank accounts + statement matching; finance console AR/AP aging, tax rates, COA, journals/balances, periods, and bank |
+| HR (lite) | Employee master: org link, optional login user, `baseSalary`, `ACTIVE/INACTIVE`, soft-delete/restore; attendance day records unique per employee+date, manual entry; leave/OT approval (DRAFT→SUBMITTED→APPROVED|REJECTED, CANCEL; leave within one calendar month); monthly payroll run (base + OT 1.5× − unpaid leave; POSTED locks approved docs that month); console **HR** panel |
 
 Order lifecycle / stock:
 
-- PO: RFQ `POST /purchase-rfqs` → send/accept → convert (DRAFT PO); or create PO (DRAFT) → `POST .../submit` → `POST .../receive` (optional `.../unreceive`); returns via `POST /purchase-returns/.../return`; bills via `POST /purchase-invoices` → issue → payments; debit notes via `POST /purchase-debit-notes` → issue → payments
-- SO: create (DRAFT) → (optional `POST .../purchase-orders` for shortage, then receive) → `POST .../confirm` `{ warehouseId }` (reserve) → `POST .../ship` (optional `.../unship`); returns via `POST /sales-returns/.../receive`; invoices via `POST /sales-invoices` → issue → payments; credit notes via `POST /sales-credit-notes` → issue → payments
+- PO: RFQ `POST /purchase-rfqs` → send/accept → convert (DRAFT PO); or create PO (DRAFT) → `POST .../submit` → `POST /approval-requests/:id/approve` → `POST .../receive` (optional `.../unreceive`); returns submit→approve→`.../return`; bills via `POST /purchase-invoices` → issue → payments; debit notes via `POST /purchase-debit-notes` → issue → payments
+- SO: create (DRAFT) → (optional `POST .../purchase-orders` for shortage, then receive) → `POST .../submit` `{ warehouseId }` → approve (reserve) → `POST .../ship` (optional `.../unship`); returns submit→approve→`.../receive`; invoices via `POST /sales-invoices` → issue → payments; credit notes via `POST /sales-credit-notes` → issue → payments
+- Manufacturing: BOM `POST /boms` → work order `POST /work-orders` → `POST .../submit` → approve → `POST .../issue` → `POST .../complete` (optional `.../cancel`)
+- Approvals: `GET /approval-requests` → `POST .../approve|reject|cancel`
+- Finance: periods `POST /accounting-periods/ensure-year` → `close`/`reopen`; journals `POST /gl/journals` (with `entryDate`) → `post` → `reverse`; bank `POST /bank-accounts` → `POST /bank-statements` → `match` → `complete`
+- HR: employees (with `baseSalary`) → leave/OT `submit`/`approve` → `POST /payroll-runs` → `recalculate`/`post` (POSTED blocks cancel of that month's approved docs)
 - `POST /api/v1/stock-adjustments` (signed qty + required `reason`)
-- `GET/POST /api/v1/stock-transfer-orders` (formal transfer docs; issue/receive/cancel)
+- `GET/POST /api/v1/stock-transfer-orders` (formal transfer docs; submit→approve issue / receive / cancel)
 - `POST /api/v1/stock-transfers` (instant transfer wrapper)
 - `GET /api/v1/stock-reorder-suggestions` (reorder suggestions; optional `warehouseId`)
 - `GET /api/v1/stock-levels?itemId&warehouseId`, `GET /api/v1/stock-movements?...`
@@ -132,7 +138,7 @@ See [docs/DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) for API memo, domain service sp
 
 ```text
 apps/api          NestJS API (domain facades + sub-services; Vitest)
-apps/web          Next.js admin UI (inventory/purchase/sales/finance/HR/org)
+apps/web          Next.js admin UI (inventory/manufacturing/purchase/sales/finance/HR/approvals/org)
 packages/common   enums, errors, constants
 packages/contracts shared DTO / API types
 packages/config   env loading (zod)

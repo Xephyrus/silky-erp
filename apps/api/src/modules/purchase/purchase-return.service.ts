@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   PurchaseOrderStatus,
@@ -29,6 +30,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -36,6 +38,7 @@ export class PurchaseReturnService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly inventoryService: InventoryService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(VendorEntity)
     private readonly vendors: Repository<VendorEntity>,
     @InjectRepository(PurchaseOrderEntity)
@@ -340,10 +343,61 @@ export class PurchaseReturnService {
       });
       await this.reassertPurchaseReturnCapacity(tenantId, doc, lines, manager);
 
-      doc.status = PurchaseReturnStatus.SUBMITTED;
+      doc.status = PurchaseReturnStatus.PENDING_APPROVAL;
       await returns.save(doc);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.PURCHASE_RETURN,
+          documentId: doc.id,
+        },
+        manager,
+      );
       return this.toReturnDto(doc, lines);
     });
+  }
+
+  async applyApprovedPurchaseReturn(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const returns = manager.getRepository(PurchaseReturnEntity);
+    const linesRepo = manager.getRepository(PurchaseReturnLineEntity);
+    const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+    if (!doc) {
+      throw new NotFoundException('Purchase return not found');
+    }
+    if (doc.status !== PurchaseReturnStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot approve purchase return in status ${doc.status}`,
+      );
+    }
+    const lines = await linesRepo.find({
+      where: { purchaseReturnId: doc.id, tenantId },
+    });
+    await this.reassertPurchaseReturnCapacity(tenantId, doc, lines, manager);
+    doc.status = PurchaseReturnStatus.SUBMITTED;
+    await returns.save(doc);
+  }
+
+  async revertPurchaseReturnApproval(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const returns = manager.getRepository(PurchaseReturnEntity);
+    const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+    if (!doc) {
+      throw new NotFoundException('Purchase return not found');
+    }
+    if (doc.status !== PurchaseReturnStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot revert purchase return approval in status ${doc.status}`,
+      );
+    }
+    doc.status = PurchaseReturnStatus.DRAFT;
+    await returns.save(doc);
   }
 
   async cancelPurchaseReturn(tenantId: string, returnId: string): Promise<PurchaseReturnDto> {
@@ -356,6 +410,7 @@ export class PurchaseReturnService {
       }
       if (
         doc.status !== PurchaseReturnStatus.DRAFT &&
+        doc.status !== PurchaseReturnStatus.PENDING_APPROVAL &&
         doc.status !== PurchaseReturnStatus.SUBMITTED
       ) {
         throw new BadRequestException(`Cannot cancel return in status ${doc.status}`);
@@ -366,6 +421,15 @@ export class PurchaseReturnService {
       });
       if (lines.some((line) => Number(line.returnedQuantity) > 0)) {
         throw new BadRequestException('Cannot cancel purchase return with returned quantity');
+      }
+
+      if (doc.status === PurchaseReturnStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.PURCHASE_RETURN,
+          doc.id,
+          manager,
+        );
       }
 
       doc.status = PurchaseReturnStatus.CANCELLED;
@@ -390,9 +454,8 @@ export class PurchaseReturnService {
         throw new NotFoundException('Purchase return not found');
       }
       if (
-        doc.status === PurchaseReturnStatus.DRAFT ||
-        doc.status === PurchaseReturnStatus.CANCELLED ||
-        doc.status === PurchaseReturnStatus.RETURNED
+        doc.status !== PurchaseReturnStatus.SUBMITTED &&
+        doc.status !== PurchaseReturnStatus.PARTIALLY_RETURNED
       ) {
         throw new BadRequestException(`Cannot post return in status ${doc.status}`);
       }

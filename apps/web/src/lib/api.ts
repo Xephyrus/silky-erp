@@ -3,10 +3,17 @@ import type {
   AssignRolesRequest,
   AuthUserDto,
   AttendanceRecordDto,
+  BomDto,
+  CompleteWorkOrderRequest,
   CreateAttendanceRecordRequest,
+  CreateBomRequest,
   CreateCustomerRequest,
   CreateEmployeeRequest,
+  CreateLeaveRequestRequest,
+  CreateOvertimeRequestRequest,
+  CreatePayrollRunRequest,
   CreatePriceListRequest,
+  CreateWorkOrderRequest,
   CreateOrganizationRequest,
   CreateUserRequest,
   CreateItemRequest,
@@ -25,8 +32,19 @@ import type {
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
+  AccountingPeriodDto,
+  BankAccountDto,
+  BankReconCandidateDto,
+  BankStatementDto,
+  CreateBankAccountRequest,
+  CreateBankStatementRequest,
   CreateGlAccountRequest,
   CreateGlJournalRequest,
+  EnsureAccountingPeriodsYearRequest,
+  MatchBankStatementLineRequest,
+  ReverseGlJournalRequest,
+  UpdateBankAccountRequest,
+  UpdateBankStatementRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
@@ -34,13 +52,23 @@ import type {
   CreateTaxRateRequest,
   DashboardSummaryDto,
   EmployeeDto,
+  LeaveRequestDto,
+  ListLeaveRequestsQuery,
+  ListOvertimeRequestsQuery,
+  ListPayrollRunsQuery,
+  OvertimeRequestDto,
+  PayrollRunDto,
+  UpdateLeaveRequestRequest,
+  UpdateOvertimeRequestRequest,
   FinanceAgingQuery,
   FinanceAgingSummaryDto,
   GlAccountBalanceDto,
   GlAccountDto,
   GlJournalDto,
+  IssueWorkOrderRequest,
   ListAttendanceRecordsQuery,
   ListGlJournalsQuery,
+  ListWorkOrdersQuery,
   ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListPurchaseReturnsQuery,
@@ -71,8 +99,11 @@ import type {
   UpdateSalesInvoiceRequest,
   UpdateSalesQuoteRequest,
   UpdateAttendanceRecordRequest,
+  UpdateBomRequest,
   UpdateEmployeeRequest,
   UpdateTaxRateRequest,
+  UpdateWorkOrderRequest,
+  WorkOrderDto,
   CreateVendorRequest,
   CreateLotRequest,
   CreateWarehouseBinRequest,
@@ -135,6 +166,11 @@ import type {
   VendorDto,
   WarehouseBinDto,
   WarehouseDto,
+  ApprovalRequestDto,
+  DecideApprovalRequestRequest,
+  ListApprovalRequestsQuery,
+  SubmitSalesOrderRequest,
+  SubmitSalesReturnRequest,
 } from '@silky/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api/v1';
@@ -645,6 +681,8 @@ export const stockTransferOrderApi = {
   update: (id: string, body: UpdateStockTransferRequest) =>
     apiPut<StockTransferDto>(`/stock-transfer-orders/${id}`, body),
   delete: (id: string) => apiDelete(`/stock-transfer-orders/${id}`),
+  submit: (id: string) =>
+    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/submit`, {}),
   issue: (id: string) =>
     apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/issue`, {}),
   receive: (id: string, body: ReceiveStockTransferRequest = {}) =>
@@ -826,6 +864,8 @@ export const salesReturnApi = {
     requestPaged<SalesReturnDto>(`/sales-returns${salesReturnListQuery(params)}`),
   create: (body: CreateSalesReturnRequest) =>
     apiPost<SalesReturnDto>('/sales-returns', body),
+  submit: (id: string, body: SubmitSalesReturnRequest) =>
+    apiPost<SalesReturnDto>(`/sales-returns/${id}/submit`, body),
   confirm: (id: string, body: ConfirmSalesReturnRequest) =>
     apiPost<SalesReturnDto>(`/sales-returns/${id}/confirm`, body),
   cancel: (id: string) => apiPost<SalesReturnDto>(`/sales-returns/${id}/cancel`, {}),
@@ -1035,6 +1075,8 @@ function glJournalListQuery(params?: ListGlJournalsQuery): string {
   if (params.status) q.set('status', params.status);
   if (params.sourceType) q.set('sourceType', params.sourceType);
   if (params.sourceId) q.set('sourceId', params.sourceId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
   const s = q.toString();
   return s ? `?${s}` : '';
 }
@@ -1049,6 +1091,65 @@ export const glJournalApi = {
     apiPut<GlJournalDto>(`/gl/journals/${id}`, body),
   delete: (id: string) => apiDelete(`/gl/journals/${id}`),
   post: (id: string) => apiPost<GlJournalDto>(`/gl/journals/${id}/post`, {}),
+  reverse: (id: string, body: ReverseGlJournalRequest = {}) =>
+    apiPost<GlJournalDto>(`/gl/journals/${id}/reverse`, body),
+};
+
+export const accountingPeriodApi = {
+  list: (params?: { year?: number; status?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.year != null) q.set('year', String(params.year));
+    if (params?.status) q.set('status', params.status);
+    const s = q.toString();
+    return apiGet<AccountingPeriodDto[]>(
+      `/accounting-periods${s ? `?${s}` : ''}`,
+    );
+  },
+  ensureYear: (body: EnsureAccountingPeriodsYearRequest) =>
+    apiPost<AccountingPeriodDto[]>('/accounting-periods/ensure-year', body),
+  close: (id: string) =>
+    apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/close`, {}),
+  reopen: (id: string) =>
+    apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/reopen`, {}),
+};
+
+export const bankAccountApi = {
+  list: () => apiGet<BankAccountDto[]>('/bank-accounts'),
+  create: (body: CreateBankAccountRequest) =>
+    apiPost<BankAccountDto>('/bank-accounts', body),
+  update: (id: string, body: UpdateBankAccountRequest) =>
+    apiPut<BankAccountDto>(`/bank-accounts/${id}`, body),
+  delete: (id: string) => apiDelete(`/bank-accounts/${id}`),
+  candidates: (id: string, params?: { from?: string; to?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    const s = q.toString();
+    return apiGet<BankReconCandidateDto[]>(
+      `/bank-accounts/${id}/recon-candidates${s ? `?${s}` : ''}`,
+    );
+  },
+};
+
+export const bankStatementApi = {
+  list: (params?: { bankAccountId?: string }) => {
+    const q = params?.bankAccountId
+      ? `?bankAccountId=${encodeURIComponent(params.bankAccountId)}`
+      : '';
+    return apiGet<BankStatementDto[]>(`/bank-statements${q}`);
+  },
+  get: (id: string) => apiGet<BankStatementDto>(`/bank-statements/${id}`),
+  create: (body: CreateBankStatementRequest) =>
+    apiPost<BankStatementDto>('/bank-statements', body),
+  update: (id: string, body: UpdateBankStatementRequest) =>
+    apiPut<BankStatementDto>(`/bank-statements/${id}`, body),
+  delete: (id: string) => apiDelete(`/bank-statements/${id}`),
+  match: (id: string, body: MatchBankStatementLineRequest) =>
+    apiPost<BankStatementDto>(`/bank-statements/${id}/match`, body),
+  unmatch: (id: string, lineId: string) =>
+    apiPost<BankStatementDto>(`/bank-statements/${id}/unmatch`, { lineId }),
+  complete: (id: string) =>
+    apiPost<BankStatementDto>(`/bank-statements/${id}/complete`, {}),
 };
 
 export const dashboardApi = {
@@ -1082,6 +1183,8 @@ export const salesApi = {
   updateOrder: (id: string, body: UpdateSalesOrderRequest) =>
     apiPut<SalesOrderDto>(`/sales-orders/${id}`, body),
   deleteOrder: (id: string) => apiDelete(`/sales-orders/${id}`),
+  submitOrder: (id: string, body: SubmitSalesOrderRequest) =>
+    apiPost<SalesOrderDto>(`/sales-orders/${id}/submit`, body),
   confirmOrder: (id: string, body: ConfirmSalesOrderRequest) =>
     apiPost<SalesOrderDto>(`/sales-orders/${id}/confirm`, body),
   cancelOrder: (id: string) => apiPost<SalesOrderDto>(`/sales-orders/${id}/cancel`, {}),
@@ -1144,6 +1247,163 @@ export const attendanceApi = {
   update: (id: string, body: UpdateAttendanceRecordRequest) =>
     apiPut<AttendanceRecordDto>(`/attendance-records/${id}`, body),
   delete: (id: string) => apiDelete(`/attendance-records/${id}`),
+};
+
+function leaveListQuery(params?: ListLeaveRequestsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.status) q.set('status', params.status);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function overtimeListQuery(params?: ListOvertimeRequestsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.status) q.set('status', params.status);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function payrollListQuery(params?: ListPayrollRunsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.year != null) q.set('year', String(params.year));
+  if (params.month != null) q.set('month', String(params.month));
+  if (params.status) q.set('status', params.status);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const leaveRequestApi = {
+  list: (params?: ListLeaveRequestsQuery) =>
+    requestPaged<LeaveRequestDto>(`/leave-requests${leaveListQuery(params)}`),
+  get: (id: string) => apiGet<LeaveRequestDto>(`/leave-requests/${id}`),
+  create: (body: CreateLeaveRequestRequest) =>
+    apiPost<LeaveRequestDto>('/leave-requests', body),
+  update: (id: string, body: UpdateLeaveRequestRequest) =>
+    apiPut<LeaveRequestDto>(`/leave-requests/${id}`, body),
+  delete: (id: string) => apiDelete(`/leave-requests/${id}`),
+  submit: (id: string) =>
+    apiPost<LeaveRequestDto>(`/leave-requests/${id}/submit`, {}),
+  approve: (id: string) =>
+    apiPost<LeaveRequestDto>(`/leave-requests/${id}/approve`, {}),
+  reject: (id: string) =>
+    apiPost<LeaveRequestDto>(`/leave-requests/${id}/reject`, {}),
+  cancel: (id: string) =>
+    apiPost<LeaveRequestDto>(`/leave-requests/${id}/cancel`, {}),
+};
+
+export const overtimeRequestApi = {
+  list: (params?: ListOvertimeRequestsQuery) =>
+    requestPaged<OvertimeRequestDto>(
+      `/overtime-requests${overtimeListQuery(params)}`,
+    ),
+  get: (id: string) => apiGet<OvertimeRequestDto>(`/overtime-requests/${id}`),
+  create: (body: CreateOvertimeRequestRequest) =>
+    apiPost<OvertimeRequestDto>('/overtime-requests', body),
+  update: (id: string, body: UpdateOvertimeRequestRequest) =>
+    apiPut<OvertimeRequestDto>(`/overtime-requests/${id}`, body),
+  delete: (id: string) => apiDelete(`/overtime-requests/${id}`),
+  submit: (id: string) =>
+    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/submit`, {}),
+  approve: (id: string) =>
+    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/approve`, {}),
+  reject: (id: string) =>
+    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/reject`, {}),
+  cancel: (id: string) =>
+    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/cancel`, {}),
+};
+
+export const payrollRunApi = {
+  list: (params?: ListPayrollRunsQuery) =>
+    requestPaged<PayrollRunDto>(`/payroll-runs${payrollListQuery(params)}`),
+  get: (id: string) => apiGet<PayrollRunDto>(`/payroll-runs/${id}`),
+  create: (body: CreatePayrollRunRequest) =>
+    apiPost<PayrollRunDto>('/payroll-runs', body),
+  recalculate: (id: string) =>
+    apiPost<PayrollRunDto>(`/payroll-runs/${id}/recalculate`, {}),
+  post: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/post`, {}),
+  cancel: (id: string) =>
+    apiPost<PayrollRunDto>(`/payroll-runs/${id}/cancel`, {}),
+};
+
+function workOrderListQuery(params?: ListWorkOrdersQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.search) q.set('search', params.search);
+  if (params.status) q.set('status', params.status);
+  if (params.itemId) q.set('itemId', params.itemId);
+  if (params.warehouseId) q.set('warehouseId', params.warehouseId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const bomApi = {
+  list: () => apiGet<BomDto[]>('/boms'),
+  get: (id: string) => apiGet<BomDto>(`/boms/${id}`),
+  create: (body: CreateBomRequest) => apiPost<BomDto>('/boms', body),
+  update: (id: string, body: UpdateBomRequest) =>
+    apiPut<BomDto>(`/boms/${id}`, body),
+  delete: (id: string) => apiDelete(`/boms/${id}`),
+};
+
+export const workOrderApi = {
+  list: (params?: ListWorkOrdersQuery) =>
+    requestPaged<WorkOrderDto>(`/work-orders${workOrderListQuery(params)}`),
+  get: (id: string) => apiGet<WorkOrderDto>(`/work-orders/${id}`),
+  create: (body: CreateWorkOrderRequest) =>
+    apiPost<WorkOrderDto>('/work-orders', body),
+  update: (id: string, body: UpdateWorkOrderRequest) =>
+    apiPut<WorkOrderDto>(`/work-orders/${id}`, body),
+  delete: (id: string) => apiDelete(`/work-orders/${id}`),
+  submit: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/submit`, {}),
+  release: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/release`, {}),
+  issue: (id: string, body: IssueWorkOrderRequest) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/issue`, body),
+  complete: (id: string, body: CompleteWorkOrderRequest) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/complete`, body),
+  cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
+};
+
+function approvalListQuery(params?: ListApprovalRequestsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.status) q.set('status', params.status);
+  if (params.documentType) q.set('documentType', params.documentType);
+  if (params.documentId) q.set('documentId', params.documentId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const approvalApi = {
+  list: (params?: ListApprovalRequestsQuery) =>
+    requestPaged<ApprovalRequestDto>(
+      `/approval-requests${approvalListQuery(params)}`,
+    ),
+  get: (id: string) => apiGet<ApprovalRequestDto>(`/approval-requests/${id}`),
+  approve: (id: string, body: DecideApprovalRequestRequest = {}) =>
+    apiPost<ApprovalRequestDto>(`/approval-requests/${id}/approve`, body),
+  reject: (id: string, body: DecideApprovalRequestRequest = {}) =>
+    apiPost<ApprovalRequestDto>(`/approval-requests/${id}/reject`, body),
+  cancel: (id: string, body: DecideApprovalRequestRequest = {}) =>
+    apiPost<ApprovalRequestDto>(`/approval-requests/${id}/cancel`, body),
 };
 
 export const rbacApi = {

@@ -2,6 +2,8 @@ import { Badge } from '@silky/ui';
 
 const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destructive'> = {
   DRAFT: 'outline',
+  PENDING_APPROVAL: 'secondary',
+  PENDING: 'secondary',
   SUBMITTED: 'secondary',
   SENT: 'secondary',
   CONFIRMED: 'secondary',
@@ -10,7 +12,10 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   PARTIALLY_RECEIVED: 'secondary',
   PARTIALLY_SHIPPED: 'secondary',
   PARTIALLY_RETURNED: 'secondary',
+  RELEASED: 'secondary',
+  IN_PROGRESS: 'secondary',
   ACCEPTED: 'default',
+  APPROVED: 'default',
   ISSUED: 'secondary',
   PARTIALLY_PAID: 'secondary',
   PAID: 'default',
@@ -18,6 +23,7 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   SHIPPED: 'default',
   RETURNED: 'default',
   POSTED: 'default',
+  COMPLETED: 'default',
   REJECTED: 'destructive',
   CANCELLED: 'destructive',
   ACTIVE: 'default',

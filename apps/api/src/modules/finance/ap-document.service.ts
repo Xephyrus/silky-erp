@@ -40,6 +40,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { toIsoDateOnly } from './accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import { GlService } from './gl.service.js';
 
@@ -291,6 +292,7 @@ export class ApDocumentService {
           totalAmount: Number(saved.totalAmount),
           netAmount: Number(saved.netAmount),
           taxAmount: Number(saved.taxAmount),
+          entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
         },
         manager,
       );
@@ -383,6 +385,7 @@ export class ApDocumentService {
           id: payment.id,
           amount: Number(payment.amount),
           invoiceNumber: saved.number,
+          entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
         },
         manager,
       );
@@ -650,6 +653,7 @@ export class ApDocumentService {
           totalAmount: Number(saved.totalAmount),
           netAmount: Number(saved.netAmount),
           taxAmount: Number(saved.taxAmount),
+          entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
         },
         manager,
       );
@@ -742,6 +746,7 @@ export class ApDocumentService {
           id: payment.id,
           amount: Number(payment.amount),
           noteNumber: saved.number,
+          entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
         },
         manager,
       );

@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   SalesOrderStatus,
@@ -19,6 +20,7 @@ import type {
   PageMeta,
   ReceiveSalesReturnRequest,
   SalesReturnDto,
+  SubmitSalesReturnRequest,
   UpdateSalesReturnRequest,
 } from '@silky/contracts';
 import {
@@ -30,6 +32,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -37,6 +40,7 @@ export class SalesReturnService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly inventoryService: InventoryService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(CustomerEntity)
     private readonly customers: Repository<CustomerEntity>,
     @InjectRepository(SalesOrderEntity)
@@ -320,14 +324,14 @@ export class SalesReturnService {
     });
   }
 
-  async confirmSalesReturn(
+  async submitSalesReturn(
     tenantId: string,
     returnId: string,
-    input: ConfirmSalesReturnRequest,
+    input: SubmitSalesReturnRequest,
   ): Promise<SalesReturnDto> {
     const warehouseId = input.warehouseId?.trim();
     if (!warehouseId) {
-      throw new BadRequestException('warehouseId is required to confirm');
+      throw new BadRequestException('warehouseId is required to submit');
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
@@ -339,7 +343,7 @@ export class SalesReturnService {
         throw new NotFoundException('Sales return not found');
       }
       if (doc.status !== SalesReturnStatus.DRAFT) {
-        throw new BadRequestException(`Cannot confirm return in status ${doc.status}`);
+        throw new BadRequestException(`Cannot submit return in status ${doc.status}`);
       }
 
       const lines = await linesRepo.find({
@@ -347,11 +351,76 @@ export class SalesReturnService {
       });
       await this.reassertSalesReturnCapacity(tenantId, doc, lines, manager);
 
-      doc.status = SalesReturnStatus.CONFIRMED;
+      doc.status = SalesReturnStatus.PENDING_APPROVAL;
       doc.warehouseId = warehouseId;
       await returns.save(doc);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.SALES_RETURN,
+          documentId: doc.id,
+        },
+        manager,
+      );
       return this.toSalesReturnDto(doc, lines);
     });
+  }
+
+  async confirmSalesReturn(
+    _tenantId: string,
+    _returnId: string,
+    _input: ConfirmSalesReturnRequest,
+  ): Promise<SalesReturnDto> {
+    throw new BadRequestException(
+      'Sales returns must be submitted for approval; confirmation runs on approve',
+    );
+  }
+
+  async applyApprovedSalesReturn(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const returns = manager.getRepository(SalesReturnEntity);
+    const linesRepo = manager.getRepository(SalesReturnLineEntity);
+    const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+    if (!doc) {
+      throw new NotFoundException('Sales return not found');
+    }
+    if (doc.status !== SalesReturnStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot approve sales return in status ${doc.status}`,
+      );
+    }
+    if (!doc.warehouseId?.trim()) {
+      throw new BadRequestException('warehouseId is required on pending sales return');
+    }
+    const lines = await linesRepo.find({
+      where: { salesReturnId: doc.id, tenantId },
+    });
+    await this.reassertSalesReturnCapacity(tenantId, doc, lines, manager);
+    doc.status = SalesReturnStatus.CONFIRMED;
+    await returns.save(doc);
+  }
+
+  async revertSalesReturnApproval(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const returns = manager.getRepository(SalesReturnEntity);
+    const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+    if (!doc) {
+      throw new NotFoundException('Sales return not found');
+    }
+    if (doc.status !== SalesReturnStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot revert sales return approval in status ${doc.status}`,
+      );
+    }
+    doc.status = SalesReturnStatus.DRAFT;
+    doc.warehouseId = null;
+    await returns.save(doc);
   }
 
   async cancelSalesReturn(tenantId: string, returnId: string): Promise<SalesReturnDto> {
@@ -364,6 +433,7 @@ export class SalesReturnService {
       }
       if (
         doc.status !== SalesReturnStatus.DRAFT &&
+        doc.status !== SalesReturnStatus.PENDING_APPROVAL &&
         doc.status !== SalesReturnStatus.CONFIRMED
       ) {
         throw new BadRequestException(`Cannot cancel return in status ${doc.status}`);
@@ -374,6 +444,15 @@ export class SalesReturnService {
       });
       if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
         throw new BadRequestException('Cannot cancel sales return with received quantity');
+      }
+
+      if (doc.status === SalesReturnStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.SALES_RETURN,
+          doc.id,
+          manager,
+        );
       }
 
       doc.status = SalesReturnStatus.CANCELLED;
@@ -398,9 +477,8 @@ export class SalesReturnService {
         throw new NotFoundException('Sales return not found');
       }
       if (
-        doc.status === SalesReturnStatus.DRAFT ||
-        doc.status === SalesReturnStatus.CANCELLED ||
-        doc.status === SalesReturnStatus.RECEIVED
+        doc.status !== SalesReturnStatus.CONFIRMED &&
+        doc.status !== SalesReturnStatus.PARTIALLY_RECEIVED
       ) {
         throw new BadRequestException(`Cannot receive return in status ${doc.status}`);
       }

@@ -27,8 +27,17 @@ export * from './purchase-debit-note.entity.js';
 export * from './gl-account.entity.js';
 export * from './gl-journal.entity.js';
 export * from './tax-rate.entity.js';
+export * from './accounting-period.entity.js';
+export * from './bank-account.entity.js';
+export * from './bank-statement.entity.js';
 export * from './employee.entity.js';
 export * from './attendance-record.entity.js';
+export * from './leave-request.entity.js';
+export * from './overtime-request.entity.js';
+export * from './payroll-run.entity.js';
+export * from './bom.entity.js';
+export * from './work-order.entity.js';
+export * from './approval-request.entity.js';
 export * from './refresh-token.entity.js';
 
 import { TenantEntity } from './tenant.entity.js';
@@ -75,8 +84,26 @@ import {
 import { GlAccountEntity } from './gl-account.entity.js';
 import { GlJournalEntity, GlJournalLineEntity } from './gl-journal.entity.js';
 import { TaxRateEntity } from './tax-rate.entity.js';
+import { AccountingPeriodEntity } from './accounting-period.entity.js';
+import { BankAccountEntity } from './bank-account.entity.js';
+import {
+  BankStatementEntity,
+  BankStatementLineEntity,
+} from './bank-statement.entity.js';
 import { EmployeeEntity } from './employee.entity.js';
 import { AttendanceRecordEntity } from './attendance-record.entity.js';
+import { LeaveRequestEntity } from './leave-request.entity.js';
+import { OvertimeRequestEntity } from './overtime-request.entity.js';
+import {
+  PayrollLineEntity,
+  PayrollRunEntity,
+} from './payroll-run.entity.js';
+import { BomEntity, BomLineEntity } from './bom.entity.js';
+import {
+  WorkOrderEntity,
+  WorkOrderLineEntity,
+} from './work-order.entity.js';
+import { ApprovalRequestEntity } from './approval-request.entity.js';
 import { RefreshTokenEntity } from './refresh-token.entity.js';
 
 export const ALL_ENTITIES = [
@@ -123,7 +150,20 @@ export const ALL_ENTITIES = [
   GlJournalEntity,
   GlJournalLineEntity,
   TaxRateEntity,
+  AccountingPeriodEntity,
+  BankAccountEntity,
+  BankStatementEntity,
+  BankStatementLineEntity,
   EmployeeEntity,
   AttendanceRecordEntity,
+  LeaveRequestEntity,
+  OvertimeRequestEntity,
+  PayrollRunEntity,
+  PayrollLineEntity,
+  BomEntity,
+  BomLineEntity,
+  WorkOrderEntity,
+  WorkOrderLineEntity,
+  ApprovalRequestEntity,
   RefreshTokenEntity,
 ] as const;

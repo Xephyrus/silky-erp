@@ -15,6 +15,7 @@ export enum LotStatus {
 
 export enum PurchaseOrderStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   SUBMITTED = 'SUBMITTED',
   PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
   RECEIVED = 'RECEIVED',
@@ -23,6 +24,7 @@ export enum PurchaseOrderStatus {
 
 export enum SalesOrderStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   CONFIRMED = 'CONFIRMED',
   PARTIALLY_SHIPPED = 'PARTIALLY_SHIPPED',
   SHIPPED = 'SHIPPED',
@@ -32,6 +34,7 @@ export enum SalesOrderStatus {
 /** Independent vendor return doc (does not mutate PO received qty). */
 export enum PurchaseReturnStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   SUBMITTED = 'SUBMITTED',
   PARTIALLY_RETURNED = 'PARTIALLY_RETURNED',
   RETURNED = 'RETURNED',
@@ -41,6 +44,7 @@ export enum PurchaseReturnStatus {
 /** Independent customer return doc (does not mutate SO shipped qty). */
 export enum SalesReturnStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   CONFIRMED = 'CONFIRMED',
   PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
   RECEIVED = 'RECEIVED',
@@ -58,6 +62,7 @@ export enum StocktakeStatus {
 /** Inter-warehouse transfer document (issue then receive). */
 export enum StockTransferStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   ISSUED = 'ISSUED',
   PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
   RECEIVED = 'RECEIVED',
@@ -132,6 +137,45 @@ export enum GlJournalStatus {
   POSTED = 'POSTED',
 }
 
+/** Monthly accounting period soft-close. */
+export enum AccountingPeriodStatus {
+  OPEN = 'OPEN',
+  CLOSED = 'CLOSED',
+}
+
+/** Bank statement reconciliation lifecycle. */
+export enum BankStatementStatus {
+  DRAFT = 'DRAFT',
+  RECONCILED = 'RECONCILED',
+}
+
+/** Manufacturing work order lifecycle (BOM explode → issue → complete). */
+export enum WorkOrderStatus {
+  DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
+  RELEASED = 'RELEASED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Trading docs gated by shared ApprovalRequest (single-level). */
+export enum ApprovalDocumentType {
+  PURCHASE_ORDER = 'PURCHASE_ORDER',
+  SALES_ORDER = 'SALES_ORDER',
+  STOCK_TRANSFER = 'STOCK_TRANSFER',
+  PURCHASE_RETURN = 'PURCHASE_RETURN',
+  SALES_RETURN = 'SALES_RETURN',
+  WORK_ORDER = 'WORK_ORDER',
+}
+
+export enum ApprovalRequestStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
 export enum EmployeeStatus {
   ACTIVE = 'ACTIVE',
   INACTIVE = 'INACTIVE',
@@ -142,6 +186,35 @@ export enum AttendanceStatus {
   ABSENT = 'ABSENT',
   HALF_DAY = 'HALF_DAY',
   REMOTE = 'REMOTE',
+}
+
+export enum LeaveType {
+  ANNUAL = 'ANNUAL',
+  SICK = 'SICK',
+  PERSONAL = 'PERSONAL',
+  UNPAID = 'UNPAID',
+}
+
+export enum LeaveRequestStatus {
+  DRAFT = 'DRAFT',
+  SUBMITTED = 'SUBMITTED',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum OvertimeRequestStatus {
+  DRAFT = 'DRAFT',
+  SUBMITTED = 'SUBMITTED',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum PayrollRunStatus {
+  DRAFT = 'DRAFT',
+  POSTED = 'POSTED',
+  CANCELLED = 'CANCELLED',
 }
 
 export enum PermissionAction {
@@ -176,6 +249,15 @@ export enum PermissionResource {
   GL_ACCOUNT = 'gl_account',
   GL_JOURNAL = 'gl_journal',
   TAX_RATE = 'tax_rate',
+  ACCOUNTING_PERIOD = 'accounting_period',
+  BANK_ACCOUNT = 'bank_account',
+  BANK_STATEMENT = 'bank_statement',
   EMPLOYEE = 'employee',
   ATTENDANCE_RECORD = 'attendance_record',
+  LEAVE_REQUEST = 'leave_request',
+  OVERTIME_REQUEST = 'overtime_request',
+  PAYROLL_RUN = 'payroll_run',
+  BOM = 'bom',
+  WORK_ORDER = 'work_order',
+  APPROVAL_REQUEST = 'approval_request',
 }

@@ -981,7 +981,7 @@ export function InventoryPanel() {
 
   async function runTransferAction(
     doc: StockTransferDto,
-    action: 'issue' | 'receive' | 'cancel' | 'delete',
+    action: 'submit' | 'receive' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     setMessage(null);
@@ -991,9 +991,9 @@ export function InventoryPanel() {
         if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
         await stockTransferOrderApi.delete(doc.id);
         setMessage(`${doc.number} 已删除`);
-      } else if (action === 'issue') {
-        await stockTransferOrderApi.issue(doc.id);
-        setMessage(`${doc.number} 已发出`);
+      } else if (action === 'submit') {
+        await stockTransferOrderApi.submit(doc.id);
+        setMessage(`${doc.number} 已提交审批`);
       } else if (action === 'receive') {
         const linesPayload: Array<{ lineId: string; quantity: number }> = [];
         for (const line of doc.lines) {
@@ -2534,9 +2534,9 @@ export function InventoryPanel() {
                             <Button
                               type="button"
                               disabled={busyId === doc.id}
-                              onClick={() => void runTransferAction(doc, 'issue')}
+                              onClick={() => void runTransferAction(doc, 'submit')}
                             >
-                              发出
+                              提交审批
                             </Button>
                             <Button
                               type="button"
@@ -2555,6 +2555,16 @@ export function InventoryPanel() {
                               删除
                             </Button>
                           </>
+                        ) : null}
+                        {doc.status === 'PENDING_APPROVAL' ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runTransferAction(doc, 'cancel')}
+                          >
+                            取消
+                          </Button>
                         ) : null}
                         {canReceive ? (
                           <Button

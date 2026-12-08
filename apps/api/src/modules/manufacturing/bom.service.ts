@@ -1,0 +1,306 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import type {
+  BomDto,
+  BomLineDto,
+  BomLineInput,
+  CreateBomRequest,
+  UpdateBomRequest,
+} from '@silky/contracts';
+import { BomEntity, BomLineEntity, ItemEntity } from '@silky/database';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+
+function requireTrimmed(value: unknown, field: string): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${field} is required`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new BadRequestException(`${field} is required`);
+  }
+  return trimmed;
+}
+
+function requirePositiveQty(value: unknown, field: string): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new BadRequestException(`${field} must be a positive number`);
+  }
+  return Math.round(n * 10000) / 10000;
+}
+
+@Injectable()
+export class BomService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly inventoryService: InventoryService,
+    @InjectRepository(BomEntity)
+    private readonly boms: Repository<BomEntity>,
+    @InjectRepository(BomLineEntity)
+    private readonly bomLines: Repository<BomLineEntity>,
+  ) {}
+
+  async listBoms(tenantId: string): Promise<BomDto[]> {
+    const rows = await this.boms.find({
+      where: { tenantId },
+      order: { code: 'ASC' },
+    });
+    return Promise.all(rows.map((row) => this.toBomDto(row)));
+  }
+
+  async getBom(tenantId: string, bomId: string): Promise<BomDto> {
+    const row = await this.boms.findOne({ where: { id: bomId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('BOM not found');
+    }
+    return this.toBomDto(row);
+  }
+
+  async createBom(tenantId: string, input: CreateBomRequest): Promise<BomDto> {
+    const code = requireTrimmed(input.code, 'code');
+    const name = requireTrimmed(input.name, 'name');
+    const itemId = requireTrimmed(input.itemId, 'itemId');
+    const outputQuantity = requirePositiveQty(
+      input.outputQuantity ?? 1,
+      'outputQuantity',
+    );
+    const isActive = input.isActive === undefined ? true : Boolean(input.isActive);
+    const lines = this.normalizeLines(input.lines, itemId);
+    await this.inventoryService.assertItem(tenantId, itemId);
+    for (const line of lines) {
+      await this.inventoryService.assertItem(tenantId, line.componentItemId);
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const boms = manager.getRepository(BomEntity);
+      const bomLines = manager.getRepository(BomLineEntity);
+      await this.assertUniqueCode(tenantId, code, undefined, manager);
+      if (isActive) {
+        await this.lockItemAndClearActiveBoms(tenantId, itemId, undefined, manager);
+      }
+      const saved = await boms.save(
+        boms.create({
+          tenantId,
+          code,
+          name,
+          itemId,
+          outputQuantity: String(outputQuantity),
+          isActive,
+        }),
+      );
+      await bomLines.save(
+        lines.map((line) =>
+          bomLines.create({
+            tenantId,
+            bomId: saved.id,
+            componentItemId: line.componentItemId,
+            quantity: String(line.quantity),
+          }),
+        ),
+      );
+      return this.toBomDto(saved, bomLines);
+    });
+  }
+
+  async updateBom(
+    tenantId: string,
+    bomId: string,
+    input: UpdateBomRequest,
+  ): Promise<BomDto> {
+    if (
+      input.code === undefined &&
+      input.name === undefined &&
+      input.itemId === undefined &&
+      input.outputQuantity === undefined &&
+      input.isActive === undefined &&
+      input.lines === undefined
+    ) {
+      throw new BadRequestException('At least one field is required');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const boms = manager.getRepository(BomEntity);
+      const bomLines = manager.getRepository(BomLineEntity);
+      const row = await findOneForUpdate(manager, boms, { id: bomId, tenantId });
+      if (!row) {
+        throw new NotFoundException('BOM not found');
+      }
+
+      if (input.code !== undefined) {
+        const code = requireTrimmed(input.code, 'code');
+        await this.assertUniqueCode(tenantId, code, bomId, manager);
+        row.code = code;
+      }
+      if (input.name !== undefined) {
+        row.name = requireTrimmed(input.name, 'name');
+      }
+      if (input.itemId !== undefined) {
+        const itemId = requireTrimmed(input.itemId, 'itemId');
+        await this.inventoryService.assertItem(tenantId, itemId);
+        row.itemId = itemId;
+      }
+      if (input.outputQuantity !== undefined) {
+        row.outputQuantity = String(
+          requirePositiveQty(input.outputQuantity, 'outputQuantity'),
+        );
+      }
+
+      const nextActive =
+        input.isActive === undefined ? row.isActive : Boolean(input.isActive);
+      if (nextActive) {
+        await this.lockItemAndClearActiveBoms(
+          tenantId,
+          row.itemId,
+          bomId,
+          manager,
+        );
+      }
+      row.isActive = nextActive;
+
+      if (input.lines !== undefined) {
+        const lines = this.normalizeLines(input.lines, row.itemId);
+        for (const line of lines) {
+          await this.inventoryService.assertItem(tenantId, line.componentItemId);
+        }
+        await bomLines.delete({ bomId: row.id, tenantId });
+        await bomLines.save(
+          lines.map((line) =>
+            bomLines.create({
+              tenantId,
+              bomId: row.id,
+              componentItemId: line.componentItemId,
+              quantity: String(line.quantity),
+            }),
+          ),
+        );
+      }
+
+      const saved = await boms.save(row);
+      return this.toBomDto(saved, bomLines);
+    });
+  }
+
+  async deleteBom(tenantId: string, bomId: string): Promise<void> {
+    const row = await this.boms.findOne({ where: { id: bomId, tenantId } });
+    if (!row) {
+      throw new NotFoundException('BOM not found');
+    }
+    await this.dataSource.transaction(async (manager) => {
+      const boms = manager.getRepository(BomEntity);
+      const bomLines = manager.getRepository(BomLineEntity);
+      await bomLines.delete({ bomId, tenantId });
+      await boms.remove(row);
+    });
+  }
+
+  private normalizeLines(
+    lines: BomLineInput[] | undefined,
+    finishedItemId: string,
+  ): Array<{ componentItemId: string; quantity: number }> {
+    if (!Array.isArray(lines) || lines.length === 0) {
+      throw new BadRequestException('BOM must have at least one component line');
+    }
+    const seen = new Set<string>();
+    const normalized: Array<{ componentItemId: string; quantity: number }> = [];
+    for (const [index, line] of lines.entries()) {
+      const label = `lines[${index}]`;
+      const componentItemId = requireTrimmed(
+        line?.componentItemId,
+        `${label}.componentItemId`,
+      );
+      if (componentItemId === finishedItemId) {
+        throw new BadRequestException('BOM component cannot be the finished item');
+      }
+      if (seen.has(componentItemId)) {
+        throw new BadRequestException(
+          `Duplicate BOM component ${componentItemId}`,
+        );
+      }
+      seen.add(componentItemId);
+      normalized.push({
+        componentItemId,
+        quantity: requirePositiveQty(line.quantity, `${label}.quantity`),
+      });
+    }
+    return normalized;
+  }
+
+  private async assertUniqueCode(
+    tenantId: string,
+    code: string,
+    excludeId: string | undefined,
+    manager: EntityManager,
+  ): Promise<void> {
+    const boms = manager.getRepository(BomEntity);
+    const existing = await boms.findOne({
+      where: excludeId
+        ? { tenantId, code, id: Not(excludeId) }
+        : { tenantId, code },
+    });
+    if (existing) {
+      throw new BadRequestException(`BOM code ${code} already exists`);
+    }
+  }
+
+  private async lockItemAndClearActiveBoms(
+    tenantId: string,
+    itemId: string,
+    exceptId: string | undefined,
+    manager: EntityManager,
+  ): Promise<void> {
+    const items = manager.getRepository(ItemEntity);
+    const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
+    if (!item) {
+      throw new NotFoundException('Item not found');
+    }
+    const boms = manager.getRepository(BomEntity);
+    const actives = await boms.find({
+      where: { tenantId, itemId, isActive: true },
+    });
+    for (const row of actives) {
+      if (exceptId && row.id === exceptId) continue;
+      const locked = await findOneForUpdate(manager, boms, {
+        id: row.id,
+        tenantId,
+      });
+      if (!locked || (exceptId && locked.id === exceptId)) continue;
+      locked.isActive = false;
+      await boms.save(locked);
+    }
+  }
+
+  private async toBomDto(
+    row: BomEntity,
+    linesRepo?: Repository<BomLineEntity>,
+  ): Promise<BomDto> {
+    const repo = linesRepo ?? this.bomLines;
+    const lines = await repo.find({
+      where: { bomId: row.id, tenantId: row.tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      code: row.code,
+      name: row.name,
+      itemId: row.itemId,
+      outputQuantity: Number(row.outputQuantity),
+      isActive: row.isActive,
+      lines: lines.map((line) => this.toBomLineDto(line)),
+    };
+  }
+
+  private toBomLineDto(line: BomLineEntity): BomLineDto {
+    return {
+      id: line.id,
+      componentItemId: line.componentItemId,
+      quantity: Number(line.quantity),
+    };
+  }
+}

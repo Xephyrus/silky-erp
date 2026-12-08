@@ -339,11 +339,31 @@ export class InventoryService {
   ): ReturnType<StockTransferService['cancelStockTransfer']> {
     return this.transfer.cancelStockTransfer(tenantId, transferId);
   }
+  submitStockTransfer(
+    tenantId: string,
+    transferId: string,
+  ): ReturnType<StockTransferService['submitStockTransfer']> {
+    return this.transfer.submitStockTransfer(tenantId, transferId);
+  }
   issueStockTransfer(
     tenantId: string,
     transferId: string,
   ): ReturnType<StockTransferService['issueStockTransfer']> {
     return this.transfer.issueStockTransfer(tenantId, transferId);
+  }
+  applyApprovedStockTransfer(
+    tenantId: string,
+    transferId: string,
+    manager: EntityManager,
+  ): ReturnType<StockTransferService['applyApprovedStockTransfer']> {
+    return this.transfer.applyApprovedStockTransfer(tenantId, transferId, manager);
+  }
+  revertStockTransferApproval(
+    tenantId: string,
+    transferId: string,
+    manager: EntityManager,
+  ): ReturnType<StockTransferService['revertStockTransferApproval']> {
+    return this.transfer.revertStockTransferApproval(tenantId, transferId, manager);
   }
   receiveStockTransfer(
     tenantId: string,

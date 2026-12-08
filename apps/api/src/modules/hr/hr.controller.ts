@@ -1,13 +1,26 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
+  LeaveRequestStatus,
+  OvertimeRequestStatus,
+  PayrollRunStatus,
+} from '@silky/common';
+import type {
   ApiSuccess,
   AttendanceRecordDto,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
+  CreateLeaveRequestRequest,
+  CreateOvertimeRequestRequest,
+  CreatePayrollRunRequest,
   EmployeeDto,
+  LeaveRequestDto,
+  OvertimeRequestDto,
   PageMeta,
+  PayrollRunDto,
   UpdateAttendanceRecordRequest,
   UpdateEmployeeRequest,
+  UpdateLeaveRequestRequest,
+  UpdateOvertimeRequestRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
@@ -143,5 +156,343 @@ export class HrController {
       id,
     );
     return { data: { ok: true } };
+  }
+
+  @Get('leave-requests')
+  @RequirePermissions('leave_request:read')
+  async listLeaveRequests(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('employeeId') employeeId?: string,
+    @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: LeaveRequestDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listLeaveRequests(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        employeeId: employeeId || undefined,
+        status: (status as LeaveRequestStatus | undefined) || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('leave-requests/:id')
+  @RequirePermissions('leave_request:read')
+  async getLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.getLeaveRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('leave-requests')
+  @RequirePermissions('leave_request:create')
+  async createLeaveRequest(
+    @Body() body: CreateLeaveRequestRequest,
+  ): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.createLeaveRequest(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('leave-requests/:id')
+  @RequirePermissions('leave_request:update')
+  async updateLeaveRequest(
+    @Param('id') id: string,
+    @Body() body: UpdateLeaveRequestRequest,
+  ): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.updateLeaveRequest(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('leave-requests/:id')
+  @RequirePermissions('leave_request:delete')
+  async deleteLeaveRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteLeaveRequest(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Post('leave-requests/:id/submit')
+  @RequirePermissions('leave_request:update')
+  async submitLeaveRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.submitLeaveRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('leave-requests/:id/approve')
+  @RequirePermissions('leave_request:update')
+  async approveLeaveRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.approveLeaveRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('leave-requests/:id/reject')
+  @RequirePermissions('leave_request:update')
+  async rejectLeaveRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.rejectLeaveRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('leave-requests/:id/cancel')
+  @RequirePermissions('leave_request:update')
+  async cancelLeaveRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<LeaveRequestDto>> {
+    return {
+      data: await this.hrService.cancelLeaveRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Get('overtime-requests')
+  @RequirePermissions('overtime_request:read')
+  async listOvertimeRequests(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('employeeId') employeeId?: string,
+    @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: OvertimeRequestDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listOvertimeRequests(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        employeeId: employeeId || undefined,
+        status: (status as OvertimeRequestStatus | undefined) || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('overtime-requests/:id')
+  @RequirePermissions('overtime_request:read')
+  async getOvertimeRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.getOvertimeRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('overtime-requests')
+  @RequirePermissions('overtime_request:create')
+  async createOvertimeRequest(
+    @Body() body: CreateOvertimeRequestRequest,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.createOvertimeRequest(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('overtime-requests/:id')
+  @RequirePermissions('overtime_request:update')
+  async updateOvertimeRequest(
+    @Param('id') id: string,
+    @Body() body: UpdateOvertimeRequestRequest,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.updateOvertimeRequest(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('overtime-requests/:id')
+  @RequirePermissions('overtime_request:delete')
+  async deleteOvertimeRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteOvertimeRequest(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('overtime-requests/:id/submit')
+  @RequirePermissions('overtime_request:update')
+  async submitOvertimeRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.submitOvertimeRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('overtime-requests/:id/approve')
+  @RequirePermissions('overtime_request:update')
+  async approveOvertimeRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.approveOvertimeRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('overtime-requests/:id/reject')
+  @RequirePermissions('overtime_request:update')
+  async rejectOvertimeRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.rejectOvertimeRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('overtime-requests/:id/cancel')
+  @RequirePermissions('overtime_request:update')
+  async cancelOvertimeRequest(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+    return {
+      data: await this.hrService.cancelOvertimeRequest(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Get('payroll-runs')
+  @RequirePermissions('payroll_run:read')
+  async listPayrollRuns(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('year') year?: string,
+    @Query('month') month?: string,
+    @Query('status') status?: string,
+  ): Promise<{ data: PayrollRunDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listPayrollRuns(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        year: year ? Number(year) : undefined,
+        month: month ? Number(month) : undefined,
+        status: (status as PayrollRunStatus | undefined) || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('payroll-runs/:id')
+  @RequirePermissions('payroll_run:read')
+  async getPayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.getPayrollRun(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('payroll-runs')
+  @RequirePermissions('payroll_run:create')
+  async createPayrollRun(
+    @Body() body: CreatePayrollRunRequest,
+  ): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.createPayrollRun(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Post('payroll-runs/:id/recalculate')
+  @RequirePermissions('payroll_run:update')
+  async recalculatePayrollRun(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.recalculatePayrollRun(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('payroll-runs/:id/post')
+  @RequirePermissions('payroll_run:update')
+  async postPayrollRun(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.postPayrollRun(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('payroll-runs/:id/cancel')
+  @RequirePermissions('payroll_run:update')
+  async cancelPayrollRun(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.cancelPayrollRun(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
   }
 }

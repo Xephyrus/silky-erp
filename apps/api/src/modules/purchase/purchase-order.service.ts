@@ -4,8 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   PurchaseInvoiceStatus,
@@ -29,6 +30,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -36,6 +38,7 @@ export class PurchaseOrderService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly inventoryService: InventoryService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(VendorEntity)
     private readonly vendors: Repository<VendorEntity>,
     @InjectRepository(PurchaseOrderEntity)
@@ -400,11 +403,57 @@ export class PurchaseOrderService {
         throw new BadRequestException(`Cannot submit order in status ${order.status}`);
       }
 
-      order.status = PurchaseOrderStatus.SUBMITTED;
-      order.orderedAt = new Date();
+      order.status = PurchaseOrderStatus.PENDING_APPROVAL;
       await orders.save(order);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.PURCHASE_ORDER,
+          documentId: order.id,
+        },
+        manager,
+      );
       return this.toPurchaseOrderDto(order);
     });
+  }
+
+  async applyApprovedPurchaseOrder(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
+    if (!order) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    if (order.status !== PurchaseOrderStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot approve purchase order in status ${order.status}`,
+      );
+    }
+    order.status = PurchaseOrderStatus.SUBMITTED;
+    order.orderedAt = new Date();
+    await orders.save(order);
+  }
+
+  async revertPurchaseOrderApproval(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
+    if (!order) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    if (order.status !== PurchaseOrderStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot revert purchase order approval in status ${order.status}`,
+      );
+    }
+    order.status = PurchaseOrderStatus.DRAFT;
+    await orders.save(order);
   }
 
   async cancelPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
@@ -417,6 +466,7 @@ export class PurchaseOrderService {
       }
       if (
         order.status !== PurchaseOrderStatus.DRAFT &&
+        order.status !== PurchaseOrderStatus.PENDING_APPROVAL &&
         order.status !== PurchaseOrderStatus.SUBMITTED
       ) {
         throw new BadRequestException(`Cannot cancel order in status ${order.status}`);
@@ -427,6 +477,15 @@ export class PurchaseOrderService {
       });
       if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
         throw new BadRequestException('Cannot cancel purchase order with received quantity');
+      }
+
+      if (order.status === PurchaseOrderStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.PURCHASE_ORDER,
+          order.id,
+          manager,
+        );
       }
 
       order.status = PurchaseOrderStatus.CANCELLED;
@@ -451,9 +510,8 @@ export class PurchaseOrderService {
         throw new NotFoundException('Purchase order not found');
       }
       if (
-        order.status === PurchaseOrderStatus.DRAFT ||
-        order.status === PurchaseOrderStatus.CANCELLED ||
-        order.status === PurchaseOrderStatus.RECEIVED
+        order.status !== PurchaseOrderStatus.SUBMITTED &&
+        order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED
       ) {
         throw new BadRequestException(`Cannot receive order in status ${order.status}`);
       }

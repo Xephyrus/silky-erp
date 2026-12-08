@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   SalesInvoiceStatus,
@@ -27,6 +28,7 @@ import type {
   SalesOrderDto,
   SalesOrderPurchaseShortageDto,
   ShipSalesOrderRequest,
+  SubmitSalesOrderRequest,
   UnshipSalesOrderRequest,
   UpdateSalesOrderRequest,
 } from '@silky/contracts';
@@ -39,6 +41,7 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
@@ -52,6 +55,7 @@ export class SalesOrderService {
     private readonly purchaseService: PurchaseService,
     private readonly financeService: FinanceService,
     private readonly priceListService: PriceListService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(CustomerEntity)
     private readonly customers: Repository<CustomerEntity>,
     @InjectRepository(SalesInvoiceEntity)
@@ -278,14 +282,14 @@ export class SalesOrderService {
     });
   }
 
-  async confirmSalesOrder(
+  async submitSalesOrder(
     tenantId: string,
     orderId: string,
-    input: ConfirmSalesOrderRequest,
+    input: SubmitSalesOrderRequest,
   ): Promise<SalesOrderDto> {
     const warehouseId = input.warehouseId?.trim();
     if (!warehouseId) {
-      throw new BadRequestException('warehouseId is required to confirm');
+      throw new BadRequestException('warehouseId is required to submit');
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
@@ -298,47 +302,114 @@ export class SalesOrderService {
         throw new NotFoundException('Sales order not found');
       }
       if (order.status !== SalesOrderStatus.DRAFT) {
-        throw new BadRequestException(`Cannot confirm order in status ${order.status}`);
+        throw new BadRequestException(`Cannot submit order in status ${order.status}`);
       }
 
       const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
-      const customers = manager.getRepository(CustomerEntity);
-      const customer = await findOneForUpdate(manager, customers, {
-        id: order.customerId,
-        tenantId,
-      });
-      if (!customer) {
-        throw new NotFoundException('Customer not found');
-      }
-      await this.assertCustomerCreditForOrder(
-        tenantId,
-        order.customerId,
-        lines,
-        order.id,
-        manager,
-        customer,
-      );
-
-      for (const line of lines) {
-        const openQty = Number(line.quantity) - Number(line.shippedQuantity);
-        if (openQty <= 0) {
-          continue;
-        }
-        await this.inventoryService.reserveStock({
-          tenantId,
-          itemId: line.itemId,
-          warehouseId,
-          quantity: openQty,
-          manager,
-        });
-      }
-
-      order.status = SalesOrderStatus.CONFIRMED;
-      order.orderedAt = new Date();
+      order.status = SalesOrderStatus.PENDING_APPROVAL;
       order.warehouseId = warehouseId;
       await orders.save(order);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.SALES_ORDER,
+          documentId: order.id,
+        },
+        manager,
+      );
       return this.toSalesOrderDto(order, lines);
     });
+  }
+
+  /** Direct confirm is disabled; use submit + approval. */
+  async confirmSalesOrder(
+    _tenantId: string,
+    _orderId: string,
+    _input: ConfirmSalesOrderRequest,
+  ): Promise<SalesOrderDto> {
+    throw new BadRequestException(
+      'Sales orders must be submitted for approval; confirmation runs on approve',
+    );
+  }
+
+  async applyApprovedSalesOrder(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const orders = manager.getRepository(SalesOrderEntity);
+    const linesRepo = manager.getRepository(SalesOrderLineEntity);
+
+    const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
+    if (!order) {
+      throw new NotFoundException('Sales order not found');
+    }
+    if (order.status !== SalesOrderStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot approve sales order in status ${order.status}`,
+      );
+    }
+    const warehouseId = order.warehouseId?.trim();
+    if (!warehouseId) {
+      throw new BadRequestException('warehouseId is required on pending sales order');
+    }
+    await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
+
+    const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
+    const customers = manager.getRepository(CustomerEntity);
+    const customer = await findOneForUpdate(manager, customers, {
+      id: order.customerId,
+      tenantId,
+    });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
+    await this.assertCustomerCreditForOrder(
+      tenantId,
+      order.customerId,
+      lines,
+      order.id,
+      manager,
+      customer,
+    );
+
+    for (const line of lines) {
+      const openQty = Number(line.quantity) - Number(line.shippedQuantity);
+      if (openQty <= 0) {
+        continue;
+      }
+      await this.inventoryService.reserveStock({
+        tenantId,
+        itemId: line.itemId,
+        warehouseId,
+        quantity: openQty,
+        manager,
+      });
+    }
+
+    order.status = SalesOrderStatus.CONFIRMED;
+    order.orderedAt = new Date();
+    await orders.save(order);
+  }
+
+  async revertSalesOrderApproval(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const orders = manager.getRepository(SalesOrderEntity);
+    const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
+    if (!order) {
+      throw new NotFoundException('Sales order not found');
+    }
+    if (order.status !== SalesOrderStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot revert sales order approval in status ${order.status}`,
+      );
+    }
+    order.status = SalesOrderStatus.DRAFT;
+    order.warehouseId = null;
+    await orders.save(order);
   }
 
   async cancelSalesOrder(tenantId: string, orderId: string): Promise<SalesOrderDto> {
@@ -353,9 +424,19 @@ export class SalesOrderService {
       }
       if (
         order.status !== SalesOrderStatus.DRAFT &&
+        order.status !== SalesOrderStatus.PENDING_APPROVAL &&
         order.status !== SalesOrderStatus.CONFIRMED
       ) {
         throw new BadRequestException(`Cannot cancel order in status ${order.status}`);
+      }
+
+      if (order.status === SalesOrderStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.SALES_ORDER,
+          order.id,
+          manager,
+        );
       }
 
       const lines = await linesRepo.find({
@@ -403,9 +484,8 @@ export class SalesOrderService {
         throw new NotFoundException('Sales order not found');
       }
       if (
-        order.status === SalesOrderStatus.DRAFT ||
-        order.status === SalesOrderStatus.CANCELLED ||
-        order.status === SalesOrderStatus.SHIPPED
+        order.status !== SalesOrderStatus.CONFIRMED &&
+        order.status !== SalesOrderStatus.PARTIALLY_SHIPPED
       ) {
         throw new BadRequestException(`Cannot ship order in status ${order.status}`);
       }

@@ -654,7 +654,7 @@ export function PurchasePanel() {
     try {
       if (action === 'submit') {
         await purchaseApi.submitOrder(order.id);
-        setMessage(`${order.number} 已提交`);
+        setMessage(`${order.number} 已提交审批`);
       } else if (action === 'cancel') {
         await purchaseApi.cancelOrder(order.id);
         setMessage(`${order.number} 已取消`);
@@ -1013,7 +1013,7 @@ export function PurchasePanel() {
         setMessage(`${doc.number} 已删除`);
       } else if (action === 'submit') {
         await purchaseReturnApi.submit(doc.id);
-        setMessage(`${doc.number} 已提交`);
+        setMessage(`${doc.number} 已提交审批`);
       } else {
         await purchaseReturnApi.cancel(doc.id);
         setMessage(`${doc.number} 已取消`);
@@ -1085,7 +1085,7 @@ export function PurchasePanel() {
           <div>
             <h1>采购</h1>
             <p className="lede">
-              多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。由销售缺料生成的 PO
+              多行草稿采购单可编辑明细；提交审批通过后可按行数量部分收货入库。由销售缺料生成的 PO
               会显示关联销售单号。退货单独立记账，不改采购单已收数量。
             </p>
           </div>
@@ -1102,7 +1102,7 @@ export function PurchasePanel() {
         <div>
           <h1>采购</h1>
           <p className="lede">
-            多行草稿采购单可编辑明细；提交后可按行数量部分收货入库。由销售缺料生成的 PO
+            多行草稿采购单可编辑明细；提交审批通过后可按行数量部分收货入库。由销售缺料生成的 PO
             会显示关联销售单号。退货单独立记账，不改采购单已收数量。
           </p>
         </div>
@@ -1694,7 +1694,10 @@ export function PurchasePanel() {
                   .join(', ');
                 const canSubmit = order.status === 'DRAFT';
                 const canEdit = order.status === 'DRAFT';
-                const canCancel = order.status === 'DRAFT' || order.status === 'SUBMITTED';
+                const canCancel =
+                  order.status === 'DRAFT' ||
+                  order.status === 'PENDING_APPROVAL' ||
+                  order.status === 'SUBMITTED';
                 const canReceive =
                   order.status === 'SUBMITTED' || order.status === 'PARTIALLY_RECEIVED';
                 const canUnreceive = order.lines.some((line) => line.receivedQuantity > 0);
@@ -1735,7 +1738,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id}
                             onClick={() => void runOrderAction(order, 'submit')}
                           >
-                            提交
+                            提交审批
                           </Button>
                         ) : null}
                         {canReceive ? (
@@ -2298,7 +2301,9 @@ export function PurchasePanel() {
                 const canPost =
                   doc.status === 'SUBMITTED' || doc.status === 'PARTIALLY_RETURNED';
                 const canCancel =
-                  (doc.status === 'DRAFT' || doc.status === 'SUBMITTED') &&
+                  (doc.status === 'DRAFT' ||
+                    doc.status === 'PENDING_APPROVAL' ||
+                    doc.status === 'SUBMITTED') &&
                   doc.lines.every((line) => line.returnedQuantity === 0);
                 return (
                   <TableRow key={doc.id}>
@@ -2316,7 +2321,7 @@ export function PurchasePanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runReturnAction(doc, 'submit')}
                           >
-                            提交
+                            提交审批
                           </Button>
                         ) : null}
                         {canPost ? (

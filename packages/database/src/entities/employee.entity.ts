@@ -34,4 +34,14 @@ export class EmployeeEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
+
+  /** Monthly base salary; null = excluded from payroll runs. */
+  @Column({
+    name: 'base_salary',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  baseSalary!: string | null;
 }

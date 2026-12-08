@@ -16,7 +16,7 @@ Authoritative docs (Chinese default; English as sibling `*_EN.md`): `ARCHITECTUR
 | Frontend | React + Next.js App Router (`apps/web`) |
 | Backend | NestJS + TypeORM + CQRS reserved (`apps/api`) |
 | Package manager | **pnpm** workspaces (`packageManager` pinned) |
-| Phase 1 modules | Organization/RBAC, inventory, purchase, sales, lite AR/AP + GL/tax prototype (`finance`), HR lite (`hr`: employees + manual attendance) |
+| Phase 1 modules | Organization/RBAC, inventory, manufacturing lite (`manufacturing`: BOM + work-order issue/complete), purchase, sales, lite AR/AP + GL deepen (`finance`: periods/bank recon/journal entryDate+reverse), HR deepen lite (`hr`: base salary + attendance + leave/OT + simple payroll) |
 | Multi-tenant | Shared schema + `tenantId`; tenant from JWT — never trust bare `x-tenant-id` |
 | Database | Neon PostgreSQL (`DB_TYPE=postgres`) + sql.js SQLite for local fast boot |
 
@@ -36,16 +36,18 @@ See `apps/api/.swcrc` (`legacyDecorator` + `decoratorMetadata`).
 
 ### Domain service split + Vitest critical unit tests
 
-`inventory` / `sales` / `finance` / `purchase` are split into Nest sub-services; facade class names (`InventoryService`, etc.) and public methods stay stable so Controllers / cross-module DI are unchanged.
+`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` are split into Nest sub-services; facade class names (`InventoryService`, etc.) and public methods stay stable so Controllers / cross-module DI are unchanged.
 
 | Facade | Main sub-services |
 | --- | --- |
 | `InventoryService` | `InventoryMasterService` (masters + reorder), `StockEngineService` (levels/movements/adjust/reserve/reverse), `StockTransferService`, `StocktakeService` |
 | `SalesService` | `CustomerService`, `PriceListService`, `SalesOrderService`, `SalesQuoteService`, `SalesReturnService` |
 | `PurchaseService` | `VendorService`, `PurchaseOrderService`, `PurchaseRfqService`, `PurchaseReturnService` |
-| `FinanceService` | `ArDocumentService`, `ApDocumentService`, `AgingService`; `GlService` exported beside the facade (controller injects it directly) |
+| `ManufacturingService` | `BomService`, `WorkOrderService` (issue/complete via `InventoryService.adjustStock`) |
+| `FinanceService` | `ArDocumentService`, `ApDocumentService`, `AgingService`; peer exports `GlService`, `AccountingPeriodService`, `BankReconService` (controller injects them directly) |
+| `HrService` | `HrEmployeeService` (employees + attendance), `LeaveRequestService`, `OvertimeRequestService`, `PayrollService` |
 
-Pure helpers live as sibling `*.util.ts` files (`gl-math`, `sales-credit`, `lot-filter`, `finance-notes`). `@silky/api` Vitest covers tax split, journal balance, credit exposure, CLOSED-lot FIFO filter (`pnpm --filter @silky/api test` or root `pnpm test`); end-to-end remains `pnpm smoke:business`.
+Pure helpers live as sibling `*.util.ts` files (`gl-math`, `sales-credit`, `lot-filter`, `finance-notes`, `payroll-math`). `@silky/api` Vitest covers tax split, journal balance, credit exposure, CLOSED-lot FIFO filter, payroll day/hour rates (`pnpm --filter @silky/api test` or root `pnpm test`); end-to-end remains `pnpm smoke:business`.
 
 ### API is native ESM: relative imports need `.js` suffix
 
@@ -135,7 +137,9 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Delete PO/SO | `DELETE .../:id` | **DRAFT** only |
 | User roles | `PUT /api/v1/users/:id/roles` | `{ roleIds }`; `user:update` |
 | User profile | `PUT /api/v1/users/:id` | `displayName` / `isActive` / `organizationId` |
-| Items | `GET/POST /items`, `GET/PUT/DELETE /items/:id`, `POST /items/:id/restore` | Optional `category` / `safetyStock` / `reorderPoint` (when both set, reorder ≥ safety); soft-delete via `softRemove`; `isActive` ≠ deleted; SKU unique including deleted; positive stock or open docs → 400 |
+| Items | `GET/POST /items`, `GET/PUT/DELETE /items/:id`, `POST /items/:id/restore` | Optional `category` / `safetyStock` / `reorderPoint` (when both set, reorder ≥ safety); soft-delete via `softRemove`; `isActive` ≠ deleted; SKU unique including deleted; positive stock, open docs, **active BOM or open work-order refs** → 400 |
+| BOMs | `GET/POST /boms`, `GET/PUT/DELETE /boms/:id` | Finished good + single-level component lines; `outputQuantity` defaults to 1; at most one `isActive` per FG (locks item row on activate); permission `bom` |
+| Work orders | `GET/POST /work-orders`, `PUT/DELETE /:id`, `POST .../release\|issue\|complete\|cancel` | Create explodes `required = lineQty * planned / outputQty`; `DRAFT→RELEASED→IN_PROGRESS→COMPLETED`; issue `OUTBOUND` / complete `INBOUND` with `referenceType=work_order`; complete requires `issued >= required * completed/planned`; cancel only DRAFT/RELEASED with zero issued/completed; permission `work_order` |
 | Warehouses | same pattern | Positive stock → delete 400; **creating a warehouse seeds** a `DEFAULT` bin; system `IN_TRANSIT` (`isTransit`) lazy-created — cannot update/delete or use for fulfillment |
 | Bins | `GET/POST /warehouses/:id/bins`, `PUT/DELETE .../bins/:binId` | `warehouse:read`/`update`; unique `(warehouseId, code)`; cannot delete DEFAULT; stock/reservation blocks delete |
 | Lots | `GET/POST /lots`, `GET/PUT/DELETE /lots/:id`, `POST /lots/:id/restore` | `stock:read`/`update`; unique `(itemId, code)`; status/expiry metadata; inbound non-empty lot auto-ensures; **`CLOSED` blocks inbound/outbound/reserve** (FIFO skips CLOSED slices); positive stock/reservation → delete 400; filters `?itemId&status&code&deletedOnly` |
@@ -159,9 +163,15 @@ Local / demo only — change passwords and disable/replace default seed before p
 | Finance aging | `GET /finance/ar-aging?asOf`, `GET /finance/ap-aging?asOf` | Open `ISSUED`/`PARTIALLY_PAID` (invoices + credit/debit notes); invoice `openAmount` positive, credit/debit notes negative; `totalOpenAmount` net + `invoiceOpenAmount`/`noteOpenAmount`; buckets by `issuedAt`; AR `sales_invoice:read`, AP `purchase_invoice:read` |
 | Tax rates | `GET/POST /tax-rates`, `PUT/DELETE /tax-rates/:id` | Master `code`/`name`/`rate` (e.g. 0.13)/`isDefault`/`isActive`; permission `tax_rate` |
 | GL accounts | `GET/POST /gl/accounts`, `PUT/DELETE /gl/accounts/:id`, `GET /gl/account-balances?asOf` | Types `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`; tenant-seeded defaults (1001/1122/2202/2221/2222/6001/6401); balances from POSTED journals; permission `gl_account` |
-| GL journals | `GET/POST /gl/journals`, `PUT/DELETE /:id`, `POST .../post` | Manual journals must balance; `DRAFT→POSTED`; invoice issue/pay auto-creates POSTED (**DB unique on `sourceType+sourceId` + conflict = idempotent**; manual source nullable); permission `gl_journal` |
-| Employees | `GET/POST /employees`, `GET/PUT/DELETE /employees/:id`, `POST .../restore` | Requires `organizationId`; optional unique `userId`; `ACTIVE\|INACTIVE`; soft-delete clears `userId` for reuse; `?deletedOnly=true`; permission `employee` |
+| GL journals | `GET/POST /gl/journals`, `PUT/DELETE /:id`, `POST .../post\|reverse` | Manual journals require `entryDate` + balanced lines; `DRAFT→POSTED`; list `from`/`to` by `entryDate`; posting checks open accounting period; reverse creates opposite POSTED (`reversesJournalId`; once only); invoice issue/pay auto-creates POSTED (**DB unique on `sourceType+sourceId` + conflict = idempotent**); balances cut off by `entryDate ≤ asOf`; permission `gl_journal` |
+| Accounting periods | `GET /accounting-periods`, `POST .../ensure-year`, `POST .../:id/close\|reopen` | Monthly `YYYY-MM`; `OPEN\|CLOSED`; close blocks posting for that month; reopen allowed; permission `accounting_period` |
+| Bank accounts | `GET/POST /bank-accounts`, `PUT/DELETE /:id`, `GET .../:id/recon-candidates` | Linked ASSET postable GL account; delete blocked when statements exist; candidates are unmatched POSTED lines; permission `bank_account` |
+| Bank statements | `GET/POST /bank-statements`, `PUT/DELETE /:id`, `POST .../match\|unmatch\|complete` | DRAFT lines match bank-account journal lines (inflow↔debit, outflow↔credit); `opening+Σ(amount)=closing` and net matches → `RECONCILED`; permission `bank_statement` |
+| Employees | `GET/POST /employees`, `GET/PUT/DELETE /employees/:id`, `POST .../restore` | Requires `organizationId`; optional unique `userId`; optional `baseSalary` (monthly; null = excluded from payroll); `ACTIVE\|INACTIVE`; soft-delete clears `userId` for reuse; `?deletedOnly=true`; permission `employee` |
 | Attendance days | `GET/POST /attendance-records`, `PUT/DELETE /attendance-records/:id` | Unique per employee+date; `PRESENT\|ABSENT\|HALF_DAY\|REMOTE`; optional `hours`; only ACTIVE non-deleted employees; list filters `employeeId`/`from`/`to`; permission `attendance_record` |
+| Leave requests | `GET/POST /leave-requests`, `PUT/DELETE /:id`, `POST .../submit\|approve\|reject\|cancel` | `ANNUAL\|SICK\|PERSONAL\|UNPAID`; start/end must share a calendar month; `DRAFT→SUBMITTED→APPROVED\|REJECTED`; approved cancel blocked when payroll month is POSTED; permission `leave_request` |
+| Overtime requests | `GET/POST /overtime-requests`, `PUT/DELETE /:id`, `POST .../submit\|approve\|reject\|cancel` | `workDate` + `hours`; same status machine as leave; POSTED payroll month blocks approved cancel; permission `overtime_request` |
+| Payroll runs | `GET/POST /payroll-runs`, `GET /:id`, `POST .../recalculate\|post\|cancel` | By year/month; lines for ACTIVE employees with `baseSalary`: gross=`base + OT×1.5×hourly − unpaidDays×daily` (daily=`base/21.75`); one non-cancelled run per tenant+month; DRAFT-only recalculate/cancel; permission `payroll_run` |
 | Ops dashboard | `GET /dashboard/summary` | Open PO (`SUBMITTED`/`PARTIALLY_RECEIVED`) and SO (`CONFIRMED`/`PARTIALLY_SHIPPED`) counts, reorder suggestion count, AR/AP open totals; requires `purchase_order:read`+`sales_order:read`+`stock:read`+`sales_invoice:read` |
 | Sales credit notes | `GET/POST /sales-credit-notes`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source return must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one active CN per return; `paidAmount` = refunded; does not mutate invoice totals or stock |
 | Purchase invoices | `GET/POST /purchase-invoices`, `PUT/DELETE /:id`, `POST .../issue\|cancel\|payments` | Source PO must be `PARTIALLY_RECEIVED`/`RECEIVED`; amount = Σ(received×price); one non-cancelled bill per PO (same transaction/posting rules as sales invoices) |
@@ -185,7 +195,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - Session in `localStorage` key `silky.auth`
 - Demo accounts match Seed
-- Home ops dashboard, master soft-delete/restore (“show deleted”), HR employees + manual attendance days, stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO receive / purchase invoices / debit notes / SO confirm-with-warehouse reservation / ship / unship / sales invoices / credit notes, finance console aging + tax rates + COA + journals + balances + open-doc pay, org tree + RBAC provisioning
+- Home ops dashboard, master soft-delete/restore (“show deleted”), approvals console (PO/SO/transfer/returns/WO pending approve/reject), HR employees + attendance + leave/OT approval + payroll runs, manufacturing BOM/work orders (submit→approve→issue→complete), stock levels (on-hand / reserved / available), reorder suggestions → DRAFT PO, adjust with required reason, transfer orders (submit→approve issue/receive) + instant transfer, movement ledger, purchase RFQ → DRAFT PO / PO submit→approve→receive / purchase invoices / debit notes / SO submit→approve (warehouse reservation) / ship / unship / sales invoices / credit notes, finance console aging + tax rates + COA + journals (`entryDate`/reverse) + balances + period close + bank recon + open-doc pay, org tree + RBAC provisioning
 - Purchase/sales pagination uses a dedicated list loader and only requests the current page; do not put `orderPage` in the full-page refresh dependency, or every page click refetches vendors/items/warehouses/tax rates/other documents. Full refresh is only for the first load and post-write synchronization.
 
 Smoke:
@@ -193,7 +203,7 @@ Smoke:
 ```bash
 pnpm smoke:neon           # DATABASE_URL connectivity only (never prints secrets)
 pnpm smoke:neon:latency   # Neon real RTT (connect + repeated SELECT 1; never prints secrets)
-pnpm smoke:business       # same coverage plus DEFAULT bin / bin CRUD, receive lot slice, unreceive preserves other lots, aging credit-note signed open, stocktake by bin+lot, transfer lot preserve, ops dashboard summary
+pnpm smoke:business       # same coverage plus DEFAULT bin / bin CRUD, receive lot slice, unreceive preserves other lots, aging credit-note signed open, stocktake by bin+lot, transfer lot preserve, manufacturing BOM/WO issue+complete, period close blocks posting, bank recon match, journal reverse, ops dashboard summary
 ```
 
 ### Neon region & latency (local dev)

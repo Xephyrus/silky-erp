@@ -9,6 +9,7 @@ import {
   LotStatus,
   PurchaseOrderStatus,
   SalesOrderStatus,
+  WorkOrderStatus,
 } from '@silky/common';
 import type {
   CreateItemRequest,
@@ -29,6 +30,8 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
+  BomEntity,
+  BomLineEntity,
   ItemEntity,
   LotEntity,
   PurchaseOrderEntity,
@@ -38,6 +41,8 @@ import {
   StockLevelEntity,
   WarehouseBinEntity,
   WarehouseEntity,
+  WorkOrderEntity,
+  WorkOrderLineEntity,
 } from '@silky/database';
 import { createReferenceCache } from '../../common/ttl-cache.js';
 
@@ -224,6 +229,49 @@ export class InventoryMasterService {
       .getCount();
     if (openSoLines > 0) {
       throw new BadRequestException('Cannot delete item referenced by open sales orders');
+    }
+
+    const activeBomAsFg = await this.dataSource.getRepository(BomEntity).count({
+      where: { tenantId, itemId, isActive: true },
+    });
+    if (activeBomAsFg > 0) {
+      throw new BadRequestException('Cannot delete item used as finished good on an active BOM');
+    }
+    const activeBomAsComponent = await this.dataSource
+      .getRepository(BomLineEntity)
+      .createQueryBuilder('line')
+      .innerJoin(BomEntity, 'bom', 'bom.id = line.bomId')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.componentItemId = :itemId', { itemId })
+      .andWhere('bom.isActive = :active', { active: true })
+      .getCount();
+    if (activeBomAsComponent > 0) {
+      throw new BadRequestException('Cannot delete item used as component on an active BOM');
+    }
+
+    const openWoStatuses = [
+      WorkOrderStatus.DRAFT,
+      WorkOrderStatus.RELEASED,
+      WorkOrderStatus.IN_PROGRESS,
+    ];
+    const openWoAsFg = await this.dataSource.getRepository(WorkOrderEntity).count({
+      where: { tenantId, itemId, status: In(openWoStatuses) },
+    });
+    if (openWoAsFg > 0) {
+      throw new BadRequestException('Cannot delete item referenced by open work orders');
+    }
+    const openWoAsComponent = await this.dataSource
+      .getRepository(WorkOrderLineEntity)
+      .createQueryBuilder('line')
+      .innerJoin(WorkOrderEntity, 'wo', 'wo.id = line.workOrderId')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.componentItemId = :itemId', { itemId })
+      .andWhere('wo.status IN (:...statuses)', { statuses: openWoStatuses })
+      .getCount();
+    if (openWoAsComponent > 0) {
+      throw new BadRequestException(
+        'Cannot delete item referenced by open work order components',
+      );
     }
 
     await this.items.softRemove(row);

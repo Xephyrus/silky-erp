@@ -8,6 +8,7 @@ import type {
   ApiSuccess,
   ConfirmSalesOrderRequest,
   ConvertSalesQuoteResult,
+  SubmitSalesOrderRequest,
   CreateCustomerRequest,
   CreateSalesOrderPurchaseRequest,
   CreateSalesOrderRequest,
@@ -242,6 +243,21 @@ export class SalesController {
     return { data: { ok: true } };
   }
 
+  @Post('sales-orders/:id/submit')
+  @RequirePermissions('sales_order:update')
+  async submitSalesOrder(
+    @Param('id') id: string,
+    @Body() body: SubmitSalesOrderRequest,
+  ): Promise<ApiSuccess<SalesOrderDto>> {
+    return {
+      data: await this.salesService.submitSalesOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
   @Post('sales-orders/:id/confirm')
   @RequirePermissions('sales_order:update')
   async confirmSalesOrder(
@@ -394,6 +410,21 @@ export class SalesController {
   async deleteSalesReturn(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
     await this.salesService.deleteSalesReturn(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
+  }
+
+  @Post('sales-returns/:id/submit')
+  @RequirePermissions('sales_return:update')
+  async submitSalesReturn(
+    @Param('id') id: string,
+    @Body() body: ConfirmSalesReturnDto,
+  ): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.submitSalesReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
   }
 
   @Post('sales-returns/:id/confirm')

@@ -1,0 +1,223 @@
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import type { WorkOrderStatus } from '@silky/common';
+import type {
+  ApiSuccess,
+  BomDto,
+  CompleteWorkOrderRequest,
+  CreateBomRequest,
+  CreateWorkOrderRequest,
+  IssueWorkOrderRequest,
+  PageMeta,
+  UpdateBomRequest,
+  UpdateWorkOrderRequest,
+  WorkOrderDto,
+} from '@silky/contracts';
+import { RequirePermissions } from '../../common/permissions.decorator.js';
+import { RequestContext } from '../../common/request-context.js';
+import { ManufacturingService } from './manufacturing.service.js';
+
+@Controller()
+export class ManufacturingController {
+  constructor(private readonly manufacturingService: ManufacturingService) {}
+
+  @Get('boms')
+  @RequirePermissions('bom:read')
+  async listBoms(): Promise<ApiSuccess<BomDto[]>> {
+    return {
+      data: await this.manufacturingService.listBoms(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Get('boms/:id')
+  @RequirePermissions('bom:read')
+  async getBom(@Param('id') id: string): Promise<ApiSuccess<BomDto>> {
+    return {
+      data: await this.manufacturingService.getBom(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('boms')
+  @RequirePermissions('bom:create')
+  async createBom(@Body() body: CreateBomRequest): Promise<ApiSuccess<BomDto>> {
+    return {
+      data: await this.manufacturingService.createBom(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('boms/:id')
+  @RequirePermissions('bom:update')
+  async updateBom(
+    @Param('id') id: string,
+    @Body() body: UpdateBomRequest,
+  ): Promise<ApiSuccess<BomDto>> {
+    return {
+      data: await this.manufacturingService.updateBom(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('boms/:id')
+  @RequirePermissions('bom:delete')
+  async deleteBom(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteBom(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('work-orders')
+  @RequirePermissions('work_order:read')
+  async listWorkOrders(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('search') search?: string,
+    @Query('status') status?: string,
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<{ data: WorkOrderDto[]; meta: PageMeta }> {
+    const result = await this.manufacturingService.listWorkOrders(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        search: search || undefined,
+        status: (status as WorkOrderStatus | undefined) || undefined,
+        itemId: itemId || undefined,
+        warehouseId: warehouseId || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('work-orders/:id')
+  @RequirePermissions('work_order:read')
+  async getWorkOrder(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.getWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-orders')
+  @RequirePermissions('work_order:create')
+  async createWorkOrder(
+    @Body() body: CreateWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.createWorkOrder(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('work-orders/:id')
+  @RequirePermissions('work_order:update')
+  async updateWorkOrder(
+    @Param('id') id: string,
+    @Body() body: UpdateWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.updateWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('work-orders/:id')
+  @RequirePermissions('work_order:delete')
+  async deleteWorkOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteWorkOrder(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('work-orders/:id/submit')
+  @RequirePermissions('work_order:update')
+  async submitWorkOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.submitWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/release')
+  @RequirePermissions('work_order:update')
+  async releaseWorkOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.releaseWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/issue')
+  @RequirePermissions('work_order:update')
+  async issueWorkOrder(
+    @Param('id') id: string,
+    @Body() body: IssueWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.issueWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/complete')
+  @RequirePermissions('work_order:update')
+  async completeWorkOrder(
+    @Param('id') id: string,
+    @Body() body: CompleteWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.completeWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/cancel')
+  @RequirePermissions('work_order:update')
+  async cancelWorkOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.cancelWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+}

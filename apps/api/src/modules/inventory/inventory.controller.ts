@@ -474,6 +474,19 @@ export class InventoryController {
     return { data: { ok: true } };
   }
 
+  @Post('stock-transfer-orders/:id/submit')
+  @RequirePermissions('stock_transfer:update')
+  async submitStockTransfer(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.submitStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Post('stock-transfer-orders/:id/issue')
   @RequirePermissions('stock_transfer:update')
   async issueStockTransfer(

@@ -1,0 +1,343 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import {
+  ApprovalDocumentType,
+  ApprovalRequestStatus,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+} from '@silky/common';
+import type {
+  ApprovalRequestDto,
+  DecideApprovalRequestRequest,
+  ListApprovalRequestsQuery,
+  PageMeta,
+} from '@silky/contracts';
+import { ApprovalRequestEntity } from '@silky/database';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import { RequestContext } from '../../common/request-context.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+import { ManufacturingService } from '../manufacturing/manufacturing.service.js';
+import { PurchaseService } from '../purchase/purchase.service.js';
+import { SalesService } from '../sales/sales.service.js';
+
+@Injectable()
+export class ApprovalService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly moduleRef: ModuleRef,
+    @InjectRepository(ApprovalRequestEntity)
+    private readonly approvals: Repository<ApprovalRequestEntity>,
+  ) {}
+
+  async list(
+    tenantId: string,
+    query: ListApprovalRequestsQuery = {},
+  ): Promise<{ items: ApprovalRequestDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const qb = this.approvals
+      .createQueryBuilder('ar')
+      .where('ar.tenantId = :tenantId', { tenantId });
+    if (query.status) {
+      this.assertStatus(query.status);
+      qb.andWhere('ar.status = :status', { status: query.status });
+    }
+    if (query.documentType) {
+      this.assertDocumentType(query.documentType);
+      qb.andWhere('ar.documentType = :documentType', {
+        documentType: query.documentType,
+      });
+    }
+    if (query.documentId?.trim()) {
+      qb.andWhere('ar.documentId = :documentId', {
+        documentId: query.documentId.trim(),
+      });
+    }
+    qb.orderBy('ar.submittedAt', 'DESC').addOrderBy('ar.createdAt', 'DESC');
+    const total = await qb.getCount();
+    const rows = await qb
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getMany();
+    return {
+      items: rows.map((row) => this.toDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async get(tenantId: string, id: string): Promise<ApprovalRequestDto> {
+    const row = await this.approvals.findOne({ where: { id, tenantId } });
+    if (!row) throw new NotFoundException('Approval request not found');
+    return this.toDto(row);
+  }
+
+  async approve(
+    tenantId: string,
+    id: string,
+    input: DecideApprovalRequestRequest = {},
+  ): Promise<ApprovalRequestDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(ApprovalRequestEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) throw new NotFoundException('Approval request not found');
+      if (row.status !== ApprovalRequestStatus.PENDING) {
+        throw new BadRequestException(
+          `Cannot approve request in status ${row.status}`,
+        );
+      }
+
+      await this.applyApproved(
+        tenantId,
+        row.documentType,
+        row.documentId,
+        manager,
+      );
+
+      row.status = ApprovalRequestStatus.APPROVED;
+      row.decidedByUserId = RequestContext.currentUserId();
+      row.decidedAt = new Date();
+      row.decisionNote = this.normalizeNote(input.decisionNote);
+      await repo.save(row);
+      return this.toDto(row);
+    });
+  }
+
+  async reject(
+    tenantId: string,
+    id: string,
+    input: DecideApprovalRequestRequest = {},
+  ): Promise<ApprovalRequestDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(ApprovalRequestEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) throw new NotFoundException('Approval request not found');
+      if (row.status !== ApprovalRequestStatus.PENDING) {
+        throw new BadRequestException(
+          `Cannot reject request in status ${row.status}`,
+        );
+      }
+
+      await this.revertDocument(
+        tenantId,
+        row.documentType,
+        row.documentId,
+        manager,
+      );
+
+      row.status = ApprovalRequestStatus.REJECTED;
+      row.decidedByUserId = RequestContext.currentUserId();
+      row.decidedAt = new Date();
+      row.decisionNote = this.normalizeNote(input.decisionNote);
+      await repo.save(row);
+      return this.toDto(row);
+    });
+  }
+
+  async cancel(
+    tenantId: string,
+    id: string,
+    input: DecideApprovalRequestRequest = {},
+  ): Promise<ApprovalRequestDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(ApprovalRequestEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) throw new NotFoundException('Approval request not found');
+      if (row.status !== ApprovalRequestStatus.PENDING) {
+        throw new BadRequestException(
+          `Cannot cancel request in status ${row.status}`,
+        );
+      }
+
+      await this.revertDocument(
+        tenantId,
+        row.documentType,
+        row.documentId,
+        manager,
+      );
+
+      row.status = ApprovalRequestStatus.CANCELLED;
+      row.decidedByUserId = RequestContext.currentUserId();
+      row.decidedAt = new Date();
+      row.decisionNote = this.normalizeNote(input.decisionNote);
+      await repo.save(row);
+      return this.toDto(row);
+    });
+  }
+
+  private purchase(): PurchaseService {
+    return this.moduleRef.get(PurchaseService, { strict: false });
+  }
+
+  private sales(): SalesService {
+    return this.moduleRef.get(SalesService, { strict: false });
+  }
+
+  private inventory(): InventoryService {
+    return this.moduleRef.get(InventoryService, { strict: false });
+  }
+
+  private manufacturing(): ManufacturingService {
+    return this.moduleRef.get(ManufacturingService, { strict: false });
+  }
+
+  private async applyApproved(
+    tenantId: string,
+    documentType: ApprovalDocumentType,
+    documentId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    switch (documentType) {
+      case ApprovalDocumentType.PURCHASE_ORDER:
+        await this.purchase().applyApprovedPurchaseOrder(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.PURCHASE_RETURN:
+        await this.purchase().applyApprovedPurchaseReturn(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.SALES_ORDER:
+        await this.sales().applyApprovedSalesOrder(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.SALES_RETURN:
+        await this.sales().applyApprovedSalesReturn(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.STOCK_TRANSFER:
+        await this.inventory().applyApprovedStockTransfer(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.WORK_ORDER:
+        await this.manufacturing().applyApprovedWorkOrder(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      default:
+        throw new BadRequestException(
+          `Unsupported document type: ${documentType}`,
+        );
+    }
+  }
+
+  private async revertDocument(
+    tenantId: string,
+    documentType: ApprovalDocumentType,
+    documentId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    switch (documentType) {
+      case ApprovalDocumentType.PURCHASE_ORDER:
+        await this.purchase().revertPurchaseOrderApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.PURCHASE_RETURN:
+        await this.purchase().revertPurchaseReturnApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.SALES_ORDER:
+        await this.sales().revertSalesOrderApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.SALES_RETURN:
+        await this.sales().revertSalesReturnApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.STOCK_TRANSFER:
+        await this.inventory().revertStockTransferApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.WORK_ORDER:
+        await this.manufacturing().revertWorkOrderApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      default:
+        throw new BadRequestException(
+          `Unsupported document type: ${documentType}`,
+        );
+    }
+  }
+
+  private assertStatus(status: ApprovalRequestStatus): void {
+    if (!Object.values(ApprovalRequestStatus).includes(status)) {
+      throw new BadRequestException(`Invalid approval status: ${status}`);
+    }
+  }
+
+  private assertDocumentType(documentType: ApprovalDocumentType): void {
+    if (!Object.values(ApprovalDocumentType).includes(documentType)) {
+      throw new BadRequestException(`Invalid document type: ${documentType}`);
+    }
+  }
+
+  private normalizeNote(value: string | null | undefined): string | null {
+    if (value == null) return null;
+    const trimmed = value.trim();
+    return trimmed ? trimmed.slice(0, 500) : null;
+  }
+
+  private toDto(row: ApprovalRequestEntity): ApprovalRequestDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      documentType: row.documentType,
+      documentId: row.documentId,
+      status: row.status,
+      comment: row.comment,
+      submittedByUserId: row.submittedByUserId,
+      submittedAt: row.submittedAt.toISOString(),
+      decidedByUserId: row.decidedByUserId,
+      decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+      decisionNote: row.decisionNote,
+    };
+  }
+}

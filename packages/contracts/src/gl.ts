@@ -64,11 +64,14 @@ export interface GlJournalDto extends TenantScoped {
   sourceType: string | null;
   sourceId: string | null;
   memo: string | null;
+  entryDate: string;
+  reversesJournalId: string | null;
   postedAt: string | null;
   lines: GlJournalLineDto[];
 }
 
 export interface CreateGlJournalRequest {
+  entryDate: string;
   memo?: string;
   lines: Array<{
     accountId: string;
@@ -79,6 +82,7 @@ export interface CreateGlJournalRequest {
 }
 
 export interface UpdateGlJournalRequest {
+  entryDate?: string;
   memo?: string | null;
   lines?: Array<{
     accountId: string;
@@ -94,6 +98,15 @@ export interface ListGlJournalsQuery {
   status?: GlJournalStatus;
   sourceType?: string;
   sourceId?: string;
+  /** ISO date YYYY-MM-DD inclusive (entryDate). */
+  from?: string;
+  /** ISO date YYYY-MM-DD inclusive (entryDate). */
+  to?: string;
+}
+
+export interface ReverseGlJournalRequest {
+  /** Defaults to the original journal entryDate. */
+  entryDate?: string;
 }
 
 export interface GlAccountBalanceDto {

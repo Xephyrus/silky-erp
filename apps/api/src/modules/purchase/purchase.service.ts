@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import type {
   CreatePurchaseOrderRequest,
   CreatePurchaseReturnRequest,
@@ -29,6 +30,35 @@ export class PurchaseService {
     private readonly rfqs: PurchaseRfqService,
     private readonly returns: PurchaseReturnService,
   ) {}
+
+  applyApprovedPurchaseOrder(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): ReturnType<PurchaseOrderService['applyApprovedPurchaseOrder']> {
+    return this.orders.applyApprovedPurchaseOrder(tenantId, orderId, manager);
+  }
+  revertPurchaseOrderApproval(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): ReturnType<PurchaseOrderService['revertPurchaseOrderApproval']> {
+    return this.orders.revertPurchaseOrderApproval(tenantId, orderId, manager);
+  }
+  applyApprovedPurchaseReturn(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): ReturnType<PurchaseReturnService['applyApprovedPurchaseReturn']> {
+    return this.returns.applyApprovedPurchaseReturn(tenantId, returnId, manager);
+  }
+  revertPurchaseReturnApproval(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): ReturnType<PurchaseReturnService['revertPurchaseReturnApproval']> {
+    return this.returns.revertPurchaseReturnApproval(tenantId, returnId, manager);
+  }
 
   listVendors(
     tenantId: string,

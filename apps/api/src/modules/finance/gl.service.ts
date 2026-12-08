@@ -22,6 +22,7 @@ import type {
   GlJournalLineDto,
   ListGlJournalsQuery,
   PageMeta,
+  ReverseGlJournalRequest,
   TaxRateDto,
   UpdateGlAccountRequest,
   UpdateGlJournalRequest,
@@ -36,6 +37,11 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { createReferenceCache } from '../../common/ttl-cache.js';
+import {
+  AccountingPeriodService,
+  requireIsoDate,
+  toIsoDateOnly,
+} from './accounting-period.service.js';
 import {
   assertJournalBalanced,
   normalizeJournalLines as normalizeJournalLineInputs,
@@ -96,6 +102,7 @@ function isUniqueViolation(err: unknown): boolean {
 export class GlService {
   constructor(
     private readonly dataSource: DataSource,
+    private readonly accountingPeriods: AccountingPeriodService,
     @InjectRepository(GlAccountEntity)
     private readonly accounts: Repository<GlAccountEntity>,
     @InjectRepository(GlJournalEntity)
@@ -227,6 +234,7 @@ export class GlService {
       sourceId: string;
       memo: string;
       lines: JournalLineInput[];
+      entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<GlJournalEntity | null> {
@@ -245,6 +253,11 @@ export class GlService {
       return null;
     }
 
+    const entryDate = input.entryDate
+      ? requireIsoDate(input.entryDate, 'entryDate')
+      : toIsoDateOnly(new Date());
+    await this.accountingPeriods.assertOpenForDate(tenantId, entryDate, manager);
+
     const normalized = this.normalizeLines(input.lines);
     this.assertBalanced(normalized);
 
@@ -258,6 +271,8 @@ export class GlService {
           sourceType: input.sourceType,
           sourceId: input.sourceId,
           memo: input.memo,
+          entryDate,
+          reversesJournalId: null,
           postedAt: new Date(),
         }),
       );
@@ -302,6 +317,7 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
@@ -321,6 +337,7 @@ export class GlService {
         sourceType: 'sales_invoice',
         sourceId: invoice.id,
         memo: `Issue sales invoice ${invoice.number}`,
+        entryDate: invoice.entryDate,
         lines,
       },
       manager,
@@ -335,6 +352,7 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
@@ -354,6 +372,7 @@ export class GlService {
         sourceType: 'purchase_invoice',
         sourceId: invoice.id,
         memo: `Issue purchase invoice ${invoice.number}`,
+        entryDate: invoice.entryDate,
         lines,
       },
       manager,
@@ -368,6 +387,7 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
@@ -387,6 +407,7 @@ export class GlService {
         sourceType: 'sales_credit_note',
         sourceId: note.id,
         memo: `Issue sales credit note ${note.number}`,
+        entryDate: note.entryDate,
         lines,
       },
       manager,
@@ -401,6 +422,7 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
@@ -420,6 +442,7 @@ export class GlService {
         sourceType: 'purchase_debit_note',
         sourceId: note.id,
         memo: `Issue purchase debit note ${note.number}`,
+        entryDate: note.entryDate,
         lines,
       },
       manager,
@@ -428,7 +451,12 @@ export class GlService {
 
   async postArReceipt(
     tenantId: string,
-    payment: { id: string; amount: number; invoiceNumber: string },
+    payment: {
+      id: string;
+      amount: number;
+      invoiceNumber: string;
+      entryDate?: string;
+    },
     manager: EntityManager,
   ): Promise<void> {
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
@@ -439,6 +467,7 @@ export class GlService {
         sourceType: 'sales_payment',
         sourceId: payment.id,
         memo: `AR receipt for ${payment.invoiceNumber}`,
+        entryDate: payment.entryDate,
         lines: [
           { accountId: bank.id, debit: payment.amount },
           { accountId: ar.id, credit: payment.amount },
@@ -450,7 +479,12 @@ export class GlService {
 
   async postApPayment(
     tenantId: string,
-    payment: { id: string; amount: number; invoiceNumber: string },
+    payment: {
+      id: string;
+      amount: number;
+      invoiceNumber: string;
+      entryDate?: string;
+    },
     manager: EntityManager,
   ): Promise<void> {
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
@@ -461,6 +495,7 @@ export class GlService {
         sourceType: 'purchase_payment',
         sourceId: payment.id,
         memo: `AP payment for ${payment.invoiceNumber}`,
+        entryDate: payment.entryDate,
         lines: [
           { accountId: ap.id, debit: payment.amount },
           { accountId: bank.id, credit: payment.amount },
@@ -472,7 +507,12 @@ export class GlService {
 
   async postCreditNoteRefund(
     tenantId: string,
-    payment: { id: string; amount: number; noteNumber: string },
+    payment: {
+      id: string;
+      amount: number;
+      noteNumber: string;
+      entryDate?: string;
+    },
     manager: EntityManager,
   ): Promise<void> {
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
@@ -483,6 +523,7 @@ export class GlService {
         sourceType: 'sales_credit_note_payment',
         sourceId: payment.id,
         memo: `Credit note refund for ${payment.noteNumber}`,
+        entryDate: payment.entryDate,
         lines: [
           { accountId: ar.id, debit: payment.amount },
           { accountId: bank.id, credit: payment.amount },
@@ -494,7 +535,12 @@ export class GlService {
 
   async postDebitNoteSettlement(
     tenantId: string,
-    payment: { id: string; amount: number; noteNumber: string },
+    payment: {
+      id: string;
+      amount: number;
+      noteNumber: string;
+      entryDate?: string;
+    },
     manager: EntityManager,
   ): Promise<void> {
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
@@ -505,6 +551,7 @@ export class GlService {
         sourceType: 'purchase_debit_note_payment',
         sourceId: payment.id,
         memo: `Debit note settlement for ${payment.noteNumber}`,
+        entryDate: payment.entryDate,
         lines: [
           { accountId: bank.id, debit: payment.amount },
           { accountId: ap.id, credit: payment.amount },
@@ -744,7 +791,15 @@ export class GlService {
     if (query.sourceId) {
       qb.andWhere('j.sourceId = :sourceId', { sourceId: query.sourceId });
     }
-    qb.orderBy('j.createdAt', 'DESC');
+    if (query.from) {
+      const from = requireIsoDate(query.from, 'from');
+      qb.andWhere('j.entryDate >= :from', { from });
+    }
+    if (query.to) {
+      const to = requireIsoDate(query.to, 'to');
+      qb.andWhere('j.entryDate <= :to', { to });
+    }
+    qb.orderBy('j.entryDate', 'DESC').addOrderBy('j.createdAt', 'DESC');
     const total = await qb.getCount();
     const rows = await qb
       .skip((page - 1) * pageSize)
@@ -777,6 +832,7 @@ export class GlService {
     input: CreateGlJournalRequest,
   ): Promise<GlJournalDto> {
     await this.ensureDefaultAccounts(tenantId);
+    const entryDate = requireIsoDate(input.entryDate, 'entryDate');
     const normalized = this.normalizeLines(input.lines ?? []);
     this.assertBalanced(normalized);
     await this.assertPostableAccounts(tenantId, normalized);
@@ -792,6 +848,8 @@ export class GlService {
           sourceType: null,
           sourceId: null,
           memo: this.normalizeMemo(input.memo),
+          entryDate,
+          reversesJournalId: null,
           postedAt: null,
         }),
       );
@@ -819,7 +877,11 @@ export class GlService {
     id: string,
     input: UpdateGlJournalRequest,
   ): Promise<GlJournalDto> {
-    if (input.memo === undefined && input.lines === undefined) {
+    if (
+      input.memo === undefined &&
+      input.lines === undefined &&
+      input.entryDate === undefined
+    ) {
       throw new BadRequestException('At least one field is required');
     }
     return this.dataSource.transaction(async (manager) => {
@@ -831,6 +893,9 @@ export class GlService {
       }
       if (row.status !== GlJournalStatus.DRAFT) {
         throw new BadRequestException('Only DRAFT journals can be updated');
+      }
+      if (input.entryDate !== undefined) {
+        row.entryDate = requireIsoDate(input.entryDate, 'entryDate');
       }
       if (input.memo !== undefined) {
         row.memo = this.normalizeMemo(input.memo);
@@ -896,9 +961,81 @@ export class GlService {
           memo: line.memo,
         })),
       );
+      await this.accountingPeriods.assertOpenForDate(
+        tenantId,
+        row.entryDate,
+        manager,
+      );
       row.status = GlJournalStatus.POSTED;
       row.postedAt = new Date();
       return this.toJournalDto(await journals.save(row), lines);
+    });
+  }
+
+  async reverseJournal(
+    tenantId: string,
+    id: string,
+    input: ReverseGlJournalRequest = {},
+  ): Promise<GlJournalDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const journals = manager.getRepository(GlJournalEntity);
+      const linesRepo = manager.getRepository(GlJournalLineEntity);
+      const row = await findOneForUpdate(manager, journals, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('GL journal not found');
+      }
+      if (row.status !== GlJournalStatus.POSTED) {
+        throw new BadRequestException('Only POSTED journals can be reversed');
+      }
+      if (row.reversesJournalId) {
+        throw new BadRequestException('Cannot reverse a reversing journal');
+      }
+      const already = await journals.findOne({
+        where: { tenantId, reversesJournalId: row.id },
+      });
+      if (already) {
+        throw new BadRequestException('Journal has already been reversed');
+      }
+
+      const entryDate = input.entryDate
+        ? requireIsoDate(input.entryDate, 'entryDate')
+        : row.entryDate;
+      await this.accountingPeriods.assertOpenForDate(tenantId, entryDate, manager);
+
+      const lines = await linesRepo.find({
+        where: { journalId: row.id, tenantId },
+        order: { createdAt: 'ASC' },
+      });
+      if (lines.length === 0) {
+        throw new BadRequestException('Journal has no lines to reverse');
+      }
+
+      const reversing = await journals.save(
+        journals.create({
+          tenantId,
+          number: nextDocumentNumber('GJ'),
+          status: GlJournalStatus.POSTED,
+          sourceType: 'journal_reverse',
+          sourceId: row.id,
+          memo: `Reversal of ${row.number}`,
+          entryDate,
+          reversesJournalId: row.id,
+          postedAt: new Date(),
+        }),
+      );
+      await linesRepo.save(
+        lines.map((line) =>
+          linesRepo.create({
+            tenantId,
+            journalId: reversing.id,
+            accountId: line.accountId,
+            debit: line.credit,
+            credit: line.debit,
+            memo: line.memo,
+          }),
+        ),
+      );
+      return this.toJournalDto(reversing);
     });
   }
 
@@ -907,10 +1044,19 @@ export class GlService {
     query: GlAccountBalancesQuery = {},
   ): Promise<GlAccountBalanceDto[]> {
     await this.ensureDefaultAccounts(tenantId);
-    const asOf = query.asOf ? new Date(query.asOf) : new Date();
-    if (Number.isNaN(asOf.getTime())) {
-      throw new BadRequestException('Invalid asOf datetime');
-    }
+    const asOfDate = query.asOf
+      ? (() => {
+          const raw = query.asOf!.trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+            return raw;
+          }
+          const parsed = new Date(raw);
+          if (Number.isNaN(parsed.getTime())) {
+            throw new BadRequestException('Invalid asOf datetime');
+          }
+          return toIsoDateOnly(parsed);
+        })()
+      : toIsoDateOnly(new Date());
 
     const accounts = await this.accounts.find({
       where: { tenantId },
@@ -929,7 +1075,7 @@ export class GlService {
       .addSelect('COALESCE(SUM(line.credit), 0)', 'creditTotal')
       .where('line.tenantId = :tenantId', { tenantId })
       .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
-      .andWhere('j.postedAt <= :asOf', { asOf })
+      .andWhere('j.entryDate <= :asOfDate', { asOfDate })
       .groupBy('line.accountId')
       .getRawMany();
 
@@ -1101,6 +1247,8 @@ export class GlService {
       sourceType: row.sourceType,
       sourceId: row.sourceId,
       memo: row.memo,
+      entryDate: row.entryDate,
+      reversesJournalId: row.reversesJournalId,
       postedAt: row.postedAt?.toISOString() ?? null,
       lines: resolved.map((line) => this.toJournalLineDto(line)),
     };

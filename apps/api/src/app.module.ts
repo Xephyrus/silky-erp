@@ -18,6 +18,8 @@ import { RbacModule } from './modules/rbac/rbac.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
+import { ApprovalModule } from './modules/approval/approval.module.js';
+import { ManufacturingModule } from './modules/manufacturing/manufacturing.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 
 @Module({
@@ -37,6 +39,8 @@ import { SalesModule } from './modules/sales/sales.module.js';
     SalesModule,
     FinanceModule,
     HrModule,
+    ManufacturingModule,
+    ApprovalModule,
     DashboardModule,
   ],
   providers: [

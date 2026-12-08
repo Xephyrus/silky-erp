@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CustomerEntity,
@@ -12,6 +12,7 @@ import {
   SalesReturnEntity,
   SalesReturnLineEntity,
 } from '@silky/database';
+import { ApprovalModule } from '../approval/approval.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { PurchaseModule } from '../purchase/purchase.module.js';
@@ -28,6 +29,7 @@ import { SalesService } from './sales.service.js';
     InventoryModule,
     PurchaseModule,
     FinanceModule,
+    forwardRef(() => ApprovalModule),
     TypeOrmModule.forFeature([
       CustomerEntity,
       PriceListEntity,

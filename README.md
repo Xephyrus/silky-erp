@@ -6,7 +6,7 @@
 
 借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 架构思路的**全新**多租户 ERP 单体仓库（非 fork，不拷贝其源码）。
 
-Phase 1 模块：**组织 / RBAC**、**人事雏形**（员工 + 手工考勤）、**库存**、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄）与 **总账/税务雏形**（COA + 凭证 + 税率），首页为**运营看板**。
+Phase 1 模块：**组织 / RBAC**、**审批**（交易单据单级审批）、**人事雏形**（员工月薪 + 手工考勤 + 请假/加班审批 + 简易月薪核算）、**库存**、**制造雏形**（BOM + 工单领料/完工）、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄）与 **总账/税务雏形**（COA + 凭证 + 税率），首页为**运营看板**。
 
 ## 技术栈
 
@@ -110,18 +110,24 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | --- | --- |
 | 组织 / RBAC | 组织树（组织/部门）、角色 CRUD 与权限覆盖、用户开通/停用/挂组织与角色；系统角色保护 |
 | 主数据 | 物料 / 仓库 / 供应商 / 客户：CRUD、软删、恢复、`deletedOnly`；物料分类与安全库存/再订货点；伙伴联系人地址；编码含已删仍唯一；引用守卫 |
-| 采购 | 询价单转 DRAFT PO；多行 PO；列表检索；DRAFT 改行/删除；提交 / 收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，按源 PO 行累计限制退货量并沿用源行单价，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
-| 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；确认（选仓预留 ATP）/ 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，按源 SO 行累计限制退货量并沿用源行单价，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款）；价目表（客户绑定 / 默认取价）+ 客户信用额度（确认 SO 时事务内校验开放 AR 与未开票订单敞口） |
-| 库存 | 库位（建仓 DEFAULT）+ 批次主档（物料+码，入库 ensure；`CLOSED` 不可再出入库）；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 − 可用 − 在途 PO → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；正式调拨经系统在途仓再入目标 DEFAULT；出库可指定切片否则 FIFO；库存流水 |
-| 财务（简易 + 总账雏形） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；销售发票可按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；签发/收付自动过账；财务台 AR/AP 账龄、税率、科目表、凭证与科目余额 |
-| 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`ACTIVE/INACTIVE`、软删/恢复；考勤日记录：按人按日唯一，`PRESENT/ABSENT/HALF_DAY/REMOTE`，手工录入；侧栏「人事」面板 |
+| 采购 | 询价单转 DRAFT PO；多行 PO；列表检索；DRAFT 改行/删除；提交审批 → 批准后可收货 / 冲回收货 / 取消；独立采购退货单（可选关联 PO，按源 PO 行累计限制退货量并沿用源行单价，不改已收数量）；应付账单（收货后开票/付款）；借项通知（退货后冲账） |
+| 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；提交审批（选仓）→ 批准时预留 ATP / 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，按源 SO 行累计限制退货量并沿用源行单价，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款）；价目表（客户绑定 / 默认取价）+ 客户信用额度（批准 SO 时事务内校验开放 AR 与未开票订单敞口） |
+| 库存 | 库位（建仓 DEFAULT）+ 批次主档（物料+码，入库 ensure；`CLOSED` 不可再出入库）；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 − 可用 − 在途 PO → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；正式调拨提交审批后发出、经系统在途仓再入目标 DEFAULT；出库可指定切片否则 FIFO；库存流水 |
+| 审批 | 通用 `ApprovalRequest` 单级审批；挂接 PO/SO/调拨/采退/销退/工单；侧栏「审批」待办；批准自动激活单据；拒绝/取消回 DRAFT |
+| 制造（雏形） | BOM 主档（成品 + 单层组件；同成品至多一份活动 BOM）；工单 `DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`：批准下达后分批领料出库、分批完工入库（已领须覆盖 `required×completed/planned`）；无领料/无完工可取消；库存经 `InventoryService`，`referenceType=work_order`；侧栏「制造」面板 |
+| 财务（简易 + 总账加深） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；销售发票可按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；签发/收付自动过账；凭证 `entryDate` + 已过账冲销；按月会计期间软关账（拦过账，可重开）；银行账户 + 对账单勾对；财务台 AR/AP 账龄、税率、科目表、凭证/余额、期间与银行 |
+| 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`baseSalary` 月薪、`ACTIVE/INACTIVE`、软删/恢复；考勤日记录：按人按日唯一，手工录入；请假/加班单审批（DRAFT→SUBMITTED→APPROVED|REJECTED，可 CANCEL；请假起止同自然月）；按月薪资运行（底薪+加班1.5×−无薪假，POSTED 后该月已批准单不可取消）；侧栏「人事」面板 |
 
 订单 / 库存主路径：
 
-- 采购：询价 `POST /purchase-rfqs` → send/accept → convert（DRAFT PO）；或直接创建 PO（DRAFT）→ `POST .../submit` → `POST .../receive`（可选 `.../unreceive` 冲回）；退货 `POST /purchase-returns/.../return`；账单 `POST /purchase-invoices` → issue → payments；借项 `POST /purchase-debit-notes` → issue → payments
-- 销售：创建（DRAFT）→（缺料时 `POST .../purchase-orders` 生成关联 PO 并收货）→ `POST .../confirm` `{ warehouseId }`（预留）→ `POST .../ship`（可选 `.../unship` 冲回）；退货 `POST /sales-returns/.../receive`；发票 `POST /sales-invoices` → issue → payments；贷项 `POST /sales-credit-notes` → issue → payments
+- 采购：询价 `POST /purchase-rfqs` → send/accept → convert（DRAFT PO）；或直接创建 PO（DRAFT）→ `POST .../submit` → `POST /approval-requests/:id/approve` → `POST .../receive`（可选 `.../unreceive` 冲回）；退货 submit→approve→`.../return`；账单 `POST /purchase-invoices` → issue → payments；借项 `POST /purchase-debit-notes` → issue → payments
+- 销售：创建（DRAFT）→（缺料时 `POST .../purchase-orders` 生成关联 PO 并收货）→ `POST .../submit` `{ warehouseId }` → approve（预留）→ `POST .../ship`（可选 `.../unship` 冲回）；退货 submit→approve→`.../receive`；发票 `POST /sales-invoices` → issue → payments；贷项 `POST /sales-credit-notes` → issue → payments
+- 制造：BOM `POST /boms` → 工单 `POST /work-orders` → `POST .../submit` → approve → `POST .../issue` → `POST .../complete`（可选 `.../cancel`）
+- 审批：`GET /approval-requests` → `POST .../approve|reject|cancel`
+- 财务：期间 `POST /accounting-periods/ensure-year` → `close`/`reopen`；凭证 `POST /gl/journals`（含 `entryDate`）→ `post` → `reverse`；银行 `POST /bank-accounts` → `POST /bank-statements` → `match` → `complete`
+- 人事：员工（含 `baseSalary`）→ 请假/加班 `submit`/`approve` → `POST /payroll-runs` → `recalculate`/`post`（POSTED 拦该月已批准单 cancel）
 - `POST /api/v1/stock-adjustments`（有符号数量 + 必填 `reason`）
-- `GET/POST /api/v1/stock-transfer-orders`（正式调拨单；issue/receive/cancel）
+- `GET/POST /api/v1/stock-transfer-orders`（正式调拨单；submit→approve 发出 / receive / cancel）
 - `POST /api/v1/stock-transfers`（即时调拨封装）
 - `GET /api/v1/stock-reorder-suggestions`（补货建议；可选 `warehouseId`）
 - `GET /api/v1/stock-levels?itemId&warehouseId`、`GET /api/v1/stock-movements?...`
@@ -132,7 +138,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 
 ```text
 apps/api          NestJS API（域模块：门面 + 子服务；Vitest 单测）
-apps/web          Next.js 管理端（控制台：库存/采购/销售/财务/人事/组织）
+apps/web          Next.js 管理端（控制台：库存/制造/采购/销售/财务/人事/审批/组织）
 packages/common   枚举、错误码、常量
 packages/contracts 共享 DTO / API 类型
 packages/config   环境变量加载（zod）

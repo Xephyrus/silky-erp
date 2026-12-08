@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import type {
   ConfirmSalesOrderRequest,
   ConfirmSalesReturnRequest,
@@ -15,6 +16,8 @@ import type {
   ReceiveSalesReturnRequest,
   ResolveSalesPriceRequest,
   ShipSalesOrderRequest,
+  SubmitSalesOrderRequest,
+  SubmitSalesReturnRequest,
   UnshipSalesOrderRequest,
   UpdateCustomerRequest,
   UpdatePriceListRequest,
@@ -37,6 +40,35 @@ export class SalesService {
     private readonly returns: SalesReturnService,
     private readonly quotes: SalesQuoteService,
   ) {}
+
+  applyApprovedSalesOrder(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): ReturnType<SalesOrderService['applyApprovedSalesOrder']> {
+    return this.orders.applyApprovedSalesOrder(tenantId, orderId, manager);
+  }
+  revertSalesOrderApproval(
+    tenantId: string,
+    orderId: string,
+    manager: EntityManager,
+  ): ReturnType<SalesOrderService['revertSalesOrderApproval']> {
+    return this.orders.revertSalesOrderApproval(tenantId, orderId, manager);
+  }
+  applyApprovedSalesReturn(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): ReturnType<SalesReturnService['applyApprovedSalesReturn']> {
+    return this.returns.applyApprovedSalesReturn(tenantId, returnId, manager);
+  }
+  revertSalesReturnApproval(
+    tenantId: string,
+    returnId: string,
+    manager: EntityManager,
+  ): ReturnType<SalesReturnService['revertSalesReturnApproval']> {
+    return this.returns.revertSalesReturnApproval(tenantId, returnId, manager);
+  }
 
   listCustomers(
     tenantId: string,
@@ -144,6 +176,13 @@ export class SalesService {
   ): ReturnType<SalesOrderService['deleteSalesOrder']> {
     return this.orders.deleteSalesOrder(tenantId, orderId);
   }
+  submitSalesOrder(
+    tenantId: string,
+    orderId: string,
+    input: SubmitSalesOrderRequest,
+  ): ReturnType<SalesOrderService['submitSalesOrder']> {
+    return this.orders.submitSalesOrder(tenantId, orderId, input);
+  }
   confirmSalesOrder(
     tenantId: string,
     orderId: string,
@@ -224,6 +263,13 @@ export class SalesService {
     returnId: string,
   ): ReturnType<SalesReturnService['deleteSalesReturn']> {
     return this.returns.deleteSalesReturn(tenantId, returnId);
+  }
+  submitSalesReturn(
+    tenantId: string,
+    returnId: string,
+    input: SubmitSalesReturnRequest,
+  ): ReturnType<SalesReturnService['submitSalesReturn']> {
+    return this.returns.submitSalesReturn(tenantId, returnId, input);
   }
   confirmSalesReturn(
     tenantId: string,

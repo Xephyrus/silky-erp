@@ -23,6 +23,10 @@ import { CardsSkeleton, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import type {
+  AccountingPeriodDto,
+  BankAccountDto,
+  BankReconCandidateDto,
+  BankStatementDto,
   CustomerDto,
   FinanceAgingBucket,
   FinanceAgingLineDto,
@@ -35,6 +39,9 @@ import type {
 } from '@silky/contracts';
 import {
   ApiError,
+  accountingPeriodApi,
+  bankAccountApi,
+  bankStatementApi,
   financeAgingApi,
   glAccountApi,
   glJournalApi,
@@ -46,6 +53,10 @@ import {
   salesInvoiceApi,
   taxRateApi,
 } from '../../lib/api';
+
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 const BUCKET_LABELS: Record<FinanceAgingBucket, string> = {
   '0_30': '0–30 天',
@@ -99,6 +110,10 @@ export function FinancePanel() {
   const [accounts, setAccounts] = useState<GlAccountDto[]>([]);
   const [journals, setJournals] = useState<GlJournalDto[]>([]);
   const [balances, setBalances] = useState<GlAccountBalanceDto[]>([]);
+  const [periods, setPeriods] = useState<AccountingPeriodDto[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
+  const [statements, setStatements] = useState<BankStatementDto[]>([]);
+  const [candidates, setCandidates] = useState<BankReconCandidateDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -115,7 +130,26 @@ export function FinancePanel() {
   const [acctName, setAcctName] = useState('');
   const [acctType, setAcctType] = useState<GlAccountType>(GlAccountType.ASSET);
 
+  const [periodYear, setPeriodYear] = useState(new Date().getUTCFullYear());
+  const [bankCode, setBankCode] = useState('MAIN-BANK');
+  const [bankName, setBankName] = useState('基本户');
+  const [bankGlAccountId, setBankGlAccountId] = useState('');
+  const [stmtBankAccountId, setStmtBankAccountId] = useState('');
+  const [stmtDate, setStmtDate] = useState(todayIsoDate());
+  const [stmtOpening, setStmtOpening] = useState('0');
+  const [stmtClosing, setStmtClosing] = useState('0');
+  const [stmtLineAmount, setStmtLineAmount] = useState('');
+  const [stmtLineMemo, setStmtLineMemo] = useState('');
+  const [selectedStatementId, setSelectedStatementId] = useState<string | null>(
+    null,
+  );
+  const [matchCandidateByLine, setMatchCandidateByLine] = useState<
+    Record<string, string>
+  >({});
+
+  const [journalEntryDate, setJournalEntryDate] = useState(todayIsoDate());
   const [journalMemo, setJournalMemo] = useState('');
+  const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
   const [journalLines, setJournalLines] = useState<JournalDraftLine[]>([
     { accountId: '', debit: '', credit: '' },
     { accountId: '', debit: '', credit: '' },
@@ -148,6 +182,9 @@ export function FinancePanel() {
         nextAccounts,
         nextJournals,
         nextBalances,
+        nextPeriods,
+        nextBankAccounts,
+        nextStatements,
       ] = await Promise.all([
         financeAgingApi.ar(),
         financeAgingApi.ap(),
@@ -155,8 +192,11 @@ export function FinancePanel() {
         purchaseApi.listVendors(),
         taxRateApi.list(),
         glAccountApi.list(),
-        glJournalApi.list({ page: 1, pageSize: 20 }),
+        glJournalApi.list({ page: 1, pageSize: 30 }),
         glAccountApi.balances(),
+        accountingPeriodApi.list({ year: periodYear }),
+        bankAccountApi.list(),
+        bankStatementApi.list(),
       ]);
       setAr(nextAr);
       setAp(nextAp);
@@ -166,6 +206,23 @@ export function FinancePanel() {
       setAccounts(nextAccounts);
       setJournals(nextJournals.items);
       setBalances(nextBalances);
+      setPeriods(nextPeriods);
+      setBankAccounts(nextBankAccounts);
+      setStatements(nextStatements);
+      if (!bankGlAccountId) {
+        const cash = nextAccounts.find((row) => row.code === '1001');
+        if (cash) setBankGlAccountId(cash.id);
+      }
+      if (!stmtBankAccountId && nextBankAccounts[0]) {
+        setStmtBankAccountId(nextBankAccounts[0].id);
+      }
+      if (selectedStatementId) {
+        const still = nextStatements.find((row) => row.id === selectedStatementId);
+        if (!still) {
+          setSelectedStatementId(null);
+          setCandidates([]);
+        }
+      }
       setPayAmounts((prev) => {
         const next: Record<string, string> = {};
         for (const line of [...nextAr.lines, ...nextAp.lines]) {
@@ -190,7 +247,7 @@ export function FinancePanel() {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, []);
+  }, [periodYear, bankGlAccountId, stmtBankAccountId, selectedStatementId]);
 
   useEffect(() => {
     void refresh();
@@ -318,24 +375,50 @@ export function FinancePanel() {
       setError(`借贷不平衡：借 ${debitSum} / 贷 ${creditSum}`);
       return;
     }
-    setBusyId('create-journal');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(journalEntryDate)) {
+      setError('凭证日期须为 YYYY-MM-DD');
+      return;
+    }
+    setBusyId(editingJournalId ? `save-${editingJournalId}` : 'create-journal');
     try {
-      const created = await glJournalApi.create({
+      const payload = {
+        entryDate: journalEntryDate,
         memo: journalMemo.trim() || undefined,
         lines: lines.map((line) => ({
           accountId: line.accountId,
           debit: line.debit > 0 ? line.debit : undefined,
           credit: line.credit > 0 ? line.credit : undefined,
         })),
-      });
-      setMessage(`凭证 ${created.number} 已创建（DRAFT）`);
+      };
+      if (editingJournalId) {
+        const updated = await glJournalApi.update(editingJournalId, payload);
+        setMessage(`凭证 ${updated.number} 已更新`);
+        setEditingJournalId(null);
+      } else {
+        const created = await glJournalApi.create(payload);
+        setMessage(`凭证 ${created.number} 已创建（DRAFT）`);
+      }
       setJournalMemo('');
+      setJournalEntryDate(todayIsoDate());
       await refresh();
     } catch (err) {
       setError(errMessage(err));
     } finally {
       setBusyId(null);
     }
+  }
+
+  function loadJournalDraft(journal: GlJournalDto) {
+    setEditingJournalId(journal.id);
+    setJournalEntryDate(journal.entryDate);
+    setJournalMemo(journal.memo ?? '');
+    setJournalLines(
+      journal.lines.map((line) => ({
+        accountId: line.accountId,
+        debit: Number(line.debit) > 0 ? String(line.debit) : '',
+        credit: Number(line.credit) > 0 ? String(line.credit) : '',
+      })),
+    );
   }
 
   async function onPostJournal(journal: GlJournalDto) {
@@ -345,6 +428,200 @@ export function FinancePanel() {
     try {
       const posted = await glJournalApi.post(journal.id);
       setMessage(`凭证 ${posted.number} 已过账`);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteJournal(journal: GlJournalDto) {
+    if (!window.confirm(`删除草稿凭证 ${journal.number}？`)) return;
+    setBusyId(`del-${journal.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await glJournalApi.delete(journal.id);
+      if (editingJournalId === journal.id) setEditingJournalId(null);
+      setMessage(`凭证 ${journal.number} 已删除`);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReverseJournal(journal: GlJournalDto) {
+    if (!window.confirm(`冲销已过账凭证 ${journal.number}？`)) return;
+    setBusyId(`rev-${journal.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const reversing = await glJournalApi.reverse(journal.id);
+      setMessage(`已生成冲销凭证 ${reversing.number}`);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onEnsurePeriods() {
+    setBusyId('ensure-periods');
+    setError(null);
+    setMessage(null);
+    try {
+      const rows = await accountingPeriodApi.ensureYear({ year: periodYear });
+      setPeriods(rows);
+      setMessage(`已确保 ${periodYear} 年 12 个会计期间`);
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onClosePeriod(period: AccountingPeriodDto) {
+    setBusyId(period.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await accountingPeriodApi.close(period.id);
+      setMessage(`期间 ${period.code} 已关账`);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReopenPeriod(period: AccountingPeriodDto) {
+    setBusyId(period.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await accountingPeriodApi.reopen(period.id);
+      setMessage(`期间 ${period.code} 已重开`);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateBankAccount(event: SubmitEvent) {
+    event.preventDefault();
+    if (!bankCode.trim() || !bankName.trim() || !bankGlAccountId) {
+      setError('请填写银行账户编码、名称并选择 GL 科目');
+      return;
+    }
+    setBusyId('create-bank');
+    setError(null);
+    setMessage(null);
+    try {
+      const created = await bankAccountApi.create({
+        code: bankCode.trim(),
+        name: bankName.trim(),
+        glAccountId: bankGlAccountId,
+      });
+      setMessage(`银行账户 ${created.code} 已创建`);
+      setStmtBankAccountId(created.id);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateStatement(event: SubmitEvent) {
+    event.preventDefault();
+    const amount = Number(stmtLineAmount);
+    if (!stmtBankAccountId || !Number.isFinite(amount) || amount === 0) {
+      setError('请选择银行账户并填写非零流水金额（流入为正）');
+      return;
+    }
+    setBusyId('create-stmt');
+    setError(null);
+    setMessage(null);
+    try {
+      const created = await bankStatementApi.create({
+        bankAccountId: stmtBankAccountId,
+        statementDate: stmtDate,
+        openingBalance: Number(stmtOpening || 0),
+        closingBalance: Number(stmtClosing || 0),
+        lines: [
+          {
+            txnDate: stmtDate,
+            amount,
+            memo: stmtLineMemo.trim() || undefined,
+          },
+        ],
+      });
+      setSelectedStatementId(created.id);
+      setMessage('对账单已创建（DRAFT）');
+      setStmtLineAmount('');
+      setStmtLineMemo('');
+      const nextCandidates = await bankAccountApi.candidates(stmtBankAccountId);
+      setCandidates(nextCandidates);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onSelectStatement(statement: BankStatementDto) {
+    setSelectedStatementId(statement.id);
+    setStmtBankAccountId(statement.bankAccountId);
+    setError(null);
+    try {
+      const nextCandidates = await bankAccountApi.candidates(
+        statement.bankAccountId,
+      );
+      setCandidates(nextCandidates);
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  async function onMatchLine(statement: BankStatementDto, lineId: string) {
+    const journalLineId = matchCandidateByLine[lineId];
+    if (!journalLineId) {
+      setError('请先选择要勾对的分录');
+      return;
+    }
+    setBusyId(`match-${lineId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await bankStatementApi.match(statement.id, { lineId, journalLineId });
+      setMessage('已勾对');
+      const nextCandidates = await bankAccountApi.candidates(
+        statement.bankAccountId,
+      );
+      setCandidates(nextCandidates);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCompleteStatement(statement: BankStatementDto) {
+    setBusyId(`complete-${statement.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const done = await bankStatementApi.complete(statement.id);
+      setMessage(`对账单已完成（${done.status}）`);
       await refresh();
     } catch (err) {
       setError(errMessage(err));
@@ -500,8 +777,7 @@ export function FinancePanel() {
         <div>
           <h1>财务</h1>
           <p className="lede">
-            应收/应付账龄与开放单据收付款；税率、科目表、凭证与科目余额（Phase-lite
-            总账雏形）。新建发票仍在销售/采购面板。
+            应收/应付账龄与开放单据收付款；会计期间关账、银行对账、手录凭证（含冲销）与科目余额。新建发票仍在销售/采购面板。
           </p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -687,11 +963,348 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
+        <h2>会计期间</h2>
+        <p className="status-msg mt-0">
+          按月软关账：关闭后该月 entryDate 不可再过账；可重开。
+        </p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onEnsurePeriods();
+          }}
+        >
+          <label>
+            年份
+            <Input
+              className="field"
+              type="number"
+              value={periodYear}
+              onChange={(e) => setPeriodYear(Number(e.target.value))}
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'ensure-periods'}>
+              确保全年期间
+            </Button>
+          </div>
+        </form>
+        {!hasLoaded && loading ? (
+          <TableSkeleton />
+        ) : periods.length === 0 ? (
+          <p className="status-msg">暂无期间，先点「确保全年期间」。</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>编码</TableHead>
+                <TableHead>起止</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {periods.map((period) => (
+                <TableRow key={period.id}>
+                  <TableCell className="mono">{period.code}</TableCell>
+                  <TableCell>
+                    {period.startDate} → {period.endDate}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={period.status} />
+                  </TableCell>
+                  <TableCell>
+                    {period.status === 'OPEN' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId === period.id}
+                        onClick={() => void onClosePeriod(period)}
+                      >
+                        关账
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId === period.id}
+                        onClick={() => void onReopenPeriod(period)}
+                      >
+                        重开
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2>银行对账</h2>
+        <p className="status-msg mt-0">
+          银行账户挂 GL 资产科目；对账单行（流入为正）勾对已过账银行分录后完成对账。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreateBankAccount}>
+          <label>
+            账户编码
+            <Input
+              className="field"
+              value={bankCode}
+              onChange={(e) => setBankCode(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            名称
+            <Input
+              className="field"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            GL 科目
+            <NativeSelect
+              className="w-full"
+              value={bankGlAccountId}
+              onChange={(e) => setBankGlAccountId(e.target.value)}
+            >
+              <NativeSelectOption value="">选择科目</NativeSelectOption>
+              {accounts
+                .filter((row) => row.type === GlAccountType.ASSET && row.isPostable)
+                .map((acct) => (
+                  <NativeSelectOption key={acct.id} value={acct.id}>
+                    {acct.code} · {acct.name}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-bank'}>
+              新建银行账户
+            </Button>
+          </div>
+        </form>
+        {bankAccounts.length > 0 ? (
+          <p className="status-msg">
+            已有账户：
+            {bankAccounts.map((row) => `${row.code}(${row.name})`).join('、')}
+          </p>
+        ) : null}
+        <form className="form-grid mb-4" onSubmit={onCreateStatement}>
+          <label>
+            银行账户
+            <NativeSelect
+              className="w-full"
+              value={stmtBankAccountId}
+              onChange={(e) => setStmtBankAccountId(e.target.value)}
+            >
+              <NativeSelectOption value="">选择账户</NativeSelectOption>
+              {bankAccounts.map((row) => (
+                <NativeSelectOption key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            对账日
+            <Input
+              className="field"
+              type="date"
+              value={stmtDate}
+              onChange={(e) => setStmtDate(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            期初
+            <Input
+              className="field num"
+              type="number"
+              step="any"
+              value={stmtOpening}
+              onChange={(e) => setStmtOpening(e.target.value)}
+            />
+          </label>
+          <label>
+            期末
+            <Input
+              className="field num"
+              type="number"
+              step="any"
+              value={stmtClosing}
+              onChange={(e) => setStmtClosing(e.target.value)}
+            />
+          </label>
+          <label>
+            流水金额
+            <Input
+              className="field num"
+              type="number"
+              step="any"
+              value={stmtLineAmount}
+              onChange={(e) => setStmtLineAmount(e.target.value)}
+              placeholder="流入为正"
+              required
+            />
+          </label>
+          <label>
+            流水摘要
+            <Input
+              className="field"
+              value={stmtLineMemo}
+              onChange={(e) => setStmtLineMemo(e.target.value)}
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-stmt'}>
+              新建对账单+一行
+            </Button>
+          </div>
+        </form>
+        {statements.length === 0 ? (
+          <p className="status-msg">暂无对账单</p>
+        ) : (
+          <Table className="table mb-4">
+            <TableHeader>
+              <TableRow>
+                <TableHead>日期</TableHead>
+                <TableHead>账户</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead className="num">期初</TableHead>
+                <TableHead className="num">期末</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {statements.map((statement) => {
+                const bank = bankAccounts.find(
+                  (row) => row.id === statement.bankAccountId,
+                );
+                return (
+                  <TableRow key={statement.id}>
+                    <TableCell className="mono">{statement.statementDate}</TableCell>
+                    <TableCell>{bank?.code ?? statement.bankAccountId.slice(0, 8)}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={statement.status} />
+                    </TableCell>
+                    <TableCell className="num">{statement.openingBalance}</TableCell>
+                    <TableCell className="num">{statement.closingBalance}</TableCell>
+                    <TableCell className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => void onSelectStatement(statement)}
+                      >
+                        勾对
+                      </Button>
+                      {statement.status === 'DRAFT' ? (
+                        <Button
+                          type="button"
+                          disabled={busyId === `complete-${statement.id}`}
+                          onClick={() => void onCompleteStatement(statement)}
+                        >
+                          完成对账
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {selectedStatementId
+          ? (() => {
+              const statement = statements.find(
+                (row) => row.id === selectedStatementId,
+              );
+              if (!statement) return null;
+              return (
+                <div className="grid gap-3">
+                  <h3 className="m-0 text-sm font-medium">
+                    勾对中：{statement.statementDate}（{statement.lines.length} 行）
+                  </h3>
+                  {statement.lines.map((line) => (
+                    <div
+                      key={line.id}
+                      className="form-grid items-end border-t pt-3"
+                    >
+                      <div>
+                        <div className="text-muted-foreground text-xs">流水</div>
+                        <div>
+                          {line.txnDate} · {line.amount}
+                          {line.memo ? ` · ${line.memo}` : ''}
+                        </div>
+                        <div className="text-muted-foreground text-xs">
+                          {line.matchedJournalLineId
+                            ? `已勾对 ${line.matchedJournalLineId.slice(0, 8)}`
+                            : '未勾对'}
+                        </div>
+                      </div>
+                      {statement.status === 'DRAFT' && !line.matchedJournalLineId ? (
+                        <>
+                          <label>
+                            候选分录
+                            <NativeSelect
+                              className="w-full"
+                              value={matchCandidateByLine[line.id] ?? ''}
+                              onChange={(e) =>
+                                setMatchCandidateByLine((prev) => ({
+                                  ...prev,
+                                  [line.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">选择分录</NativeSelectOption>
+                              {candidates.map((cand) => (
+                                <NativeSelectOption
+                                  key={cand.journalLineId}
+                                  value={cand.journalLineId}
+                                >
+                                  {cand.journalNumber} · {cand.signedAmount} ·{' '}
+                                  {cand.entryDate}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
+                          </label>
+                          <Button
+                            type="button"
+                            disabled={busyId === `match-${line.id}`}
+                            onClick={() => void onMatchLine(statement, line.id)}
+                          >
+                            勾对
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()
+          : null}
+      </div>
+
+      <div className="panel">
         <h2>凭证</h2>
         <p className="status-msg mt-0">
-          手录须借贷平衡；发票签发/收付款会自动生成已过账凭证。
+          手录须借贷平衡并填写记账日；发票签发/收付款会自动生成已过账凭证；已过账可冲销。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateJournal}>
+          <label>
+            记账日
+            <Input
+              className="field"
+              type="date"
+              value={journalEntryDate}
+              onChange={(e) => setJournalEntryDate(e.target.value)}
+              required
+            />
+          </label>
           <label className="col-span-full">
             摘要
             <Input
@@ -773,9 +1386,28 @@ export function FinancePanel() {
             >
               加行
             </Button>
-            <Button type="submit" disabled={busyId === 'create-journal'}>
-              新建草稿凭证
+            <Button
+              type="submit"
+              disabled={
+                busyId === 'create-journal' ||
+                Boolean(editingJournalId && busyId === `save-${editingJournalId}`)
+              }
+            >
+              {editingJournalId ? '保存草稿' : '新建草稿凭证'}
             </Button>
+            {editingJournalId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setEditingJournalId(null);
+                  setJournalEntryDate(todayIsoDate());
+                  setJournalMemo('');
+                }}
+              >
+                取消编辑
+              </Button>
+            ) : null}
           </div>
         </form>
         {!hasLoaded && loading ? (
@@ -787,6 +1419,7 @@ export function FinancePanel() {
             <TableHeader>
               <TableRow>
                 <TableHead>单号</TableHead>
+                <TableHead>记账日</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>来源</TableHead>
                 <TableHead>摘要</TableHead>
@@ -805,25 +1438,54 @@ export function FinancePanel() {
                 return (
                   <TableRow key={journal.id}>
                     <TableCell className="mono">{journal.number}</TableCell>
+                    <TableCell className="mono">{journal.entryDate}</TableCell>
                     <TableCell>
                       <StatusBadge status={journal.status} />
                     </TableCell>
                     <TableCell className="mono">
-                      {journal.sourceType
-                        ? `${journal.sourceType}:${(journal.sourceId ?? '').slice(0, 8)}`
-                        : '手录'}
+                      {journal.reversesJournalId
+                        ? `冲销:${journal.reversesJournalId.slice(0, 8)}`
+                        : journal.sourceType
+                          ? `${journal.sourceType}:${(journal.sourceId ?? '').slice(0, 8)}`
+                          : '手录'}
                     </TableCell>
                     <TableCell>{journal.memo || '—'}</TableCell>
                     <TableCell className="num">{debit}</TableCell>
                     <TableCell className="num">{credit}</TableCell>
-                    <TableCell>
+                    <TableCell className="flex flex-wrap gap-2">
                       {journal.status === 'DRAFT' ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => loadJournalDraft(journal)}
+                          >
+                            编辑
+                          </Button>
+                          <Button
+                            type="button"
+                            disabled={busyId === journal.id}
+                            onClick={() => void onPostJournal(journal)}
+                          >
+                            过账
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busyId === `del-${journal.id}`}
+                            onClick={() => void onDeleteJournal(journal)}
+                          >
+                            删除
+                          </Button>
+                        </>
+                      ) : journal.status === 'POSTED' && !journal.reversesJournalId ? (
                         <Button
                           type="button"
-                          disabled={busyId === journal.id}
-                          onClick={() => void onPostJournal(journal)}
+                          variant="secondary"
+                          disabled={busyId === `rev-${journal.id}`}
+                          onClick={() => void onReverseJournal(journal)}
                         >
-                          过账
+                          冲销
                         </Button>
                       ) : null}
                     </TableCell>
@@ -837,7 +1499,9 @@ export function FinancePanel() {
 
       <div className="panel">
         <h2>科目余额</h2>
-        <p className="status-msg mt-0">按已过账凭证汇总；余额 = 借方合计 − 贷方合计。</p>
+        <p className="status-msg mt-0">
+          按已过账凭证、记账日截止汇总；余额 = 借方合计 − 贷方合计。
+        </p>
         {!hasLoaded && loading ? (
           <TableSkeleton />
         ) : balances.length === 0 ? (

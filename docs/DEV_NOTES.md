@@ -16,7 +16,7 @@
 | 前端 | React + Next.js App Router（`apps/web`） |
 | 后端 | NestJS + TypeORM + CQRS 预留（`apps/api`） |
 | 包管理 | **pnpm** workspaces（`packageManager` 已钉死） |
-| 首期模块 | 组织/RBAC、库存、采购、销售、简易应收/应付 + 总账/税务雏形（`finance`）、人事雏形（`hr`：员工+手工考勤） |
+| 首期模块 | 组织/RBAC、库存、制造雏形（`manufacturing`：BOM+工单领料/完工）、采购、销售、简易应收/应付 + 总账加深（`finance`：期间/银行对账/凭证 entryDate+冲销）、人事加深雏形（`hr`：员工月薪+考勤+请假/加班+简易薪资） |
 | 多租户 | 共享 schema + `tenantId`；租户来自 JWT，禁止裸信 `x-tenant-id` |
 | 数据库 | Neon PostgreSQL（`DB_TYPE=postgres`）+ sql.js SQLite 本地快启 |
 
@@ -36,16 +36,18 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 
 ### 域服务拆分 + Vitest 关键单测
 
-`inventory` / `sales` / `finance` / `purchase` 按子域拆成 Nest 子服务，门面类名（`InventoryService` 等）与对外方法不变；Controller / 跨模块注入仍只依赖门面。
+`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` 按子域拆成 Nest 子服务，门面类名（`InventoryService` 等）与对外方法不变；Controller / 跨模块注入仍只依赖门面。
 
 | 门面 | 主要子服务 |
 | --- | --- |
 | `InventoryService` | `InventoryMasterService`（主数据 + 补货建议）、`StockEngineService`（水位/流水/调整/预留/冲回）、`StockTransferService`、`StocktakeService` |
 | `SalesService` | `CustomerService`、`PriceListService`、`SalesOrderService`、`SalesQuoteService`、`SalesReturnService` |
 | `PurchaseService` | `VendorService`、`PurchaseOrderService`、`PurchaseRfqService`、`PurchaseReturnService` |
-| `FinanceService` | `ArDocumentService`、`ApDocumentService`、`AgingService`；`GlService` 由模块并列导出（Controller 直注） |
+| `ManufacturingService` | `BomService`、`WorkOrderService`（领料/完工经 `InventoryService.adjustStock`） |
+| `FinanceService` | `ArDocumentService`、`ApDocumentService`、`AgingService`；并列导出 `GlService`、`AccountingPeriodService`、`BankReconService`（Controller 直注） |
+| `HrService` | `HrEmployeeService`（员工+考勤）、`LeaveRequestService`、`OvertimeRequestService`、`PayrollService` |
 
-纯函数抽到同目录 `*.util.ts`（如 `gl-math`、`sales-credit`、`lot-filter`、`finance-notes`）。`@silky/api` 用 Vitest 覆盖税拆分、凭证平衡、信用敞口、CLOSED 批次过滤等（`pnpm --filter @silky/api test` 或根目录 `pnpm test`）；端到端仍用 `pnpm smoke:business`。
+纯函数抽到同目录 `*.util.ts`（如 `gl-math`、`sales-credit`、`lot-filter`、`finance-notes`、`payroll-math`）。`@silky/api` 用 Vitest 覆盖税拆分、凭证平衡、信用敞口、CLOSED 批次过滤、薪资日/时薪等（`pnpm --filter @silky/api test` 或根目录 `pnpm test`）；端到端仍用 `pnpm smoke:business`。
 
 ### API 是原生 ESM：相对路径要写 `.js` 后缀
 
@@ -76,7 +78,7 @@ import { AuthModule } from './auth/auth.module.js';
 
 ### 水位维度变更（库位+批次）
 
-水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若 Neon/Postgres 已有**无** `bin_id` 的 `stock_levels` 行，会报 `column "bin_id" ... contains null values`。
+水位唯一键现为 `tenantId + itemId + warehouseId + binId + lotCode`。非生产环境靠 TypeORM `synchronize`：若 Neon/Postgres 已有**无** `bin_id` 的 `stock_levels` 行，会报 `column "bin_id" ... contains null values`。给已有表加 **NOT NULL** 列（如 `gl_journals.entry_date`）时，实体需带可同步的 `default`，否则 sql.js 重建临时表会因旧行缺值失败；本地也可删 `SQLITE_PATH` 文件重建。
 
 **保留数据（推荐）**：先停 API，再跑 `pnpm db:backfill-bins`（`scripts/backfill-bin-lot-postgres.mjs`）为各仓补 `DEFAULT` 库位并回填水位/流水/盘点行，然后重启 API。
 
@@ -136,7 +138,9 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售删除 | `DELETE /api/v1/sales-orders/:id` | 仅 **DRAFT** |
 | 用户角色 | `PUT /api/v1/users/:id/roles` | `{ roleIds }`；`user:update` |
 | 用户资料 | `PUT /api/v1/users/:id` | 可改 `displayName` / `isActive` / `organizationId` |
-| 物料 | `GET/POST /items`、`GET/PUT/DELETE /items/:id`、`POST /items/:id/restore` | 可含 `category` / `safetyStock` / `reorderPoint`（可空；两者皆设时 reorder ≥ safety）；PUT 还可改 sku/name/unit/isActive；`isActive`≠软删；`DELETE`=`softRemove`；`?deletedOnly=`；sku 含已删仍唯一；有正库存或未结单据则删 400 |
+| 物料 | `GET/POST /items`、`GET/PUT/DELETE /items/:id`、`POST /items/:id/restore` | 可含 `category` / `safetyStock` / `reorderPoint`（可空；两者皆设时 reorder ≥ safety）；PUT 还可改 sku/name/unit/isActive；`isActive`≠软删；`DELETE`=`softRemove`；`?deletedOnly=`；sku 含已删仍唯一；有正库存、未结单据、**活动 BOM 或未取消工单引用**则删 400 |
+| BOM | `GET/POST /boms`、`GET/PUT/DELETE /boms/:id` | 成品 + 单层组件行；`outputQuantity` 默认 1；同成品至多一份 `isActive`（激活时锁成品行）；权限 `bom` |
+| 工单 | `GET/POST /work-orders`、`PUT/DELETE /:id`、`POST .../release\|issue\|complete\|cancel` | 创建按 BOM 展开 `required = lineQty * planned / outputQty`；`DRAFT→RELEASED→IN_PROGRESS→COMPLETED`；领料 `OUTBOUND`、完工 `INBOUND`，`referenceType=work_order`；完工须 `issued >= required * completed/planned`；仅 DRAFT/RELEASED 且无领料/无完工可 cancel；权限 `work_order` |
 | 仓库 | `GET/POST /warehouses`、`GET/PUT/DELETE /warehouses/:id`、`POST /warehouses/:id/restore` | 同上模式；`?deletedOnly=`；有正库存则删 400；**建仓自动创建** `DEFAULT` 库位；系统在途仓 `IN_TRANSIT`（`isTransit`）懒创建，不可删/改、不可作履约仓 |
 | 库位 | `GET/POST /warehouses/:id/bins`、`PUT/DELETE .../bins/:binId` | 权限 `warehouse:read`/`update`；`(warehouseId, code)` 唯一；禁止删默认库位；有库存/预留则删 400 |
 | 批次主档 | `GET/POST /lots`、`GET/PUT/DELETE /lots/:id`、`POST /lots/:id/restore` | 权限 `stock:read`/`update`；唯一 `(itemId, code)`；status/到期日元数据；入库非空 lot 自动 ensure；**`CLOSED` 禁止入库/出库/预留**（FIFO 跳过 CLOSED 切片）；有正库存/预留则删 400；`?itemId&status&code&deletedOnly` |
@@ -164,9 +168,15 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 财务账龄 | `GET /finance/ar-aging?asOf`、`GET /finance/ap-aging?asOf` | 开放 `ISSUED`/`PARTIALLY_PAID`（发票+贷项/借项）；发票 `openAmount` 为正、贷/借项为负；`totalOpenAmount` 净额 + `invoiceOpenAmount`/`noteOpenAmount`；按 `issuedAt` 分桶；AR `sales_invoice:read`，AP `purchase_invoice:read` |
 | 税率 | `GET/POST /tax-rates`、`PUT/DELETE /tax-rates/:id` | 主档 `code`/`name`/`rate`（如 0.13）/`isDefault`/`isActive`；权限 `tax_rate` |
 | 总账科目 | `GET/POST /gl/accounts`、`PUT/DELETE /gl/accounts/:id`、`GET /gl/account-balances?asOf` | 科目类型 `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`；租户种子默认科目（1001/1122/2202/2221/2222/6001/6401）；余额按已过账凭证汇总；权限 `gl_account` |
-| 总账凭证 | `GET/POST /gl/journals`、`PUT/DELETE /:id`、`POST .../post` | 手录须借贷平衡；`DRAFT→POSTED`；发票签发/收付自动生成 POSTED（`sourceType+sourceId` **DB 唯一 + 冲突当幂等**；手录 source 可空）；权限 `gl_journal` |
-| 员工 | `GET/POST /employees`、`GET/PUT/DELETE /employees/:id`、`POST .../restore` | 挂 `organizationId`；可选唯一 `userId`；`ACTIVE\|INACTIVE`；软删前清空 `userId` 以便复用；`?deletedOnly=true`；权限 `employee` |
+| 总账凭证 | `GET/POST /gl/journals`、`PUT/DELETE /:id`、`POST .../post\|reverse` | 手录须 `entryDate` + 借贷平衡；`DRAFT→POSTED`；列表 `from`/`to` 按 `entryDate`；过账受会计期间约束；冲销生成借贷对调 POSTED（`reversesJournalId`；不可二次冲销）；发票签发/收付自动生成 POSTED（`sourceType+sourceId` **DB 唯一 + 冲突当幂等**）；科目余额按 `entryDate ≤ asOf`；权限 `gl_journal` |
+| 会计期间 | `GET /accounting-periods`、`POST .../ensure-year`、`POST .../:id/close\|reopen` | 按月 `YYYY-MM`；`OPEN\|CLOSED`；关账拦该月过账；可重开；权限 `accounting_period` |
+| 银行账户 | `GET/POST /bank-accounts`、`PUT/DELETE /:id`、`GET .../:id/recon-candidates` | 挂 ASSET 可过账科目；删前无对账单；候选为未勾对 POSTED 分录；权限 `bank_account` |
+| 银行对账单 | `GET/POST /bank-statements`、`PUT/DELETE /:id`、`POST .../match\|unmatch\|complete` | DRAFT 行勾对银行科目分录（流入↔debit、流出↔credit）；`opening+Σ(amount)=closing` 且净额一致 → `RECONCILED`；权限 `bank_statement` |
+| 员工 | `GET/POST /employees`、`GET/PUT/DELETE /employees/:id`、`POST .../restore` | 挂 `organizationId`；可选唯一 `userId`；可选 `baseSalary`（月薪，null=不进薪资）；`ACTIVE\|INACTIVE`；软删前清空 `userId` 以便复用；`?deletedOnly=true`；权限 `employee` |
 | 考勤日记录 | `GET/POST /attendance-records`、`PUT/DELETE /attendance-records/:id` | 按人按日唯一；`PRESENT\|ABSENT\|HALF_DAY\|REMOTE`；可选 `hours`；仅 ACTIVE 未删员工可写；列表可按 `employeeId`/`from`/`to`；权限 `attendance_record` |
+| 请假单 | `GET/POST /leave-requests`、`PUT/DELETE /:id`、`POST .../submit\|approve\|reject\|cancel` | `ANNUAL\|SICK\|PERSONAL\|UNPAID`；起止须同自然月；`DRAFT→SUBMITTED→APPROVED\|REJECTED`；已批准且薪资月已 POSTED 不可 cancel；权限 `leave_request` |
+| 加班单 | `GET/POST /overtime-requests`、`PUT/DELETE /:id`、`POST .../submit\|approve\|reject\|cancel` | 按 `workDate`+`hours`；状态机同请假；POSTED 薪资月拦已批准 cancel；权限 `overtime_request` |
+| 薪资运行 | `GET/POST /payroll-runs`、`GET /:id`、`POST .../recalculate\|post\|cancel` | 按年/月；ACTIVE 且有 `baseSalary` 员工生成行：应发=`base + OT×1.5×时薪 − 无薪假×日薪`（日薪=`base/21.75`）；租户+年月至多一份未取消；仅 DRAFT 可重算/取消；权限 `payroll_run` |
 | 运营看板 | `GET /dashboard/summary` | 开放 PO（SUBMITTED/PARTIALLY_RECEIVED）与 SO（CONFIRMED/PARTIALLY_SHIPPED）计数、补货建议数、AR/AP 未结合计；需 `purchase_order:read`+`sales_order:read`+`stock:read`+`sales_invoice:read` |
 | 销售贷项 | `GET/POST /sales-credit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一退货至多一张未取消贷项；`paidAmount`=已退款；不改原发票金额与库存 |
 | 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一 PO 至多一张未取消账单（事务/过账规则同销售发票） |
@@ -190,8 +200,8 @@ pnpm dev:web   # http://localhost:3000 → /login
 
 - 会话存在浏览器 `localStorage`（键 `silky.auth`）
 - 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
-- 可操作：首页运营看板、主数据编辑/软删/恢复（物料/仓库/库位/供应商/客户/员工）、人事考勤日录入、库存水位（库位+批次切片 + 在手/预留/可用）、补货建议、盘点（按切片）、库存调整/调拨、采购收货填库位+批次、销售出货可选切片否则 FIFO、财务台账龄/税率/科目/凭证/余额与开放单据收付
-- 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在确认时锁定
+- 可操作：首页运营看板、主数据编辑/软删/恢复（物料/仓库/库位/供应商/客户/员工）、审批台（PO/SO/调拨/退货/工单待审批准/拒绝）、人事考勤日录入/请假加班审批/月薪与薪资运行、制造 BOM/工单（提交审批→下达→领料→完工）、库存水位（库位+批次切片 + 在手/预留/可用）、补货建议、盘点（按切片）、库存调整/调拨、采购收货填库位+批次、销售出货可选切片否则 FIFO、财务台账龄/税率/科目/凭证（entryDate/冲销）/余额/会计期间关账/银行对账与开放单据收付
+- 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在提交审批时写入，批准时预留
 - 采购/销售列表翻页使用独立的列表加载函数，只请求当前页；不要把 `orderPage` 放进整页 refresh 的依赖，否则每次翻页都会重拉供应商/物料/仓库/税率/其它单据。整页 refresh 只用于首次加载和写操作后的全量同步。
 - 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles`、`/users`）
 - `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
@@ -202,7 +212,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 ```bash
 pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
 pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
-pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、unreceive 不误扣其它 lot、账龄贷项负向 open、盘点按 bin+lot、调拨保留批次、运营看板汇总等断言
+pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、unreceive 不误扣其它 lot、账龄贷项负向 open、盘点按 bin+lot、调拨保留批次、交易单级审批 submit→approve、制造 BOM/工单领料完工、会计期间关账拦过账、银行对账勾对、凭证冲销、人事请假加班与薪资过账锁、运营看板汇总等断言
 ```
 
 ### Neon 区域与延迟（本地开发）

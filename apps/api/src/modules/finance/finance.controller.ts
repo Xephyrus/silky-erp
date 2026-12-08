@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
+  AccountingPeriodStatus,
   GlJournalStatus,
   PurchaseDebitNoteStatus,
   PurchaseInvoiceStatus,
@@ -7,7 +8,13 @@ import type {
   SalesInvoiceStatus,
 } from '@silky/common';
 import type {
+  AccountingPeriodDto,
   ApiSuccess,
+  BankAccountDto,
+  BankReconCandidateDto,
+  BankStatementDto,
+  CreateBankAccountRequest,
+  CreateBankStatementRequest,
   CreateGlAccountRequest,
   CreateGlJournalRequest,
   CreatePurchaseDebitNoteRequest,
@@ -15,10 +22,12 @@ import type {
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
   CreateTaxRateRequest,
+  EnsureAccountingPeriodsYearRequest,
   FinanceAgingSummaryDto,
   GlAccountBalanceDto,
   GlAccountDto,
   GlJournalDto,
+  MatchBankStatementLineRequest,
   PageMeta,
   PurchaseDebitNoteDto,
   PurchaseInvoiceDto,
@@ -26,9 +35,12 @@ import type {
   RecordPurchasePaymentRequest,
   RecordSalesCreditNotePaymentRequest,
   RecordSalesPaymentRequest,
+  ReverseGlJournalRequest,
   SalesCreditNoteDto,
   SalesInvoiceDto,
   TaxRateDto,
+  UpdateBankAccountRequest,
+  UpdateBankStatementRequest,
   UpdateGlAccountRequest,
   UpdateGlJournalRequest,
   UpdatePurchaseDebitNoteRequest,
@@ -39,6 +51,8 @@ import type {
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
+import { AccountingPeriodService } from './accounting-period.service.js';
+import { BankReconService } from './bank-recon.service.js';
 import { FinanceService } from './finance.service.js';
 import { GlService } from './gl.service.js';
 
@@ -47,6 +61,8 @@ export class FinanceController {
   constructor(
     private readonly financeService: FinanceService,
     private readonly glService: GlService,
+    private readonly accountingPeriods: AccountingPeriodService,
+    private readonly bankRecon: BankReconService,
   ) {}
 
   @Get('finance/ar-aging')
@@ -657,6 +673,8 @@ export class FinanceController {
     @Query('status') status?: string,
     @Query('sourceType') sourceType?: string,
     @Query('sourceId') sourceId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ): Promise<{ data: GlJournalDto[]; meta: PageMeta }> {
     const result = await this.glService.listJournals(
       RequestContext.currentTenantId(),
@@ -666,6 +684,8 @@ export class FinanceController {
         status: (status as GlJournalStatus) || undefined,
         sourceType: sourceType || undefined,
         sourceId: sourceId || undefined,
+        from: from || undefined,
+        to: to || undefined,
       },
     );
     return { data: result.items, meta: result.meta };
@@ -719,6 +739,249 @@ export class FinanceController {
   async postGlJournal(@Param('id') id: string): Promise<ApiSuccess<GlJournalDto>> {
     return {
       data: await this.glService.postJournal(RequestContext.currentTenantId(), id),
+    };
+  }
+
+  @Post('gl/journals/:id/reverse')
+  @RequirePermissions('gl_journal:create')
+  async reverseGlJournal(
+    @Param('id') id: string,
+    @Body() body: ReverseGlJournalRequest,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.reverseJournal(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Get('accounting-periods')
+  @RequirePermissions('accounting_period:read')
+  async listAccountingPeriods(
+    @Query('year') year?: string,
+    @Query('status') status?: string,
+  ): Promise<ApiSuccess<AccountingPeriodDto[]>> {
+    return {
+      data: await this.accountingPeriods.list(RequestContext.currentTenantId(), {
+        year: year ? Number(year) : undefined,
+        status: (status as AccountingPeriodStatus) || undefined,
+      }),
+    };
+  }
+
+  @Post('accounting-periods/ensure-year')
+  @RequirePermissions('accounting_period:create')
+  async ensureAccountingPeriodsYear(
+    @Body() body: EnsureAccountingPeriodsYearRequest,
+  ): Promise<ApiSuccess<AccountingPeriodDto[]>> {
+    return {
+      data: await this.accountingPeriods.ensureYear(
+        RequestContext.currentTenantId(),
+        body.year,
+      ),
+    };
+  }
+
+  @Post('accounting-periods/:id/close')
+  @RequirePermissions('accounting_period:update')
+  async closeAccountingPeriod(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<AccountingPeriodDto>> {
+    return {
+      data: await this.accountingPeriods.close(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('accounting-periods/:id/reopen')
+  @RequirePermissions('accounting_period:update')
+  async reopenAccountingPeriod(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<AccountingPeriodDto>> {
+    return {
+      data: await this.accountingPeriods.reopen(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Get('bank-accounts')
+  @RequirePermissions('bank_account:read')
+  async listBankAccounts(): Promise<ApiSuccess<BankAccountDto[]>> {
+    return {
+      data: await this.bankRecon.listBankAccounts(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Post('bank-accounts')
+  @RequirePermissions('bank_account:create')
+  async createBankAccount(
+    @Body() body: CreateBankAccountRequest,
+  ): Promise<ApiSuccess<BankAccountDto>> {
+    return {
+      data: await this.bankRecon.createBankAccount(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('bank-accounts/:id')
+  @RequirePermissions('bank_account:update')
+  async updateBankAccount(
+    @Param('id') id: string,
+    @Body() body: UpdateBankAccountRequest,
+  ): Promise<ApiSuccess<BankAccountDto>> {
+    return {
+      data: await this.bankRecon.updateBankAccount(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('bank-accounts/:id')
+  @RequirePermissions('bank_account:delete')
+  async deleteBankAccount(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.bankRecon.deleteBankAccount(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('bank-accounts/:id/recon-candidates')
+  @RequirePermissions('bank_statement:read')
+  async listBankReconCandidates(
+    @Param('id') id: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<ApiSuccess<BankReconCandidateDto[]>> {
+    return {
+      data: await this.bankRecon.listCandidates(
+        RequestContext.currentTenantId(),
+        id,
+        { from: from || undefined, to: to || undefined },
+      ),
+    };
+  }
+
+  @Get('bank-statements')
+  @RequirePermissions('bank_statement:read')
+  async listBankStatements(
+    @Query('bankAccountId') bankAccountId?: string,
+  ): Promise<ApiSuccess<BankStatementDto[]>> {
+    return {
+      data: await this.bankRecon.listStatements(
+        RequestContext.currentTenantId(),
+        bankAccountId || undefined,
+      ),
+    };
+  }
+
+  @Get('bank-statements/:id')
+  @RequirePermissions('bank_statement:read')
+  async getBankStatement(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.getStatement(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('bank-statements')
+  @RequirePermissions('bank_statement:create')
+  async createBankStatement(
+    @Body() body: CreateBankStatementRequest,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.createStatement(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('bank-statements/:id')
+  @RequirePermissions('bank_statement:update')
+  async updateBankStatement(
+    @Param('id') id: string,
+    @Body() body: UpdateBankStatementRequest,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.updateStatement(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('bank-statements/:id')
+  @RequirePermissions('bank_statement:delete')
+  async deleteBankStatement(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.bankRecon.deleteStatement(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('bank-statements/:id/match')
+  @RequirePermissions('bank_statement:update')
+  async matchBankStatementLine(
+    @Param('id') id: string,
+    @Body() body: MatchBankStatementLineRequest,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.matchLine(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('bank-statements/:id/unmatch')
+  @RequirePermissions('bank_statement:update')
+  async unmatchBankStatementLine(
+    @Param('id') id: string,
+    @Body() body: { lineId: string },
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.unmatchLine(
+        RequestContext.currentTenantId(),
+        id,
+        body.lineId,
+      ),
+    };
+  }
+
+  @Post('bank-statements/:id/complete')
+  @RequirePermissions('bank_statement:update')
+  async completeBankStatement(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.completeStatement(
+        RequestContext.currentTenantId(),
+        id,
+      ),
     };
   }
 }

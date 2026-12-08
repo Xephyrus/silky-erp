@@ -104,6 +104,105 @@ function apiErrorMessage(error) {
   return String(error?.message || '');
 }
 
+async function findPendingApproval(token, documentType, documentId) {
+  const listed = await reqPaged(
+    `/approval-requests?status=PENDING&documentType=${encodeURIComponent(documentType)}&documentId=${encodeURIComponent(documentId)}&pageSize=10`,
+    { token },
+  );
+  const pending = (listed.items ?? []).find(
+    (row) => row.documentType === documentType && row.documentId === documentId,
+  );
+  if (!pending) {
+    throw new Error(`No PENDING approval for ${documentType} ${documentId}`);
+  }
+  return pending;
+}
+
+async function approveDocument(token, documentType, documentId, body = {}) {
+  const pending = await findPendingApproval(token, documentType, documentId);
+  return req(`/approval-requests/${pending.id}/approve`, {
+    method: 'POST',
+    token,
+    body,
+  });
+}
+
+async function submitAndApprovePurchaseOrder(token, poId) {
+  const submitted = await req(`/purchase-orders/${poId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(`Expected PENDING_APPROVAL after PO submit, got ${submitted.status}`);
+  }
+  await approveDocument(token, 'PURCHASE_ORDER', poId);
+  return req(`/purchase-orders/${poId}`, { token });
+}
+
+async function submitAndApproveSalesOrder(token, soId, warehouseId) {
+  const submitted = await req(`/sales-orders/${soId}/submit`, {
+    method: 'POST',
+    token,
+    body: { warehouseId },
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(`Expected PENDING_APPROVAL after SO submit, got ${submitted.status}`);
+  }
+  await approveDocument(token, 'SALES_ORDER', soId);
+  return req(`/sales-orders/${soId}`, { token });
+}
+
+async function submitAndApprovePurchaseReturn(token, returnId) {
+  const submitted = await req(`/purchase-returns/${returnId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(`Expected PENDING_APPROVAL after PR submit, got ${submitted.status}`);
+  }
+  await approveDocument(token, 'PURCHASE_RETURN', returnId);
+  return req(`/purchase-returns/${returnId}`, { token });
+}
+
+async function submitAndApproveSalesReturn(token, returnId, warehouseId) {
+  const submitted = await req(`/sales-returns/${returnId}/submit`, {
+    method: 'POST',
+    token,
+    body: { warehouseId },
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(`Expected PENDING_APPROVAL after SR submit, got ${submitted.status}`);
+  }
+  await approveDocument(token, 'SALES_RETURN', returnId);
+  return req(`/sales-returns/${returnId}`, { token });
+}
+
+async function submitAndApproveStockTransfer(token, transferId) {
+  const submitted = await req(`/stock-transfer-orders/${transferId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(
+      `Expected PENDING_APPROVAL after transfer submit, got ${submitted.status}`,
+    );
+  }
+  await approveDocument(token, 'STOCK_TRANSFER', transferId);
+  return req(`/stock-transfer-orders/${transferId}`, { token });
+}
+
+async function submitAndApproveWorkOrder(token, workOrderId) {
+  const submitted = await req(`/work-orders/${workOrderId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(`Expected PENDING_APPROVAL after WO submit, got ${submitted.status}`);
+  }
+  await approveDocument(token, 'WORK_ORDER', workOrderId);
+  return req(`/work-orders/${workOrderId}`, { token });
+}
+
 /** Inclusive total → tax/net at 4dp (matches GlService.splitInclusiveTax). */
 function splitInclusiveTax(totalAmount, rate) {
   const total = Math.round(Number(totalAmount) * 10000) / 10000;
@@ -977,11 +1076,12 @@ try {
   let creditBlocked = false;
   let creditMessage = '';
   try {
-    await req(`/sales-orders/${pricedSo.id}/confirm`, {
+    await req(`/sales-orders/${pricedSo.id}/submit`, {
       method: 'POST',
       token,
       body: { warehouseId: warehouse.id },
     });
+    await approveDocument(token, 'SALES_ORDER', pricedSo.id);
   } catch (error) {
     creditBlocked = error.status === 400;
     creditMessage = apiErrorMessage(error);
@@ -997,7 +1097,7 @@ try {
     token,
     body: { creditLimit: null },
   });
-  await req(`/sales-orders/${pricedSo.id}`, { method: 'DELETE', token });
+  await req(`/sales-orders/${pricedSo.id}/cancel`, { method: 'POST', token });
 
   const quote = await req('/sales-quotes', {
     method: 'POST',
@@ -1379,14 +1479,75 @@ try {
     ok: invalidPoStatusBlocked,
   });
 
-  const submitted = await req(`/purchase-orders/${po.id}/submit`, {
+  const submittedPending = await req(`/purchase-orders/${po.id}/submit`, {
     method: 'POST',
     token,
   });
   results.push({
     step: 'submit-po',
+    ok: submittedPending.status === 'PENDING_APPROVAL',
+    status: submittedPending.status,
+  });
+
+  let receiveBeforeApproveBlocked = false;
+  try {
+    await req(`/purchase-orders/${po.id}/receive`, {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        binId: mainDefaultBin.id,
+        lotCode: 'LOT-SMOKE',
+      },
+    });
+  } catch (error) {
+    receiveBeforeApproveBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'receive-po-before-approve-blocked',
+    ok: receiveBeforeApproveBlocked,
+  });
+
+  await approveDocument(token, 'PURCHASE_ORDER', po.id);
+  const submitted = await req(`/purchase-orders/${po.id}`, { token });
+  results.push({
+    step: 'approve-po',
     ok: submitted.status === 'SUBMITTED',
     status: submitted.status,
+  });
+
+  let rejectProbeOk = false;
+  const rejectProbePo = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await req(`/purchase-orders/${rejectProbePo.id}/submit`, { method: 'POST', token });
+  const rejectPending = await findPendingApproval(
+    token,
+    'PURCHASE_ORDER',
+    rejectProbePo.id,
+  );
+  const rejectedApproval = await req(
+    `/approval-requests/${rejectPending.id}/reject`,
+    {
+      method: 'POST',
+      token,
+      body: { decisionNote: 'smoke reject' },
+    },
+  );
+  const rejectProbeAfter = await req(`/purchase-orders/${rejectProbePo.id}`, { token });
+  rejectProbeOk =
+    rejectedApproval.status === 'REJECTED' && rejectProbeAfter.status === 'DRAFT';
+  await req(`/purchase-orders/${rejectProbePo.id}`, { method: 'DELETE', token });
+  results.push({
+    step: 'reject-po-approval-reverts-draft',
+    ok: rejectProbeOk,
+    approvalStatus: rejectedApproval.status,
+    poStatus: rejectProbeAfter.status,
   });
 
   const received = await req(`/purchase-orders/${po.id}/receive`, {
@@ -1784,10 +1945,7 @@ try {
     ok: linkedPrDupLinesBlocked,
   });
 
-  const submittedPr = await req(`/purchase-returns/${purchaseReturn.id}/submit`, {
-    method: 'POST',
-    token,
-  });
+  const submittedPr = await submitAndApprovePurchaseReturn(token, purchaseReturn.id);
   results.push({
     step: 'submit-purchase-return',
     ok: submittedPr.status === 'SUBMITTED',
@@ -1885,7 +2043,7 @@ try {
       lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
     },
   });
-  await req(`/purchase-returns/${standalonePr.id}/submit`, { method: 'POST', token });
+  await submitAndApprovePurchaseReturn(token, standalonePr.id);
   const postedStandalonePr = await req(`/purchase-returns/${standalonePr.id}/return`, {
     method: 'POST',
     token,
@@ -1907,7 +2065,7 @@ try {
         lines: [{ itemId: item.id, quantity: 99999, unitPrice: 1 }],
       },
     });
-    await req(`/purchase-returns/${hugePr.id}/submit`, { method: 'POST', token });
+    await submitAndApprovePurchaseReturn(token, hugePr.id);
     await req(`/purchase-returns/${hugePr.id}/return`, {
       method: 'POST',
       token,
@@ -1973,11 +2131,11 @@ try {
       lines: [{ itemId: item.id, quantity: 2, unitPrice: 19.5 }],
     },
   });
-  const confirmedCreditOpenA = await req(`/sales-orders/${soCreditOpenA.id}/confirm`, {
-    method: 'POST',
+  const confirmedCreditOpenA = await submitAndApproveSalesOrder(
     token,
-    body: { warehouseId: warehouse.id },
-  });
+    soCreditOpenA.id,
+    warehouse.id,
+  );
   results.push({
     step: 'confirm-so-under-credit-for-open-exposure',
     ok: confirmedCreditOpenA.status === 'CONFIRMED',
@@ -1994,11 +2152,12 @@ try {
   let openSoCreditBlocked = false;
   let openSoCreditMessage = '';
   try {
-    await req(`/sales-orders/${soCreditOpenB.id}/confirm`, {
+    await req(`/sales-orders/${soCreditOpenB.id}/submit`, {
       method: 'POST',
       token,
       body: { warehouseId: warehouse.id },
     });
+    await approveDocument(token, 'SALES_ORDER', soCreditOpenB.id);
   } catch (error) {
     openSoCreditBlocked = error.status === 400;
     openSoCreditMessage = apiErrorMessage(error);
@@ -2012,7 +2171,7 @@ try {
     message: openSoCreditMessage,
   });
   await req(`/sales-orders/${soCreditOpenA.id}/cancel`, { method: 'POST', token });
-  await req(`/sales-orders/${soCreditOpenB.id}`, { method: 'DELETE', token });
+  await req(`/sales-orders/${soCreditOpenB.id}/cancel`, { method: 'POST', token });
   await req(`/customers/${customer.id}`, {
     method: 'PUT',
     token,
@@ -2308,10 +2467,21 @@ try {
     number: trf.number,
   });
 
-  const issuedTrf = await req(`/stock-transfer-orders/${trf.id}/issue`, {
-    method: 'POST',
-    token,
+  let issueBeforeApproveBlocked = false;
+  try {
+    await req(`/stock-transfer-orders/${trf.id}/issue`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    issueBeforeApproveBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'issue-transfer-before-approve-blocked',
+    ok: issueBeforeApproveBlocked,
   });
+
+  const issuedTrf = await submitAndApproveStockTransfer(token, trf.id);
   const afterIssueFrom = sumStockQty(
     await req(
       `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
@@ -2575,10 +2745,7 @@ try {
     suggestedQuantity: suggestionWithDraft?.suggestedQuantity,
   });
 
-  const submittedReorderPo = await req(`/purchase-orders/${reorderPo.id}/submit`, {
-    method: 'POST',
-    token,
-  });
+  const submittedReorderPo = await submitAndApprovePurchaseOrder(token, reorderPo.id);
   const suggestionsWithOpenPo = await req('/stock-reorder-suggestions', { token });
   const suggestionWithOpenPo = (Array.isArray(suggestionsWithOpenPo)
     ? suggestionsWithOpenPo
@@ -2692,11 +2859,7 @@ try {
   /** Baseline on-hand for later ship/unship asserts (may drop after stocktake minus). */
   let onHandForSoCycle = onHandBeforeConfirm;
 
-  const confirmed = await req(`/sales-orders/${so.id}/confirm`, {
-    method: 'POST',
-    token,
-    body: { warehouseId: warehouse.id },
-  });
+  const confirmed = await submitAndApproveSalesOrder(token, so.id, warehouse.id);
   const stockAfterConfirm = await req(
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
@@ -2736,11 +2899,12 @@ try {
         lines: [{ itemId: item.id, quantity: 9999, unitPrice: 1 }],
       },
     });
-    await req(`/sales-orders/${soOver.id}/confirm`, {
+    await req(`/sales-orders/${soOver.id}/submit`, {
       method: 'POST',
       token,
       body: { warehouseId: warehouse.id },
     });
+    await approveDocument(token, 'SALES_ORDER', soOver.id);
   } catch (error) {
     overReserveBlocked = error.status === 409;
   }
@@ -2841,11 +3005,7 @@ try {
       lines: [{ itemId: item.id, quantity: 1, unitPrice: 1 }],
     },
   });
-  await req(`/sales-orders/${soCancel.id}/confirm`, {
-    method: 'POST',
-    token,
-    body: { warehouseId: warehouse.id },
-  });
+  await submitAndApproveSalesOrder(token, soCancel.id, warehouse.id);
   const stockAfterCancelConfirm = await req(
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
@@ -3122,11 +3282,11 @@ try {
     ok: linkedSrDupLinesBlocked,
   });
 
-  const confirmedSr = await req(`/sales-returns/${salesReturn.id}/confirm`, {
-    method: 'POST',
+  const confirmedSr = await submitAndApproveSalesReturn(
     token,
-    body: { warehouseId: warehouse.id },
-  });
+    salesReturn.id,
+    warehouse.id,
+  );
   results.push({
     step: 'confirm-sales-return',
     ok: confirmedSr.status === 'CONFIRMED' && confirmedSr.warehouseId === warehouse.id,
@@ -3200,7 +3360,7 @@ try {
     ok: multiPo.status === 'DRAFT' && multiPo.lines?.length === 2,
     lines: multiPo.lines?.length,
   });
-  await req(`/purchase-orders/${multiPo.id}/submit`, { method: 'POST', token });
+  await submitAndApprovePurchaseOrder(token, multiPo.id);
   const lineA = multiPo.lines[0];
   const lineB = multiPo.lines[1];
   const partialPo = await req(`/purchase-orders/${multiPo.id}/receive`, {
@@ -3246,11 +3406,11 @@ try {
       ],
     },
   });
-  const confirmedMultiSo = await req(`/sales-orders/${multiSo.id}/confirm`, {
-    method: 'POST',
+  const confirmedMultiSo = await submitAndApproveSalesOrder(
     token,
-    body: { warehouseId: warehouse.id },
-  });
+    multiSo.id,
+    warehouse.id,
+  );
   const soLineA = confirmedMultiSo.lines[0];
   const soLineB = confirmedMultiSo.lines[1];
   const partialSo = await req(`/sales-orders/${multiSo.id}/ship`, {
@@ -3428,11 +3588,15 @@ try {
   const arAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
     (row) => row.code === '1122',
   );
+  const journalEntryDate = new Date().toISOString().slice(0, 10);
+  const periodYear = Number(journalEntryDate.slice(0, 4));
+  const periodMonth = Number(journalEntryDate.slice(5, 7));
   const manualJournalDraft = await req('/gl/journals', {
     method: 'POST',
     token,
     body: {
       memo: 'smoke manual journal',
+      entryDate: journalEntryDate,
       lines: [
         { accountId: cashAccount.id, debit: 1 },
         { accountId: arAccount.id, credit: 1 },
@@ -3441,8 +3605,12 @@ try {
   });
   results.push({
     step: 'create-manual-gl-journal-draft',
-    ok: manualJournalDraft.status === 'DRAFT' && !manualJournalDraft.sourceType,
+    ok:
+      manualJournalDraft.status === 'DRAFT' &&
+      !manualJournalDraft.sourceType &&
+      manualJournalDraft.entryDate === journalEntryDate,
     status: manualJournalDraft.status,
+    entryDate: manualJournalDraft.entryDate,
   });
   const manualJournalPosted = await req(`/gl/journals/${manualJournalDraft.id}/post`, {
     method: 'POST',
@@ -3452,6 +3620,198 @@ try {
     step: 'post-manual-gl-journal',
     ok: manualJournalPosted.status === 'POSTED' && Boolean(manualJournalPosted.postedAt),
     status: manualJournalPosted.status,
+  });
+
+  const periods = await req('/accounting-periods/ensure-year', {
+    method: 'POST',
+    token,
+    body: { year: periodYear },
+  });
+  const currentPeriod = (Array.isArray(periods) ? periods : []).find(
+    (row) => row.year === periodYear && row.month === periodMonth,
+  );
+  results.push({
+    step: 'accounting-periods-ensure-year',
+    ok:
+      Array.isArray(periods) &&
+      periods.length === 12 &&
+      Boolean(currentPeriod?.id) &&
+      currentPeriod.status === 'OPEN',
+    year: periodYear,
+    month: periodMonth,
+    status: currentPeriod?.status,
+  });
+
+  const closedPeriod = await req(`/accounting-periods/${currentPeriod.id}/close`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'accounting-period-close',
+    ok: closedPeriod.status === 'CLOSED' && Boolean(closedPeriod.closedAt),
+    status: closedPeriod?.status,
+  });
+
+  const blockedPeriodDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke closed-period journal',
+      entryDate: journalEntryDate,
+      lines: [
+        { accountId: cashAccount.id, debit: 2 },
+        { accountId: arAccount.id, credit: 2 },
+      ],
+    },
+  });
+  let postInClosedPeriodBlocked = false;
+  try {
+    await req(`/gl/journals/${blockedPeriodDraft.id}/post`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    postInClosedPeriodBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'post-journal-in-closed-period-blocked',
+    ok: postInClosedPeriodBlocked,
+  });
+
+  const reopenedPeriod = await req(`/accounting-periods/${currentPeriod.id}/reopen`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'accounting-period-reopen',
+    ok: reopenedPeriod.status === 'OPEN' && reopenedPeriod.closedAt == null,
+    status: reopenedPeriod?.status,
+  });
+
+  const postedAfterReopen = await req(`/gl/journals/${blockedPeriodDraft.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'post-journal-after-period-reopen',
+    ok: postedAfterReopen.status === 'POSTED',
+    status: postedAfterReopen?.status,
+  });
+
+  const bankAccount = await req('/bank-accounts', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BANK-${Date.now().toString(36)}`,
+      name: 'Smoke Bank',
+      glAccountId: cashAccount.id,
+      isActive: true,
+    },
+  });
+  results.push({
+    step: 'create-bank-account',
+    ok: bankAccount.glAccountId === cashAccount.id && bankAccount.isActive === true,
+    id: bankAccount?.id,
+  });
+
+  const cashDebitLine = (manualJournalPosted.lines ?? []).find(
+    (line) => line.accountId === cashAccount.id && Number(line.debit) === 1,
+  );
+  const bankStatement = await req('/bank-statements', {
+    method: 'POST',
+    token,
+    body: {
+      bankAccountId: bankAccount.id,
+      statementDate: journalEntryDate,
+      openingBalance: 0,
+      closingBalance: 1,
+      lines: [
+        {
+          txnDate: journalEntryDate,
+          amount: 1,
+          memo: 'smoke bank inflow',
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'create-bank-statement',
+    ok:
+      bankStatement.status === 'DRAFT' &&
+      Number(bankStatement.openingBalance) === 0 &&
+      Number(bankStatement.closingBalance) === 1 &&
+      bankStatement.lines?.length === 1,
+    status: bankStatement?.status,
+  });
+
+  const reconCandidates = await req(
+    `/bank-accounts/${bankAccount.id}/recon-candidates?from=${encodeURIComponent(journalEntryDate)}&to=${encodeURIComponent(journalEntryDate)}`,
+    { token },
+  );
+  const candidateHit = (Array.isArray(reconCandidates) ? reconCandidates : []).find(
+    (row) => row.journalLineId === cashDebitLine?.id,
+  );
+  results.push({
+    step: 'bank-recon-candidates',
+    ok: Boolean(candidateHit) && Number(candidateHit.signedAmount) === 1,
+    journalLineId: candidateHit?.journalLineId,
+  });
+
+  const matchedStatement = await req(`/bank-statements/${bankStatement.id}/match`, {
+    method: 'POST',
+    token,
+    body: {
+      lineId: bankStatement.lines[0].id,
+      journalLineId: cashDebitLine.id,
+    },
+  });
+  results.push({
+    step: 'bank-statement-match',
+    ok: matchedStatement.lines?.[0]?.matchedJournalLineId === cashDebitLine.id,
+    matchedJournalLineId: matchedStatement.lines?.[0]?.matchedJournalLineId,
+  });
+
+  const completedStatement = await req(`/bank-statements/${bankStatement.id}/complete`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'bank-statement-complete',
+    ok:
+      completedStatement.status === 'RECONCILED' &&
+      Boolean(completedStatement.reconciledAt),
+    status: completedStatement?.status,
+  });
+
+  const reversedJournal = await req(`/gl/journals/${postedAfterReopen.id}/reverse`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  results.push({
+    step: 'reverse-gl-journal',
+    ok:
+      reversedJournal.status === 'POSTED' &&
+      reversedJournal.reversesJournalId === postedAfterReopen.id &&
+      Number(reversedJournal.lines?.find((l) => l.accountId === cashAccount.id)?.credit) ===
+        2,
+    status: reversedJournal?.status,
+    reversesJournalId: reversedJournal?.reversesJournalId,
+  });
+
+  let reverseTwiceBlocked = false;
+  try {
+    await req(`/gl/journals/${postedAfterReopen.id}/reverse`, {
+      method: 'POST',
+      token,
+      body: {},
+    });
+  } catch (error) {
+    reverseTwiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'reverse-gl-journal-twice-blocked',
+    ok: reverseTwiceBlocked,
   });
 
   const arAgingAfterIssue = await req('/finance/ar-aging', { token });
@@ -3600,11 +3960,11 @@ try {
       lines: [{ itemId: item.id, quantity: 4, unitPrice: 25 }],
     },
   });
-  const confirmedSplitSo = await req(`/sales-orders/${splitInvoiceSo.id}/confirm`, {
-    method: 'POST',
+  const confirmedSplitSo = await submitAndApproveSalesOrder(
     token,
-    body: { warehouseId: warehouse.id },
-  });
+    splitInvoiceSo.id,
+    warehouse.id,
+  );
   const splitSoLineId = confirmedSplitSo.lines[0].id;
   const splitShipFirst = await req(`/sales-orders/${splitInvoiceSo.id}/ship`, {
     method: 'POST',
@@ -3671,16 +4031,17 @@ try {
   let splitCreditBlocked = false;
   let splitCreditMessage = '';
   try {
-    await req(`/sales-orders/${splitCreditProbe.id}/confirm`, {
+    await req(`/sales-orders/${splitCreditProbe.id}/submit`, {
       method: 'POST',
       token,
       body: { warehouseId: warehouse.id },
     });
+    await approveDocument(token, 'SALES_ORDER', splitCreditProbe.id);
   } catch (error) {
     splitCreditBlocked = error.status === 400;
     splitCreditMessage = apiErrorMessage(error);
   }
-  await req(`/sales-orders/${splitCreditProbe.id}`, { method: 'DELETE', token });
+  await req(`/sales-orders/${splitCreditProbe.id}/cancel`, { method: 'POST', token });
   results.push({
     step: 'credit-counts-uninvoiced-remainder-after-partial-invoice',
     ok:
@@ -4123,7 +4484,7 @@ try {
     ok: cancelSoWithLinkedPoBlocked,
   });
 
-  await req(`/purchase-orders/${linkedPo.id}/submit`, { method: 'POST', token });
+  await submitAndApprovePurchaseOrder(token, linkedPo.id);
   const receivedLinkedPo = await req(`/purchase-orders/${linkedPo.id}/receive`, {
     method: 'POST',
     token,
@@ -4135,11 +4496,11 @@ try {
     status: receivedLinkedPo.status,
   });
 
-  const confirmedAfterPurchase = await req(`/sales-orders/${shortageSo.id}/confirm`, {
-    method: 'POST',
+  const confirmedAfterPurchase = await submitAndApproveSalesOrder(
     token,
-    body: { warehouseId: warehouse.id },
-  });
+    shortageSo.id,
+    warehouse.id,
+  );
   results.push({
     step: 'confirm-so-after-shortage-purchase',
     ok:
@@ -4172,6 +4533,238 @@ try {
     status: cancelledGuardSo.status,
   });
 
+  const stamp = Date.now().toString(36);
+  const fgItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `FG-WO-${stamp}`,
+      name: 'Smoke Finished Good',
+      unit: 'pcs',
+    },
+  });
+  const componentItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `CMP-WO-${stamp}`,
+      name: 'Smoke Component',
+      unit: 'pcs',
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: componentItem.id,
+      warehouseId: warehouse.id,
+      quantity: 20,
+      reason: 'smoke manufacturing component stock',
+    },
+  });
+  const levelsBeforeMfg = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const componentQtyBefore = sumStockQty(levelsBeforeMfg, componentItem.id, warehouse.id);
+  const fgQtyBefore = sumStockQty(levelsBeforeMfg, fgItem.id, warehouse.id);
+
+  const bom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-${stamp}`,
+      name: 'Smoke BOM',
+      itemId: fgItem.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: componentItem.id, quantity: 2 }],
+    },
+  });
+  results.push({
+    step: 'create-bom',
+    ok:
+      bom.isActive === true &&
+      bom.itemId === fgItem.id &&
+      Number(bom.outputQuantity) === 1 &&
+      Number(bom.lines?.[0]?.quantity) === 2,
+    id: bom?.id,
+  });
+
+  const workOrder = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 5,
+      notes: 'smoke wo',
+    },
+  });
+  results.push({
+    step: 'create-work-order',
+    ok:
+      workOrder.status === 'DRAFT' &&
+      workOrder.itemId === fgItem.id &&
+      Number(workOrder.plannedQuantity) === 5 &&
+      Number(workOrder.lines?.[0]?.requiredQuantity) === 10 &&
+      Number(workOrder.lines?.[0]?.issuedQuantity) === 0,
+    id: workOrder?.id,
+    status: workOrder?.status,
+    requiredQuantity: workOrder?.lines?.[0]?.requiredQuantity,
+  });
+
+  const releasedWo = await submitAndApproveWorkOrder(token, workOrder.id);
+  results.push({
+    step: 'release-work-order',
+    ok: releasedWo.status === 'RELEASED',
+    status: releasedWo?.status,
+  });
+
+  let overIssueBlocked = false;
+  try {
+    await req(`/work-orders/${workOrder.id}/issue`, {
+      method: 'POST',
+      token,
+      body: {
+        lines: [
+          {
+            workOrderLineId: workOrder.lines[0].id,
+            quantity: 11,
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    overIssueBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'work-order-over-issue-blocked',
+    ok: overIssueBlocked,
+  });
+
+  let completeWithoutIssueBlocked = false;
+  try {
+    await req(`/work-orders/${workOrder.id}/complete`, {
+      method: 'POST',
+      token,
+      body: { quantity: 1 },
+    });
+  } catch (error) {
+    completeWithoutIssueBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'work-order-complete-without-issue-blocked',
+    ok: completeWithoutIssueBlocked,
+  });
+
+  const issuedWo = await req(`/work-orders/${workOrder.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: workOrder.lines[0].id,
+          quantity: 10,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'issue-work-order',
+    ok:
+      issuedWo.status === 'IN_PROGRESS' &&
+      Number(issuedWo.lines?.[0]?.issuedQuantity) === 10,
+    status: issuedWo?.status,
+    issuedQuantity: issuedWo?.lines?.[0]?.issuedQuantity,
+  });
+
+  let cancelIssuedBlocked = false;
+  try {
+    await req(`/work-orders/${workOrder.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelIssuedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-issued-work-order-blocked',
+    ok: cancelIssuedBlocked,
+  });
+
+  const completedWo = await req(`/work-orders/${workOrder.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 5 },
+  });
+  results.push({
+    step: 'complete-work-order',
+    ok:
+      completedWo.status === 'COMPLETED' &&
+      Number(completedWo.completedQuantity) === 5,
+    status: completedWo?.status,
+    completedQuantity: completedWo?.completedQuantity,
+  });
+
+  const levelsAfterMfg = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const componentQtyAfter = sumStockQty(levelsAfterMfg, componentItem.id, warehouse.id);
+  const fgQtyAfter = sumStockQty(levelsAfterMfg, fgItem.id, warehouse.id);
+  results.push({
+    step: 'work-order-stock-levels',
+    ok:
+      Math.abs(componentQtyAfter - (componentQtyBefore - 10)) < 1e-9 &&
+      Math.abs(fgQtyAfter - (fgQtyBefore + 5)) < 1e-9,
+    componentBefore: componentQtyBefore,
+    componentAfter: componentQtyAfter,
+    fgBefore: fgQtyBefore,
+    fgAfter: fgQtyAfter,
+  });
+
+  const cancelableWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+    },
+  });
+  await submitAndApproveWorkOrder(token, cancelableWo.id);
+  const cancelledWo = await req(`/work-orders/${cancelableWo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'cancel-released-work-order',
+    ok: cancelledWo.status === 'CANCELLED',
+    status: cancelledWo?.status,
+  });
+
+  const permissionCatalogEarly = await req('/permissions', { token });
+  const mfgPermissionKeys = new Set(
+    (Array.isArray(permissionCatalogEarly) ? permissionCatalogEarly : []).map(
+      (row) => `${row.resource}:${row.action}`,
+    ),
+  );
+  results.push({
+    step: 'manufacturing-permissions-seeded',
+    ok:
+      mfgPermissionKeys.has('bom:read') &&
+      mfgPermissionKeys.has('bom:create') &&
+      mfgPermissionKeys.has('work_order:read') &&
+      mfgPermissionKeys.has('work_order:create'),
+  });
+  results.push({
+    step: 'approval-permissions-seeded',
+    ok:
+      mfgPermissionKeys.has('approval_request:read') &&
+      mfgPermissionKeys.has('approval_request:update'),
+  });
+
   const hrOrgs = await req('/organizations', { token });
   const hrOrg =
     (Array.isArray(hrOrgs) ? hrOrgs : []).find((row) => row.code === 'HQ') ??
@@ -4187,6 +4780,7 @@ try {
       userId: meForHr.id,
       status: 'ACTIVE',
       hireDate: '2026-01-15',
+      baseSalary: 2175,
     },
   });
   results.push({
@@ -4195,9 +4789,11 @@ try {
       Boolean(smokeEmployee?.id) &&
       smokeEmployee.organizationId === hrOrg.id &&
       smokeEmployee.userId === meForHr.id &&
-      smokeEmployee.status === 'ACTIVE',
+      smokeEmployee.status === 'ACTIVE' &&
+      Number(smokeEmployee.baseSalary) === 2175,
     id: smokeEmployee?.id,
     code: smokeEmployee?.code,
+    baseSalary: smokeEmployee?.baseSalary,
   });
 
   const workDate = '2026-12-01';
@@ -4239,6 +4835,120 @@ try {
   results.push({
     step: 'duplicate-attendance-same-day-blocked',
     ok: duplicateAttendanceBlocked,
+  });
+
+  const leaveDraft = await req('/leave-requests', {
+    method: 'POST',
+    token,
+    body: {
+      employeeId: smokeEmployee.id,
+      leaveType: 'UNPAID',
+      startDate: '2026-12-10',
+      endDate: '2026-12-11',
+      days: 2,
+      reason: 'smoke unpaid leave',
+    },
+  });
+  await req(`/leave-requests/${leaveDraft.id}/submit`, { method: 'POST', token });
+  const leaveApproved = await req(`/leave-requests/${leaveDraft.id}/approve`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'approve-unpaid-leave',
+    ok:
+      leaveApproved.status === 'APPROVED' &&
+      leaveApproved.leaveType === 'UNPAID' &&
+      Number(leaveApproved.days) === 2,
+    status: leaveApproved?.status,
+    days: leaveApproved?.days,
+  });
+
+  const otDraft = await req('/overtime-requests', {
+    method: 'POST',
+    token,
+    body: {
+      employeeId: smokeEmployee.id,
+      workDate: '2026-12-05',
+      hours: 8,
+      reason: 'smoke overtime',
+    },
+  });
+  await req(`/overtime-requests/${otDraft.id}/submit`, { method: 'POST', token });
+  const otApproved = await req(`/overtime-requests/${otDraft.id}/approve`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'approve-overtime',
+    ok: otApproved.status === 'APPROVED' && Number(otApproved.hours) === 8,
+    status: otApproved?.status,
+    hours: otApproved?.hours,
+  });
+
+  const payrollRun = await req('/payroll-runs', {
+    method: 'POST',
+    token,
+    body: { year: 2026, month: 12 },
+  });
+  const payrollLine = (payrollRun.lines ?? []).find(
+    (line) => line.employeeId === smokeEmployee.id,
+  );
+  results.push({
+    step: 'create-payroll-run',
+    ok:
+      payrollRun.status === 'DRAFT' &&
+      payrollRun.year === 2026 &&
+      payrollRun.month === 12 &&
+      Boolean(payrollLine) &&
+      Number(payrollLine.baseSalary) === 2175 &&
+      Number(payrollLine.overtimeHours) === 8 &&
+      Number(payrollLine.overtimePay) === 150 &&
+      Number(payrollLine.unpaidLeaveDays) === 2 &&
+      Number(payrollLine.unpaidLeaveDeduction) === 200 &&
+      Number(payrollLine.grossPay) === 2125,
+    status: payrollRun?.status,
+    overtimePay: payrollLine?.overtimePay,
+    unpaidLeaveDeduction: payrollLine?.unpaidLeaveDeduction,
+    grossPay: payrollLine?.grossPay,
+  });
+
+  const postedPayroll = await req(`/payroll-runs/${payrollRun.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'post-payroll-run',
+    ok: postedPayroll.status === 'POSTED' && Boolean(postedPayroll.postedAt),
+    status: postedPayroll?.status,
+  });
+
+  let cancelApprovedLeaveAfterPayrollBlocked = false;
+  try {
+    await req(`/leave-requests/${leaveDraft.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelApprovedLeaveAfterPayrollBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-approved-leave-after-payroll-blocked',
+    ok: cancelApprovedLeaveAfterPayrollBlocked,
+  });
+
+  let cancelApprovedOtAfterPayrollBlocked = false;
+  try {
+    await req(`/overtime-requests/${otDraft.id}/cancel`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    cancelApprovedOtAfterPayrollBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'cancel-approved-overtime-after-payroll-blocked',
+    ok: cancelApprovedOtAfterPayrollBlocked,
   });
 
   await req(`/employees/${smokeEmployee.id}`, { method: 'DELETE', token });
@@ -4295,7 +5005,13 @@ try {
       permissionKeys.has('employee:read') &&
       permissionKeys.has('employee:create') &&
       permissionKeys.has('attendance_record:read') &&
-      permissionKeys.has('attendance_record:create'),
+      permissionKeys.has('attendance_record:create') &&
+      permissionKeys.has('leave_request:read') &&
+      permissionKeys.has('leave_request:create') &&
+      permissionKeys.has('overtime_request:read') &&
+      permissionKeys.has('overtime_request:create') &&
+      permissionKeys.has('payroll_run:read') &&
+      permissionKeys.has('payroll_run:create'),
   });
 
   let overshipBlocked = false;
@@ -4308,11 +5024,7 @@ try {
         lines: [{ itemId: item.id, quantity: 100, unitPrice: 1 }],
       },
     });
-    await req(`/sales-orders/${so2.id}/confirm`, {
-      method: 'POST',
-      token,
-      body: { warehouseId: warehouse.id },
-    });
+    await submitAndApproveSalesOrder(token, so2.id, warehouse.id);
     await req(`/sales-orders/${so2.id}/ship`, {
       method: 'POST',
       token,

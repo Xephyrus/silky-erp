@@ -4,8 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   StockMovementType,
@@ -30,6 +31,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { InventoryMasterService } from './inventory-master.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
@@ -39,6 +41,7 @@ export class StockTransferService {
     private readonly dataSource: DataSource,
     private readonly master: InventoryMasterService,
     private readonly engine: StockEngineService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(StockLevelEntity)
     private readonly stockLevels: Repository<StockLevelEntity>,
     @InjectRepository(StockTransferEntity)
@@ -95,7 +98,10 @@ export class StockTransferService {
       toWarehouseId: input.toWarehouseId,
       lines: [{ itemId: input.itemId, quantity: input.quantity }],
     });
-    await this.issueStockTransfer(tenantId, doc.id);
+    // Instant transfer bypasses approval (single-shot create→issue→receive).
+    await this.dataSource.transaction(async (manager) => {
+      await this.executeIssue(tenantId, doc.id, manager, StockTransferStatus.DRAFT);
+    });
     await this.receiveStockTransfer(tenantId, doc.id, {});
 
     const [fromLevels, toLevels] = await Promise.all([
@@ -351,77 +357,176 @@ export class StockTransferService {
     });
   }
 
-  async cancelStockTransfer(tenantId: string, transferId: string): Promise<StockTransferDto> {
-    const doc = await this.stockTransfers.findOne({ where: { id: transferId, tenantId } });
-    if (!doc) {
-      throw new NotFoundException('Stock transfer not found');
-    }
-    if (doc.status !== StockTransferStatus.DRAFT) {
-      throw new BadRequestException(`Cannot cancel transfer in status ${doc.status}`);
-    }
-    doc.status = StockTransferStatus.CANCELLED;
-    await this.stockTransfers.save(doc);
-    return this.toStockTransferDto(doc);
-  }
-
-  async issueStockTransfer(tenantId: string, transferId: string): Promise<StockTransferDto> {
+  async submitStockTransfer(
+    tenantId: string,
+    transferId: string,
+  ): Promise<StockTransferDto> {
     return this.dataSource.transaction(async (manager) => {
       const headers = manager.getRepository(StockTransferEntity);
       const linesRepo = manager.getRepository(StockTransferLineEntity);
-
       const doc = await findOneForUpdate(manager, headers, { id: transferId, tenantId });
       if (!doc) {
         throw new NotFoundException('Stock transfer not found');
       }
       if (doc.status !== StockTransferStatus.DRAFT) {
-        throw new BadRequestException(`Cannot issue transfer in status ${doc.status}`);
+        throw new BadRequestException(`Cannot submit transfer in status ${doc.status}`);
       }
-
       const lines = await linesRepo.find({
         where: { stockTransferId: doc.id, tenantId },
       });
       if (!lines.length) {
         throw new BadRequestException('Stock transfer has no lines');
       }
+      doc.status = StockTransferStatus.PENDING_APPROVAL;
+      await headers.save(doc);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.STOCK_TRANSFER,
+          documentId: doc.id,
+        },
+        manager,
+      );
+      return this.toStockTransferDto(doc, lines);
+    });
+  }
 
-      const transit = await this.master.ensureTransitWarehouse(tenantId, manager);
-      const transitBin = await this.master.getDefaultBin(tenantId, transit.id, manager);
+  async cancelStockTransfer(tenantId: string, transferId: string): Promise<StockTransferDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StockTransferEntity);
+      const linesRepo = manager.getRepository(StockTransferLineEntity);
+      const doc = await findOneForUpdate(manager, headers, { id: transferId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('Stock transfer not found');
+      }
+      if (
+        doc.status !== StockTransferStatus.DRAFT &&
+        doc.status !== StockTransferStatus.PENDING_APPROVAL
+      ) {
+        throw new BadRequestException(`Cannot cancel transfer in status ${doc.status}`);
+      }
+      if (doc.status === StockTransferStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.STOCK_TRANSFER,
+          doc.id,
+          manager,
+        );
+      }
+      const lines = await linesRepo.find({
+        where: { stockTransferId: doc.id, tenantId },
+      });
+      doc.status = StockTransferStatus.CANCELLED;
+      await headers.save(doc);
+      return this.toStockTransferDto(doc, lines);
+    });
+  }
 
-      for (const line of lines) {
-        const qty = Number(line.quantity);
-        const slices = await this.engine.applyOutboundFifo(manager, {
+  /** Direct issue is disabled; use submit + approval. */
+  async issueStockTransfer(
+    _tenantId: string,
+    _transferId: string,
+  ): Promise<StockTransferDto> {
+    throw new BadRequestException(
+      'Stock transfers must be submitted for approval; issue runs on approve',
+    );
+  }
+
+  async applyApprovedStockTransfer(
+    tenantId: string,
+    transferId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    await this.executeIssue(
+      tenantId,
+      transferId,
+      manager,
+      StockTransferStatus.PENDING_APPROVAL,
+    );
+  }
+
+  /** Issue outbound→transit from DRAFT (instant) or PENDING_APPROVAL (approve). */
+  private async executeIssue(
+    tenantId: string,
+    transferId: string,
+    manager: EntityManager,
+    expectedStatus: StockTransferStatus,
+  ): Promise<void> {
+    const headers = manager.getRepository(StockTransferEntity);
+    const linesRepo = manager.getRepository(StockTransferLineEntity);
+
+    const doc = await findOneForUpdate(manager, headers, { id: transferId, tenantId });
+    if (!doc) {
+      throw new NotFoundException('Stock transfer not found');
+    }
+    if (doc.status !== expectedStatus) {
+      throw new BadRequestException(
+        `Cannot issue transfer in status ${doc.status}`,
+      );
+    }
+
+    const lines = await linesRepo.find({
+      where: { stockTransferId: doc.id, tenantId },
+    });
+    if (!lines.length) {
+      throw new BadRequestException('Stock transfer has no lines');
+    }
+
+    const transit = await this.master.ensureTransitWarehouse(tenantId, manager);
+    const transitBin = await this.master.getDefaultBin(tenantId, transit.id, manager);
+
+    for (const line of lines) {
+      const qty = Number(line.quantity);
+      const slices = await this.engine.applyOutboundFifo(manager, {
+        tenantId,
+        itemId: line.itemId,
+        warehouseId: doc.fromWarehouseId,
+        quantity: qty,
+        movementType: StockMovementType.TRANSFER,
+        referenceType: 'stock_transfer',
+        referenceId: doc.id,
+        reason: doc.reason,
+      });
+      for (const slice of slices) {
+        await this.engine.applyLevelDelta(manager, {
           tenantId,
           itemId: line.itemId,
-          warehouseId: doc.fromWarehouseId,
-          quantity: qty,
-          movementType: StockMovementType.TRANSFER,
+          warehouseId: transit.id,
+          binId: transitBin.id,
+          lotCode: slice.lotCode,
+          delta: slice.quantity,
+          movementType: StockMovementType.INBOUND,
           referenceType: 'stock_transfer',
           referenceId: doc.id,
           reason: doc.reason,
         });
-        for (const slice of slices) {
-          await this.engine.applyLevelDelta(manager, {
-            tenantId,
-            itemId: line.itemId,
-            warehouseId: transit.id,
-            binId: transitBin.id,
-            lotCode: slice.lotCode,
-            delta: slice.quantity,
-            movementType: StockMovementType.INBOUND,
-            referenceType: 'stock_transfer',
-            referenceId: doc.id,
-            reason: doc.reason,
-          });
-        }
-        line.shippedQuantity = String(qty);
       }
-      await linesRepo.save(lines);
+      line.shippedQuantity = String(qty);
+    }
+    await linesRepo.save(lines);
 
-      doc.status = StockTransferStatus.ISSUED;
-      doc.issuedAt = new Date();
-      await headers.save(doc);
-      return this.toStockTransferDto(doc, lines);
-    });
+    doc.status = StockTransferStatus.ISSUED;
+    doc.issuedAt = new Date();
+    await headers.save(doc);
+  }
+
+  async revertStockTransferApproval(
+    tenantId: string,
+    transferId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const headers = manager.getRepository(StockTransferEntity);
+    const doc = await findOneForUpdate(manager, headers, { id: transferId, tenantId });
+    if (!doc) {
+      throw new NotFoundException('Stock transfer not found');
+    }
+    if (doc.status !== StockTransferStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot revert stock transfer approval in status ${doc.status}`,
+      );
+    }
+    doc.status = StockTransferStatus.DRAFT;
+    await headers.save(doc);
   }
 
   async receiveStockTransfer(
