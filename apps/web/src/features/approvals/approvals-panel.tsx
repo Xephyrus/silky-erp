@@ -73,7 +73,7 @@ export function ApprovalsPanel() {
         status: statusFilter || undefined,
         documentType: typeFilter || undefined,
       });
-      setRows(result.data);
+      setRows(result.items);
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -121,7 +121,7 @@ export function ApprovalsPanel() {
   }
 
   if (loading && rows.length === 0) {
-    return <PageContentLoading label="加载审批列表…" />;
+    return <PageContentLoading />;
   }
 
   return (
