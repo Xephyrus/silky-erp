@@ -120,6 +120,55 @@ export interface ListLeaveRequestsQuery extends PageQuery {
   to?: string;
 }
 
+export interface LeavePolicyDto extends TenantScoped {
+  id: string;
+  leaveType: LeaveType;
+  annualDays: number;
+}
+
+export interface CreateLeavePolicyRequest {
+  leaveType: LeaveType;
+  annualDays: number;
+}
+
+export interface UpdateLeavePolicyRequest {
+  annualDays: number;
+}
+
+export interface LeaveEntitlementDto extends TenantScoped {
+  id: string;
+  employeeId: string;
+  leaveType: LeaveType;
+  annualDays: number;
+}
+
+export interface UpsertLeaveEntitlementRequest {
+  employeeId: string;
+  leaveType: LeaveType;
+  annualDays: number;
+}
+
+export interface ListLeaveEntitlementsQuery {
+  employeeId?: string;
+  leaveType?: LeaveType;
+}
+
+export interface LeaveBalanceDto extends TenantScoped {
+  id: string;
+  employeeId: string;
+  leaveType: LeaveType;
+  year: number;
+  grantedDays: number;
+  usedDays: number;
+  remainingDays: number;
+}
+
+export interface ListLeaveBalancesQuery {
+  employeeId?: string;
+  year?: number;
+  leaveType?: LeaveType;
+}
+
 export interface OvertimeRequestDto extends TenantScoped {
   id: string;
   number: string;

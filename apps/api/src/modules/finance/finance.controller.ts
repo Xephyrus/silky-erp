@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import type {
   AccountingPeriodStatus,
   GlJournalStatus,
@@ -13,9 +23,11 @@ import type {
   BankAccountDto,
   BankReconCandidateDto,
   BankStatementDto,
+  CashFlowStatementDto,
   CreateBankAccountRequest,
   CreateBankStatementRequest,
   CreateGlAccountRequest,
+  ImportBankStatementRequest,
   CreateGlJournalRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
@@ -39,6 +51,7 @@ import type {
   SalesCreditNoteDto,
   SalesInvoiceDto,
   TaxRateDto,
+  YearEndPlCloseRequest,
   UpdateBankAccountRequest,
   UpdateBankStatementRequest,
   UpdateGlAccountRequest,
@@ -757,6 +770,36 @@ export class FinanceController {
     };
   }
 
+  @Post('gl/year-end-close')
+  @RequirePermissions('gl_journal:create')
+  async yearEndPlClose(
+    @Body() body: YearEndPlCloseRequest,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.postYearEndPlClose(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Get('gl/cash-flow')
+  @RequirePermissions('gl_journal:read')
+  async getCashFlow(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<ApiSuccess<CashFlowStatementDto>> {
+    if (!from || !to) {
+      throw new BadRequestException('from and to are required');
+    }
+    return {
+      data: await this.glService.getCashFlowStatement(
+        RequestContext.currentTenantId(),
+        { from, to },
+      ),
+    };
+  }
+
   @Get('accounting-periods')
   @RequirePermissions('accounting_period:read')
   async listAccountingPeriods(
@@ -940,6 +983,21 @@ export class FinanceController {
       id,
     );
     return { data: { ok: true } };
+  }
+
+  @Post('bank-statements/:id/import')
+  @RequirePermissions('bank_statement:update')
+  async importBankStatementLines(
+    @Param('id') id: string,
+    @Body() body: ImportBankStatementRequest,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.importLines(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
   }
 
   @Post('bank-statements/:id/match')

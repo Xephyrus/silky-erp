@@ -42,6 +42,7 @@ import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
+import { sumLineAmount } from '../approval/document-amount.util.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
@@ -314,6 +315,7 @@ export class SalesOrderService {
         {
           documentType: ApprovalDocumentType.SALES_ORDER,
           documentId: order.id,
+          documentAmount: sumLineAmount(lines),
         },
         manager,
       );

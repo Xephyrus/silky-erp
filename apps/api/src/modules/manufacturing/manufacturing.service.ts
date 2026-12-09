@@ -3,13 +3,16 @@ import type { EntityManager } from 'typeorm';
 import type {
   CompleteWorkOrderRequest,
   CreateBomRequest,
+  CreateMrpPurchaseOrderRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
   ListWorkOrdersQuery,
+  MrpNetRequirementsRequest,
   UpdateBomRequest,
   UpdateWorkOrderRequest,
 } from '@silky/contracts';
 import { BomService } from './bom.service.js';
+import { MrpService } from './mrp.service.js';
 import { WorkOrderService } from './work-order.service.js';
 
 @Injectable()
@@ -17,6 +20,7 @@ export class ManufacturingService {
   constructor(
     private readonly boms: BomService,
     private readonly workOrders: WorkOrderService,
+    private readonly mrp: MrpService,
   ) {}
 
   listBoms(tenantId: string) {
@@ -90,5 +94,12 @@ export class ManufacturingService {
   }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrders.cancelWorkOrder(tenantId, workOrderId);
+  }
+
+  mrpNetRequirements(tenantId: string, input: MrpNetRequirementsRequest) {
+    return this.mrp.netRequirements(tenantId, input);
+  }
+  createMrpPurchaseOrder(tenantId: string, input: CreateMrpPurchaseOrderRequest) {
+    return this.mrp.createPurchaseOrder(tenantId, input);
   }
 }

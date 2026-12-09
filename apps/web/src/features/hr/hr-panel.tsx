@@ -30,6 +30,8 @@ import { StatusBadge } from '../../components/status-badge';
 import type {
   AttendanceRecordDto,
   EmployeeDto,
+  LeaveBalanceDto,
+  LeavePolicyDto,
   LeaveRequestDto,
   OrganizationDto,
   OvertimeRequestDto,
@@ -40,12 +42,20 @@ import {
   ApiError,
   attendanceApi,
   employeeApi,
+  leaveBalanceApi,
+  leavePolicyApi,
   leaveRequestApi,
   organizationApi,
   overtimeRequestApi,
   payrollRunApi,
   usersApi,
 } from '../../lib/api';
+
+const POLICY_LEAVE_TYPES = [
+  LeaveType.ANNUAL,
+  LeaveType.SICK,
+  LeaveType.PERSONAL,
+] as const;
 
 const EMPLOYEE_STATUSES = Object.values(EmployeeStatus);
 const ATTENDANCE_STATUSES = Object.values(AttendanceStatus);
@@ -94,6 +104,8 @@ export function HrPanel() {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [records, setRecords] = useState<AttendanceRecordDto[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestDto[]>([]);
+  const [leavePolicies, setLeavePolicies] = useState<LeavePolicyDto[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<LeaveBalanceDto[]>([]);
   const [overtimeRequests, setOvertimeRequests] = useState<OvertimeRequestDto[]>(
     [],
   );
@@ -133,6 +145,11 @@ export function HrPanel() {
   const [leaveDays, setLeaveDays] = useState('1');
   const [leaveReason, setLeaveReason] = useState('');
 
+  const [policyType, setPolicyType] = useState<LeaveType>(LeaveType.ANNUAL);
+  const [policyDays, setPolicyDays] = useState('10');
+  const [balanceEmployeeId, setBalanceEmployeeId] = useState('');
+  const [balanceYear, setBalanceYear] = useState(String(new Date().getFullYear()));
+
   const [otEmployeeId, setOtEmployeeId] = useState('');
   const [otWorkDate, setOtWorkDate] = useState(() => todayIsoDate());
   const [otHours, setOtHours] = useState('2');
@@ -170,6 +187,7 @@ export function HrPanel() {
         nextEmployees,
         pagedAttendance,
         pagedLeave,
+        nextPolicies,
         pagedOt,
         pagedPayroll,
       ] = await Promise.all([
@@ -187,6 +205,7 @@ export function HrPanel() {
           to: attTo || undefined,
         }),
         leaveRequestApi.list({ page: 1, pageSize: 30 }),
+        leavePolicyApi.list(),
         overtimeRequestApi.list({ page: 1, pageSize: 30 }),
         payrollRunApi.list({ page: 1, pageSize: 20 }),
       ]);
@@ -196,6 +215,7 @@ export function HrPanel() {
       setEmployees(showDeletedEmployees ? (nextEmployees ?? []) : nextLiveEmployees);
       setRecords(pagedAttendance.items);
       setLeaveRequests(pagedLeave.items);
+      setLeavePolicies(nextPolicies);
       setOvertimeRequests(pagedOt.items);
       setPayrollRuns(pagedPayroll.items);
       setEmpOrgId((value) => value || nextOrgs[0]?.id || '');
@@ -204,18 +224,37 @@ export function HrPanel() {
         '';
       setAttEmployeeId((value) => value || firstActive);
       setLeaveEmployeeId((value) => value || firstActive);
+      setBalanceEmployeeId((value) => value || firstActive);
       setOtEmployeeId((value) => value || firstActive);
       setSelectedPayrollId((value) => {
         if (value && pagedPayroll.items.some((row) => row.id === value)) return value;
         return pagedPayroll.items[0]?.id ?? null;
       });
+      const balanceEmp = balanceEmployeeId || firstActive;
+      const yearNum = Number(balanceYear) || new Date().getFullYear();
+      if (balanceEmp) {
+        const nextBalances = await leaveBalanceApi.list({
+          employeeId: balanceEmp,
+          year: yearNum,
+        });
+        setLeaveBalances(nextBalances);
+      } else {
+        setLeaveBalances([]);
+      }
     } catch (err) {
       setError(errMessage(err));
     } finally {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [attFilterEmployeeId, attFrom, attTo, showDeletedEmployees]);
+  }, [
+    attFilterEmployeeId,
+    attFrom,
+    attTo,
+    balanceEmployeeId,
+    balanceYear,
+    showDeletedEmployees,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -415,6 +454,81 @@ export function HrPanel() {
     }
   }
 
+  async function onCreatePolicy(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    const days = Number(policyDays);
+    if (!Number.isFinite(days) || days <= 0) {
+      setError('年额度须为正数');
+      return;
+    }
+    setBusyId('create-policy');
+    try {
+      const created = await leavePolicyApi.create({
+        leaveType: policyType,
+        annualDays: days,
+      });
+      setMessage(
+        `已配置 ${LEAVE_TYPE_LABELS[created.leaveType]} 年额度 ${created.annualDays} 天`,
+      );
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeletePolicy(row: LeavePolicyDto) {
+    if (
+      !window.confirm(
+        `确认删除 ${LEAVE_TYPE_LABELS[row.leaveType]} 年额度政策？`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(`del-policy-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await leavePolicyApi.delete(row.id);
+      setMessage('假期政策已删除');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onLoadBalances() {
+    if (!balanceEmployeeId) {
+      setError('请选择员工查看余额');
+      return;
+    }
+    const yearNum = Number(balanceYear);
+    if (!Number.isInteger(yearNum) || yearNum < 2000) {
+      setError('年份无效');
+      return;
+    }
+    setBusyId('load-balances');
+    setError(null);
+    setMessage(null);
+    try {
+      const rows = await leaveBalanceApi.list({
+        employeeId: balanceEmployeeId,
+        year: yearNum,
+      });
+      setLeaveBalances(rows);
+      setMessage(`已加载 ${yearNum} 年假期余额（${rows.length} 行）`);
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function runLeaveAction(
     row: LeaveRequestDto,
     action: 'submit' | 'approve' | 'reject' | 'cancel' | 'delete',
@@ -565,7 +679,7 @@ export function HrPanel() {
         <div>
           <h1>人事</h1>
           <p className="lede">
-            员工月薪主档；手工考勤；请假/加班审批；按月简易薪资（底薪+加班−无薪假）。不做额度引擎、打卡机、社保代发与总账过账。
+            员工月薪主档；手工考勤；请假/加班审批；自然年假期额度（批准扣减）；按月简易薪资（底薪+加班−无薪假）；过账生成计提凭证（Dr 6602 / Cr 2211）。不做打卡机、社保代发与银行出款。
           </p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -971,9 +1085,150 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
+        <h2>假期额度</h2>
+        <p className="status-msg mt-0">
+          按自然年授予；租户政策可被员工覆盖；批准有额度类型时扣减余额，取消已批准则退回；无薪假不走额度。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onCreatePolicy}>
+          <label>
+            类型
+            <NativeSelect
+              className="w-full"
+              value={policyType}
+              onChange={(e) => setPolicyType(e.target.value as LeaveType)}
+            >
+              {POLICY_LEAVE_TYPES.map((type) => (
+                <NativeSelectOption key={type} value={type}>
+                  {LEAVE_TYPE_LABELS[type]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            年额度（天）
+            <Input
+              className="field num"
+              type="number"
+              min="0.5"
+              step="0.5"
+              value={policyDays}
+              onChange={(e) => setPolicyDays(e.target.value)}
+              required
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'create-policy'}>
+              保存政策
+            </Button>
+          </div>
+        </form>
+        {leavePolicies.length === 0 ? (
+          <p className="status-msg">暂无假期政策（seed 默认可含年假）</p>
+        ) : (
+          <Table className="table mb-4">
+            <TableHeader>
+              <TableRow>
+                <TableHead>类型</TableHead>
+                <TableHead className="num">年额度</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {leavePolicies.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>{LEAVE_TYPE_LABELS[row.leaveType]}</TableCell>
+                  <TableCell className="num">{row.annualDays}</TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busyId === `del-policy-${row.id}`}
+                      onClick={() => void onDeletePolicy(row)}
+                    >
+                      删除
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <form
+          className="form-grid mb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onLoadBalances();
+          }}
+        >
+          <label>
+            员工
+            <NativeSelect
+              className="w-full"
+              value={balanceEmployeeId}
+              onChange={(e) => setBalanceEmployeeId(e.target.value)}
+            >
+              <NativeSelectOption value="">选择员工</NativeSelectOption>
+              {activeEmployees.map((row) => (
+                <NativeSelectOption key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            年份
+            <Input
+              className="field num"
+              type="number"
+              min="2000"
+              step="1"
+              value={balanceYear}
+              onChange={(e) => setBalanceYear(e.target.value)}
+            />
+          </label>
+          <div className="form-actions">
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={busyId === 'load-balances'}
+            >
+              查询余额
+            </Button>
+          </div>
+        </form>
+        {leaveBalances.length === 0 ? (
+          <p className="status-msg">尚未加载余额（或该年无额度行）</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>类型</TableHead>
+                <TableHead>年</TableHead>
+                <TableHead className="num">授予</TableHead>
+                <TableHead className="num">已用</TableHead>
+                <TableHead className="num">剩余</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {leaveBalances.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>{LEAVE_TYPE_LABELS[row.leaveType]}</TableCell>
+                  <TableCell className="mono">{row.year}</TableCell>
+                  <TableCell className="num">{row.grantedDays}</TableCell>
+                  <TableCell className="num">{row.usedDays}</TableCell>
+                  <TableCell className="num">{row.remainingDays}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
         <h2>请假单</h2>
         <p className="status-msg mt-0">
-          DRAFT→SUBMITTED→APPROVED|REJECTED；起止须同自然月；仅 UNPAID 计入薪资扣款。
+          DRAFT→SUBMITTED→APPROVED|REJECTED；起止须同自然月；有额度类型批准时扣减余额；仅
+          UNPAID 计入薪资扣款。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateLeave}>
           <label>
@@ -1309,7 +1564,7 @@ export function HrPanel() {
       <div className="panel">
         <h2>薪资运行</h2>
         <p className="status-msg mt-0">
-          拉取 ACTIVE 且有月薪的员工生成行；DRAFT 可重算/过账/取消；POSTED 后该月已批准请假/加班不可取消。
+          拉取 ACTIVE 且有月薪的员工生成行；DRAFT 可重算/过账/取消；过账自动写总账计提（应发合计）；POSTED 后该月已批准请假/加班不可取消。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePayroll}>
           <label>

@@ -3,13 +3,19 @@ import type {
   AttendanceRecordDto,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
+  CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
   EmployeeDto,
+  LeaveBalanceDto,
+  LeaveEntitlementDto,
+  LeavePolicyDto,
   LeaveRequestDto,
   ListAttendanceRecordsQuery,
   ListEmployeesQuery,
+  ListLeaveBalancesQuery,
+  ListLeaveEntitlementsQuery,
   ListLeaveRequestsQuery,
   ListOvertimeRequestsQuery,
   ListPayrollRunsQuery,
@@ -18,10 +24,13 @@ import type {
   PayrollRunDto,
   UpdateAttendanceRecordRequest,
   UpdateEmployeeRequest,
+  UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
   UpdateOvertimeRequestRequest,
+  UpsertLeaveEntitlementRequest,
 } from '@silky/contracts';
 import { HrEmployeeService } from './hr-employee.service.js';
+import { LeaveBalanceService } from './leave-balance.service.js';
 import { LeaveRequestService } from './leave-request.service.js';
 import { OvertimeRequestService } from './overtime-request.service.js';
 import { PayrollService } from './payroll.service.js';
@@ -31,6 +40,7 @@ export class HrService {
   constructor(
     private readonly employees: HrEmployeeService,
     private readonly leaveRequests: LeaveRequestService,
+    private readonly leaveBalances: LeaveBalanceService,
     private readonly overtimeRequests: OvertimeRequestService,
     private readonly payroll: PayrollService,
   ) {}
@@ -123,6 +133,49 @@ export class HrService {
   }
   cancelLeaveRequest(tenantId: string, id: string): Promise<LeaveRequestDto> {
     return this.leaveRequests.cancel(tenantId, id);
+  }
+
+  listLeavePolicies(tenantId: string): Promise<LeavePolicyDto[]> {
+    return this.leaveBalances.listPolicies(tenantId);
+  }
+  createLeavePolicy(
+    tenantId: string,
+    input: CreateLeavePolicyRequest,
+  ): Promise<LeavePolicyDto> {
+    return this.leaveBalances.createPolicy(tenantId, input);
+  }
+  updateLeavePolicy(
+    tenantId: string,
+    id: string,
+    input: UpdateLeavePolicyRequest,
+  ): Promise<LeavePolicyDto> {
+    return this.leaveBalances.updatePolicy(tenantId, id, input);
+  }
+  deleteLeavePolicy(tenantId: string, id: string): Promise<void> {
+    return this.leaveBalances.deletePolicy(tenantId, id);
+  }
+
+  listLeaveEntitlements(
+    tenantId: string,
+    query: ListLeaveEntitlementsQuery = {},
+  ): Promise<LeaveEntitlementDto[]> {
+    return this.leaveBalances.listEntitlements(tenantId, query);
+  }
+  upsertLeaveEntitlement(
+    tenantId: string,
+    input: UpsertLeaveEntitlementRequest,
+  ): Promise<LeaveEntitlementDto> {
+    return this.leaveBalances.upsertEntitlement(tenantId, input);
+  }
+  deleteLeaveEntitlement(tenantId: string, id: string): Promise<void> {
+    return this.leaveBalances.deleteEntitlement(tenantId, id);
+  }
+
+  listLeaveBalances(
+    tenantId: string,
+    query: ListLeaveBalancesQuery = {},
+  ): Promise<LeaveBalanceDto[]> {
+    return this.leaveBalances.listBalances(tenantId, query);
   }
 
   listOvertimeRequests(

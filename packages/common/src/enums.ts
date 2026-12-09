@@ -255,6 +255,8 @@ export enum PermissionResource {
   EMPLOYEE = 'employee',
   ATTENDANCE_RECORD = 'attendance_record',
   LEAVE_REQUEST = 'leave_request',
+  LEAVE_POLICY = 'leave_policy',
+  LEAVE_BALANCE = 'leave_balance',
   OVERTIME_REQUEST = 'overtime_request',
   PAYROLL_RUN = 'payroll_run',
   BOM = 'bom',

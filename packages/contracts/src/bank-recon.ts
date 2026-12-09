@@ -66,6 +66,18 @@ export interface UpdateBankStatementRequest {
 export interface MatchBankStatementLineRequest {
   lineId: string;
   journalLineId: string;
+  /**
+   * Optional signed match amount (same sign as the bank line).
+   * When omitted, matches the full line amount.
+   * When |amount| < |line.amount|, the bank line is split into a matched
+   * portion and an unmatched remainder (journal line still fully consumed).
+   */
+  amount?: number;
+}
+
+export interface ImportBankStatementRequest {
+  /** CSV text with header txnDate,amount,memo (inflow +, outflow −). */
+  csv: string;
 }
 
 export interface UnmatchBankStatementLineRequest {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
+  LeavePolicyEntity,
   OrganizationEntity,
   PermissionEntity,
   RoleEntity,
@@ -22,6 +23,7 @@ import { DatabaseWarmupService } from './database-warmup.service.js';
       PermissionEntity,
       WarehouseEntity,
       WarehouseBinEntity,
+      LeavePolicyEntity,
     ]),
   ],
   providers: [SeedService, DatabaseWarmupService],

@@ -124,3 +124,26 @@ export interface GlAccountBalancesQuery {
   /** ISO datetime; defaults to now. */
   asOf?: string;
 }
+
+export interface YearEndPlCloseRequest {
+  /** Calendar year to close (entryDate = YYYY-12-31). */
+  year: number;
+}
+
+export type CashFlowSection = 'operating' | 'investing' | 'financing';
+
+export interface CashFlowSectionDto {
+  section: CashFlowSection;
+  inflow: number;
+  outflow: number;
+  net: number;
+}
+
+export interface CashFlowStatementDto {
+  from: string;
+  to: string;
+  openingCash: number;
+  closingCash: number;
+  sections: CashFlowSectionDto[];
+  netChange: number;
+}

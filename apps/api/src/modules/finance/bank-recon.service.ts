@@ -18,6 +18,7 @@ import type {
   BankStatementLineInput,
   CreateBankAccountRequest,
   CreateBankStatementRequest,
+  ImportBankStatementRequest,
   ListBankReconCandidatesQuery,
   MatchBankStatementLineRequest,
   UpdateBankAccountRequest,
@@ -33,6 +34,10 @@ import {
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireIsoDate } from './accounting-period.service.js';
+import {
+  BankStatementCsvError,
+  parseBankStatementCsv,
+} from './bank-statement-csv.util.js';
 import { round4 } from './gl-math.util.js';
 
 function requireTrimmed(value: unknown, field: string): string {
@@ -298,6 +303,52 @@ export class BankReconService {
     });
   }
 
+  /**
+   * Append CSV rows (header txnDate,amount,memo) to a DRAFT statement.
+   */
+  async importLines(
+    tenantId: string,
+    statementId: string,
+    input: ImportBankStatementRequest,
+  ): Promise<BankStatementDto> {
+    let parsed;
+    try {
+      parsed = parseBankStatementCsv(input.csv);
+    } catch (err) {
+      if (err instanceof BankStatementCsvError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const statements = manager.getRepository(BankStatementEntity);
+      const statementLines = manager.getRepository(BankStatementLineEntity);
+      const statement = await findOneForUpdate(manager, statements, {
+        id: statementId,
+        tenantId,
+      });
+      if (!statement) {
+        throw new NotFoundException('Bank statement not found');
+      }
+      this.assertDraft(statement);
+
+      await statementLines.save(
+        parsed.map((line) =>
+          statementLines.create({
+            tenantId,
+            statementId: statement.id,
+            txnDate: line.txnDate,
+            amount: String(line.amount),
+            memo: line.memo,
+            matchedJournalLineId: null,
+          }),
+        ),
+      );
+      return this.toStatementDto(statement, statementLines);
+    });
+  }
+
   async listCandidates(
     tenantId: string,
     bankAccountId: string,
@@ -429,24 +480,60 @@ export class BankReconService {
         throw new BadRequestException('Journal line must belong to a POSTED journal');
       }
 
-      const amount = Number(line.amount);
+      const lineAmount = Number(line.amount);
+      if (Math.abs(lineAmount) < 1e-9) {
+        throw new BadRequestException('Statement line amount cannot be zero');
+      }
+
+      let matchAmount =
+        input.amount === undefined
+          ? lineAmount
+          : requireFiniteNumber(input.amount, 'amount');
+      if (Math.abs(matchAmount) < 1e-9) {
+        throw new BadRequestException('Match amount cannot be zero');
+      }
+      if (Math.sign(matchAmount) !== Math.sign(lineAmount)) {
+        throw new BadRequestException(
+          'Match amount must have the same sign as the statement line',
+        );
+      }
+      if (Math.abs(matchAmount) - Math.abs(lineAmount) > 1e-9) {
+        throw new BadRequestException(
+          'Match amount cannot exceed the statement line amount',
+        );
+      }
+      matchAmount = round4(matchAmount);
+
       const debit = Number(journalLine.debit);
       const credit = Number(journalLine.credit);
-      if (amount > 0) {
-        if (Math.abs(debit - amount) > 1e-9 || credit > 1e-9) {
+      if (matchAmount > 0) {
+        if (Math.abs(debit - matchAmount) > 1e-9 || credit > 1e-9) {
           throw new BadRequestException(
-            'Inflow line must match a debit-only journal line of equal amount',
-          );
-        }
-      } else if (amount < 0) {
-        const abs = Math.abs(amount);
-        if (Math.abs(credit - abs) > 1e-9 || debit > 1e-9) {
-          throw new BadRequestException(
-            'Outflow line must match a credit-only journal line of equal amount',
+            'Inflow match must equal a debit-only journal line of the same amount',
           );
         }
       } else {
-        throw new BadRequestException('Statement line amount cannot be zero');
+        const abs = Math.abs(matchAmount);
+        if (Math.abs(credit - abs) > 1e-9 || debit > 1e-9) {
+          throw new BadRequestException(
+            'Outflow match must equal a credit-only journal line of the same amount',
+          );
+        }
+      }
+
+      const remainder = round4(lineAmount - matchAmount);
+      if (Math.abs(remainder) > 1e-9) {
+        line.amount = String(matchAmount);
+        await statementLines.save(
+          statementLines.create({
+            tenantId,
+            statementId: statement.id,
+            txnDate: line.txnDate,
+            amount: String(remainder),
+            memo: line.memo,
+            matchedJournalLineId: null,
+          }),
+        );
       }
 
       line.matchedJournalLineId = journalLineId;

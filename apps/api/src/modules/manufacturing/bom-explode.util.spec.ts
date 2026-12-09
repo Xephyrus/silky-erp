@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ActiveBomGraph,
+  assertAcyclicBomGraph,
+  assertBomSaveAcyclic,
+  BomExplodeError,
+  explodeBomToLeaves,
+  MAX_BOM_DEPTH,
+} from './bom-explode.util.js';
+
+function graphOf(
+  nodes: Array<{
+    itemId: string;
+    outputQuantity?: number;
+    lines: Array<{ componentItemId: string; quantity: number }>;
+  }>,
+): ActiveBomGraph {
+  const map: ActiveBomGraph = new Map();
+  for (const node of nodes) {
+    map.set(node.itemId, {
+      itemId: node.itemId,
+      outputQuantity: node.outputQuantity ?? 1,
+      lines: node.lines,
+    });
+  }
+  return map;
+}
+
+describe('bom-explode.util', () => {
+  it('explodes two-level BOM quantities', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        outputQuantity: 1,
+        lines: [{ componentItemId: 'sub', quantity: 2 }],
+      },
+      {
+        itemId: 'sub',
+        outputQuantity: 1,
+        lines: [{ componentItemId: 'leaf', quantity: 3 }],
+      },
+    ]);
+    const leaves = explodeBomToLeaves(graph, 'fg', 4);
+    expect(leaves).toEqual([{ itemId: 'leaf', quantity: 24 }]);
+  });
+
+  it('merges duplicate leaf items from sibling branches', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [
+          { componentItemId: 'leaf', quantity: 1 },
+          { componentItemId: 'sub', quantity: 1 },
+        ],
+      },
+      {
+        itemId: 'sub',
+        lines: [{ componentItemId: 'leaf', quantity: 2 }],
+      },
+    ]);
+    const leaves = explodeBomToLeaves(graph, 'fg', 1);
+    expect(leaves).toEqual([{ itemId: 'leaf', quantity: 3 }]);
+  });
+
+  it('rejects cycles on save / explode', () => {
+    const existing = graphOf([
+      {
+        itemId: 'a',
+        lines: [{ componentItemId: 'b', quantity: 1 }],
+      },
+    ]);
+    expect(() =>
+      assertBomSaveAcyclic(existing, {
+        itemId: 'b',
+        outputQuantity: 1,
+        lines: [{ componentItemId: 'a', quantity: 1 }],
+      }),
+    ).toThrow(BomExplodeError);
+
+    const cyclic = graphOf([
+      { itemId: 'a', lines: [{ componentItemId: 'b', quantity: 1 }] },
+      { itemId: 'b', lines: [{ componentItemId: 'a', quantity: 1 }] },
+    ]);
+    expect(() => assertAcyclicBomGraph(cyclic)).toThrow(/cycle/i);
+    expect(() => explodeBomToLeaves(cyclic, 'a', 1)).toThrow(/cycle/i);
+  });
+
+  it('rejects explode past max depth', () => {
+    const nodes: Array<{
+      itemId: string;
+      lines: Array<{ componentItemId: string; quantity: number }>;
+    }> = [];
+    for (let i = 0; i <= MAX_BOM_DEPTH; i += 1) {
+      nodes.push({
+        itemId: `n${i}`,
+        lines: [
+          {
+            componentItemId: i === MAX_BOM_DEPTH ? 'leaf' : `n${i + 1}`,
+            quantity: 1,
+          },
+        ],
+      });
+    }
+    const graph = graphOf(nodes);
+    expect(() => explodeBomToLeaves(graph, 'n0', 1)).toThrow(/max depth/i);
+  });
+
+  it('rejects root without active BOM', () => {
+    expect(() => explodeBomToLeaves(new Map(), 'fg', 1)).toThrow(
+      /no active BOM/i,
+    );
+  });
+});

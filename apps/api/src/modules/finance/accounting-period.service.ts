@@ -162,7 +162,7 @@ export class AccountingPeriodService {
       await this.ensureYearInternal(tenantId, year, mgr);
       const periods = mgr.getRepository(AccountingPeriodEntity);
       const code = periodCode(year, month);
-      const row = await periods.findOne({ where: { tenantId, code } });
+      const row = await findOneForUpdate(mgr, periods, { tenantId, code });
       if (!row) {
         throw new BadRequestException(`Accounting period ${code} not found`);
       }

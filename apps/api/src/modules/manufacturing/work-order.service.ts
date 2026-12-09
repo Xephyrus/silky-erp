@@ -22,16 +22,16 @@ import type {
   WorkOrderDto,
   WorkOrderLineDto,
 } from '@silky/contracts';
-import {
-  BomEntity,
-  BomLineEntity,
-  WorkOrderEntity,
-  WorkOrderLineEntity,
-} from '@silky/database';
+import { BomEntity, WorkOrderEntity, WorkOrderLineEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { BomService } from './bom.service.js';
+import {
+  BomExplodeError,
+  explodeBomToLeaves,
+} from './bom-explode.util.js';
 
 const OPEN_WORK_ORDER_STATUSES: WorkOrderStatus[] = [
   WorkOrderStatus.DRAFT,
@@ -58,10 +58,9 @@ export class WorkOrderService {
     private readonly dataSource: DataSource,
     private readonly inventoryService: InventoryService,
     private readonly approvalWriter: ApprovalWriterService,
+    private readonly bomService: BomService,
     @InjectRepository(BomEntity)
     private readonly boms: Repository<BomEntity>,
-    @InjectRepository(BomLineEntity)
-    private readonly bomLines: Repository<BomLineEntity>,
     @InjectRepository(WorkOrderEntity)
     private readonly workOrders: Repository<WorkOrderEntity>,
     @InjectRepository(WorkOrderLineEntity)
@@ -152,18 +151,15 @@ export class WorkOrderService {
       throw new BadRequestException('BOM is not active');
     }
     await this.inventoryService.assertItem(tenantId, bom.itemId);
-    const bomComponentLines = await this.bomLines.find({
-      where: { bomId: bom.id, tenantId },
-      order: { createdAt: 'ASC' },
-    });
-    if (bomComponentLines.length === 0) {
-      throw new BadRequestException('BOM has no component lines');
-    }
-
-    const outputQty = Number(bom.outputQuantity);
     const notes = this.normalizeNotes(input.notes);
 
     return this.dataSource.transaction(async (manager) => {
+      const leafLines = await this.explodeLeafRequirements(
+        tenantId,
+        bom.itemId,
+        plannedQuantity,
+        manager,
+      );
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
       const saved = await workOrders.save(
@@ -180,18 +176,15 @@ export class WorkOrderService {
         }),
       );
       await workOrderLines.save(
-        bomComponentLines.map((line) => {
-          const required = round4(
-            (Number(line.quantity) * plannedQuantity) / outputQty,
-          );
-          return workOrderLines.create({
+        leafLines.map((line) =>
+          workOrderLines.create({
             tenantId,
             workOrderId: saved.id,
-            componentItemId: line.componentItemId,
-            requiredQuantity: String(required),
+            componentItemId: line.itemId,
+            requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
-          });
-        }),
+          }),
+        ),
       );
       return this.toWorkOrderDto(saved, workOrderLines);
     });
@@ -277,28 +270,23 @@ export class WorkOrderService {
       }
 
       const plannedQuantity = Number(row.plannedQuantity);
-      const bomComponentLines = await manager.getRepository(BomLineEntity).find({
-        where: { bomId: bom.id, tenantId },
-        order: { createdAt: 'ASC' },
-      });
-      if (bomComponentLines.length === 0) {
-        throw new BadRequestException('BOM has no component lines');
-      }
-      const outputQty = Number(bom.outputQuantity);
+      const leafLines = await this.explodeLeafRequirements(
+        tenantId,
+        bom.itemId,
+        plannedQuantity,
+        manager,
+      );
       await workOrderLines.delete({ workOrderId: row.id, tenantId });
       await workOrderLines.save(
-        bomComponentLines.map((line) => {
-          const required = round4(
-            (Number(line.quantity) * plannedQuantity) / outputQty,
-          );
-          return workOrderLines.create({
+        leafLines.map((line) =>
+          workOrderLines.create({
             tenantId,
             workOrderId: row.id,
-            componentItemId: line.componentItemId,
-            requiredQuantity: String(required),
+            componentItemId: line.itemId,
+            requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
-          });
-        }),
+          }),
+        ),
       );
 
       const saved = await workOrders.save(row);
@@ -359,6 +347,7 @@ export class WorkOrderService {
         {
           documentType: ApprovalDocumentType.WORK_ORDER,
           documentId: saved.id,
+          documentAmount: null,
         },
         manager,
       );
@@ -635,6 +624,27 @@ export class WorkOrderService {
   /** Used by inventory item delete guard. */
   static get openStatuses(): WorkOrderStatus[] {
     return OPEN_WORK_ORDER_STATUSES;
+  }
+
+  private async explodeLeafRequirements(
+    tenantId: string,
+    finishedItemId: string,
+    plannedQuantity: number,
+    manager: EntityManager,
+  ): Promise<Array<{ itemId: string; quantity: number }>> {
+    const graph = await this.bomService.loadActiveBomGraph(tenantId, manager);
+    try {
+      const leaves = explodeBomToLeaves(graph, finishedItemId, plannedQuantity);
+      if (leaves.length === 0) {
+        throw new BadRequestException('BOM explode produced no leaf components');
+      }
+      return leaves;
+    } catch (error) {
+      if (error instanceof BomExplodeError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
   }
 
   private normalizeNotes(value: string | null | undefined): string | null {

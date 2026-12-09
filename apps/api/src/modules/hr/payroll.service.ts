@@ -32,6 +32,7 @@ import {
 import { isUniqueViolation } from '../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { GlService } from '../finance/gl.service.js';
 import { round4 } from './hr-date.util.js';
 import {
   grossPay,
@@ -47,6 +48,7 @@ function payrollPeriodKey(year: number, month: number): string {
 export class PayrollService {
   constructor(
     private readonly dataSource: DataSource,
+    private readonly glService: GlService,
     @InjectRepository(PayrollRunEntity)
     private readonly payrollRuns: Repository<PayrollRunEntity>,
     @InjectRepository(PayrollLineEntity)
@@ -194,6 +196,20 @@ export class PayrollService {
       if (lines.length === 0) {
         throw new BadRequestException('Payroll run has no lines');
       }
+      const grossPay = round4(
+        lines.reduce((sum, line) => sum + Number(line.grossPay), 0),
+      );
+      await this.glService.postPayrollRunAccrual(
+        tenantId,
+        {
+          id: run.id,
+          number: run.number,
+          year: run.year,
+          month: run.month,
+          grossPay,
+        },
+        manager,
+      );
       run.status = PayrollRunStatus.POSTED;
       run.postedAt = new Date();
       const saved = await runs.save(run);

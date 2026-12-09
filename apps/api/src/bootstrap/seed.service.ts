@@ -2,9 +2,10 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
-import { PermissionAction, PermissionResource } from '@silky/common';
+import { LeaveType, PermissionAction, PermissionResource } from '@silky/common';
 import { loadEnv } from '@silky/config';
 import {
+  LeavePolicyEntity,
   OrganizationEntity,
   PermissionEntity,
   RoleEntity,
@@ -13,6 +14,8 @@ import {
   WarehouseBinEntity,
   WarehouseEntity,
 } from '@silky/database';
+
+const DEMO_ANNUAL_LEAVE_DAYS = 10;
 
 const DEMO_TENANT_SLUG = 'demo';
 const DEMO_ADMIN_EMAIL = 'admin@silky.local';
@@ -40,6 +43,8 @@ export class SeedService implements OnModuleInit {
     private readonly warehouses: Repository<WarehouseEntity>,
     @InjectRepository(WarehouseBinEntity)
     private readonly warehouseBins: Repository<WarehouseBinEntity>,
+    @InjectRepository(LeavePolicyEntity)
+    private readonly leavePolicies: Repository<LeavePolicyEntity>,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -100,6 +105,7 @@ export class SeedService implements OnModuleInit {
       DEMO_ADMIN_PASSWORD,
     );
     await this.ensureMainWarehouse(tenant.id);
+    await this.ensureAnnualLeavePolicy(tenant.id);
   }
 
   private async ensureBootstrapAdmin(
@@ -127,6 +133,7 @@ export class SeedService implements OnModuleInit {
     if (existing) {
       this.logger.log(`Bootstrap admin already exists (${email})`);
       await this.ensureMainWarehouse(tenant.id);
+      await this.ensureAnnualLeavePolicy(tenant.id);
       return;
     }
 
@@ -144,6 +151,7 @@ export class SeedService implements OnModuleInit {
     );
     this.logger.log(`Created bootstrap admin (${email}, tenant ${tenantSlug})`);
     await this.ensureMainWarehouse(tenant.id);
+    await this.ensureAnnualLeavePolicy(tenant.id);
   }
 
   private async ensurePermissions(): Promise<PermissionEntity[]> {
@@ -330,6 +338,25 @@ export class SeedService implements OnModuleInit {
     for (const row of all) {
       await this.ensureDefaultBin(tenantId, row.id);
     }
+  }
+
+  private async ensureAnnualLeavePolicy(tenantId: string): Promise<void> {
+    const existing = await this.leavePolicies.findOne({
+      where: { tenantId, leaveType: LeaveType.ANNUAL },
+    });
+    if (existing) {
+      return;
+    }
+    await this.leavePolicies.save(
+      this.leavePolicies.create({
+        tenantId,
+        leaveType: LeaveType.ANNUAL,
+        annualDays: String(DEMO_ANNUAL_LEAVE_DAYS),
+      }),
+    );
+    this.logger.log(
+      `Seeded leave policy ANNUAL=${DEMO_ANNUAL_LEAVE_DAYS} for tenant ${tenantId}`,
+    );
   }
 
   private async ensureDefaultBin(

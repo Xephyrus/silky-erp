@@ -384,6 +384,7 @@ export class StockTransferService {
         {
           documentType: ApprovalDocumentType.STOCK_TRANSFER,
           documentId: doc.id,
+          documentAmount: null,
         },
         manager,
       );

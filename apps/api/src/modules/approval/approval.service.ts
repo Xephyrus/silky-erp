@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -18,21 +19,25 @@ import type {
   ListApprovalRequestsQuery,
   PageMeta,
 } from '@silky/contracts';
-import { ApprovalRequestEntity } from '@silky/database';
+import { ApprovalRequestEntity, RoleEntity } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { RequestContext } from '../../common/request-context.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { ManufacturingService } from '../manufacturing/manufacturing.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { SalesService } from '../sales/sales.service.js';
+import { ApprovalWriterService } from './approval-writer.service.js';
 
 @Injectable()
 export class ApprovalService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly moduleRef: ModuleRef,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(ApprovalRequestEntity)
     private readonly approvals: Repository<ApprovalRequestEntity>,
+    @InjectRepository(RoleEntity)
+    private readonly roles: Repository<RoleEntity>,
   ) {}
 
   async list(
@@ -100,18 +105,33 @@ export class ApprovalService {
         );
       }
 
-      await this.applyApproved(
+      await this.assertApproverRole(tenantId, row.approverRoleId, manager);
+
+      const steps = await this.approvalWriter.resolveApplicableSteps(
         tenantId,
         row.documentType,
-        row.documentId,
+        row.documentAmount == null ? null : Number(row.documentAmount),
         manager,
       );
+      const hasNext = steps.some((s) => s.stepOrder > row.stepOrder);
 
       row.status = ApprovalRequestStatus.APPROVED;
       row.decidedByUserId = RequestContext.currentUserId();
       row.decidedAt = new Date();
       row.decisionNote = this.normalizeNote(input.decisionNote);
       await repo.save(row);
+
+      if (hasNext) {
+        await this.approvalWriter.createNextPending(tenantId, row, manager);
+        return this.toDto(row);
+      }
+
+      await this.applyApproved(
+        tenantId,
+        row.documentType,
+        row.documentId,
+        manager,
+      );
       return this.toDto(row);
     });
   }
@@ -176,6 +196,26 @@ export class ApprovalService {
       await repo.save(row);
       return this.toDto(row);
     });
+  }
+
+  private async assertApproverRole(
+    tenantId: string,
+    approverRoleId: string | null,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!approverRoleId) return;
+    const role = await manager.getRepository(RoleEntity).findOne({
+      where: { id: approverRoleId, tenantId },
+    });
+    if (!role) {
+      throw new BadRequestException('Approval step role no longer exists');
+    }
+    const actorRoles = RequestContext.current().roles ?? [];
+    if (!actorRoles.includes(role.code)) {
+      throw new ForbiddenException(
+        `Approval requires role ${role.code}`,
+      );
+    }
   }
 
   private purchase(): PurchaseService {
@@ -338,6 +378,11 @@ export class ApprovalService {
       decidedByUserId: row.decidedByUserId,
       decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
       decisionNote: row.decisionNote,
+      flowId: row.flowId,
+      stepOrder: row.stepOrder,
+      stepCount: row.stepCount,
+      documentAmount: row.documentAmount,
+      approverRoleId: row.approverRoleId,
     };
   }
 }

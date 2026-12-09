@@ -20,6 +20,8 @@ import {
 import type {
   BomDto,
   ItemDto,
+  MrpNetRequirementLineDto,
+  VendorDto,
   WarehouseDto,
   WorkOrderDto,
 } from '@silky/contracts';
@@ -30,6 +32,8 @@ import {
   ApiError,
   bomApi,
   inventoryApi,
+  mrpApi,
+  purchaseApi,
   workOrderApi,
 } from '../../lib/api';
 
@@ -71,31 +75,50 @@ export function ManufacturingPanel() {
   const [woNotes, setWoNotes] = useState('');
   const [completeQtyById, setCompleteQtyById] = useState<Record<string, string>>({});
 
+  const [vendors, setVendors] = useState<VendorDto[]>([]);
+  const [mrpBomId, setMrpBomId] = useState('');
+  const [mrpWarehouseId, setMrpWarehouseId] = useState('');
+  const [mrpQty, setMrpQty] = useState('1');
+  const [mrpVendorId, setMrpVendorId] = useState('');
+  const [mrpUnitPrice, setMrpUnitPrice] = useState('1');
+  const [mrpLines, setMrpLines] = useState<MrpNetRequirementLineDto[]>([]);
+
   const itemMap = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
   const warehouseMap = useMemo(
     () => new Map(warehouses.map((row) => [row.id, row])),
     [warehouses],
   );
   const activeBoms = useMemo(() => boms.filter((row) => row.isActive), [boms]);
+  const itemsWithActiveBom = useMemo(
+    () => new Set(activeBoms.map((row) => row.itemId)),
+    [activeBoms],
+  );
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((row) => !row.isTransit),
     [warehouses],
+  );
+  const mrpNetLines = useMemo(
+    () => mrpLines.filter((line) => line.netQuantity > 1e-9),
+    [mrpLines],
   );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, nextBoms, pagedWo] = await Promise.all([
-        inventoryApi.listItems(),
-        inventoryApi.listWarehouses(),
-        bomApi.list(),
-        workOrderApi.list({ pageSize: 100 }),
-      ]);
+      const [nextItems, nextWarehouses, nextBoms, pagedWo, nextVendors] =
+        await Promise.all([
+          inventoryApi.listItems(),
+          inventoryApi.listWarehouses(),
+          bomApi.list(),
+          workOrderApi.list({ pageSize: 100 }),
+          purchaseApi.listVendors(),
+        ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
       setBoms(nextBoms);
       setWorkOrders(pagedWo.items);
+      setVendors(nextVendors);
       setHasLoaded(true);
     } catch (err) {
       setError(errMessage(err));
@@ -210,6 +233,59 @@ export function ManufacturingPanel() {
     }
   }
 
+  async function onRunMrp(event: SubmitEvent) {
+    event.preventDefault();
+    setBusyId('mrp-run');
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await mrpApi.netRequirements({
+        bomId: mrpBomId,
+        quantity: Number(mrpQty),
+        warehouseId: mrpWarehouseId,
+      });
+      setMrpLines(result.lines);
+      setMessage(
+        `MRP 已运行：${result.lines.length} 个叶子件，净需求 ${result.lines.filter((l) => l.netQuantity > 1e-9).length} 行`,
+      );
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateMrpPo() {
+    if (!mrpVendorId) {
+      setError('请选择供应商');
+      return;
+    }
+    const lines = mrpNetLines.map((line) => ({
+      itemId: line.itemId,
+      quantity: line.netQuantity,
+      unitPrice: Number(mrpUnitPrice) || 0,
+    }));
+    if (lines.length === 0) {
+      setError('没有净需求可采购');
+      return;
+    }
+    setBusyId('mrp-po');
+    setError(null);
+    setMessage(null);
+    try {
+      const po = await mrpApi.createPurchaseOrder({
+        vendorId: mrpVendorId,
+        lines,
+      });
+      setMessage(`已创建 DRAFT 采购单 ${po.number}`);
+      setMrpLines([]);
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function runWoAction(
     id: string,
     action: 'submit' | 'issue' | 'complete' | 'cancel' | 'delete',
@@ -271,7 +347,7 @@ export function ManufacturingPanel() {
         <div className="page-header">
           <div>
             <h1>制造</h1>
-            <p className="lede">BOM 与工单领料/完工（Phase-lite）。</p>
+            <p className="lede">多层 BOM、工单与简易 MRP（Phase-lite）。</p>
           </div>
         </div>
         <StatusBanner error={error} message={message} loading="加载制造…" />
@@ -286,7 +362,8 @@ export function ManufacturingPanel() {
         <div>
           <h1>制造</h1>
           <p className="lede">
-            单层 BOM；工单提交审批通过后领料出库、完工入库。不做多层展开、工艺路线、MRP 计划与倒冲。
+            多层 BOM（工单压平叶子领料）；简易 MRP 净需求可生成 DRAFT
+            PO。不做工艺路线、中间件库存净算、倒冲与在制总账。
           </p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -363,7 +440,9 @@ export function ManufacturingPanel() {
 
           <div className="col-span-full space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium">组件行</h3>
+              <h3 className="text-sm font-medium">
+                组件行（可选已有活动 BOM 的物料作中间件）
+              </h3>
               <Button
                 type="button"
                 variant="secondary"
@@ -401,6 +480,7 @@ export function ManufacturingPanel() {
                       .map((item) => (
                         <NativeSelectOption key={item.id} value={item.id}>
                           {item.sku} · {item.name}
+                          {itemsWithActiveBom.has(item.id) ? '（有 BOM）' : ''}
                         </NativeSelectOption>
                       ))}
                   </NativeSelect>
@@ -523,6 +603,135 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-toolbar">
+          <h2>简易 MRP</h2>
+        </div>
+        <p className="status-msg mb-3">
+          按活动 BOM 多层毛展开到叶子件，扣减仓内可用与在途 PO（不含
+          DRAFT），可一键生成 DRAFT 采购单。
+        </p>
+        <form className="form-grid mb-4" onSubmit={onRunMrp}>
+          <label>
+            活动 BOM
+            <NativeSelect
+              className="w-full"
+              value={mrpBomId}
+              onChange={(e) => setMrpBomId(e.target.value)}
+              required
+            >
+              <NativeSelectOption value="">选择活动 BOM</NativeSelectOption>
+              {activeBoms.map((bom) => (
+                <NativeSelectOption key={bom.id} value={bom.id}>
+                  {bom.code} · {itemMap.get(bom.itemId)?.sku ?? bom.itemId}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            仓库
+            <NativeSelect
+              className="w-full"
+              value={mrpWarehouseId}
+              onChange={(e) => setMrpWarehouseId(e.target.value)}
+              required
+            >
+              <NativeSelectOption value="">选择仓库</NativeSelectOption>
+              {fulfillmentWarehouses.map((wh) => (
+                <NativeSelectOption key={wh.id} value={wh.id}>
+                  {wh.code} · {wh.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            需求数量
+            <Input
+              className="field"
+              type="number"
+              min="0.0001"
+              step="any"
+              value={mrpQty}
+              onChange={(e) => setMrpQty(e.target.value)}
+              required
+            />
+          </label>
+          <div className="form-actions col-span-full">
+            <Button type="submit" disabled={busyId === 'mrp-run'}>
+              运行 MRP
+            </Button>
+          </div>
+        </form>
+
+        {mrpLines.length > 0 ? (
+          <>
+            <Table className="table mb-4">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>物料</TableHead>
+                  <TableHead className="num">毛需求</TableHead>
+                  <TableHead className="num">可用</TableHead>
+                  <TableHead className="num">在途 PO</TableHead>
+                  <TableHead className="num">净需求</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {mrpLines.map((line) => (
+                  <TableRow key={line.itemId}>
+                    <TableCell>
+                      {line.sku} · {line.name}
+                    </TableCell>
+                    <TableCell className="num">{line.grossQuantity}</TableCell>
+                    <TableCell className="num">{line.availableQuantity}</TableCell>
+                    <TableCell className="num">
+                      {line.openPurchaseQuantity}
+                    </TableCell>
+                    <TableCell className="num">{line.netQuantity}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <div className="form-grid">
+              <label>
+                供应商
+                <NativeSelect
+                  className="w-full"
+                  value={mrpVendorId}
+                  onChange={(e) => setMrpVendorId(e.target.value)}
+                >
+                  <NativeSelectOption value="">选择供应商</NativeSelectOption>
+                  {vendors.map((vendor) => (
+                    <NativeSelectOption key={vendor.id} value={vendor.id}>
+                      {vendor.code} · {vendor.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </label>
+              <label>
+                统一单价
+                <Input
+                  className="field"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={mrpUnitPrice}
+                  onChange={(e) => setMrpUnitPrice(e.target.value)}
+                />
+              </label>
+              <div className="form-actions col-span-full">
+                <Button
+                  type="button"
+                  disabled={busyId === 'mrp-po' || mrpNetLines.length === 0}
+                  onClick={() => void onCreateMrpPo()}
+                >
+                  生成 DRAFT PO（{mrpNetLines.length} 行净需求）
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : null}
       </div>
 
       <div className="panel">

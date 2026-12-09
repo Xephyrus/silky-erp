@@ -94,3 +94,39 @@ export interface ListWorkOrdersQuery extends PageQuery {
   itemId?: string;
   warehouseId?: string;
 }
+
+/** Prefer bomId; otherwise itemId must have an active BOM. */
+export interface MrpNetRequirementsRequest {
+  bomId?: string;
+  itemId?: string;
+  quantity: number;
+  warehouseId: string;
+}
+
+export interface MrpNetRequirementLineDto {
+  itemId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  grossQuantity: number;
+  availableQuantity: number;
+  openPurchaseQuantity: number;
+  netQuantity: number;
+}
+
+export interface MrpNetRequirementsDto {
+  bomId: string;
+  itemId: string;
+  warehouseId: string;
+  quantity: number;
+  lines: MrpNetRequirementLineDto[];
+}
+
+export interface CreateMrpPurchaseOrderRequest {
+  vendorId: string;
+  lines: Array<{
+    itemId: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
+}

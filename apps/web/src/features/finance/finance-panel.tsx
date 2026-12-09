@@ -17,6 +17,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
 } from '@silky/ui';
 import { GlAccountType } from '@silky/common';
 import { CardsSkeleton, TableSkeleton } from '../../components/page-loading';
@@ -27,6 +28,7 @@ import type {
   BankAccountDto,
   BankReconCandidateDto,
   BankStatementDto,
+  CashFlowStatementDto,
   CustomerDto,
   FinanceAgingBucket,
   FinanceAgingLineDto,
@@ -131,6 +133,12 @@ export function FinancePanel() {
   const [acctType, setAcctType] = useState<GlAccountType>(GlAccountType.ASSET);
 
   const [periodYear, setPeriodYear] = useState(new Date().getUTCFullYear());
+  const [yearEndYear, setYearEndYear] = useState(new Date().getUTCFullYear());
+  const [cashFlowFrom, setCashFlowFrom] = useState(
+    () => `${new Date().getUTCFullYear()}-01-01`,
+  );
+  const [cashFlowTo, setCashFlowTo] = useState(todayIsoDate());
+  const [cashFlow, setCashFlow] = useState<CashFlowStatementDto | null>(null);
   const [bankCode, setBankCode] = useState('MAIN-BANK');
   const [bankName, setBankName] = useState('基本户');
   const [bankGlAccountId, setBankGlAccountId] = useState('');
@@ -146,6 +154,12 @@ export function FinancePanel() {
   const [matchCandidateByLine, setMatchCandidateByLine] = useState<
     Record<string, string>
   >({});
+  const [matchAmountByLine, setMatchAmountByLine] = useState<
+    Record<string, string>
+  >({});
+  const [importCsvText, setImportCsvText] = useState(
+    'txnDate,amount,memo\n',
+  );
 
   const [journalEntryDate, setJournalEntryDate] = useState(todayIsoDate());
   const [journalMemo, setJournalMemo] = useState('');
@@ -514,6 +528,43 @@ export function FinancePanel() {
     }
   }
 
+  async function onYearEndClose() {
+    setBusyId('year-end-close');
+    setError(null);
+    setMessage(null);
+    try {
+      const journal = await glJournalApi.yearEndClose({ year: yearEndYear });
+      setMessage(
+        `年结 ${yearEndYear} 完成：凭证 ${journal.number}（${journal.entryDate}）`,
+      );
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onLoadCashFlow() {
+    setBusyId('cash-flow');
+    setError(null);
+    setMessage(null);
+    try {
+      const report = await glJournalApi.cashFlow({
+        from: cashFlowFrom,
+        to: cashFlowTo,
+      });
+      setCashFlow(report);
+      setMessage(
+        `现金流量表 ${report.from} → ${report.to}（净变动 ${report.netChange}）`,
+      );
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onCreateBankAccount(event: SubmitEvent) {
     event.preventDefault();
     if (!bankCode.trim() || !bankName.trim() || !bankGlAccountId) {
@@ -591,18 +642,81 @@ export function FinancePanel() {
     }
   }
 
+  async function onImportStatementCsv(statement: BankStatementDto) {
+    if (statement.status !== 'DRAFT') {
+      setError('仅 DRAFT 对账单可导入');
+      return;
+    }
+    setBusyId(`import-${statement.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await bankStatementApi.import(statement.id, {
+        csv: importCsvText,
+      });
+      setMessage(`已导入 ${updated.lines.length} 行（含原有行）`);
+      setImportCsvText('txnDate,amount,memo\n');
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onMatchLine(statement: BankStatementDto, lineId: string) {
     const journalLineId = matchCandidateByLine[lineId];
     if (!journalLineId) {
       setError('请先选择要勾对的分录');
       return;
     }
+    const amountRaw = (matchAmountByLine[lineId] ?? '').trim();
+    let amount: number | undefined;
+    if (amountRaw) {
+      amount = Number(amountRaw);
+      if (!Number.isFinite(amount) || amount === 0) {
+        setError('勾对金额须为非零数字（与流水同号；可小于流水以拆分余量）');
+        return;
+      }
+    }
     setBusyId(`match-${lineId}`);
     setError(null);
     setMessage(null);
     try {
-      await bankStatementApi.match(statement.id, { lineId, journalLineId });
-      setMessage('已勾对');
+      await bankStatementApi.match(statement.id, {
+        lineId,
+        journalLineId,
+        ...(amount === undefined ? {} : { amount }),
+      });
+      setMessage(amount === undefined ? '已勾对' : '已勾对（若金额小于流水则已拆出余量行）');
+      setMatchAmountByLine((prev) => {
+        const next = { ...prev };
+        delete next[lineId];
+        return next;
+      });
+      const nextCandidates = await bankAccountApi.candidates(
+        statement.bankAccountId,
+      );
+      setCandidates(nextCandidates);
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onUnmatchLine(statement: BankStatementDto, lineId: string) {
+    if (statement.status !== 'DRAFT') {
+      setError('仅 DRAFT 对账单可取消勾对');
+      return;
+    }
+    setBusyId(`unmatch-${lineId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await bankStatementApi.unmatch(statement.id, lineId);
+      setMessage('已取消勾对');
       const nextCandidates = await bankAccountApi.candidates(
         statement.bankAccountId,
       );
@@ -777,7 +891,7 @@ export function FinancePanel() {
         <div>
           <h1>财务</h1>
           <p className="lede">
-            应收/应付账龄与开放单据收付款；会计期间关账、银行对账、手录凭证（含冲销）与科目余额。新建发票仍在销售/采购面板。
+            应收/应付账龄与开放单据收付款；会计期间关账、年终结转、现金流量表雏形、银行对账、手录凭证（含冲销）与科目余额。新建发票仍在销售/采购面板。
           </p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -1042,9 +1156,113 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
+        <h2>年终结转</h2>
+        <p className="status-msg mt-0">
+          将年末日及以前 REVENUE/EXPENSE 余额结转到 3103 未分配利润；幂等；12
+          月期间须 OPEN。
+        </p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onYearEndClose();
+          }}
+        >
+          <label>
+            年份
+            <Input
+              className="field"
+              type="number"
+              value={yearEndYear}
+              onChange={(e) => setYearEndYear(Number(e.target.value))}
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'year-end-close'}>
+              执行年结
+            </Button>
+          </div>
+        </form>
+      </div>
+
+      <div className="panel">
+        <h2>现金流量表</h2>
+        <p className="status-msg mt-0">
+          直接法雏形：期间内 1001 已过账流水，按对方科目粗分经营/投资/筹资。
+        </p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onLoadCashFlow();
+          }}
+        >
+          <label>
+            从
+            <Input
+              className="field"
+              type="date"
+              value={cashFlowFrom}
+              onChange={(e) => setCashFlowFrom(e.target.value)}
+            />
+          </label>
+          <label>
+            至
+            <Input
+              className="field"
+              type="date"
+              value={cashFlowTo}
+              onChange={(e) => setCashFlowTo(e.target.value)}
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'cash-flow'}>
+              查询
+            </Button>
+          </div>
+        </form>
+        {cashFlow ? (
+          <div className="grid gap-3">
+            <p className="status-msg m-0">
+              期初现金 {cashFlow.openingCash} · 期末现金 {cashFlow.closingCash} ·
+              净变动 {cashFlow.netChange}
+            </p>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>分类</TableHead>
+                  <TableHead className="num">流入</TableHead>
+                  <TableHead className="num">流出</TableHead>
+                  <TableHead className="num">净额</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {cashFlow.sections.map((row) => (
+                  <TableRow key={row.section}>
+                    <TableCell>
+                      {row.section === 'operating'
+                        ? '经营'
+                        : row.section === 'investing'
+                          ? '投资'
+                          : '筹资'}
+                    </TableCell>
+                    <TableCell className="num">{row.inflow}</TableCell>
+                    <TableCell className="num">{row.outflow}</TableCell>
+                    <TableCell className="num">{row.net}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <p className="status-msg">选择区间后查询。</p>
+        )}
+      </div>
+
+      <div className="panel">
         <h2>银行对账</h2>
         <p className="status-msg mt-0">
-          银行账户挂 GL 资产科目；对账单行（流入为正）勾对已过账银行分录后完成对账。
+          银行账户挂 GL 资产科目；对账单行（流入为正）可 CSV 导入；勾对时可填小于流水的金额以拆出余量行，已勾对行可取消勾对；全部勾对后完成对账。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateBankAccount}>
           <label>
@@ -1229,6 +1447,30 @@ export function FinancePanel() {
                   <h3 className="m-0 text-sm font-medium">
                     勾对中：{statement.statementDate}（{statement.lines.length} 行）
                   </h3>
+                  {statement.status === 'DRAFT' ? (
+                    <div className="grid gap-2 border-t pt-3">
+                      <label className="grid gap-1">
+                        <span className="text-muted-foreground text-xs">
+                          CSV 导入（表头 txnDate,amount,memo；追加到本单）
+                        </span>
+                        <Textarea
+                          className="field min-h-24 font-mono text-xs"
+                          value={importCsvText}
+                          onChange={(e) => setImportCsvText(e.target.value)}
+                        />
+                      </label>
+                      <div className="form-actions">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busyId === `import-${statement.id}`}
+                          onClick={() => void onImportStatementCsv(statement)}
+                        >
+                          导入 CSV
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                   {statement.lines.map((line) => (
                     <div
                       key={line.id}
@@ -1272,6 +1514,22 @@ export function FinancePanel() {
                               ))}
                             </NativeSelect>
                           </label>
+                          <label>
+                            勾对金额
+                            <Input
+                              className="field num"
+                              type="number"
+                              step="any"
+                              value={matchAmountByLine[line.id] ?? ''}
+                              onChange={(e) =>
+                                setMatchAmountByLine((prev) => ({
+                                  ...prev,
+                                  [line.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={`默认整行 ${line.amount}`}
+                            />
+                          </label>
                           <Button
                             type="button"
                             disabled={busyId === `match-${line.id}`}
@@ -1280,6 +1538,16 @@ export function FinancePanel() {
                             勾对
                           </Button>
                         </>
+                      ) : null}
+                      {statement.status === 'DRAFT' && line.matchedJournalLineId ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busyId === `unmatch-${line.id}`}
+                          onClick={() => void onUnmatchLine(statement, line.id)}
+                        >
+                          取消勾对
+                        </Button>
                       ) : null}
                     </div>
                   ))}

@@ -7,8 +7,10 @@ import type {
   CompleteWorkOrderRequest,
   CreateAttendanceRecordRequest,
   CreateBomRequest,
+  CreateMrpPurchaseOrderRequest,
   CreateCustomerRequest,
   CreateEmployeeRequest,
+  CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
@@ -41,8 +43,11 @@ import type {
   CreateGlAccountRequest,
   CreateGlJournalRequest,
   EnsureAccountingPeriodsYearRequest,
+  ImportBankStatementRequest,
   MatchBankStatementLineRequest,
   ReverseGlJournalRequest,
+  YearEndPlCloseRequest,
+  CashFlowStatementDto,
   UpdateBankAccountRequest,
   UpdateBankStatementRequest,
   CreatePurchaseDebitNoteRequest,
@@ -52,14 +57,21 @@ import type {
   CreateTaxRateRequest,
   DashboardSummaryDto,
   EmployeeDto,
+  LeaveBalanceDto,
+  LeaveEntitlementDto,
+  LeavePolicyDto,
   LeaveRequestDto,
+  ListLeaveBalancesQuery,
+  ListLeaveEntitlementsQuery,
   ListLeaveRequestsQuery,
   ListOvertimeRequestsQuery,
   ListPayrollRunsQuery,
   OvertimeRequestDto,
   PayrollRunDto,
+  UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
   UpdateOvertimeRequestRequest,
+  UpsertLeaveEntitlementRequest,
   FinanceAgingQuery,
   FinanceAgingSummaryDto,
   GlAccountBalanceDto,
@@ -69,6 +81,8 @@ import type {
   ListAttendanceRecordsQuery,
   ListGlJournalsQuery,
   ListWorkOrdersQuery,
+  MrpNetRequirementsDto,
+  MrpNetRequirementsRequest,
   ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListPurchaseReturnsQuery,
@@ -166,9 +180,11 @@ import type {
   VendorDto,
   WarehouseBinDto,
   WarehouseDto,
+  ApprovalFlowDto,
   ApprovalRequestDto,
   DecideApprovalRequestRequest,
   ListApprovalRequestsQuery,
+  UpsertApprovalFlowRequest,
   SubmitSalesOrderRequest,
   SubmitSalesReturnRequest,
 } from '@silky/contracts';
@@ -1093,6 +1109,15 @@ export const glJournalApi = {
   post: (id: string) => apiPost<GlJournalDto>(`/gl/journals/${id}/post`, {}),
   reverse: (id: string, body: ReverseGlJournalRequest = {}) =>
     apiPost<GlJournalDto>(`/gl/journals/${id}/reverse`, body),
+  yearEndClose: (body: YearEndPlCloseRequest) =>
+    apiPost<GlJournalDto>('/gl/year-end-close', body),
+  cashFlow: (params: { from: string; to: string }) => {
+    const q = new URLSearchParams({
+      from: params.from,
+      to: params.to,
+    });
+    return apiGet<CashFlowStatementDto>(`/gl/cash-flow?${q.toString()}`);
+  },
 };
 
 export const accountingPeriodApi = {
@@ -1144,6 +1169,8 @@ export const bankStatementApi = {
   update: (id: string, body: UpdateBankStatementRequest) =>
     apiPut<BankStatementDto>(`/bank-statements/${id}`, body),
   delete: (id: string) => apiDelete(`/bank-statements/${id}`),
+  import: (id: string, body: ImportBankStatementRequest) =>
+    apiPost<BankStatementDto>(`/bank-statements/${id}/import`, body),
   match: (id: string, body: MatchBankStatementLineRequest) =>
     apiPost<BankStatementDto>(`/bank-statements/${id}/match`, body),
   unmatch: (id: string, lineId: string) =>
@@ -1306,6 +1333,49 @@ export const leaveRequestApi = {
     apiPost<LeaveRequestDto>(`/leave-requests/${id}/cancel`, {}),
 };
 
+export const leavePolicyApi = {
+  list: () => apiGet<LeavePolicyDto[]>('/leave-policies'),
+  create: (body: CreateLeavePolicyRequest) =>
+    apiPost<LeavePolicyDto>('/leave-policies', body),
+  update: (id: string, body: UpdateLeavePolicyRequest) =>
+    apiPut<LeavePolicyDto>(`/leave-policies/${id}`, body),
+  delete: (id: string) => apiDelete(`/leave-policies/${id}`),
+};
+
+function leaveEntitlementQuery(params?: ListLeaveEntitlementsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.leaveType) q.set('leaveType', params.leaveType);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const leaveEntitlementApi = {
+  list: (params?: ListLeaveEntitlementsQuery) =>
+    apiGet<LeaveEntitlementDto[]>(
+      `/leave-entitlements${leaveEntitlementQuery(params)}`,
+    ),
+  upsert: (body: UpsertLeaveEntitlementRequest) =>
+    apiPut<LeaveEntitlementDto>('/leave-entitlements', body),
+  delete: (id: string) => apiDelete(`/leave-entitlements/${id}`),
+};
+
+function leaveBalanceQuery(params?: ListLeaveBalancesQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.year != null) q.set('year', String(params.year));
+  if (params.leaveType) q.set('leaveType', params.leaveType);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const leaveBalanceApi = {
+  list: (params?: ListLeaveBalancesQuery) =>
+    apiGet<LeaveBalanceDto[]>(`/leave-balances${leaveBalanceQuery(params)}`),
+};
+
 export const overtimeRequestApi = {
   list: (params?: ListOvertimeRequestsQuery) =>
     requestPaged<OvertimeRequestDto>(
@@ -1380,6 +1450,13 @@ export const workOrderApi = {
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
 };
 
+export const mrpApi = {
+  netRequirements: (body: MrpNetRequirementsRequest) =>
+    apiPost<MrpNetRequirementsDto>('/mrp/net-requirements', body),
+  createPurchaseOrder: (body: CreateMrpPurchaseOrderRequest) =>
+    apiPost<PurchaseOrderDto>('/mrp/purchase-orders', body),
+};
+
 function approvalListQuery(params?: ListApprovalRequestsQuery): string {
   if (!params) return '';
   const q = new URLSearchParams();
@@ -1404,6 +1481,16 @@ export const approvalApi = {
     apiPost<ApprovalRequestDto>(`/approval-requests/${id}/reject`, body),
   cancel: (id: string, body: DecideApprovalRequestRequest = {}) =>
     apiPost<ApprovalRequestDto>(`/approval-requests/${id}/cancel`, body),
+  listFlows: (documentType?: string) => {
+    const q = documentType
+      ? `?documentType=${encodeURIComponent(documentType)}`
+      : '';
+    return apiGet<ApprovalFlowDto[]>(`/approval-flows${q}`);
+  },
+  getFlow: (documentType: string) =>
+    apiGet<ApprovalFlowDto | null>(`/approval-flows/${documentType}`),
+  upsertFlow: (documentType: string, body: UpsertApprovalFlowRequest) =>
+    apiPut<ApprovalFlowDto>(`/approval-flows/${documentType}`, body),
 };
 
 export const rbacApi = {

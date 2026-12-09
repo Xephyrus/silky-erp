@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   LeaveRequestStatus,
+  LeaveType,
   OvertimeRequestStatus,
   PayrollRunStatus,
 } from '@silky/common';
@@ -9,18 +10,24 @@ import type {
   AttendanceRecordDto,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
+  CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
   EmployeeDto,
+  LeaveBalanceDto,
+  LeaveEntitlementDto,
+  LeavePolicyDto,
   LeaveRequestDto,
   OvertimeRequestDto,
   PageMeta,
   PayrollRunDto,
   UpdateAttendanceRecordRequest,
   UpdateEmployeeRequest,
+  UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
   UpdateOvertimeRequestRequest,
+  UpsertLeaveEntitlementRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
@@ -278,6 +285,117 @@ export class HrController {
       data: await this.hrService.cancelLeaveRequest(
         RequestContext.currentTenantId(),
         id,
+      ),
+    };
+  }
+
+  @Get('leave-policies')
+  @RequirePermissions('leave_policy:read')
+  async listLeavePolicies(): Promise<ApiSuccess<LeavePolicyDto[]>> {
+    return {
+      data: await this.hrService.listLeavePolicies(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Post('leave-policies')
+  @RequirePermissions('leave_policy:create')
+  async createLeavePolicy(
+    @Body() body: CreateLeavePolicyRequest,
+  ): Promise<ApiSuccess<LeavePolicyDto>> {
+    return {
+      data: await this.hrService.createLeavePolicy(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('leave-policies/:id')
+  @RequirePermissions('leave_policy:update')
+  async updateLeavePolicy(
+    @Param('id') id: string,
+    @Body() body: UpdateLeavePolicyRequest,
+  ): Promise<ApiSuccess<LeavePolicyDto>> {
+    return {
+      data: await this.hrService.updateLeavePolicy(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('leave-policies/:id')
+  @RequirePermissions('leave_policy:delete')
+  async deleteLeavePolicy(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteLeavePolicy(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('leave-entitlements')
+  @RequirePermissions('leave_policy:read')
+  async listLeaveEntitlements(
+    @Query('employeeId') employeeId?: string,
+    @Query('leaveType') leaveType?: string,
+  ): Promise<ApiSuccess<LeaveEntitlementDto[]>> {
+    return {
+      data: await this.hrService.listLeaveEntitlements(
+        RequestContext.currentTenantId(),
+        {
+          employeeId: employeeId || undefined,
+          leaveType: (leaveType as LeaveType | undefined) || undefined,
+        },
+      ),
+    };
+  }
+
+  @Put('leave-entitlements')
+  @RequirePermissions('leave_policy:update')
+  async upsertLeaveEntitlement(
+    @Body() body: UpsertLeaveEntitlementRequest,
+  ): Promise<ApiSuccess<LeaveEntitlementDto>> {
+    return {
+      data: await this.hrService.upsertLeaveEntitlement(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Delete('leave-entitlements/:id')
+  @RequirePermissions('leave_policy:delete')
+  async deleteLeaveEntitlement(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteLeaveEntitlement(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('leave-balances')
+  @RequirePermissions('leave_balance:read')
+  async listLeaveBalances(
+    @Query('employeeId') employeeId?: string,
+    @Query('year') year?: string,
+    @Query('leaveType') leaveType?: string,
+  ): Promise<ApiSuccess<LeaveBalanceDto[]>> {
+    return {
+      data: await this.hrService.listLeaveBalances(
+        RequestContext.currentTenantId(),
+        {
+          employeeId: employeeId || undefined,
+          year: year ? Number(year) : undefined,
+          leaveType: (leaveType as LeaveType | undefined) || undefined,
+        },
       ),
     };
   }

@@ -29,12 +29,14 @@ import {
   yearMonthOf,
 } from './hr-date.util.js';
 import { HrEmployeeService } from './hr-employee.service.js';
+import { LeaveBalanceService } from './leave-balance.service.js';
 
 @Injectable()
 export class LeaveRequestService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly employees: HrEmployeeService,
+    private readonly leaveBalances: LeaveBalanceService,
     @InjectRepository(LeaveRequestEntity)
     private readonly leaveRequests: Repository<LeaveRequestEntity>,
   ) {}
@@ -183,12 +185,27 @@ export class LeaveRequestService {
   }
 
   async approve(tenantId: string, id: string): Promise<LeaveRequestDto> {
-    return this.transition(
-      tenantId,
-      id,
-      LeaveRequestStatus.SUBMITTED,
-      LeaveRequestStatus.APPROVED,
-    );
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(LeaveRequestEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) throw new NotFoundException('Leave request not found');
+      if (row.status !== LeaveRequestStatus.SUBMITTED) {
+        throw new BadRequestException(
+          `Cannot move leave request from ${row.status} to ${LeaveRequestStatus.APPROVED}`,
+        );
+      }
+      const { year } = yearMonthOf(row.startDate);
+      await this.leaveBalances.consumeOnApprove(
+        tenantId,
+        row.employeeId,
+        row.leaveType,
+        year,
+        Number(row.days),
+        manager,
+      );
+      row.status = LeaveRequestStatus.APPROVED;
+      return this.toDto(await repo.save(row));
+    });
   }
 
   async reject(tenantId: string, id: string): Promise<LeaveRequestDto> {
@@ -216,6 +233,15 @@ export class LeaveRequestService {
       }
       if (row.status === LeaveRequestStatus.APPROVED) {
         await this.assertMonthNotPosted(tenantId, row.startDate, manager);
+        const { year } = yearMonthOf(row.startDate);
+        await this.leaveBalances.releaseOnCancel(
+          tenantId,
+          row.employeeId,
+          row.leaveType,
+          year,
+          Number(row.days),
+          manager,
+        );
       }
       row.status = LeaveRequestStatus.CANCELLED;
       return this.toDto(await repo.save(row));

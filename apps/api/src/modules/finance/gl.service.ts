@@ -12,6 +12,7 @@ import {
   MAX_PAGE_SIZE,
 } from '@silky/common';
 import type {
+  CashFlowStatementDto,
   CreateGlAccountRequest,
   CreateGlJournalRequest,
   CreateTaxRateRequest,
@@ -27,6 +28,7 @@ import type {
   UpdateGlAccountRequest,
   UpdateGlJournalRequest,
   UpdateTaxRateRequest,
+  YearEndPlCloseRequest,
 } from '@silky/contracts';
 import {
   GlAccountEntity,
@@ -43,6 +45,12 @@ import {
   requireIsoDate,
   toIsoDateOnly,
 } from './accounting-period.service.js';
+import {
+  applyCashSignedAmount,
+  classifyCashFlowSection,
+  emptySectionTotals,
+  pickCounterpartLine,
+} from './cash-flow.util.js';
 import {
   assertJournalBalanced,
   normalizeJournalLines as normalizeJournalLineInputs,
@@ -61,8 +69,11 @@ const SYSTEM_ACCOUNTS: Array<{
   { code: '2202', name: '应付账款', type: GlAccountType.LIABILITY },
   { code: '2221', name: '应交税费-销项', type: GlAccountType.LIABILITY },
   { code: '2222', name: '应交税费-进项', type: GlAccountType.ASSET },
+  { code: '3103', name: '未分配利润', type: GlAccountType.EQUITY },
   { code: '6001', name: '主营业务收入', type: GlAccountType.REVENUE },
   { code: '6401', name: '采购/费用', type: GlAccountType.EXPENSE },
+  { code: '6602', name: '管理费用-职工薪酬', type: GlAccountType.EXPENSE },
+  { code: '2211', name: '应付职工薪酬', type: GlAccountType.LIABILITY },
 ];
 
 type JournalLineInput = {
@@ -457,6 +468,44 @@ export class GlService {
     );
   }
 
+  /**
+   * Accrue payroll on run post: Dr wage expense / Cr wages payable.
+   */
+  async postPayrollRunAccrual(
+    tenantId: string,
+    run: {
+      id: string;
+      number: string;
+      year: number;
+      month: number;
+      grossPay: number;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const gross = round4(Number(run.grossPay));
+    if (!(gross > 0)) {
+      throw new BadRequestException('Payroll gross pay must be positive to post GL');
+    }
+    const expense = await this.requireAccountByCode(tenantId, '6602', manager);
+    const payable = await this.requireAccountByCode(tenantId, '2211', manager);
+    const lastDay = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
+    const entryDate = `${run.year}-${String(run.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'payroll_run',
+        sourceId: run.id,
+        memo: `Post payroll ${run.number}`,
+        entryDate,
+        lines: [
+          { accountId: expense.id, debit: gross },
+          { accountId: payable.id, credit: gross },
+        ],
+      },
+      manager,
+    );
+  }
+
   async postApPayment(
     tenantId: string,
     payment: {
@@ -715,7 +764,28 @@ export class GlService {
       row.name = this.requireName(input.name);
     }
     if (input.type !== undefined) {
-      row.type = this.requireAccountType(input.type);
+      const nextType = this.requireAccountType(input.type);
+      if (nextType !== row.type) {
+        const postedUsage = await this.journalLines
+          .createQueryBuilder('line')
+          .innerJoin(
+            GlJournalEntity,
+            'journal',
+            'journal.id = line.journalId AND journal.tenantId = line.tenantId',
+          )
+          .where('line.tenantId = :tenantId', { tenantId })
+          .andWhere('line.accountId = :accountId', { accountId: row.id })
+          .andWhere('journal.status = :status', {
+            status: GlJournalStatus.POSTED,
+          })
+          .getOne();
+        if (postedUsage) {
+          throw new BadRequestException(
+            'Cannot change type of account used in posted journals',
+          );
+        }
+      }
+      row.type = nextType;
     }
     if (input.isPostable !== undefined) {
       row.isPostable = Boolean(input.isPostable);
@@ -933,14 +1003,14 @@ export class GlService {
       const lines = await linesRepo.find({
         where: { journalId: row.id, tenantId },
       });
-      this.assertBalanced(
-        lines.map((line) => ({
-          accountId: line.accountId,
-          debit: Number(line.debit),
-          credit: Number(line.credit),
-          memo: line.memo,
-        })),
-      );
+      const normalized = lines.map((line) => ({
+        accountId: line.accountId,
+        debit: Number(line.debit),
+        credit: Number(line.credit),
+        memo: line.memo,
+      }));
+      this.assertBalanced(normalized);
+      await this.assertPostableAccounts(tenantId, normalized, manager);
       await this.accountingPeriods.assertOpenForDate(
         tenantId,
         row.entryDate,
@@ -1017,6 +1087,231 @@ export class GlService {
       );
       return this.toJournalDto(reversing);
     });
+  }
+
+  /**
+   * Year-end P/L close: zero REVENUE/EXPENSE into 3103 as of Dec 31.
+   * Idempotent on sourceType=year_end_pl_close + sourceId=year.
+   */
+  async postYearEndPlClose(
+    tenantId: string,
+    input: YearEndPlCloseRequest,
+  ): Promise<GlJournalDto> {
+    const year = Number(input.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new BadRequestException(
+        'year must be an integer between 2000 and 2100',
+      );
+    }
+    const entryDate = `${year}-12-31`;
+    const sourceType = 'year_end_pl_close';
+    const sourceId = String(year);
+
+    return this.dataSource.transaction(async (manager) => {
+      const journals = manager.getRepository(GlJournalEntity);
+      const existing = await journals.findOne({
+        where: {
+          tenantId,
+          sourceType,
+          sourceId,
+          status: GlJournalStatus.POSTED,
+        },
+      });
+      if (existing) {
+        const lines = await manager.getRepository(GlJournalLineEntity).find({
+          where: { journalId: existing.id, tenantId },
+          order: { createdAt: 'ASC' },
+        });
+        return this.toJournalDto(existing, lines);
+      }
+
+      const balances = await this.getAccountBalances(tenantId, {
+        asOf: entryDate,
+      });
+      const retained = await this.requireAccountByCode(tenantId, '3103', manager);
+      const lines: JournalLineInput[] = [];
+      let retainedDebit = 0;
+      let retainedCredit = 0;
+
+      for (const row of balances) {
+        if (Math.abs(row.balance) < 1e-9) continue;
+        if (row.type === GlAccountType.REVENUE) {
+          const amt = round4(Math.abs(row.balance));
+          if (row.balance < 0) {
+            lines.push({ accountId: row.accountId, debit: amt });
+            retainedCredit = round4(retainedCredit + amt);
+          } else {
+            lines.push({ accountId: row.accountId, credit: amt });
+            retainedDebit = round4(retainedDebit + amt);
+          }
+        } else if (row.type === GlAccountType.EXPENSE) {
+          const amt = round4(Math.abs(row.balance));
+          if (row.balance > 0) {
+            lines.push({ accountId: row.accountId, credit: amt });
+            retainedDebit = round4(retainedDebit + amt);
+          } else {
+            lines.push({ accountId: row.accountId, debit: amt });
+            retainedCredit = round4(retainedCredit + amt);
+          }
+        }
+      }
+
+      if (lines.length === 0) {
+        throw new BadRequestException('Nothing to close');
+      }
+      if (retainedDebit > 1e-9) {
+        lines.push({ accountId: retained.id, debit: retainedDebit });
+      }
+      if (retainedCredit > 1e-9) {
+        lines.push({ accountId: retained.id, credit: retainedCredit });
+      }
+
+      const posted = await this.postBalancedJournal(
+        tenantId,
+        {
+          sourceType,
+          sourceId,
+          memo: `Year-end P&L close ${year}`,
+          entryDate,
+          lines,
+        },
+        manager,
+      );
+      if (!posted) {
+        const raced = await journals.findOne({
+          where: {
+            tenantId,
+            sourceType,
+            sourceId,
+            status: GlJournalStatus.POSTED,
+          },
+        });
+        if (!raced) {
+          throw new BadRequestException('Year-end close failed');
+        }
+        const racedLines = await manager
+          .getRepository(GlJournalLineEntity)
+          .find({
+            where: { journalId: raced.id, tenantId },
+            order: { createdAt: 'ASC' },
+          });
+        return this.toJournalDto(raced, racedLines);
+      }
+      const postedLines = await manager.getRepository(GlJournalLineEntity).find({
+        where: { journalId: posted.id, tenantId },
+        order: { createdAt: 'ASC' },
+      });
+      return this.toJournalDto(posted, postedLines);
+    });
+  }
+
+  /**
+   * Direct-method cash-flow lite from POSTED 1001 lines in [from, to].
+   */
+  async getCashFlowStatement(
+    tenantId: string,
+    query: { from: string; to: string },
+  ): Promise<CashFlowStatementDto> {
+    const from = requireIsoDate(query.from, 'from');
+    const to = requireIsoDate(query.to, 'to');
+    if (from > to) {
+      throw new BadRequestException('from must be on or before to');
+    }
+
+    await this.ensureDefaultAccounts(tenantId);
+    const cash = await this.requireAccountByCode(tenantId, '1001');
+    const accounts = await this.accounts.find({ where: { tenantId } });
+    const accountById = new Map(accounts.map((row) => [row.id, row]));
+
+    const dayBeforeFrom = (() => {
+      const d = new Date(`${from}T00:00:00.000Z`);
+      d.setUTCDate(d.getUTCDate() - 1);
+      return toIsoDateOnly(d);
+    })();
+    const openingBalances = await this.getAccountBalances(tenantId, {
+      asOf: dayBeforeFrom,
+    });
+    const closingBalances = await this.getAccountBalances(tenantId, {
+      asOf: to,
+    });
+    const openingCash =
+      openingBalances.find((row) => row.accountId === cash.id)?.balance ?? 0;
+    const closingCash =
+      closingBalances.find((row) => row.accountId === cash.id)?.balance ?? 0;
+
+    const cashLines = await this.journalLines
+      .createQueryBuilder('line')
+      .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.accountId = :cashId', { cashId: cash.id })
+      .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+      .andWhere('j.entryDate >= :from', { from })
+      .andWhere('j.entryDate <= :to', { to })
+      .getMany();
+
+    const journalIds = [...new Set(cashLines.map((line) => line.journalId))];
+    const allLines =
+      journalIds.length === 0
+        ? []
+        : await this.journalLines
+            .createQueryBuilder('line')
+            .where('line.tenantId = :tenantId', { tenantId })
+            .andWhere('line.journalId IN (:...journalIds)', { journalIds })
+            .getMany();
+    const linesByJournal = new Map<string, GlJournalLineEntity[]>();
+    for (const line of allLines) {
+      const bucket = linesByJournal.get(line.journalId) ?? [];
+      bucket.push(line);
+      linesByJournal.set(line.journalId, bucket);
+    }
+
+    const totals = emptySectionTotals();
+    for (const cashLine of cashLines) {
+      const journalLines = (linesByJournal.get(cashLine.journalId) ?? []).map(
+        (line) => ({
+          accountId: line.accountId,
+          debit: Number(line.debit),
+          credit: Number(line.credit),
+        }),
+      );
+      const counterpart = pickCounterpartLine(cash.id, journalLines);
+      const counterpartAccount = counterpart
+        ? accountById.get(counterpart.accountId)
+        : null;
+      const section = classifyCashFlowSection(
+        counterpartAccount?.code,
+        counterpartAccount?.type ?? null,
+      );
+      applyCashSignedAmount(
+        totals,
+        section,
+        round4(Number(cashLine.debit) - Number(cashLine.credit)),
+      );
+    }
+
+    const sections = (
+      ['operating', 'investing', 'financing'] as const
+    ).map((section) => {
+      const row = totals[section];
+      return {
+        section,
+        inflow: row.inflow,
+        outflow: row.outflow,
+        net: round4(row.inflow - row.outflow),
+      };
+    });
+    const netChange = round4(
+      sections.reduce((sum, row) => sum + row.net, 0),
+    );
+
+    return {
+      from,
+      to,
+      openingCash: round4(openingCash),
+      closingCash: round4(closingCash),
+      sections,
+      netChange,
+    };
   }
 
   async getAccountBalances(

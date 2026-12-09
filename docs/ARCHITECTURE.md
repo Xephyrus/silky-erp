@@ -85,13 +85,13 @@ flowchart TB
 | `inventory` | 物料/仓库/库位/批次主数据（软删+恢复；建仓自动 DEFAULT 库位）、水位按物料+仓+库位+批次切片（在手/预留/可用）、补货建议（再订货点 − 开放 PO）、盘点、手工调整（必填 reason）、调拨单（DRAFT→提交审批→发出→接收）与即时调拨封装、流水账 |
 | `purchase` | 供应商（软删+恢复）、采购询价（转 DRAFT PO）、采购单检索（可按 `salesOrderId`）、提交审批/收货/冲回收货/取消、采购退货 |
 | `sales` | 客户（软删+恢复）、价目表、销售单检索、DRAFT 缺料生成关联 PO、提交审批后确认（ATP 预留 + 信用额度）/出货/冲回出货/取消、报价、销售退货 |
-| `approval` | 通用单级审批：`ApprovalRequest`（PENDING→APPROVED\|REJECTED\|CANCELLED）；挂接 PO/SO/调拨/采退/销退/工单；批准后自动执行原激活副作用 |
-| `finance` | 简易应收/应付：销售发票与收款、采购账单与付款；退货贷项/借项与退款冲账；AR/AP 账龄汇总（按签发日；贷/借项 open 为负计入净额）；Phase-lite 总账/税务（COA + 复式凭证 + 税率；签发/收付自动过账；`entryDate`/冲销；按月会计期间软关账；银行账户+对账单勾对；财务台科目/凭证/余额/期间/银行；开票仍在采销面板） |
-| `hr` | Phase-lite 人事：员工主档（挂组织、可选关联用户、`baseSalary` 月薪、软删/恢复）+ 手工考勤日记录 + 请假/加班审批（DRAFT→SUBMITTED→APPROVED|REJECTED，可 CANCEL）+ 按月简易薪资运行（底薪+加班1.5×−无薪假；POSTED 只读）；不做打卡机、假期额度引擎、社保代发、薪资总账过账 |
-| `manufacturing` | Phase-lite 制造：BOM 主档（成品 + 单层组件）+ 工单（DRAFT→提交审批→下达→领料出库→完工入库）；库存经 `InventoryService`；不做多层展开、工艺路线、MRP 净需求、倒冲与在制品总账 |
+| `approval` | 通用审批：`ApprovalRequest` + 按单据类型可配多步流（可选金额阈值 `amountMin`、审批角色）；同单据仅一条 PENDING；末步批准才执行激活副作用；挂接 PO/SO/调拨/采退/销退/工单 |
+| `finance` | 简易应收/应付：销售发票与收款、采购账单与付款；退货贷项/借项与退款冲账；AR/AP 账龄汇总（按签发日；贷/借项 open 为负计入净额）；Phase-lite 总账/税务（COA + 复式凭证 + 税率；签发/收付自动过账；`entryDate`/冲销；按月会计期间软关账；年终结转至 3103；直接法现金流量表雏形；银行账户+对账单勾对；财务台科目/凭证/余额/期间/年结/现金流/银行；开票仍在采销面板） |
+| `hr` | Phase-lite 人事：员工主档（挂组织、可选关联用户、`baseSalary` 月薪、软删/恢复）+ 手工考勤日记录 + 请假/加班审批（DRAFT→SUBMITTED→APPROVED|REJECTED，可 CANCEL）+ 自然年假期额度（政策/员工覆盖；approve 扣减、cancel 退回；UNPAID 不走额度）+ 按月简易薪资运行（底薪+加班1.5×−无薪假；POSTED 只读）+ 过账自动计提总账（Dr 6602 / Cr 2211，`sourceType=payroll_run`）；不做打卡机、社保代发与银行出款 |
+| `manufacturing` | Phase-lite 制造：多层 BOM（组件可挂中间件活动 BOM；工单压平叶子领料）+ 工单（DRAFT→提交审批→下达→领料出库→完工入库）+ 简易 MRP（成品需求→叶子净需求→DRAFT PO）；库存经 `InventoryService`；不做工艺路线、中间件库存分层净算、倒冲与在制品总账 |
 | `dashboard` | 运营看板汇总：开放采销计数、补货建议数、AR/AP 未结合计（只读） |
 
-四大交易域采用 **门面 + 子服务**：Controller / 跨模块 DI 只注入 `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService`；业务落在同模块子服务（如 `StockEngineService`、`SalesOrderService`、`ArDocumentService`、`PurchaseOrderService`）。`manufacturing` 同模式（`ManufacturingService` → `BomService` / `WorkOrderService`）。`hr` 同模式（`HrService` → `HrEmployeeService` / `LeaveRequestService` / `OvertimeRequestService` / `PayrollService`）。`finance` 另并列 `GlService` / `AccountingPeriodService` / `BankReconService`（Controller 直注）。
+四大交易域采用 **门面 + 子服务**：Controller / 跨模块 DI 只注入 `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService`；业务落在同模块子服务（如 `StockEngineService`、`SalesOrderService`、`ArDocumentService`、`PurchaseOrderService`）。`manufacturing` 同模式（`ManufacturingService` → `BomService` / `WorkOrderService` / `MrpService`）。`hr` 同模式（`HrService` → `HrEmployeeService` / `LeaveRequestService` / `OvertimeRequestService` / `PayrollService`）。`finance` 另并列 `GlService` / `AccountingPeriodService` / `BankReconService`（Controller 直注）。
 
 后续模块按相同模式以 Nest 模块接入。
 
@@ -101,15 +101,15 @@ flowchart TB
 - 库存变动一律落 `stock_movements`；仅手工调整 / 盘点过账写 `reason` 或 `referenceType=stocktake`（收发/冲回的 `reason` 多为 `null`；调拨单可写单据 `reason`，`referenceType=stock_transfer`）。
 - 水位唯一键：`tenantId + itemId + warehouseId + binId + lotCode`（`lotCode` 空串表示无批次）。非空批次有独立 Lot 主档（`(tenantId, itemId, code)`）；入库 ensure 主档；**`CLOSED` 批次不可再参与出入库 / FIFO / 预留**。入库缺省 DEFAULT 库位；出库未指定切片时按 `createdAt` FIFO 跨库位/批次扣减（跳过 CLOSED）；预留同样 FIFO 分摊到切片。
 - 正式调拨单：`DRAFT→PENDING_APPROVAL→ISSUED→PARTIALLY_RECEIVED|RECEIVED`；批准时源仓 FIFO 出库并入系统在途仓 `IN_TRANSIT`（同批次），接收时从在途出库入目标仓 DEFAULT；DRAFT/待审不预留；在途仓不可作 SO/PO 履约仓；`POST /stock-transfers` 仍为即时封装（事务内经在途）。
-- 交易单级审批：PO/SO/调拨/采退/销退/工单 `DRAFT→PENDING_APPROVAL`（创建 `ApprovalRequest`）；批准后自动进入可履约态（PO/采退 `SUBMITTED`，SO/销退 `CONFIRMED`+副作用，调拨 `ISSUED`，工单 `RELEASED`）；拒绝/取消待审回 `DRAFT`。不做多级矩阵、金额阈值、财务凭证审批。
+- 交易审批：PO/SO/调拨/采退/销退/工单 `DRAFT→PENDING_APPROVAL`（创建 `ApprovalRequest`，可按流多步）；提交快照金额；步骤按 `amountMin` 过滤；末步批准后进入可履约态（PO/采退 `SUBMITTED`，SO/销退 `CONFIRMED`+副作用，调拨 `ISSUED`，工单 `RELEASED`）；拒绝/取消待审回 `DRAFT`。不做会签/或签、按用户矩阵、请假加班迁入、财务凭证/发票审批。
 - 补货建议：活跃物料设了 `reorderPoint` 且 `available + 在途 PO 未收量` 低于再订货点时列出建议；默认全仓 ATP（排除在途仓）+ `SUBMITTED`/`PARTIALLY_RECEIVED` 未收量；`suggestedQuantity = reorderPoint - projectedAvailable`；Web 可勾选生成 DRAFT PO。
 - 销售批准确认按仓预留（切片上 `reserved_quantity` FIFO）；可用 = 在手 − 预留；出货先释放预留再出库（可指定库位+批次，否则 FIFO）。
 - 采购/销售支持按行部分收发；冲回按行减已收/已发数量并反向记账；独立退货单不改源单已收/已发数量。
 - 销售报价可转为 DRAFT SO；采购询价可转为 DRAFT PO；DRAFT SO 可按仓 ATP 缺料生成关联 DRAFT PO（一 SO 多 PO，收货后再确认）；销售发票按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；贷项/借项一退货至多一张未取消单据；收付款与退款冲账均不动库存、不改写原发票金额。
 - 读多写少的参考列表使用进程内 TTL 缓存（写操作按租户失效）；认证、用户、角色列表使用投影查询，`/auth/me` 直接返回 JWT 声明；Web 端 GET 短缓存去重，采购/销售列表分页只请求当前页。Neon 使用 `-pooler` 主机并在启动时预热连接。
 - 权限变更后需 refresh / 重新登录才会反映到 JWT（本阶段无即时重签）。
-- 制造：活动 BOM 同一成品至多一份（激活时锁成品行）；工单按 BOM 展开组件需求；领料 `OUTBOUND` / 完工 `INBOUND`，`referenceType=work_order`；完工要求已领量覆盖 `required * completed/planned`；无领料/无完工时可取消 DRAFT/RELEASED（含待审经取消审批回 DRAFT）。
-- 财务加深：会计期间按月 `OPEN|CLOSED`（关账拦该月 `entryDate` 过账，可重开）；手录/自动凭证均有 `entryDate`，余额按 `entryDate ≤ asOf`；已过账可冲销（借贷对调新 POSTED，不可二次冲销）；银行账户挂 GL 科目，对账单行勾对未匹配 POSTED 分录后完成对账。
+- 制造：活动 BOM 同一成品至多一份（激活时锁成品行）；BOM 可多层（写时环检）；工单/MRP 递归压平到无活动 BOM 的叶子件；领料 `OUTBOUND` / 完工 `INBOUND`，`referenceType=work_order`；完工要求已领量覆盖 `required * completed/planned`；简易 MRP 按仓可用+在途 PO（不含 DRAFT）算叶子净需求并可建 DRAFT PO；无领料/无完工时可取消 DRAFT/RELEASED（含待审经取消审批回 DRAFT）。
+- 财务加深：会计期间按月 `OPEN|CLOSED`（关账拦该月 `entryDate` 过账，可重开）；手录/自动凭证均有 `entryDate`，余额按 `entryDate ≤ asOf`；已过账可冲销（借贷对调新 POSTED，不可二次冲销）；独立年结将 REVENUE/EXPENSE 结转 `3103`（`year_end_pl_close`，幂等）；直接法现金流按 1001 对方科目粗分经营/投资/筹资；银行账户挂 GL 科目；对账单支持 CSV（`txnDate,amount,memo`）追加导入；勾对可带 `amount` 拆分银行行余量（凭证分录仍整笔消耗），全部勾对后完成对账。
 
 ## 请求链路
 
@@ -141,7 +141,7 @@ flowchart TB
 - 完整 Gauzy 功能对等
 - MikroORM 双 ORM 层
 - 每租户独立 schema 或独立库
-- 制造加深：多层 BOM 自动展开、工艺路线/工作中心、MRP 净需求计划、倒冲领料、在制品总账、人工/工时成本
-- 财务加深：自动损益结转/年结凭证、多币种、银行对账单文件解析、部分勾对拆分、凭证/发票多级审批、现金流量表
-- 人事加深：打卡机对接、假期额度/余额引擎、多级审批人矩阵、社保公积金、银行代发、薪资自动过账总账、计件/提成
-- 审批加深：多级审批人矩阵、金额阈值路由、会签/或签、请假加班迁入通用审批引擎
+- 制造加深：工艺路线/工作中心、按中间件库存分层净算、开放工单/SO 自动驱动 MRP、倒冲领料、在制品总账、人工/工时成本
+- 财务加深：月结损益、间接法现金流、多币种、银行对账双向金额勾对/文件上传、凭证/发票多级审批、自定义现金流分类主档
+- 人事加深：打卡机对接、按月计提/跨年结转、多级审批人矩阵、社保公积金、银行代发（出款凭证）、科目映射 UI、计件/提成
+- 审批加深：会签/或签、按用户审批矩阵、请假加班迁入通用审批引擎、财务凭证/发票审批

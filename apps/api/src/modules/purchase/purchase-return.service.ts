@@ -31,6 +31,7 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
+import { sumLineAmount } from '../approval/document-amount.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -350,6 +351,7 @@ export class PurchaseReturnService {
         {
           documentType: ApprovalDocumentType.PURCHASE_RETURN,
           documentId: doc.id,
+          documentAmount: sumLineAmount(lines),
         },
         manager,
       );

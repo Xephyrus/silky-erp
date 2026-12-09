@@ -4,7 +4,11 @@ import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
 } from '@silky/common';
-import { ApprovalRequestEntity } from '@silky/database';
+import {
+  ApprovalFlowEntity,
+  ApprovalFlowStepEntity,
+  ApprovalRequestEntity,
+} from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { RequestContext } from '../../common/request-context.js';
 
@@ -13,6 +17,16 @@ export interface CreatePendingApprovalInput {
   documentId: string;
   comment?: string | null;
   submittedByUserId?: string;
+  /** Monetary total for threshold filtering; null for transfer/WO. */
+  documentAmount?: number | null;
+}
+
+interface ResolvedStep {
+  flowId: string | null;
+  stepOrder: number;
+  stepCount: number;
+  documentAmount: string | null;
+  approverRoleId: string | null;
 }
 
 /**
@@ -28,41 +42,57 @@ export class ApprovalWriterService {
     manager: EntityManager,
   ): Promise<ApprovalRequestEntity> {
     this.assertDocumentType(input.documentType);
-    const repo = manager.getRepository(ApprovalRequestEntity);
-    const existing = await repo.findOne({
-      where: {
-        tenantId,
-        documentType: input.documentType,
-        documentId: input.documentId,
-        status: ApprovalRequestStatus.PENDING,
-      },
-    });
-    if (existing) {
-      throw new BadRequestException(
-        'Document already has a pending approval request',
-      );
-    }
-    const submittedByUserId =
-      input.submittedByUserId?.trim() ||
-      RequestContext.tryCurrent()?.userId ||
-      '';
-    if (!submittedByUserId) {
-      throw new BadRequestException('submittedByUserId is required');
-    }
-    const row = repo.create({
+    const amount =
+      input.documentAmount == null || !Number.isFinite(Number(input.documentAmount))
+        ? null
+        : Math.round(Number(input.documentAmount) * 10000) / 10000;
+    const resolved = await this.resolveFirstStep(
       tenantId,
-      number: nextDocumentNumber('APR'),
-      documentType: input.documentType,
-      documentId: input.documentId,
-      status: ApprovalRequestStatus.PENDING,
-      comment: this.normalizeNote(input.comment),
-      submittedByUserId,
-      submittedAt: new Date(),
-      decidedByUserId: null,
-      decidedAt: null,
-      decisionNote: null,
-    });
-    return repo.save(row);
+      input.documentType,
+      amount,
+      manager,
+    );
+    return this.insertPending(tenantId, input, resolved, manager);
+  }
+
+  /**
+   * Open the next PENDING step after a prior step was APPROVED (same document).
+   */
+  async createNextPending(
+    tenantId: string,
+    prior: ApprovalRequestEntity,
+    manager: EntityManager,
+  ): Promise<ApprovalRequestEntity> {
+    const amount =
+      prior.documentAmount == null ? null : Number(prior.documentAmount);
+    const steps = await this.resolveApplicableSteps(
+      tenantId,
+      prior.documentType,
+      amount,
+      manager,
+    );
+    const next = steps.find((s) => s.stepOrder > prior.stepOrder);
+    if (!next) {
+      throw new BadRequestException('No further approval steps');
+    }
+    return this.insertPending(
+      tenantId,
+      {
+        documentType: prior.documentType,
+        documentId: prior.documentId,
+        comment: prior.comment,
+        submittedByUserId: prior.submittedByUserId,
+        documentAmount: amount,
+      },
+      {
+        flowId: next.flowId,
+        stepOrder: next.stepOrder,
+        stepCount: steps.length,
+        documentAmount: prior.documentAmount,
+        approverRoleId: next.approverRoleId,
+      },
+      manager,
+    );
   }
 
   async cancelPendingForDocument(
@@ -85,8 +115,142 @@ export class ApprovalWriterService {
     row.status = ApprovalRequestStatus.CANCELLED;
     row.decidedByUserId = RequestContext.tryCurrent()?.userId ?? null;
     row.decidedAt = new Date();
-    row.decisionNote = this.normalizeNote(decisionNote) ?? 'Cancelled with document';
+    row.decisionNote =
+      this.normalizeNote(decisionNote) ?? 'Cancelled with document';
     await repo.save(row);
+  }
+
+  async resolveApplicableSteps(
+    tenantId: string,
+    documentType: ApprovalDocumentType,
+    documentAmount: number | null,
+    manager: EntityManager,
+  ): Promise<
+    Array<{
+      flowId: string | null;
+      stepOrder: number;
+      amountMin: string | null;
+      approverRoleId: string | null;
+    }>
+  > {
+    const flows = manager.getRepository(ApprovalFlowEntity);
+    const flow = await flows.findOne({
+      where: { tenantId, documentType, isActive: true },
+    });
+    if (!flow) {
+      return [
+        {
+          flowId: null,
+          stepOrder: 1,
+          amountMin: null,
+          approverRoleId: null,
+        },
+      ];
+    }
+    const stepRepo = manager.getRepository(ApprovalFlowStepEntity);
+    const rows = await stepRepo.find({
+      where: { tenantId, flowId: flow.id },
+      order: { stepOrder: 'ASC' },
+    });
+    const filtered = rows.filter((step) => {
+      if (step.amountMin == null || step.amountMin === '') {
+        return true;
+      }
+      if (documentAmount == null) {
+        return false;
+      }
+      return documentAmount + 1e-9 >= Number(step.amountMin);
+    });
+    if (filtered.length === 0) {
+      return [
+        {
+          flowId: null,
+          stepOrder: 1,
+          amountMin: null,
+          approverRoleId: null,
+        },
+      ];
+    }
+    return filtered.map((step) => ({
+      flowId: flow.id,
+      stepOrder: step.stepOrder,
+      amountMin: step.amountMin,
+      approverRoleId: step.approverRoleId,
+    }));
+  }
+
+  private async resolveFirstStep(
+    tenantId: string,
+    documentType: ApprovalDocumentType,
+    documentAmount: number | null,
+    manager: EntityManager,
+  ): Promise<ResolvedStep> {
+    const steps = await this.resolveApplicableSteps(
+      tenantId,
+      documentType,
+      documentAmount,
+      manager,
+    );
+    const first = steps[0]!;
+    return {
+      flowId: first.flowId,
+      stepOrder: first.stepOrder,
+      stepCount: steps.length,
+      documentAmount: documentAmount == null ? null : String(documentAmount),
+      approverRoleId: first.approverRoleId,
+    };
+  }
+
+  private async insertPending(
+    tenantId: string,
+    input: CreatePendingApprovalInput,
+    resolved: ResolvedStep,
+    manager: EntityManager,
+  ): Promise<ApprovalRequestEntity> {
+    const repo = manager.getRepository(ApprovalRequestEntity);
+    const existing = await repo.findOne({
+      where: {
+        tenantId,
+        documentType: input.documentType,
+        documentId: input.documentId,
+        status: ApprovalRequestStatus.PENDING,
+      },
+    });
+    if (existing) {
+      throw new BadRequestException(
+        'Document already has a pending approval request',
+      );
+    }
+    const submittedByUserId =
+      input.submittedByUserId?.trim() ||
+      RequestContext.tryCurrent()?.userId ||
+      '';
+    if (!submittedByUserId) {
+      throw new BadRequestException('submittedByUserId is required');
+    }
+    const amountStr =
+      resolved.documentAmount == null
+        ? null
+        : Number(resolved.documentAmount).toFixed(4);
+    const row = repo.create({
+      tenantId,
+      number: nextDocumentNumber('APR'),
+      documentType: input.documentType,
+      documentId: input.documentId,
+      status: ApprovalRequestStatus.PENDING,
+      comment: this.normalizeNote(input.comment),
+      submittedByUserId,
+      submittedAt: new Date(),
+      decidedByUserId: null,
+      decidedAt: null,
+      decisionNote: null,
+      flowId: resolved.flowId,
+      stepOrder: resolved.stepOrder,
+      stepCount: resolved.stepCount,
+      documentAmount: amountStr,
+      approverRoleId: resolved.approverRoleId,
+    });
+    return repo.save(row);
   }
 
   private assertDocumentType(value: string): void {

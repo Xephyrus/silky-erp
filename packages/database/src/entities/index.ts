@@ -33,11 +33,13 @@ export * from './bank-statement.entity.js';
 export * from './employee.entity.js';
 export * from './attendance-record.entity.js';
 export * from './leave-request.entity.js';
+export * from './leave-balance.entity.js';
 export * from './overtime-request.entity.js';
 export * from './payroll-run.entity.js';
 export * from './bom.entity.js';
 export * from './work-order.entity.js';
 export * from './approval-request.entity.js';
+export * from './approval-flow.entity.js';
 export * from './refresh-token.entity.js';
 
 import { TenantEntity } from './tenant.entity.js';
@@ -93,6 +95,11 @@ import {
 import { EmployeeEntity } from './employee.entity.js';
 import { AttendanceRecordEntity } from './attendance-record.entity.js';
 import { LeaveRequestEntity } from './leave-request.entity.js';
+import {
+  LeaveBalanceEntity,
+  LeaveEntitlementEntity,
+  LeavePolicyEntity,
+} from './leave-balance.entity.js';
 import { OvertimeRequestEntity } from './overtime-request.entity.js';
 import {
   PayrollLineEntity,
@@ -104,6 +111,10 @@ import {
   WorkOrderLineEntity,
 } from './work-order.entity.js';
 import { ApprovalRequestEntity } from './approval-request.entity.js';
+import {
+  ApprovalFlowEntity,
+  ApprovalFlowStepEntity,
+} from './approval-flow.entity.js';
 import { RefreshTokenEntity } from './refresh-token.entity.js';
 
 export const ALL_ENTITIES = [
@@ -157,6 +168,9 @@ export const ALL_ENTITIES = [
   EmployeeEntity,
   AttendanceRecordEntity,
   LeaveRequestEntity,
+  LeavePolicyEntity,
+  LeaveEntitlementEntity,
+  LeaveBalanceEntity,
   OvertimeRequestEntity,
   PayrollRunEntity,
   PayrollLineEntity,
@@ -165,5 +179,7 @@ export const ALL_ENTITIES = [
   WorkOrderEntity,
   WorkOrderLineEntity,
   ApprovalRequestEntity,
+  ApprovalFlowEntity,
+  ApprovalFlowStepEntity,
   RefreshTokenEntity,
 ] as const;

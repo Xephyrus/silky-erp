@@ -40,4 +40,27 @@ export class ApprovalRequestEntity extends TenantBaseEntity {
 
   @Column({ name: 'decision_note', type: 'varchar', length: 500, nullable: true })
   decisionNote!: string | null;
+
+  /** Null when using the implicit single unrestricted step. */
+  @Column({ name: 'flow_id', type: 'varchar', length: 36, nullable: true })
+  flowId!: string | null;
+
+  @Column({ name: 'step_order', type: 'int', default: 1 })
+  stepOrder!: number;
+
+  @Column({ name: 'step_count', type: 'int', default: 1 })
+  stepCount!: number;
+
+  /** Snapshot at submit; null for transfer/WO. */
+  @Column({
+    name: 'document_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  documentAmount!: string | null;
+
+  @Column({ name: 'approver_role_id', type: 'varchar', length: 36, nullable: true })
+  approverRoleId!: string | null;
 }

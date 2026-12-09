@@ -15,6 +15,13 @@ import type {
 import { BomEntity, BomLineEntity, ItemEntity } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import {
+  ActiveBomGraph,
+  assertBomSaveAcyclic,
+  BomExplodeError,
+  BomGraphNode,
+  roundBomQty,
+} from './bom-explode.util.js';
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
@@ -32,7 +39,11 @@ function requirePositiveQty(value: unknown, field: string): number {
   if (!Number.isFinite(n) || n <= 0) {
     throw new BadRequestException(`${field} must be a positive number`);
   }
-  return Math.round(n * 10000) / 10000;
+  const rounded = roundBomQty(n);
+  if (!(rounded > 0)) {
+    throw new BadRequestException(`${field} must be a positive number`);
+  }
+  return rounded;
 }
 
 @Injectable()
@@ -83,6 +94,16 @@ export class BomService {
       await this.assertUniqueCode(tenantId, code, undefined, manager);
       if (isActive) {
         await this.lockItemAndClearActiveBoms(tenantId, itemId, undefined, manager);
+        await this.assertProposedBomAcyclic(
+          tenantId,
+          {
+            itemId,
+            outputQuantity,
+            lines,
+          },
+          undefined,
+          manager,
+        );
       }
       const saved = await boms.save(
         boms.create({
@@ -181,9 +202,60 @@ export class BomService {
         );
       }
 
+      if (nextActive) {
+        const lineRows = await bomLines.find({
+          where: { bomId: row.id, tenantId },
+        });
+        await this.assertProposedBomAcyclic(
+          tenantId,
+          {
+            itemId: row.itemId,
+            outputQuantity: Number(row.outputQuantity),
+            lines: lineRows.map((line) => ({
+              componentItemId: line.componentItemId,
+              quantity: Number(line.quantity),
+            })),
+          },
+          bomId,
+          manager,
+        );
+      }
+
       const saved = await boms.save(row);
       return this.toBomDto(saved, bomLines);
     });
+  }
+
+  /**
+   * Active BOM graph keyed by finished-good item id (for explode / MRP / WO).
+   */
+  async loadActiveBomGraph(
+    tenantId: string,
+    manager?: EntityManager,
+  ): Promise<ActiveBomGraph> {
+    const boms = manager
+      ? manager.getRepository(BomEntity)
+      : this.boms;
+    const bomLines = manager
+      ? manager.getRepository(BomLineEntity)
+      : this.bomLines;
+    const active = await boms.find({ where: { tenantId, isActive: true } });
+    const graph: ActiveBomGraph = new Map();
+    for (const bom of active) {
+      const lines = await bomLines.find({
+        where: { bomId: bom.id, tenantId },
+        order: { createdAt: 'ASC' },
+      });
+      graph.set(bom.itemId, {
+        itemId: bom.itemId,
+        outputQuantity: Number(bom.outputQuantity),
+        lines: lines.map((line) => ({
+          componentItemId: line.componentItemId,
+          quantity: Number(line.quantity),
+        })),
+      });
+    }
+    return graph;
   }
 
   async deleteBom(tenantId: string, bomId: string): Promise<void> {
@@ -197,6 +269,32 @@ export class BomService {
       await bomLines.delete({ bomId, tenantId });
       await boms.remove(row);
     });
+  }
+
+  private async assertProposedBomAcyclic(
+    tenantId: string,
+    proposed: BomGraphNode,
+    excludeBomId: string | undefined,
+    manager: EntityManager,
+  ): Promise<void> {
+    const graph = await this.loadActiveBomGraph(tenantId, manager);
+    if (excludeBomId) {
+      const excluded = await manager.getRepository(BomEntity).findOne({
+        where: { id: excludeBomId, tenantId },
+      });
+      // Drop this BOM's prior FG key so assertBomSaveAcyclic can apply `proposed`.
+      if (excluded) {
+        graph.delete(excluded.itemId);
+      }
+    }
+    try {
+      assertBomSaveAcyclic(graph, proposed);
+    } catch (error) {
+      if (error instanceof BomExplodeError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
   }
 
   private normalizeLines(

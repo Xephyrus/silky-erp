@@ -1,21 +1,35 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Put,
+  Post,
+  Query,
+} from '@nestjs/common';
 import type {
   ApprovalDocumentType,
   ApprovalRequestStatus,
 } from '@silky/common';
 import type {
   ApiSuccess,
+  ApprovalFlowDto,
   ApprovalRequestDto,
   DecideApprovalRequestRequest,
   PageMeta,
+  UpsertApprovalFlowRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
+import { ApprovalFlowService } from './approval-flow.service.js';
 import { ApprovalService } from './approval.service.js';
 
 @Controller()
 export class ApprovalController {
-  constructor(private readonly approvalService: ApprovalService) {}
+  constructor(
+    private readonly approvalService: ApprovalService,
+    private readonly approvalFlowService: ApprovalFlowService,
+  ) {}
 
   @Get('approval-requests')
   @RequirePermissions('approval_request:read')
@@ -91,6 +105,47 @@ export class ApprovalController {
         RequestContext.currentTenantId(),
         id,
         body ?? {},
+      ),
+    };
+  }
+
+  @Get('approval-flows')
+  @RequirePermissions('approval_request:read')
+  async listFlows(
+    @Query('documentType') documentType?: ApprovalDocumentType,
+  ): Promise<{ data: ApprovalFlowDto[] }> {
+    return {
+      data: await this.approvalFlowService.list(
+        RequestContext.currentTenantId(),
+        documentType,
+      ),
+    };
+  }
+
+  @Get('approval-flows/:documentType')
+  @RequirePermissions('approval_request:read')
+  async getFlow(
+    @Param('documentType') documentType: ApprovalDocumentType,
+  ): Promise<ApiSuccess<ApprovalFlowDto | null>> {
+    return {
+      data: await this.approvalFlowService.getByDocumentType(
+        RequestContext.currentTenantId(),
+        documentType,
+      ),
+    };
+  }
+
+  @Put('approval-flows/:documentType')
+  @RequirePermissions('approval_request:manage')
+  async upsertFlow(
+    @Param('documentType') documentType: ApprovalDocumentType,
+    @Body() body: UpsertApprovalFlowRequest,
+  ): Promise<ApiSuccess<ApprovalFlowDto>> {
+    return {
+      data: await this.approvalFlowService.upsert(
+        RequestContext.currentTenantId(),
+        documentType,
+        body ?? { steps: [] },
       ),
     };
   }

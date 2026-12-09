@@ -31,6 +31,7 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
+import { sumLineAmount } from '../approval/document-amount.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
 @Injectable()
@@ -140,7 +141,8 @@ export class PurchaseOrderService {
     if (!vendor) {
       throw new NotFoundException('Vendor not found');
     }
-    for (const line of input.lines) {
+    for (const [index, line] of input.lines.entries()) {
+      this.assertPoLineAmounts(line, index);
       await this.inventoryService.assertItem(tenantId, line.itemId, {
         requireActive: true,
       });
@@ -235,7 +237,8 @@ export class PurchaseOrderService {
       }
 
       if (input.lines !== undefined) {
-        for (const line of input.lines) {
+        for (const [index, line] of input.lines.entries()) {
+          this.assertPoLineAmounts(line, index);
           await this.inventoryService.assertItem(tenantId, line.itemId, {
             requireActive: true,
           });
@@ -289,13 +292,8 @@ export class PurchaseOrderService {
     if (!vendor) {
       throw new NotFoundException('Vendor not found');
     }
-    for (const line of input.lines) {
-      if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
-        throw new BadRequestException('Line quantity must be positive');
-      }
-      if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0) {
-        throw new BadRequestException('Line unit price must be >= 0');
-      }
+    for (const [index, line] of input.lines.entries()) {
+      this.assertPoLineAmounts(line, index);
       await this.inventoryService.assertItem(tenantId, line.itemId, {
         requireActive: true,
       });
@@ -403,6 +401,9 @@ export class PurchaseOrderService {
         throw new BadRequestException(`Cannot submit order in status ${order.status}`);
       }
 
+      const lines = await manager.getRepository(PurchaseOrderLineEntity).find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
       order.status = PurchaseOrderStatus.PENDING_APPROVAL;
       await orders.save(order);
       await this.approvalWriter.createPending(
@@ -410,10 +411,11 @@ export class PurchaseOrderService {
         {
           documentType: ApprovalDocumentType.PURCHASE_ORDER,
           documentId: order.id,
+          documentAmount: sumLineAmount(lines),
         },
         manager,
       );
-      return this.toPurchaseOrderDto(order);
+      return this.toPurchaseOrderDto(order, lines);
     });
   }
 
@@ -691,6 +693,25 @@ export class PurchaseOrderService {
 
       return this.toPurchaseOrderDto(order, refreshed);
     });
+  }
+
+  private assertPoLineAmounts(
+    line: { quantity: unknown; unitPrice: unknown },
+    index?: number,
+  ): void {
+    const label = index == null ? 'Line' : `lines[${index}]`;
+    const qty = Number(line.quantity);
+    if (!Number.isFinite(qty) || !(qty > 0)) {
+      throw new BadRequestException(
+        `${label}.quantity must be a positive number`,
+      );
+    }
+    const unitPrice = Number(line.unitPrice);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      throw new BadRequestException(
+        `${label}.unitPrice must be a non-negative number`,
+      );
+    }
   }
 
   private applyReceiveStatus(
