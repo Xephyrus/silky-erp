@@ -7,6 +7,7 @@ import type {
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
   ListWorkOrdersQuery,
+  MrpDemandNetRequirementsRequest,
   MrpNetRequirementsRequest,
   UpdateBomRequest,
   UpdateWorkOrderRequest,
@@ -98,6 +99,12 @@ export class ManufacturingService {
 
   mrpNetRequirements(tenantId: string, input: MrpNetRequirementsRequest) {
     return this.mrp.netRequirements(tenantId, input);
+  }
+  mrpDemandNetRequirements(
+    tenantId: string,
+    input: MrpDemandNetRequirementsRequest,
+  ) {
+    return this.mrp.demandNetRequirements(tenantId, input);
   }
   createMrpPurchaseOrder(tenantId: string, input: CreateMrpPurchaseOrderRequest) {
     return this.mrp.createPurchaseOrder(tenantId, input);

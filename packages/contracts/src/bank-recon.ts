@@ -68,9 +68,11 @@ export interface MatchBankStatementLineRequest {
   journalLineId: string;
   /**
    * Optional signed match amount (same sign as the bank line).
-   * When omitted, matches the full line amount.
+   * When omitted, matches the full line amount (capped by journal openAmount).
    * When |amount| < |line.amount|, the bank line is split into a matched
-   * portion and an unmatched remainder (journal line still fully consumed).
+   * portion and an unmatched remainder.
+   * Journal lines may be partially consumed across multiple bank lines
+   * until matched amounts sum to the journal line amount.
    */
   amount?: number;
 }
@@ -95,6 +97,10 @@ export interface BankReconCandidateDto {
   memo: string | null;
   /** Signed amount: debit positive, credit negative. */
   signedAmount: number;
+  /** Absolute amount already matched on bank statement lines. */
+  matchedAmount: number;
+  /** Remaining signed open amount (same sign as signedAmount). */
+  openAmount: number;
 }
 
 export interface ListBankReconCandidatesQuery {

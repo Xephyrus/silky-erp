@@ -51,6 +51,7 @@ import type {
   SalesCreditNoteDto,
   SalesInvoiceDto,
   TaxRateDto,
+  MonthEndPlCloseRequest,
   YearEndPlCloseRequest,
   UpdateBankAccountRequest,
   UpdateBankStatementRequest,
@@ -777,6 +778,19 @@ export class FinanceController {
   ): Promise<ApiSuccess<GlJournalDto>> {
     return {
       data: await this.glService.postYearEndPlClose(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Post('gl/month-end-close')
+  @RequirePermissions('gl_journal:create')
+  async monthEndPlClose(
+    @Body() body: MonthEndPlCloseRequest,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.postMonthEndPlClose(
         RequestContext.currentTenantId(),
         body,
       ),

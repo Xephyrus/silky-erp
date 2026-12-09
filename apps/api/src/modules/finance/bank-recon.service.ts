@@ -355,7 +355,7 @@ export class BankReconService {
     query: ListBankReconCandidatesQuery = {},
   ): Promise<BankReconCandidateDto[]> {
     const account = await this.requireBankAccount(tenantId, bankAccountId);
-    const matchedIds = await this.matchedJournalLineIds(tenantId);
+    const matchedAbsByJl = await this.matchedAbsByJournalLineId(tenantId);
 
     const qb = this.journalLines
       .createQueryBuilder('line')
@@ -391,11 +391,18 @@ export class BankReconService {
 
     const out: BankReconCandidateDto[] = [];
     for (const line of lines) {
-      if (matchedIds.has(line.id)) continue;
       const journal = journalMap.get(line.journalId);
       if (!journal) continue;
       const debit = Number(line.debit);
       const credit = Number(line.credit);
+      const signedAmount = round4(debit - credit);
+      const lineAbs = round4(Math.abs(signedAmount));
+      if (lineAbs < 1e-9) continue;
+      const matchedAmount = round4(matchedAbsByJl.get(line.id) ?? 0);
+      const openAbs = round4(lineAbs - matchedAmount);
+      if (openAbs < 1e-9) continue;
+      const openAmount =
+        signedAmount >= 0 ? openAbs : round4(-openAbs);
       out.push({
         journalLineId: line.id,
         journalId: journal.id,
@@ -405,7 +412,9 @@ export class BankReconService {
         debit,
         credit,
         memo: line.memo,
-        signedAmount: round4(debit - credit),
+        signedAmount,
+        matchedAmount,
+        openAmount,
       });
     }
     return out;
@@ -447,13 +456,6 @@ export class BankReconService {
         throw new BadRequestException('Statement line is already matched');
       }
 
-      const alreadyMatched = await statementLines.findOne({
-        where: { tenantId, matchedJournalLineId: journalLineId },
-      });
-      if (alreadyMatched) {
-        throw new BadRequestException('Journal line is already matched');
-      }
-
       const bankAccount = await bankAccounts.findOne({
         where: { id: statement.bankAccountId, tenantId },
       });
@@ -461,8 +463,10 @@ export class BankReconService {
         throw new NotFoundException('Bank account not found');
       }
 
-      const journalLine = await journalLines.findOne({
-        where: { id: journalLineId, tenantId },
+      // Lock journal line after statement/line so concurrent matches serialize on Postgres.
+      const journalLine = await findOneForUpdate(manager, journalLines, {
+        id: journalLineId,
+        tenantId,
       });
       if (!journalLine) {
         throw new NotFoundException('Journal line not found');
@@ -485,10 +489,40 @@ export class BankReconService {
         throw new BadRequestException('Statement line amount cannot be zero');
       }
 
-      let matchAmount =
-        input.amount === undefined
-          ? lineAmount
-          : requireFiniteNumber(input.amount, 'amount');
+      const debit = Number(journalLine.debit);
+      const credit = Number(journalLine.credit);
+      if (debit > 1e-9 && credit > 1e-9) {
+        throw new BadRequestException(
+          'Journal line must be debit-only or credit-only',
+        );
+      }
+      const jlSigned = round4(debit - credit);
+      const jlAbs = round4(Math.abs(jlSigned));
+      if (jlAbs < 1e-9) {
+        throw new BadRequestException('Journal line amount cannot be zero');
+      }
+
+      const alreadyMatchedRows = await statementLines.find({
+        where: { tenantId, matchedJournalLineId: journalLineId },
+      });
+      const alreadyMatchedAbs = round4(
+        alreadyMatchedRows.reduce(
+          (sum, row) => sum + Math.abs(Number(row.amount)),
+          0,
+        ),
+      );
+      const openAbs = round4(jlAbs - alreadyMatchedAbs);
+      if (openAbs < 1e-9) {
+        throw new BadRequestException('Journal line is already fully matched');
+      }
+
+      let matchAmount: number;
+      if (input.amount === undefined) {
+        const cappedAbs = Math.min(Math.abs(lineAmount), openAbs);
+        matchAmount = lineAmount > 0 ? cappedAbs : -cappedAbs;
+      } else {
+        matchAmount = requireFiniteNumber(input.amount, 'amount');
+      }
       if (Math.abs(matchAmount) < 1e-9) {
         throw new BadRequestException('Match amount cannot be zero');
       }
@@ -504,21 +538,21 @@ export class BankReconService {
       }
       matchAmount = round4(matchAmount);
 
-      const debit = Number(journalLine.debit);
-      const credit = Number(journalLine.credit);
       if (matchAmount > 0) {
-        if (Math.abs(debit - matchAmount) > 1e-9 || credit > 1e-9) {
+        if (!(jlSigned > 0) || credit > 1e-9) {
           throw new BadRequestException(
-            'Inflow match must equal a debit-only journal line of the same amount',
+            'Inflow match requires a debit-only journal line with open amount',
           );
         }
-      } else {
-        const abs = Math.abs(matchAmount);
-        if (Math.abs(credit - abs) > 1e-9 || debit > 1e-9) {
-          throw new BadRequestException(
-            'Outflow match must equal a credit-only journal line of the same amount',
-          );
-        }
+      } else if (!(jlSigned < 0) || debit > 1e-9) {
+        throw new BadRequestException(
+          'Outflow match requires a credit-only journal line with open amount',
+        );
+      }
+      if (Math.abs(matchAmount) - openAbs > 1e-9) {
+        throw new BadRequestException(
+          'Match amount cannot exceed the journal line open amount',
+        );
       }
 
       const remainder = round4(lineAmount - matchAmount);
@@ -617,17 +651,41 @@ export class BankReconService {
         );
       }
 
-      let matchedNet = 0;
+      const claimedByJl = new Map<string, number>();
       for (const line of lines) {
+        const jlId = line.matchedJournalLineId!;
+        claimedByJl.set(
+          jlId,
+          round4((claimedByJl.get(jlId) ?? 0) + Number(line.amount)),
+        );
+      }
+
+      let matchedNet = 0;
+      for (const [jlId, claimed] of claimedByJl) {
         const jl = await journalLines.findOne({
-          where: { id: line.matchedJournalLineId!, tenantId },
+          where: { id: jlId, tenantId },
         });
         if (!jl) {
+          throw new BadRequestException(`Matched journal line ${jlId} not found`);
+        }
+        const jlSigned = round4(Number(jl.debit) - Number(jl.credit));
+        if (Math.sign(claimed) !== Math.sign(jlSigned) && Math.abs(claimed) > 1e-9) {
           throw new BadRequestException(
-            `Matched journal line ${line.matchedJournalLineId} not found`,
+            `Matched amounts for journal line ${jlId} have the wrong sign`,
           );
         }
-        matchedNet = round4(matchedNet + Number(jl.debit) - Number(jl.credit));
+        const globalRows = await statementLines.find({
+          where: { tenantId, matchedJournalLineId: jlId },
+        });
+        const globalMatchedAbs = round4(
+          globalRows.reduce((sum, row) => sum + Math.abs(Number(row.amount)), 0),
+        );
+        if (globalMatchedAbs - Math.abs(jlSigned) > 1e-9) {
+          throw new BadRequestException(
+            `Matched amounts for journal line ${jlId} exceed the journal line`,
+          );
+        }
+        matchedNet = round4(matchedNet + claimed);
       }
       if (Math.abs(matchedNet - sumLines) > 1e-9) {
         throw new BadRequestException(
@@ -713,16 +771,21 @@ export class BankReconService {
     }
   }
 
-  private async matchedJournalLineIds(tenantId: string): Promise<Set<string>> {
+  /** Absolute matched amounts keyed by journal line id (tenant-wide). */
+  private async matchedAbsByJournalLineId(
+    tenantId: string,
+  ): Promise<Map<string, number>> {
     const rows = await this.statementLines.find({
       where: { tenantId, matchedJournalLineId: Not(IsNull()) },
-      select: ['matchedJournalLineId'],
+      select: ['matchedJournalLineId', 'amount'],
     });
-    return new Set(
-      rows
-        .map((row) => row.matchedJournalLineId)
-        .filter((id): id is string => Boolean(id)),
-    );
+    const out = new Map<string, number>();
+    for (const row of rows) {
+      const id = row.matchedJournalLineId;
+      if (!id) continue;
+      out.set(id, round4((out.get(id) ?? 0) + Math.abs(Number(row.amount))));
+    }
+    return out;
   }
 
   private toBankAccountDto(row: BankAccountEntity): BankAccountDto {

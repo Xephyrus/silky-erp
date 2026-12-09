@@ -6,12 +6,14 @@ import type {
   CompleteWorkOrderRequest,
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
+  CreateMrpPurchaseOrderResultDto,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
+  MrpDemandNetRequirementsDto,
+  MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
   MrpNetRequirementsRequest,
   PageMeta,
-  PurchaseOrderDto,
   UpdateBomRequest,
   UpdateWorkOrderRequest,
   WorkOrderDto,
@@ -238,11 +240,24 @@ export class ManufacturingController {
     };
   }
 
+  @Post('mrp/demand-net-requirements')
+  @RequirePermissions('bom:read')
+  async mrpDemandNetRequirements(
+    @Body() body: MrpDemandNetRequirementsRequest,
+  ): Promise<ApiSuccess<MrpDemandNetRequirementsDto>> {
+    return {
+      data: await this.manufacturingService.mrpDemandNetRequirements(
+        RequestContext.currentTenantId(),
+        body ?? ({} as MrpDemandNetRequirementsRequest),
+      ),
+    };
+  }
+
   @Post('mrp/purchase-orders')
   @RequirePermissions('purchase_order:create')
   async createMrpPurchaseOrder(
     @Body() body: CreateMrpPurchaseOrderRequest,
-  ): Promise<ApiSuccess<PurchaseOrderDto>> {
+  ): Promise<ApiSuccess<CreateMrpPurchaseOrderResultDto>> {
     return {
       data: await this.manufacturingService.createMrpPurchaseOrder(
         RequestContext.currentTenantId(),

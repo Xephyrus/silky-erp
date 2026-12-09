@@ -1,4 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
+import type { BomExplosionMode } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'boms' })
@@ -20,6 +21,15 @@ export class BomEntity extends TenantBaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
+
+  /** LEAF (default) or STOP_AT_MAKE — see BomExplosionMode. */
+  @Column({
+    name: 'explosion_mode',
+    type: 'varchar',
+    length: 32,
+    default: 'LEAF',
+  })
+  explosionMode!: BomExplosionMode;
 }
 
 @Entity({ name: 'bom_lines' })

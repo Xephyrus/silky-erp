@@ -638,7 +638,7 @@ export function HrPanel() {
 
   async function runPayrollAction(
     row: PayrollRunDto,
-    action: 'recalculate' | 'post' | 'cancel',
+    action: 'recalculate' | 'post' | 'payout' | 'cancel',
   ) {
     setBusyId(`${action}-pay-${row.id}`);
     setError(null);
@@ -647,7 +647,18 @@ export function HrPanel() {
       if (action === 'cancel' && !window.confirm(`确认取消薪资运行 ${row.number}？`)) {
         return;
       }
-      const updated = await payrollRunApi[action](row.id);
+      if (
+        action === 'payout' &&
+        !window.confirm(
+          `确认出款薪资运行 ${row.number}？将生成 Dr 2211 / Cr 1001 凭证并置为 PAID。`,
+        )
+      ) {
+        return;
+      }
+      const updated =
+        action === 'payout'
+          ? await payrollRunApi.payout(row.id, {})
+          : await payrollRunApi[action](row.id);
       setMessage(`薪资运行 ${updated.number} → ${updated.status}`);
       setSelectedPayrollId(updated.id);
       await refresh();
@@ -679,7 +690,7 @@ export function HrPanel() {
         <div>
           <h1>人事</h1>
           <p className="lede">
-            员工月薪主档；手工考勤；请假/加班审批；自然年假期额度（批准扣减）；按月简易薪资（底薪+加班−无薪假）；过账生成计提凭证（Dr 6602 / Cr 2211）。不做打卡机、社保代发与银行出款。
+            员工月薪主档；手工考勤；请假/加班提交后进统一审批台（亦可在此批准/拒绝）；自然年假期额度（末步批准扣减）；按月简易薪资（底薪+加班−无薪假）；过账计提（Dr 6602 / Cr 2211）后可整单出款清应付（Dr 2211 / Cr 1001→PAID）。不做打卡机、社保代扣与按员工银行明细。
           </p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -1227,8 +1238,8 @@ export function HrPanel() {
       <div className="panel">
         <h2>请假单</h2>
         <p className="status-msg mt-0">
-          DRAFT→SUBMITTED→APPROVED|REJECTED；起止须同自然月；有额度类型批准时扣减余额；仅
-          UNPAID 计入薪资扣款。
+          DRAFT→SUBMITTED（挂 PENDING 审批）→APPROVED；拒绝/取消待审回 DRAFT；起止须同自然月；末步批准有额度类型时扣减余额；UNPAID
+          计入薪资扣款。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateLeave}>
           <label>
@@ -1410,7 +1421,7 @@ export function HrPanel() {
       <div className="panel">
         <h2>加班单</h2>
         <p className="status-msg mt-0">
-          已批准小时按 1.5× 时薪计入当月薪资（日薪=月薪/21.75，时薪=日薪/8）。
+          提交后进统一审批；已批准小时按 1.5× 时薪计入当月薪资（日薪=月薪/21.75，时薪=日薪/8）。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateOvertime}>
           <label>
@@ -1564,7 +1575,7 @@ export function HrPanel() {
       <div className="panel">
         <h2>薪资运行</h2>
         <p className="status-msg mt-0">
-          拉取 ACTIVE 且有月薪的员工生成行；DRAFT 可重算/过账/取消；过账自动写总账计提（应发合计）；POSTED 后该月已批准请假/加班不可取消。
+          拉取 ACTIVE 且有月薪的员工生成行；DRAFT 可重算/过账/取消；过账写计提；POSTED 可整单出款→PAID；POSTED/PAID 后该月已批准请假/加班不可取消。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePayroll}>
           <label>
@@ -1610,7 +1621,7 @@ export function HrPanel() {
                 <TableHead>单号</TableHead>
                 <TableHead>年月</TableHead>
                 <TableHead>状态</TableHead>
-                <TableHead>过账时间</TableHead>
+                <TableHead>过账/出款</TableHead>
                 <TableHead>操作</TableHead>
               </TableRow>
             </TableHeader>
@@ -1624,7 +1635,13 @@ export function HrPanel() {
                   <TableCell>
                     <StatusBadge status={row.status} />
                   </TableCell>
-                  <TableCell className="mono">{row.postedAt ?? '—'}</TableCell>
+                  <TableCell className="mono">
+                    {row.paidAt
+                      ? `出款 ${row.paidAt}`
+                      : row.postedAt
+                        ? `过账 ${row.postedAt}`
+                        : '—'}
+                  </TableCell>
                   <TableCell>
                     <div className="form-actions">
                       <Button
@@ -1660,6 +1677,15 @@ export function HrPanel() {
                             取消
                           </Button>
                         </>
+                      ) : null}
+                      {row.status === PayrollRunStatus.POSTED ? (
+                        <Button
+                          type="button"
+                          disabled={busyId === `payout-pay-${row.id}`}
+                          onClick={() => void runPayrollAction(row, 'payout')}
+                        >
+                          出款
+                        </Button>
                       ) : null}
                     </div>
                   </TableCell>

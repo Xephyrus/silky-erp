@@ -12,9 +12,10 @@ import { ApprovalService } from './approval.service.js';
 import { ApprovalWriterService } from './approval-writer.service.js';
 
 /**
- * Domains import this module only for ApprovalWriterService.
- * ApprovalService resolves domain facades via ModuleRef at runtime so we do not
- * import Purchase/Sales/Inventory/Manufacturing modules here (ESM cycle).
+ * Domains import this module for ApprovalWriterService (and optionally ApprovalService
+ * for thin domain approve wrappers). ApprovalService resolves domain facades via
+ * ModuleRef at runtime so we do not import Purchase/Sales/Inventory/Manufacturing/HR
+ * modules here (ESM cycle).
  */
 @Module({
   imports: [

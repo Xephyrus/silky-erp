@@ -8,12 +8,14 @@ import type {
   CreateAttendanceRecordRequest,
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
+  CreateMrpPurchaseOrderResultDto,
   CreateCustomerRequest,
   CreateEmployeeRequest,
   CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
+  PayoutPayrollRunRequest,
   CreatePriceListRequest,
   CreateWorkOrderRequest,
   CreateOrganizationRequest,
@@ -46,6 +48,7 @@ import type {
   ImportBankStatementRequest,
   MatchBankStatementLineRequest,
   ReverseGlJournalRequest,
+  MonthEndPlCloseRequest,
   YearEndPlCloseRequest,
   CashFlowStatementDto,
   UpdateBankAccountRequest,
@@ -81,6 +84,8 @@ import type {
   ListAttendanceRecordsQuery,
   ListGlJournalsQuery,
   ListWorkOrdersQuery,
+  MrpDemandNetRequirementsDto,
+  MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
   MrpNetRequirementsRequest,
   ListPurchaseDebitNotesQuery,
@@ -1111,6 +1116,8 @@ export const glJournalApi = {
     apiPost<GlJournalDto>(`/gl/journals/${id}/reverse`, body),
   yearEndClose: (body: YearEndPlCloseRequest) =>
     apiPost<GlJournalDto>('/gl/year-end-close', body),
+  monthEndClose: (body: MonthEndPlCloseRequest) =>
+    apiPost<GlJournalDto>('/gl/month-end-close', body),
   cashFlow: (params: { from: string; to: string }) => {
     const q = new URLSearchParams({
       from: params.from,
@@ -1406,6 +1413,8 @@ export const payrollRunApi = {
   recalculate: (id: string) =>
     apiPost<PayrollRunDto>(`/payroll-runs/${id}/recalculate`, {}),
   post: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/post`, {}),
+  payout: (id: string, body: PayoutPayrollRunRequest = {}) =>
+    apiPost<PayrollRunDto>(`/payroll-runs/${id}/payout`, body),
   cancel: (id: string) =>
     apiPost<PayrollRunDto>(`/payroll-runs/${id}/cancel`, {}),
 };
@@ -1453,8 +1462,10 @@ export const workOrderApi = {
 export const mrpApi = {
   netRequirements: (body: MrpNetRequirementsRequest) =>
     apiPost<MrpNetRequirementsDto>('/mrp/net-requirements', body),
+  demandNetRequirements: (body: MrpDemandNetRequirementsRequest) =>
+    apiPost<MrpDemandNetRequirementsDto>('/mrp/demand-net-requirements', body),
   createPurchaseOrder: (body: CreateMrpPurchaseOrderRequest) =>
-    apiPost<PurchaseOrderDto>('/mrp/purchase-orders', body),
+    apiPost<CreateMrpPurchaseOrderResultDto>('/mrp/purchase-orders', body),
 };
 
 function approvalListQuery(params?: ListApprovalRequestsQuery): string {

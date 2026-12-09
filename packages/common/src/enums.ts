@@ -149,6 +149,14 @@ export enum BankStatementStatus {
   RECONCILED = 'RECONCILED',
 }
 
+/** How multi-level BOM demand expands for WO/MRP. */
+export enum BomExplosionMode {
+  /** Flatten through make-parts to items with no active BOM (default). */
+  LEAF = 'LEAF',
+  /** Stop at components that themselves have an active BOM (stocked intermediates). */
+  STOP_AT_MAKE = 'STOP_AT_MAKE',
+}
+
 /** Manufacturing work order lifecycle (BOM explode → issue → complete). */
 export enum WorkOrderStatus {
   DRAFT = 'DRAFT',
@@ -159,7 +167,7 @@ export enum WorkOrderStatus {
   CANCELLED = 'CANCELLED',
 }
 
-/** Trading docs gated by shared ApprovalRequest (single-level). */
+/** Docs gated by shared ApprovalRequest (trading + leave/OT). */
 export enum ApprovalDocumentType {
   PURCHASE_ORDER = 'PURCHASE_ORDER',
   SALES_ORDER = 'SALES_ORDER',
@@ -167,6 +175,8 @@ export enum ApprovalDocumentType {
   PURCHASE_RETURN = 'PURCHASE_RETURN',
   SALES_RETURN = 'SALES_RETURN',
   WORK_ORDER = 'WORK_ORDER',
+  LEAVE_REQUEST = 'LEAVE_REQUEST',
+  OVERTIME_REQUEST = 'OVERTIME_REQUEST',
 }
 
 export enum ApprovalRequestStatus {
@@ -214,6 +224,8 @@ export enum OvertimeRequestStatus {
 export enum PayrollRunStatus {
   DRAFT = 'DRAFT',
   POSTED = 'POSTED',
+  /** Accrual posted and bank payout cleared 2211→1001. */
+  PAID = 'PAID',
   CANCELLED = 'CANCELLED',
 }
 

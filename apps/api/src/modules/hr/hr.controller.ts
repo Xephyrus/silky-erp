@@ -21,6 +21,7 @@ import type {
   LeaveRequestDto,
   OvertimeRequestDto,
   PageMeta,
+  PayoutPayrollRunRequest,
   PayrollRunDto,
   UpdateAttendanceRecordRequest,
   UpdateEmployeeRequest,
@@ -597,6 +598,21 @@ export class HrController {
       data: await this.hrService.postPayrollRun(
         RequestContext.currentTenantId(),
         id,
+      ),
+    };
+  }
+
+  @Post('payroll-runs/:id/payout')
+  @RequirePermissions('payroll_run:update')
+  async payoutPayrollRun(
+    @Param('id') id: string,
+    @Body() body: PayoutPayrollRunRequest,
+  ): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.payoutPayrollRun(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
       ),
     };
   }

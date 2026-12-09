@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import type {
   AttendanceRecordDto,
   CreateAttendanceRecordRequest,
@@ -21,6 +22,7 @@ import type {
   ListPayrollRunsQuery,
   OvertimeRequestDto,
   PageMeta,
+  PayoutPayrollRunRequest,
   PayrollRunDto,
   UpdateAttendanceRecordRequest,
   UpdateEmployeeRequest,
@@ -134,6 +136,20 @@ export class HrService {
   cancelLeaveRequest(tenantId: string, id: string): Promise<LeaveRequestDto> {
     return this.leaveRequests.cancel(tenantId, id);
   }
+  applyApprovedLeaveRequest(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    return this.leaveRequests.applyApprovedLeaveRequest(tenantId, id, manager);
+  }
+  revertLeaveRequestApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    return this.leaveRequests.revertLeaveRequestApproval(tenantId, id, manager);
+  }
 
   listLeavePolicies(tenantId: string): Promise<LeavePolicyDto[]> {
     return this.leaveBalances.listPolicies(tenantId);
@@ -227,6 +243,28 @@ export class HrService {
   ): Promise<OvertimeRequestDto> {
     return this.overtimeRequests.cancel(tenantId, id);
   }
+  applyApprovedOvertimeRequest(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    return this.overtimeRequests.applyApprovedOvertimeRequest(
+      tenantId,
+      id,
+      manager,
+    );
+  }
+  revertOvertimeRequestApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    return this.overtimeRequests.revertOvertimeRequestApproval(
+      tenantId,
+      id,
+      manager,
+    );
+  }
 
   listPayrollRuns(
     tenantId: string,
@@ -248,6 +286,13 @@ export class HrService {
   }
   postPayrollRun(tenantId: string, id: string): Promise<PayrollRunDto> {
     return this.payroll.post(tenantId, id);
+  }
+  payoutPayrollRun(
+    tenantId: string,
+    id: string,
+    input: PayoutPayrollRunRequest = {},
+  ): Promise<PayrollRunDto> {
+    return this.payroll.payout(tenantId, id, input);
   }
   cancelPayrollRun(tenantId: string, id: string): Promise<PayrollRunDto> {
     return this.payroll.cancel(tenantId, id);

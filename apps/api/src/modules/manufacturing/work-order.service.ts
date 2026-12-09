@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
+  BomExplosionMode,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   StockMovementType,
@@ -158,6 +159,7 @@ export class WorkOrderService {
         tenantId,
         bom.itemId,
         plannedQuantity,
+        bom.explosionMode,
         manager,
       );
       const workOrders = manager.getRepository(WorkOrderEntity);
@@ -274,6 +276,7 @@ export class WorkOrderService {
         tenantId,
         bom.itemId,
         plannedQuantity,
+        bom.explosionMode,
         manager,
       );
       await workOrderLines.delete({ workOrderId: row.id, tenantId });
@@ -630,13 +633,20 @@ export class WorkOrderService {
     tenantId: string,
     finishedItemId: string,
     plannedQuantity: number,
+    explosionMode: BomExplosionMode | null | undefined,
     manager: EntityManager,
   ): Promise<Array<{ itemId: string; quantity: number }>> {
+    const mode = explosionMode ?? BomExplosionMode.LEAF;
     const graph = await this.bomService.loadActiveBomGraph(tenantId, manager);
     try {
-      const leaves = explodeBomToLeaves(graph, finishedItemId, plannedQuantity);
+      const leaves = explodeBomToLeaves(
+        graph,
+        finishedItemId,
+        plannedQuantity,
+        mode,
+      );
       if (leaves.length === 0) {
-        throw new BadRequestException('BOM explode produced no leaf components');
+        throw new BadRequestException('BOM explode produced no components');
       }
       return leaves;
     } catch (error) {

@@ -3,9 +3,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
+  ApprovalRequestStatus,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   OvertimeRequestStatus,
@@ -19,11 +22,13 @@ import type {
   UpdateOvertimeRequestRequest,
 } from '@silky/contracts';
 import {
+  ApprovalRequestEntity,
   OvertimeRequestEntity,
   PayrollRunEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { requireIsoDate, round4, yearMonthOf } from './hr-date.util.js';
 import { HrEmployeeService } from './hr-employee.service.js';
 
@@ -31,7 +36,9 @@ import { HrEmployeeService } from './hr-employee.service.js';
 export class OvertimeRequestService {
   constructor(
     private readonly dataSource: DataSource,
+    private readonly moduleRef: ModuleRef,
     private readonly employees: HrEmployeeService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(OvertimeRequestEntity)
     private readonly overtimeRequests: Repository<OvertimeRequestEntity>,
   ) {}
@@ -164,30 +171,76 @@ export class OvertimeRequestService {
   }
 
   async submit(tenantId: string, id: string): Promise<OvertimeRequestDto> {
-    return this.transition(
-      tenantId,
-      id,
-      OvertimeRequestStatus.DRAFT,
-      OvertimeRequestStatus.SUBMITTED,
-    );
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(OvertimeRequestEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) throw new NotFoundException('Overtime request not found');
+      if (row.status !== OvertimeRequestStatus.DRAFT) {
+        throw new BadRequestException(
+          `Cannot move overtime request from ${row.status} to ${OvertimeRequestStatus.SUBMITTED}`,
+        );
+      }
+      row.status = OvertimeRequestStatus.SUBMITTED;
+      await repo.save(row);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.OVERTIME_REQUEST,
+          documentId: row.id,
+          documentAmount: null,
+        },
+        manager,
+      );
+      return this.toDto(row);
+    });
   }
 
   async approve(tenantId: string, id: string): Promise<OvertimeRequestDto> {
-    return this.transition(
-      tenantId,
-      id,
-      OvertimeRequestStatus.SUBMITTED,
-      OvertimeRequestStatus.APPROVED,
-    );
+    const pending = await this.requirePendingApproval(tenantId, id);
+    const approvalService = await this.approvalService();
+    await approvalService.approve(tenantId, pending.id, {});
+    return this.get(tenantId, id);
   }
 
   async reject(tenantId: string, id: string): Promise<OvertimeRequestDto> {
-    return this.transition(
-      tenantId,
-      id,
-      OvertimeRequestStatus.SUBMITTED,
-      OvertimeRequestStatus.REJECTED,
-    );
+    const pending = await this.requirePendingApproval(tenantId, id);
+    const approvalService = await this.approvalService();
+    await approvalService.reject(tenantId, pending.id, {});
+    return this.get(tenantId, id);
+  }
+
+  async applyApprovedOvertimeRequest(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const repo = manager.getRepository(OvertimeRequestEntity);
+    const row = await findOneForUpdate(manager, repo, { id, tenantId });
+    if (!row) throw new NotFoundException('Overtime request not found');
+    if (row.status !== OvertimeRequestStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Cannot approve overtime request in status ${row.status}`,
+      );
+    }
+    row.status = OvertimeRequestStatus.APPROVED;
+    await repo.save(row);
+  }
+
+  async revertOvertimeRequestApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const repo = manager.getRepository(OvertimeRequestEntity);
+    const row = await findOneForUpdate(manager, repo, { id, tenantId });
+    if (!row) throw new NotFoundException('Overtime request not found');
+    if (row.status !== OvertimeRequestStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Cannot revert overtime request approval in status ${row.status}`,
+      );
+    }
+    row.status = OvertimeRequestStatus.DRAFT;
+    await repo.save(row);
   }
 
   async cancel(tenantId: string, id: string): Promise<OvertimeRequestDto> {
@@ -204,6 +257,14 @@ export class OvertimeRequestService {
           `Cannot cancel overtime request in status ${row.status}`,
         );
       }
+      if (row.status === OvertimeRequestStatus.SUBMITTED) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.OVERTIME_REQUEST,
+          row.id,
+          manager,
+        );
+      }
       if (row.status === OvertimeRequestStatus.APPROVED) {
         const { year, month } = yearMonthOf(row.workDate);
         const posted = await manager.getRepository(PayrollRunEntity).findOne({
@@ -211,7 +272,7 @@ export class OvertimeRequestService {
             tenantId,
             year,
             month,
-            status: PayrollRunStatus.POSTED,
+            status: In([PayrollRunStatus.POSTED, PayrollRunStatus.PAID]),
           },
         });
         if (posted) {
@@ -225,24 +286,34 @@ export class OvertimeRequestService {
     });
   }
 
-  private async transition(
+  /** Lazy resolve avoids ESM cycle with ApprovalService → HrService. */
+  private async approvalService() {
+    const { ApprovalService } = await import(
+      '../approval/approval.service.js'
+    );
+    return this.moduleRef.get(ApprovalService, { strict: false });
+  }
+
+  private async requirePendingApproval(
     tenantId: string,
-    id: string,
-    from: OvertimeRequestStatus,
-    to: OvertimeRequestStatus,
-  ): Promise<OvertimeRequestDto> {
-    return this.dataSource.transaction(async (manager) => {
-      const repo = manager.getRepository(OvertimeRequestEntity);
-      const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Overtime request not found');
-      if (row.status !== from) {
-        throw new BadRequestException(
-          `Cannot move overtime request from ${row.status} to ${to}`,
-        );
-      }
-      row.status = to;
-      return this.toDto(await repo.save(row));
-    });
+    documentId: string,
+  ): Promise<ApprovalRequestEntity> {
+    const pending = await this.dataSource
+      .getRepository(ApprovalRequestEntity)
+      .findOne({
+        where: {
+          tenantId,
+          documentType: ApprovalDocumentType.OVERTIME_REQUEST,
+          documentId,
+          status: ApprovalRequestStatus.PENDING,
+        },
+      });
+    if (!pending) {
+      throw new BadRequestException(
+        'No PENDING approval request for this overtime request',
+      );
+    }
+    return pending;
   }
 
   private requirePositiveHours(value: unknown): number {
@@ -250,7 +321,11 @@ export class OvertimeRequestService {
     if (!Number.isFinite(n) || n <= 0) {
       throw new BadRequestException('hours must be a positive number');
     }
-    return round4(n);
+    const rounded = round4(n);
+    if (!(rounded > 0)) {
+      throw new BadRequestException('hours must be a positive number');
+    }
+    return rounded;
   }
 
   private normalizeReason(value: string | null | undefined): string | null {

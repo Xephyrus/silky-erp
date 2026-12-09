@@ -1,5 +1,6 @@
-import type { WorkOrderStatus } from '@silky/common';
+import type { BomExplosionMode, WorkOrderStatus } from '@silky/common';
 import type { PageQuery, TenantScoped } from './common.js';
+import type { PurchaseOrderDto } from './purchase.js';
 
 export interface BomLineDto {
   id: string;
@@ -14,6 +15,8 @@ export interface BomDto extends TenantScoped {
   itemId: string;
   outputQuantity: number;
   isActive: boolean;
+  /** Default LEAF; STOP_AT_MAKE stops explode on make-parts with an active BOM. */
+  explosionMode: BomExplosionMode;
   lines: BomLineDto[];
 }
 
@@ -28,6 +31,7 @@ export interface CreateBomRequest {
   itemId: string;
   outputQuantity?: number;
   isActive?: boolean;
+  explosionMode?: BomExplosionMode;
   lines: BomLineInput[];
 }
 
@@ -38,6 +42,7 @@ export interface UpdateBomRequest {
   itemId?: string;
   outputQuantity?: number;
   isActive?: boolean;
+  explosionMode?: BomExplosionMode;
   lines?: BomLineInput[];
 }
 
@@ -122,6 +127,29 @@ export interface MrpNetRequirementsDto {
   lines: MrpNetRequirementLineDto[];
 }
 
+/** Warehouse demand from open WO remaining issue + open SO unshipped explode. */
+export interface MrpDemandNetRequirementsRequest {
+  warehouseId: string;
+  /** Default true. RELEASED/IN_PROGRESS WO remaining required−issued. */
+  includeWorkOrders?: boolean;
+  /** Default true. CONFIRMED/PARTIALLY_SHIPPED SO unshipped (BOM explode when active). */
+  includeSalesOrders?: boolean;
+}
+
+export interface MrpDemandNetRequirementLineDto extends MrpNetRequirementLineDto {
+  /** True when item has an active BOM (make-part; skip when creating DRAFT PO). */
+  hasActiveBom: boolean;
+}
+
+export interface MrpDemandNetRequirementsDto {
+  warehouseId: string;
+  includeWorkOrders: boolean;
+  includeSalesOrders: boolean;
+  workOrderCount: number;
+  salesOrderCount: number;
+  lines: MrpDemandNetRequirementLineDto[];
+}
+
 export interface CreateMrpPurchaseOrderRequest {
   vendorId: string;
   lines: Array<{
@@ -129,4 +157,10 @@ export interface CreateMrpPurchaseOrderRequest {
     quantity: number;
     unitPrice: number;
   }>;
+}
+
+/** Create DRAFT PO; lines with an active BOM are skipped (make in-house). */
+export interface CreateMrpPurchaseOrderResultDto {
+  purchaseOrder: PurchaseOrderDto;
+  skippedMakePartItemIds: string[];
 }

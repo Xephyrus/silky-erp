@@ -1,3 +1,5 @@
+import { BomExplosionMode } from '@silky/common';
+
 /** Max recursive BOM depth (root = 0). */
 export const MAX_BOM_DEPTH = 8;
 
@@ -25,6 +27,24 @@ export class BomExplodeError extends Error {
 
 export function roundBomQty(n: number): number {
   return Math.round(n * 10000) / 10000;
+}
+
+export function requireBomExplosionMode(
+  value: unknown,
+  field = 'explosionMode',
+): BomExplosionMode {
+  if (value === undefined || value === null || value === '') {
+    return BomExplosionMode.LEAF;
+  }
+  if (
+    typeof value === 'string' &&
+    Object.values(BomExplosionMode).includes(value as BomExplosionMode)
+  ) {
+    return value as BomExplosionMode;
+  }
+  throw new BomExplodeError(
+    `${field} must be LEAF or STOP_AT_MAKE`,
+  );
 }
 
 /** Adjacency: finished item → component item ids. */
@@ -81,13 +101,17 @@ export interface ExplodedLeaf {
 }
 
 /**
- * Flatten multi-level BOM demand to leaf items (no active BOM).
- * Merges duplicate leaf item ids.
+ * Expand multi-level BOM demand.
+ * - LEAF (default): flatten to items with no active BOM.
+ * - STOP_AT_MAKE: stop at components that themselves have an active BOM
+ *   (stocked intermediates); root is always exploded into its lines.
+ * Merges duplicate item ids.
  */
 export function explodeBomToLeaves(
   graph: ActiveBomGraph,
   rootItemId: string,
   demandQuantity: number,
+  mode: BomExplosionMode = BomExplosionMode.LEAF,
 ): ExplodedLeaf[] {
   if (!(demandQuantity > 0) || !Number.isFinite(demandQuantity)) {
     throw new BomExplodeError('demandQuantity must be a positive number');
@@ -110,6 +134,13 @@ export function explodeBomToLeaves(
     }
     const node = graph.get(itemId);
     if (!node) {
+      totals.set(itemId, roundBomQty((totals.get(itemId) ?? 0) + qty));
+      return;
+    }
+    if (
+      depth > 0 &&
+      mode === BomExplosionMode.STOP_AT_MAKE
+    ) {
       totals.set(itemId, roundBomQty((totals.get(itemId) ?? 0) + qty));
       return;
     }

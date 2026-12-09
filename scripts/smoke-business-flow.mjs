@@ -127,6 +127,21 @@ async function approveDocument(token, documentType, documentId, body = {}) {
   });
 }
 
+/** Reject leftover PENDING approvals so flow upsert is allowed. */
+async function clearPendingApprovals(token, documentType) {
+  const listed = await reqPaged(
+    `/approval-requests?status=PENDING&documentType=${encodeURIComponent(documentType)}&pageSize=50`,
+    { token },
+  );
+  for (const row of listed.items ?? []) {
+    await req(`/approval-requests/${row.id}/reject`, {
+      method: 'POST',
+      token,
+      body: { decisionNote: 'smoke clear pending before flow change' },
+    });
+  }
+}
+
 async function submitAndApprovePurchaseOrder(token, poId) {
   const submitted = await req(`/purchase-orders/${poId}/submit`, {
     method: 'POST',
@@ -3231,6 +3246,8 @@ try {
   });
 
   // Multi-step SO approval: step2 amountMin + role; small one-step, large two-step + 403.
+  // Over-ATP submit may leave PENDING SO approvals; clear before flow upsert.
+  await clearPendingApprovals(token, 'SALES_ORDER');
   const flowRoleStamp = Date.now();
   const flowRoleCode = `smoke-so-approver-${flowRoleStamp}`;
   const flowRole = await req('/roles', {
@@ -3408,6 +3425,7 @@ try {
     token: tokenWithFlowRole,
     body: { roleIds: [adminRoleForFlow.id] },
   });
+  await clearPendingApprovals(tokenWithFlowRole, 'SALES_ORDER');
   await req('/approval-flows/SALES_ORDER', {
     method: 'PUT',
     token: tokenWithFlowRole,
@@ -4012,8 +4030,13 @@ try {
   );
   results.push({
     step: 'bank-recon-candidates',
-    ok: Boolean(candidateHit) && Number(candidateHit.signedAmount) === 1,
+    ok:
+      Boolean(candidateHit) &&
+      Number(candidateHit.signedAmount) === 1 &&
+      Number(candidateHit.openAmount) === 1 &&
+      Number(candidateHit.matchedAmount ?? 0) === 0,
     journalLineId: candidateHit?.journalLineId,
+    openAmount: candidateHit?.openAmount,
   });
 
   const matchedStatement = await req(`/bank-statements/${bankStatement.id}/match`, {
@@ -4139,6 +4162,108 @@ try {
       importCompleted.status === 'RECONCILED' &&
       Boolean(importCompleted.reconciledAt),
     status: importCompleted?.status,
+  });
+
+  const journalPartialDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke journal partial match',
+      entryDate: journalEntryDate,
+      lines: [
+        { accountId: cashAccount.id, debit: 10 },
+        { accountId: arAccount.id, credit: 10 },
+      ],
+    },
+  });
+  const journalPartialPosted = await req(
+    `/gl/journals/${journalPartialDraft.id}/post`,
+    { method: 'POST', token },
+  );
+  const cashDebit10Line = (journalPartialPosted.lines ?? []).find(
+    (line) => line.accountId === cashAccount.id && Number(line.debit) === 10,
+  );
+  const journalPartialStatement = await req('/bank-statements', {
+    method: 'POST',
+    token,
+    body: {
+      bankAccountId: bankAccount.id,
+      statementDate: journalEntryDate,
+      openingBalance: 0,
+      closingBalance: 10,
+      lines: [
+        {
+          txnDate: journalEntryDate,
+          amount: 4,
+          memo: 'smoke jl partial a',
+        },
+        {
+          txnDate: journalEntryDate,
+          amount: 6,
+          memo: 'smoke jl partial b',
+        },
+      ],
+    },
+  });
+  const journalPartialMatchA = await req(
+    `/bank-statements/${journalPartialStatement.id}/match`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        lineId: journalPartialStatement.lines[0].id,
+        journalLineId: cashDebit10Line.id,
+        amount: 4,
+      },
+    },
+  );
+  const candidatesAfterPartialA = await req(
+    `/bank-accounts/${bankAccount.id}/recon-candidates?from=${encodeURIComponent(journalEntryDate)}&to=${encodeURIComponent(journalEntryDate)}`,
+    { token },
+  );
+  const openAfterPartialA = (
+    Array.isArray(candidatesAfterPartialA) ? candidatesAfterPartialA : []
+  ).find((row) => row.journalLineId === cashDebit10Line.id);
+  const journalPartialMatchB = await req(
+    `/bank-statements/${journalPartialStatement.id}/match`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        lineId: journalPartialStatement.lines[1].id,
+        journalLineId: cashDebit10Line.id,
+        amount: 6,
+      },
+    },
+  );
+  const journalPartialCompleted = await req(
+    `/bank-statements/${journalPartialStatement.id}/complete`,
+    { method: 'POST', token },
+  );
+  const candidatesAfterFull = await req(
+    `/bank-accounts/${bankAccount.id}/recon-candidates?from=${encodeURIComponent(journalEntryDate)}&to=${encodeURIComponent(journalEntryDate)}`,
+    { token },
+  );
+  const stillOpenAfterFull = (
+    Array.isArray(candidatesAfterFull) ? candidatesAfterFull : []
+  ).find((row) => row.journalLineId === cashDebit10Line.id);
+  results.push({
+    step: 'bank-statement-journal-partial-match',
+    ok:
+      journalPartialMatchA.lines?.some(
+        (line) =>
+          line.matchedJournalLineId === cashDebit10Line.id &&
+          Number(line.amount) === 4,
+      ) &&
+      Number(openAfterPartialA?.openAmount) === 6 &&
+      Number(openAfterPartialA?.matchedAmount) === 4 &&
+      journalPartialMatchB.lines?.every((line) =>
+        Boolean(line.matchedJournalLineId),
+      ) &&
+      journalPartialCompleted.status === 'RECONCILED' &&
+      stillOpenAfterFull == null,
+    openAfterPartialA: openAfterPartialA?.openAmount,
+    status: journalPartialCompleted?.status,
   });
 
   const reversedJournal = await req(`/gl/journals/${postedAfterReopen.id}/reverse`, {
@@ -5262,7 +5387,7 @@ try {
     netQuantity: mrpLeaf?.netQuantity,
   });
 
-  const mrpPo = await req('/mrp/purchase-orders', {
+  const mrpPoResult = await req('/mrp/purchase-orders', {
     method: 'POST',
     token,
     body: {
@@ -5276,6 +5401,7 @@ try {
       ],
     },
   });
+  const mrpPo = mrpPoResult.purchaseOrder ?? mrpPoResult;
   results.push({
     step: 'mrp-create-draft-po',
     ok:
@@ -5284,11 +5410,413 @@ try {
       mrpPo.lines.some(
         (line) =>
           line.itemId === leafRaw.id && Number(line.quantity) === 7,
-      ),
+      ) &&
+      Array.isArray(mrpPoResult.skippedMakePartItemIds) &&
+      mrpPoResult.skippedMakePartItemIds.length === 0,
     number: mrpPo?.number,
     status: mrpPo?.status,
   });
   await req(`/purchase-orders/${mrpPo.id}/cancel`, { method: 'POST', token });
+
+  const stopAtMakeBom = await req(`/boms/${multiBom.id}`, {
+    method: 'PUT',
+    token,
+    body: { explosionMode: 'STOP_AT_MAKE' },
+  });
+  results.push({
+    step: 'bom-explosion-mode-stop-at-make',
+    ok: stopAtMakeBom.explosionMode === 'STOP_AT_MAKE',
+    explosionMode: stopAtMakeBom?.explosionMode,
+  });
+
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: leafRaw.id,
+      warehouseId: warehouse.id,
+      quantity: 12,
+      reason: 'smoke STOP_AT_MAKE child WO leaf stock',
+    },
+  });
+
+  const childWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: subBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 4,
+      notes: 'smoke child subassembly',
+    },
+  });
+  const childLeafLine = (childWo.lines ?? []).find(
+    (line) => line.componentItemId === leafRaw.id,
+  );
+  results.push({
+    step: 'stop-at-make-child-wo-lines',
+    ok:
+      childWo.status === 'DRAFT' &&
+      (childWo.lines?.length ?? 0) === 1 &&
+      Number(childLeafLine?.requiredQuantity) === 12,
+    requiredQuantity: childLeafLine?.requiredQuantity,
+  });
+
+  await submitAndApproveWorkOrder(token, childWo.id);
+  await req(`/work-orders/${childWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ workOrderLineId: childLeafLine.id, quantity: 12 }],
+    },
+  });
+  const childCompleted = await req(`/work-orders/${childWo.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 4 },
+  });
+  const subStockAfterChild = await req(
+    `/stock-levels?itemId=${encodeURIComponent(subAsm.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const subOnHand = sumStockQty(subStockAfterChild, subAsm.id, warehouse.id);
+  results.push({
+    step: 'stop-at-make-child-wo-complete-stock',
+    ok:
+      childCompleted.status === 'COMPLETED' &&
+      Number(childCompleted.completedQuantity) === 4 &&
+      subOnHand === 4,
+    status: childCompleted?.status,
+    subOnHand,
+  });
+
+  const parentWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: multiBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 2,
+      notes: 'smoke parent STOP_AT_MAKE',
+    },
+  });
+  const parentSubLine = (parentWo.lines ?? []).find(
+    (line) => line.componentItemId === subAsm.id,
+  );
+  results.push({
+    step: 'stop-at-make-parent-wo-stops-on-sub',
+    ok:
+      parentWo.status === 'DRAFT' &&
+      (parentWo.lines?.length ?? 0) === 1 &&
+      parentSubLine?.componentItemId === subAsm.id &&
+      Number(parentSubLine?.requiredQuantity) === 4 &&
+      !(parentWo.lines ?? []).some((line) => line.componentItemId === leafRaw.id),
+    lines: parentWo.lines?.length,
+    requiredQuantity: parentSubLine?.requiredQuantity,
+  });
+
+  await submitAndApproveWorkOrder(token, parentWo.id);
+  await req(`/work-orders/${parentWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ workOrderLineId: parentSubLine.id, quantity: 4 }],
+    },
+  });
+  const parentCompleted = await req(`/work-orders/${parentWo.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const subStockAfterParent = await req(
+    `/stock-levels?itemId=${encodeURIComponent(subAsm.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const subOnHandAfterParent = sumStockQty(
+    subStockAfterParent,
+    subAsm.id,
+    warehouse.id,
+  );
+  const fgStockAfterParent = await req(
+    `/stock-levels?itemId=${encodeURIComponent(multiFg.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const fgOnHand = sumStockQty(fgStockAfterParent, multiFg.id, warehouse.id);
+  results.push({
+    step: 'stop-at-make-parent-wo-issue-complete',
+    ok:
+      parentCompleted.status === 'COMPLETED' &&
+      Number(parentCompleted.completedQuantity) === 2 &&
+      subOnHandAfterParent === 0 &&
+      fgOnHand === 2,
+    status: parentCompleted?.status,
+    subOnHandAfterParent,
+    fgOnHand,
+  });
+
+  const mrpStopPreview = await req('/mrp/net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: multiBom.id,
+      quantity: 2,
+      warehouseId: warehouse.id,
+    },
+  });
+  const mrpSub = (mrpStopPreview.lines ?? []).find(
+    (line) => line.itemId === subAsm.id,
+  );
+  results.push({
+    step: 'mrp-stop-at-make-nets-subassembly',
+    ok:
+      (mrpStopPreview.lines?.length ?? 0) === 1 &&
+      Number(mrpSub?.grossQuantity) === 4 &&
+      Number(mrpSub?.availableQuantity) === 0 &&
+      Number(mrpSub?.netQuantity) === 4 &&
+      !(mrpStopPreview.lines ?? []).some((line) => line.itemId === leafRaw.id),
+    grossQuantity: mrpSub?.grossQuantity,
+    netQuantity: mrpSub?.netQuantity,
+  });
+
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: leafRaw.id,
+      warehouseId: warehouse.id,
+      quantity: 10,
+      reason: 'smoke demand-mrp WO leaf stock',
+    },
+  });
+  const demandWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: subBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 2,
+      notes: 'smoke demand-mrp open WO',
+    },
+  });
+  const demandWoLeaf = (demandWo.lines ?? []).find(
+    (line) => line.componentItemId === leafRaw.id,
+  );
+  await submitAndApproveWorkOrder(token, demandWo.id);
+  await req(`/work-orders/${demandWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ workOrderLineId: demandWoLeaf.id, quantity: 2 }],
+    },
+  });
+  const demandWoPreview = await req('/mrp/demand-net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      includeWorkOrders: true,
+      includeSalesOrders: false,
+    },
+  });
+  const demandWoLeafLine = (demandWoPreview.lines ?? []).find(
+    (line) => line.itemId === leafRaw.id,
+  );
+  results.push({
+    step: 'mrp-demand-open-wo-remaining',
+    ok:
+      demandWoPreview.workOrderCount === 1 &&
+      Number(demandWoLeafLine?.grossQuantity) === 4 &&
+      demandWoLeafLine?.hasActiveBom === false &&
+      Number(demandWoLeafLine?.netQuantity) ===
+        Math.max(
+          0,
+          4 -
+            Number(demandWoLeafLine?.availableQuantity ?? 0) -
+            Number(demandWoLeafLine?.openPurchaseQuantity ?? 0),
+        ),
+    grossQuantity: demandWoLeafLine?.grossQuantity,
+    netQuantity: demandWoLeafLine?.netQuantity,
+    availableQuantity: demandWoLeafLine?.availableQuantity,
+  });
+
+  const demandDraftPoResult = await req('/mrp/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [
+        {
+          itemId: leafRaw.id,
+          quantity: Number(demandWoLeafLine?.netQuantity ?? 1) || 1,
+          unitPrice: 1,
+        },
+      ],
+    },
+  });
+  const demandDraftPo =
+    demandDraftPoResult.purchaseOrder ?? demandDraftPoResult;
+  const demandAfterDraft = await req('/mrp/demand-net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      includeWorkOrders: true,
+      includeSalesOrders: false,
+    },
+  });
+  const demandAfterDraftLeaf = (demandAfterDraft.lines ?? []).find(
+    (line) => line.itemId === leafRaw.id,
+  );
+  results.push({
+    step: 'mrp-demand-draft-po-ignored-in-open',
+    ok:
+      demandDraftPo.status === 'DRAFT' &&
+      Number(demandAfterDraftLeaf?.grossQuantity) ===
+        Number(demandWoLeafLine?.grossQuantity) &&
+      Number(demandAfterDraftLeaf?.netQuantity) ===
+        Number(demandWoLeafLine?.netQuantity),
+    beforeNet: demandWoLeafLine?.netQuantity,
+    afterNet: demandAfterDraftLeaf?.netQuantity,
+  });
+  await req(`/purchase-orders/${demandDraftPo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+
+  const demandSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: multiFg.id, quantity: 1, unitPrice: 10 }],
+    },
+  });
+  await submitAndApproveSalesOrder(token, demandSo.id, warehouse.id);
+  const demandSoPreview = await req('/mrp/demand-net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      includeWorkOrders: false,
+      includeSalesOrders: true,
+    },
+  });
+  const demandSoSub = (demandSoPreview.lines ?? []).find(
+    (line) => line.itemId === subAsm.id,
+  );
+  results.push({
+    step: 'mrp-demand-open-so-stop-at-make',
+    ok:
+      Number(demandSoPreview.salesOrderCount) >= 1 &&
+      Number(demandSoSub?.grossQuantity) === 2 &&
+      demandSoSub?.hasActiveBom === true &&
+      !(demandSoPreview.lines ?? []).some((line) => line.itemId === leafRaw.id),
+    salesOrderCount: demandSoPreview.salesOrderCount,
+    grossQuantity: demandSoSub?.grossQuantity,
+    hasActiveBom: demandSoSub?.hasActiveBom,
+  });
+
+  const coverWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: multiBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke demand-mrp SO/WO cover',
+    },
+  });
+  await submitAndApproveWorkOrder(token, coverWo.id);
+  const demandBothCovered = await req('/mrp/demand-net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      includeWorkOrders: true,
+      includeSalesOrders: true,
+    },
+  });
+  const coveredSub = (demandBothCovered.lines ?? []).find(
+    (line) => line.itemId === subAsm.id,
+  );
+  const coverWoOnly = await req('/mrp/demand-net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      includeWorkOrders: true,
+      includeSalesOrders: false,
+    },
+  });
+  const coverWoOnlySub = (coverWoOnly.lines ?? []).find(
+    (line) => line.itemId === subAsm.id,
+  );
+  results.push({
+    step: 'mrp-demand-so-wo-fg-cover-no-double-count',
+    ok:
+      Number(coverWoOnlySub?.grossQuantity) === 2 &&
+      Number(coveredSub?.grossQuantity) === 2 &&
+      Number(demandSoSub?.grossQuantity) === 2,
+    coverWoOnlyGross: coverWoOnlySub?.grossQuantity,
+    bothGross: coveredSub?.grossQuantity,
+    soOnlyGross: demandSoSub?.grossQuantity,
+  });
+  await req(`/work-orders/${coverWo.id}/cancel`, { method: 'POST', token });
+
+  let makePartPoBlocked = false;
+  try {
+    await req('/mrp/purchase-orders', {
+      method: 'POST',
+      token,
+      body: {
+        vendorId: vendor.id,
+        lines: [{ itemId: subAsm.id, quantity: 2, unitPrice: 1 }],
+      },
+    });
+  } catch (error) {
+    makePartPoBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'mrp-demand-skip-make-part-po',
+    ok: makePartPoBlocked,
+  });
+
+  await req(`/sales-orders/${demandSo.id}/cancel`, { method: 'POST', token });
+  await req(`/work-orders/${demandWo.id}/cancel`, { method: 'POST', token }).catch(
+    () => null,
+  );
+  // Issued WO cannot cancel; complete remaining coverage then leave COMPLETED.
+  const demandWoOpen = await req(`/work-orders/${demandWo.id}`, { token });
+  if (
+    demandWoOpen.status === 'IN_PROGRESS' ||
+    demandWoOpen.status === 'RELEASED'
+  ) {
+    const remLine = (demandWoOpen.lines ?? []).find(
+      (line) => line.componentItemId === leafRaw.id,
+    );
+    const rem =
+      Number(remLine?.requiredQuantity ?? 0) -
+      Number(remLine?.issuedQuantity ?? 0);
+    if (rem > 1e-9) {
+      await req(`/work-orders/${demandWo.id}/issue`, {
+        method: 'POST',
+        token,
+        body: {
+          lines: [{ workOrderLineId: remLine.id, quantity: rem }],
+        },
+      });
+    }
+    const remComplete =
+      Number(demandWoOpen.plannedQuantity) -
+      Number(demandWoOpen.completedQuantity);
+    if (remComplete > 1e-9) {
+      await req(`/work-orders/${demandWo.id}/complete`, {
+        method: 'POST',
+        token,
+        body: { quantity: remComplete },
+      });
+    }
+  }
 
   const hrOrgs = await req('/organizations', { token });
   const hrOrg =
@@ -5390,6 +5918,28 @@ try {
     remainingDays: annualBalanceBefore?.remainingDays,
   });
 
+  let leaveDaysOverSpanBlocked = false;
+  try {
+    await req('/leave-requests', {
+      method: 'POST',
+      token,
+      body: {
+        employeeId: smokeEmployee.id,
+        leaveType: 'ANNUAL',
+        startDate: '2026-12-08',
+        endDate: '2026-12-09',
+        days: 3,
+        reason: 'smoke leave days over span',
+      },
+    });
+  } catch (error) {
+    leaveDaysOverSpanBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'leave-days-over-calendar-span-blocked',
+    ok: leaveDaysOverSpanBlocked,
+  });
+
   const annualLeaveDraft = await req('/leave-requests', {
     method: 'POST',
     token,
@@ -5398,17 +5948,35 @@ try {
       leaveType: 'ANNUAL',
       startDate: '2026-12-08',
       endDate: '2026-12-09',
-      days: 3,
+      days: 2,
       reason: 'smoke annual leave',
     },
   });
-  await req(`/leave-requests/${annualLeaveDraft.id}/submit`, {
-    method: 'POST',
+  const annualLeaveSubmitted = await req(
+    `/leave-requests/${annualLeaveDraft.id}/submit`,
+    {
+      method: 'POST',
+      token,
+    },
+  );
+  const annualLeavePending = await findPendingApproval(
     token,
+    'LEAVE_REQUEST',
+    annualLeaveDraft.id,
+  );
+  results.push({
+    step: 'leave-submit-creates-pending-approval',
+    ok:
+      annualLeaveSubmitted.status === 'SUBMITTED' &&
+      annualLeavePending.status === 'PENDING' &&
+      annualLeavePending.documentType === 'LEAVE_REQUEST',
+    leaveStatus: annualLeaveSubmitted?.status,
+    approvalStatus: annualLeavePending?.status,
   });
+  await approveDocument(token, 'LEAVE_REQUEST', annualLeaveDraft.id);
   const annualLeaveApproved = await req(
-    `/leave-requests/${annualLeaveDraft.id}/approve`,
-    { method: 'POST', token },
+    `/leave-requests/${annualLeaveDraft.id}`,
+    { token },
   );
   const leaveBalancesAfterApprove = await req(
     `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2026&leaveType=ANNUAL`,
@@ -5421,8 +5989,8 @@ try {
     step: 'leave-balance-consume-on-approve',
     ok:
       annualLeaveApproved.status === 'APPROVED' &&
-      Number(annualBalanceAfterApprove?.usedDays) === 3 &&
-      Number(annualBalanceAfterApprove?.remainingDays) === 7,
+      Number(annualBalanceAfterApprove?.usedDays) === 2 &&
+      Number(annualBalanceAfterApprove?.remainingDays) === 8,
     usedDays: annualBalanceAfterApprove?.usedDays,
     remainingDays: annualBalanceAfterApprove?.remainingDays,
   });
@@ -5434,8 +6002,8 @@ try {
       employeeId: smokeEmployee.id,
       leaveType: 'ANNUAL',
       startDate: '2026-12-15',
-      endDate: '2026-12-20',
-      days: 8,
+      endDate: '2026-12-23',
+      days: 9,
       reason: 'smoke over limit',
     },
   });
@@ -5494,8 +6062,8 @@ try {
     },
   });
   await req(`/leave-requests/${leaveDraft.id}/submit`, { method: 'POST', token });
-  const leaveApproved = await req(`/leave-requests/${leaveDraft.id}/approve`, {
-    method: 'POST',
+  await approveDocument(token, 'LEAVE_REQUEST', leaveDraft.id);
+  const leaveApproved = await req(`/leave-requests/${leaveDraft.id}`, {
     token,
   });
   results.push({
@@ -5518,11 +6086,26 @@ try {
       reason: 'smoke overtime',
     },
   });
-  await req(`/overtime-requests/${otDraft.id}/submit`, { method: 'POST', token });
-  const otApproved = await req(`/overtime-requests/${otDraft.id}/approve`, {
+  const otSubmitted = await req(`/overtime-requests/${otDraft.id}/submit`, {
     method: 'POST',
     token,
   });
+  const otPending = await findPendingApproval(
+    token,
+    'OVERTIME_REQUEST',
+    otDraft.id,
+  );
+  results.push({
+    step: 'overtime-submit-creates-pending-approval',
+    ok:
+      otSubmitted.status === 'SUBMITTED' &&
+      otPending.status === 'PENDING' &&
+      otPending.documentType === 'OVERTIME_REQUEST',
+    otStatus: otSubmitted?.status,
+    approvalStatus: otPending?.status,
+  });
+  await approveDocument(token, 'OVERTIME_REQUEST', otDraft.id);
+  const otApproved = await req(`/overtime-requests/${otDraft.id}`, { token });
   results.push({
     step: 'approve-overtime',
     ok: otApproved.status === 'APPROVED' && Number(otApproved.hours) === 8,
@@ -5614,6 +6197,181 @@ try {
     entryDate: payrollJournal?.entryDate,
     debit: payrollJournalDebit,
     credit: payrollJournalCredit,
+  });
+
+  const paidPayroll = await req(`/payroll-runs/${payrollRun.id}/payout`, {
+    method: 'POST',
+    token,
+    body: { entryDate: '2026-12-31' },
+  });
+  results.push({
+    step: 'payout-payroll-run',
+    ok: paidPayroll.status === 'PAID' && Boolean(paidPayroll.paidAt),
+    status: paidPayroll?.status,
+    paidAt: paidPayroll?.paidAt,
+  });
+
+  const payoutJournals = await reqPaged(
+    `/gl/journals?sourceType=payroll_run_payout&sourceId=${encodeURIComponent(payrollRun.id)}`,
+    { token },
+  );
+  const payoutJournal = payoutJournals.items.find(
+    (row) =>
+      row.sourceType === 'payroll_run_payout' && row.sourceId === payrollRun.id,
+  );
+  const cashBank = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
+    (row) => row.code === '1001',
+  );
+  const payoutDebit = (payoutJournal?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.debit),
+    0,
+  );
+  const payoutCredit = (payoutJournal?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.credit),
+    0,
+  );
+  const hasPayableDebit = (payoutJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === wagesPayable?.id &&
+      Math.abs(Number(line.debit) - expectedPayrollGross) < 0.0001,
+  );
+  const hasCashCredit = (payoutJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === cashBank?.id &&
+      Math.abs(Number(line.credit) - expectedPayrollGross) < 0.0001,
+  );
+  results.push({
+    step: 'gl-journal-after-payroll-payout',
+    ok:
+      Boolean(payoutJournal) &&
+      payoutJournal.status === 'POSTED' &&
+      payoutJournal.entryDate === '2026-12-31' &&
+      Math.abs(payoutDebit - payoutCredit) < 0.0001 &&
+      Math.abs(payoutDebit - expectedPayrollGross) < 0.0001 &&
+      hasPayableDebit &&
+      hasCashCredit,
+    number: payoutJournal?.number,
+    entryDate: payoutJournal?.entryDate,
+    debit: payoutDebit,
+    credit: payoutCredit,
+  });
+
+  let duplicatePayoutBlocked = false;
+  try {
+    await req(`/payroll-runs/${payrollRun.id}/payout`, {
+      method: 'POST',
+      token,
+      body: {},
+    });
+  } catch (error) {
+    duplicatePayoutBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'payout-payroll-run-twice-blocked',
+    ok: duplicatePayoutBlocked,
+  });
+
+  const expenseAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
+    (row) => row.code === '6401',
+  );
+  const monthEndMonth = periodMonth === 1 ? 2 : periodMonth - 1;
+  const monthEndYear = periodYear;
+  const monthEndMm = String(monthEndMonth).padStart(2, '0');
+  const monthEndEntryDate = `${monthEndYear}-${monthEndMm}-15`;
+  const monthEndPeriods = await req('/accounting-periods/ensure-year', {
+    method: 'POST',
+    token,
+    body: { year: monthEndYear },
+  });
+  const monthEndPeriod = (Array.isArray(monthEndPeriods) ? monthEndPeriods : []).find(
+    (row) => row.year === monthEndYear && row.month === monthEndMonth,
+  );
+  if (monthEndPeriod?.status === 'CLOSED') {
+    await req(`/accounting-periods/${monthEndPeriod.id}/reopen`, {
+      method: 'POST',
+      token,
+    });
+  }
+  const monthEndExpenseDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke month-end expense',
+      entryDate: monthEndEntryDate,
+      lines: [
+        { accountId: expenseAccount.id, debit: 7 },
+        { accountId: cashAccount.id, credit: 7 },
+      ],
+    },
+  });
+  await req(`/gl/journals/${monthEndExpenseDraft.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const monthEndClose = await req('/gl/month-end-close', {
+    method: 'POST',
+    token,
+    body: { year: monthEndYear, month: monthEndMonth },
+  });
+  const monthEndCloseAgain = await req('/gl/month-end-close', {
+    method: 'POST',
+    token,
+    body: { year: monthEndYear, month: monthEndMonth },
+  });
+  const periodsAfterMonthEnd = await req(
+    `/accounting-periods?year=${monthEndYear}`,
+    { token },
+  );
+  const periodAfterMonthEnd = (
+    Array.isArray(periodsAfterMonthEnd) ? periodsAfterMonthEnd : []
+  ).find((row) => row.month === monthEndMonth);
+  results.push({
+    step: 'gl-month-end-pl-close',
+    ok:
+      monthEndClose.status === 'POSTED' &&
+      monthEndClose.sourceType === 'month_end_pl_close' &&
+      monthEndClose.sourceId === `${monthEndYear}-${monthEndMm}` &&
+      monthEndCloseAgain.id === monthEndClose.id &&
+      periodAfterMonthEnd?.status === 'OPEN',
+    number: monthEndClose?.number,
+    entryDate: monthEndClose?.entryDate,
+    periodStatus: periodAfterMonthEnd?.status,
+  });
+  const softClosedAfterMonthEnd = await req(
+    `/accounting-periods/${periodAfterMonthEnd.id}/close`,
+    { method: 'POST', token },
+  );
+  let postAfterMonthEndSoftCloseBlocked = false;
+  try {
+    const blockedDraft = await req('/gl/journals', {
+      method: 'POST',
+      token,
+      body: {
+        memo: 'smoke after month-end soft close',
+        entryDate: monthEndEntryDate,
+        lines: [
+          { accountId: cashAccount.id, debit: 1 },
+          { accountId: arAccount.id, credit: 1 },
+        ],
+      },
+    });
+    await req(`/gl/journals/${blockedDraft.id}/post`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    postAfterMonthEndSoftCloseBlocked = error.status === 400;
+  }
+  await req(`/accounting-periods/${periodAfterMonthEnd.id}/reopen`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'month-end-then-soft-close-blocks-post',
+    ok:
+      softClosedAfterMonthEnd.status === 'CLOSED' &&
+      postAfterMonthEndSoftCloseBlocked,
+    periodStatus: softClosedAfterMonthEnd?.status,
   });
 
   const yearEndClose = await req('/gl/year-end-close', {

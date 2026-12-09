@@ -19,6 +19,7 @@ import type {
   CreatePayrollRunRequest,
   ListPayrollRunsQuery,
   PageMeta,
+  PayoutPayrollRunRequest,
   PayrollLineDto,
   PayrollRunDto,
 } from '@silky/contracts';
@@ -32,6 +33,10 @@ import {
 import { isUniqueViolation } from '../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import {
+  requireIsoDate,
+  toIsoDateOnly,
+} from '../finance/accounting-period.service.js';
 import { GlService } from '../finance/gl.service.js';
 import { round4 } from './hr-date.util.js';
 import {
@@ -149,6 +154,8 @@ export class PayrollService {
             activePeriodKey: periodKey,
             status: PayrollRunStatus.DRAFT,
             postedAt: null,
+            paidAt: null,
+            payoutNotes: null,
           }),
         );
       } catch (err) {
@@ -230,6 +237,60 @@ export class PayrollService {
       run.activePeriodKey = null;
       const saved = await runs.save(run);
       return this.toDto(saved, linesRepo);
+    });
+  }
+
+  async payout(
+    tenantId: string,
+    id: string,
+    input: PayoutPayrollRunRequest = {},
+  ): Promise<PayrollRunDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const run = await findOneForUpdate(manager, runs, { id, tenantId });
+      if (!run) throw new NotFoundException('Payroll run not found');
+      if (run.status === PayrollRunStatus.PAID) {
+        throw new BadRequestException('Payroll run is already paid out');
+      }
+      if (run.status !== PayrollRunStatus.POSTED) {
+        throw new BadRequestException(
+          `Cannot payout payroll run in status ${run.status}`,
+        );
+      }
+      const lines = await linesRepo.find({
+        where: { payrollRunId: run.id, tenantId },
+      });
+      if (lines.length === 0) {
+        throw new BadRequestException('Payroll run has no lines');
+      }
+      const grossPay = round4(
+        lines.reduce((sum, line) => sum + Number(line.grossPay), 0),
+      );
+      const entryDate =
+        input.entryDate != null && String(input.entryDate).trim() !== ''
+          ? requireIsoDate(input.entryDate, 'entryDate')
+          : toIsoDateOnly(new Date());
+      await this.glService.postPayrollRunPayout(
+        tenantId,
+        {
+          id: run.id,
+          number: run.number,
+          grossPay,
+          entryDate,
+        },
+        manager,
+      );
+      run.status = PayrollRunStatus.PAID;
+      run.paidAt = new Date();
+      const notes =
+        input.notes == null ? null : String(input.notes).trim() || null;
+      if (notes && notes.length > 500) {
+        throw new BadRequestException('notes must be at most 500 characters');
+      }
+      run.payoutNotes = notes;
+      const saved = await runs.save(run);
+      return this.toDto(saved, linesRepo, lines);
     });
   }
 
@@ -357,6 +418,8 @@ export class PayrollService {
       month: row.month,
       status: row.status,
       postedAt: row.postedAt ? row.postedAt.toISOString() : null,
+      paidAt: row.paidAt ? row.paidAt.toISOString() : null,
+      payoutNotes: row.payoutNotes ?? null,
       lines: resolved.map((line) => this.toLineDto(line)),
     };
   }

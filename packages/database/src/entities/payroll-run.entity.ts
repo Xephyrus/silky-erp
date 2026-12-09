@@ -18,7 +18,7 @@ export class PayrollRunEntity extends TenantBaseEntity {
   month!: number;
 
   /**
-   * Soft unique period key while DRAFT/POSTED (`YYYY-MM`).
+   * Soft unique period key while DRAFT/POSTED/PAID (`YYYY-MM`).
    * Cleared to null on CANCELLED so a new run can reuse the period.
    */
   @Column({ name: 'active_period_key', type: 'varchar', length: 16, nullable: true })
@@ -29,6 +29,12 @@ export class PayrollRunEntity extends TenantBaseEntity {
 
   @Column({ name: 'posted_at', type: dateTimeType(), nullable: true })
   postedAt!: Date | null;
+
+  @Column({ name: 'paid_at', type: dateTimeType(), nullable: true })
+  paidAt!: Date | null;
+
+  @Column({ name: 'payout_notes', type: 'varchar', length: 500, nullable: true })
+  payoutNotes!: string | null;
 }
 
 @Entity({ name: 'payroll_lines' })

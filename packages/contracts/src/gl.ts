@@ -130,6 +130,13 @@ export interface YearEndPlCloseRequest {
   year: number;
 }
 
+export interface MonthEndPlCloseRequest {
+  /** Calendar year. */
+  year: number;
+  /** Calendar month 1–12 (entryDate = last day of month). */
+  month: number;
+}
+
 export type CashFlowSection = 'operating' | 'investing' | 'financing';
 
 export interface CashFlowSectionDto {

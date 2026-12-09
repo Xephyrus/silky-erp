@@ -1,10 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ApprovalDocumentType,
-  ApprovalRequestStatus,
-} from '@silky/common';
+import { ApprovalDocumentType, ApprovalRequestStatus } from '@silky/common';
 import type {
   ApprovalFlowDto,
   ApprovalFlowStepDto,
@@ -28,12 +25,7 @@ import {
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
-import {
-  ApiError,
-  approvalApi,
-  fetchMe,
-  rbacApi,
-} from '../../lib/api';
+import { ApiError, approvalApi, fetchMe, rbacApi } from '../../lib/api';
 
 const DOC_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
   [ApprovalDocumentType.PURCHASE_ORDER]: '采购单',
@@ -42,6 +34,8 @@ const DOC_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
   [ApprovalDocumentType.PURCHASE_RETURN]: '采购退货',
   [ApprovalDocumentType.SALES_RETURN]: '销售退货',
   [ApprovalDocumentType.WORK_ORDER]: '工单',
+  [ApprovalDocumentType.LEAVE_REQUEST]: '请假',
+  [ApprovalDocumentType.OVERTIME_REQUEST]: '加班',
 };
 
 const STATUS_FILTERS: Array<ApprovalRequestStatus | ''> = [
@@ -109,10 +103,7 @@ export function ApprovalsPanel() {
   const [flowActive, setFlowActive] = useState(true);
   const [flowBusy, setFlowBusy] = useState(false);
 
-  const roleCodeById = useMemo(
-    () => new Map(roles.map((r) => [r.id, r.code])),
-    [roles],
-  );
+  const roleCodeById = useMemo(() => new Map(roles.map((r) => [r.id, r.code])), [roles]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -168,10 +159,7 @@ export function ApprovalsPanel() {
     return myRoles.includes(code);
   }
 
-  async function runAction(
-    row: ApprovalRequestDto,
-    action: 'approve' | 'reject' | 'cancel',
-  ) {
+  async function runAction(row: ApprovalRequestDto, action: 'approve' | 'reject' | 'cancel') {
     setBusyId(`${action}-${row.id}`);
     setError(null);
     setMessage(null);
@@ -223,9 +211,7 @@ export function ApprovalsPanel() {
         steps,
       });
       setDraftSteps(toDraftSteps(saved));
-      setMessage(
-        `${DOC_TYPE_LABELS[configType]} 审批流已保存（${saved.steps.length} 步）`,
-      );
+      setMessage(`${DOC_TYPE_LABELS[configType]} 审批流已保存（${saved.steps.length} 步）`);
     } catch (err) {
       setError(errMessage(err));
     } finally {
@@ -242,7 +228,7 @@ export function ApprovalsPanel() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">审批</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          交易单据多步审批：可按金额阈值与角色配置步骤；末步批准后自动激活单据。
+          交易单据与请假/加班统一审批：可按金额阈值与角色配置步骤（请假/加班无金额）；末步批准后激活单据并扣假期额度。
         </p>
       </div>
 
@@ -253,9 +239,7 @@ export function ApprovalsPanel() {
           <FieldLabel>状态</FieldLabel>
           <NativeSelect
             value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter((e.target.value || '') as ApprovalRequestStatus | '')
-            }
+            onChange={(e) => setStatusFilter((e.target.value || '') as ApprovalRequestStatus | '')}
           >
             {STATUS_FILTERS.map((status) => (
               <NativeSelectOption key={status || 'all'} value={status}>
@@ -268,9 +252,7 @@ export function ApprovalsPanel() {
           <FieldLabel>单据类型</FieldLabel>
           <NativeSelect
             value={typeFilter}
-            onChange={(e) =>
-              setTypeFilter((e.target.value || '') as ApprovalDocumentType | '')
-            }
+            onChange={(e) => setTypeFilter((e.target.value || '') as ApprovalDocumentType | '')}
           >
             <NativeSelectOption value="">全部</NativeSelectOption>
             {Object.values(ApprovalDocumentType).map((type) => (
@@ -280,7 +262,7 @@ export function ApprovalsPanel() {
             ))}
           </NativeSelect>
         </Field>
-        <Field className="min-w-[12rem] flex-1">
+        <Field className="min-w-48 flex-1">
           <FieldLabel>审批备注（可选）</FieldLabel>
           <Input
             value={decisionNote}
@@ -289,12 +271,7 @@ export function ApprovalsPanel() {
             maxLength={500}
           />
         </Field>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={loading}
-          onClick={() => void refresh()}
-        >
+        <Button type="button" variant="secondary" disabled={loading} onClick={() => void refresh()}>
           刷新
         </Button>
       </div>
@@ -325,29 +302,23 @@ export function ApprovalsPanel() {
             rows.map((row) => {
               const pending = row.status === ApprovalRequestStatus.PENDING;
               const allowed = canApprove(row);
-              const roleCode = row.approverRoleId
-                ? roleCodeById.get(row.approverRoleId)
-                : null;
+              const roleCode = row.approverRoleId ? roleCodeById.get(row.approverRoleId) : null;
               return (
                 <TableRow key={row.id}>
                   <TableCell className="mono">{row.number}</TableCell>
-                  <TableCell>
-                    {DOC_TYPE_LABELS[row.documentType] ?? row.documentType}
-                  </TableCell>
+                  <TableCell>{DOC_TYPE_LABELS[row.documentType] ?? row.documentType}</TableCell>
                   <TableCell className="mono text-xs">
                     {row.stepOrder}/{row.stepCount}
                     {roleCode ? ` · ${roleCode}` : ''}
                   </TableCell>
-                  <TableCell className="mono text-xs">
-                    {formatAmount(row.documentAmount)}
-                  </TableCell>
+                  <TableCell className="mono text-xs">{formatAmount(row.documentAmount)}</TableCell>
                   <TableCell>
                     <StatusBadge status={row.status} />
                   </TableCell>
                   <TableCell className="text-xs">
                     {row.submittedAt.replace('T', ' ').slice(0, 19)}
                   </TableCell>
-                  <TableCell className="max-w-[12rem] truncate text-xs">
+                  <TableCell className="max-w-48 truncate text-xs">
                     {row.decisionNote || row.comment || '—'}
                   </TableCell>
                   <TableCell>
@@ -355,14 +326,8 @@ export function ApprovalsPanel() {
                       <div className="form-actions flex-wrap">
                         <Button
                           type="button"
-                          disabled={
-                            busyId === `approve-${row.id}` || !allowed
-                          }
-                          title={
-                            allowed
-                              ? undefined
-                              : `需要角色 ${roleCode ?? row.approverRoleId}`
-                          }
+                          disabled={busyId === `approve-${row.id}` || !allowed}
+                          title={allowed ? undefined : `需要角色 ${roleCode ?? row.approverRoleId}`}
                           onClick={() => void runAction(row, 'approve')}
                         >
                           批准
@@ -413,9 +378,7 @@ export function ApprovalsPanel() {
             <FieldLabel>配置类型</FieldLabel>
             <NativeSelect
               value={configType}
-              onChange={(e) =>
-                setConfigType(e.target.value as ApprovalDocumentType)
-              }
+              onChange={(e) => setConfigType(e.target.value as ApprovalDocumentType)}
             >
               {Object.values(ApprovalDocumentType).map((type) => (
                 <NativeSelectOption key={type} value={type}>
@@ -424,13 +387,9 @@ export function ApprovalsPanel() {
               ))}
             </NativeSelect>
           </Field>
-          <Field className="min-w-[10rem] flex-1">
+          <Field className="min-w-40 flex-1">
             <FieldLabel>流名称</FieldLabel>
-            <Input
-              value={flowName}
-              onChange={(e) => setFlowName(e.target.value)}
-              maxLength={120}
-            />
+            <Input value={flowName} onChange={(e) => setFlowName(e.target.value)} maxLength={120} />
           </Field>
           <Field className="w-36">
             <FieldLabel>启用</FieldLabel>
@@ -488,9 +447,7 @@ export function ApprovalsPanel() {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, stepOrder: Number(value) || 1 }
-                            : row,
+                          i === index ? { ...row, stepOrder: Number(value) || 1 } : row,
                         ),
                       );
                     }}
@@ -504,9 +461,7 @@ export function ApprovalsPanel() {
                     onChange={(e) => {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
-                        prev.map((row, i) =>
-                          i === index ? { ...row, amountMin: value } : row,
-                        ),
+                        prev.map((row, i) => (i === index ? { ...row, amountMin: value } : row)),
                       );
                     }}
                   />
@@ -518,9 +473,7 @@ export function ApprovalsPanel() {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, approverRoleId: value }
-                            : row,
+                          i === index ? { ...row, approverRoleId: value } : row,
                         ),
                       );
                     }}
@@ -538,11 +491,7 @@ export function ApprovalsPanel() {
                     type="button"
                     variant="ghost"
                     disabled={draftSteps.length <= 1}
-                    onClick={() =>
-                      setDraftSteps((prev) =>
-                        prev.filter((_, i) => i !== index),
-                      )
-                    }
+                    onClick={() => setDraftSteps((prev) => prev.filter((_, i) => i !== index))}
                   >
                     删除
                   </Button>

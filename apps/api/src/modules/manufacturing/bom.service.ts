@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import { BomExplosionMode } from '@silky/common';
 import type {
   BomDto,
   BomLineDto,
@@ -20,6 +21,7 @@ import {
   assertBomSaveAcyclic,
   BomExplodeError,
   BomGraphNode,
+  requireBomExplosionMode,
   roundBomQty,
 } from './bom-explode.util.js';
 
@@ -44,6 +46,16 @@ function requirePositiveQty(value: unknown, field: string): number {
     throw new BadRequestException(`${field} must be a positive number`);
   }
   return rounded;
+}
+
+function parseExplosionMode(value: unknown): BomExplosionMode {
+  try {
+    return requireBomExplosionMode(value);
+  } catch (error) {
+    throw new BadRequestException(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 @Injectable()
@@ -82,6 +94,7 @@ export class BomService {
       'outputQuantity',
     );
     const isActive = input.isActive === undefined ? true : Boolean(input.isActive);
+    const explosionMode = parseExplosionMode(input.explosionMode);
     const lines = this.normalizeLines(input.lines, itemId);
     await this.inventoryService.assertItem(tenantId, itemId);
     for (const line of lines) {
@@ -113,6 +126,7 @@ export class BomService {
           itemId,
           outputQuantity: String(outputQuantity),
           isActive,
+          explosionMode,
         }),
       );
       await bomLines.save(
@@ -140,6 +154,7 @@ export class BomService {
       input.itemId === undefined &&
       input.outputQuantity === undefined &&
       input.isActive === undefined &&
+      input.explosionMode === undefined &&
       input.lines === undefined
     ) {
       throw new BadRequestException('At least one field is required');
@@ -170,6 +185,9 @@ export class BomService {
         row.outputQuantity = String(
           requirePositiveQty(input.outputQuantity, 'outputQuantity'),
         );
+      }
+      if (input.explosionMode !== undefined) {
+        row.explosionMode = parseExplosionMode(input.explosionMode);
       }
 
       const nextActive =
@@ -390,6 +408,7 @@ export class BomService {
       itemId: row.itemId,
       outputQuantity: Number(row.outputQuantity),
       isActive: row.isActive,
+      explosionMode: row.explosionMode ?? BomExplosionMode.LEAF,
       lines: lines.map((line) => this.toBomLineDto(line)),
     };
   }

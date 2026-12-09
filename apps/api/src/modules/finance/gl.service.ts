@@ -28,6 +28,7 @@ import type {
   UpdateGlAccountRequest,
   UpdateGlJournalRequest,
   UpdateTaxRateRequest,
+  MonthEndPlCloseRequest,
   YearEndPlCloseRequest,
 } from '@silky/contracts';
 import {
@@ -500,6 +501,43 @@ export class GlService {
         lines: [
           { accountId: expense.id, debit: gross },
           { accountId: payable.id, credit: gross },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Clear wages payable on payroll payout: Dr 2211 / Cr 1001.
+   */
+  async postPayrollRunPayout(
+    tenantId: string,
+    run: {
+      id: string;
+      number: string;
+      grossPay: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const gross = round4(Number(run.grossPay));
+    if (!(gross > 0)) {
+      throw new BadRequestException(
+        'Payroll gross pay must be positive to post payout GL',
+      );
+    }
+    const payable = await this.requireAccountByCode(tenantId, '2211', manager);
+    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'payroll_run_payout',
+        sourceId: run.id,
+        memo: `Payroll payout ${run.number}`,
+        entryDate: run.entryDate,
+        lines: [
+          { accountId: payable.id, debit: gross },
+          { accountId: bank.id, credit: gross },
         ],
       },
       manager,
@@ -1103,9 +1141,60 @@ export class GlService {
         'year must be an integer between 2000 and 2100',
       );
     }
-    const entryDate = `${year}-12-31`;
-    const sourceType = 'year_end_pl_close';
-    const sourceId = String(year);
+    return this.postPlCloseToRetained(
+      tenantId,
+      {
+        sourceType: 'year_end_pl_close',
+        sourceId: String(year),
+        entryDate: `${year}-12-31`,
+        memo: `Year-end P&L close ${year}`,
+      },
+    );
+  }
+
+  /**
+   * Month-end P/L close: zero REVENUE/EXPENSE into 3103 as of month end.
+   * Idempotent on sourceType=month_end_pl_close + sourceId=YYYY-MM.
+   * Does not soft-close the accounting period.
+   */
+  async postMonthEndPlClose(
+    tenantId: string,
+    input: MonthEndPlCloseRequest,
+  ): Promise<GlJournalDto> {
+    const year = Number(input.year);
+    const month = Number(input.month);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new BadRequestException(
+        'year must be an integer between 2000 and 2100',
+      );
+    }
+    if (!Number.isInteger(month) || month < 1 || month > 12) {
+      throw new BadRequestException('month must be an integer between 1 and 12');
+    }
+    const mm = String(month).padStart(2, '0');
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const entryDate = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
+    return this.postPlCloseToRetained(
+      tenantId,
+      {
+        sourceType: 'month_end_pl_close',
+        sourceId: `${year}-${mm}`,
+        entryDate,
+        memo: `Month-end P&L close ${year}-${mm}`,
+      },
+    );
+  }
+
+  private async postPlCloseToRetained(
+    tenantId: string,
+    opts: {
+      sourceType: string;
+      sourceId: string;
+      entryDate: string;
+      memo: string;
+    },
+  ): Promise<GlJournalDto> {
+    const { sourceType, sourceId, entryDate, memo } = opts;
 
     return this.dataSource.transaction(async (manager) => {
       const journals = manager.getRepository(GlJournalEntity);
@@ -1171,7 +1260,7 @@ export class GlService {
         {
           sourceType,
           sourceId,
-          memo: `Year-end P&L close ${year}`,
+          memo,
           entryDate,
           lines,
         },
@@ -1187,7 +1276,7 @@ export class GlService {
           },
         });
         if (!raced) {
-          throw new BadRequestException('Year-end close failed');
+          throw new BadRequestException('P&L close failed');
         }
         const racedLines = await manager
           .getRepository(GlJournalLineEntity)

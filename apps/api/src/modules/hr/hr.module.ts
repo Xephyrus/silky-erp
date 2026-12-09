@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   AttendanceRecordEntity,
@@ -13,6 +13,7 @@ import {
   PayrollRunEntity,
   UserEntity,
 } from '@silky/database';
+import { ApprovalModule } from '../approval/approval.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
 import { HrController } from './hr.controller.js';
 import { HrEmployeeService } from './hr-employee.service.js';
@@ -25,6 +26,7 @@ import { PayrollService } from './payroll.service.js';
 @Module({
   imports: [
     FinanceModule,
+    forwardRef(() => ApprovalModule),
     TypeOrmModule.forFeature([
       EmployeeEntity,
       AttendanceRecordEntity,

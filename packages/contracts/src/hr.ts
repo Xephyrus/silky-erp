@@ -218,12 +218,21 @@ export interface PayrollRunDto extends TenantScoped {
   month: number;
   status: PayrollRunStatus;
   postedAt: string | null;
+  paidAt: string | null;
+  payoutNotes: string | null;
   lines: PayrollLineDto[];
 }
 
 export interface CreatePayrollRunRequest {
   year: number;
   month: number;
+}
+
+/** Full-run bank payout clearing wages payable (2211→1001). */
+export interface PayoutPayrollRunRequest {
+  /** ISO date YYYY-MM-DD; defaults to today. */
+  entryDate?: string;
+  notes?: string;
 }
 
 export interface ListPayrollRunsQuery extends PageQuery {

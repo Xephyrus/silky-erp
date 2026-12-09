@@ -133,6 +133,10 @@ export function FinancePanel() {
   const [acctType, setAcctType] = useState<GlAccountType>(GlAccountType.ASSET);
 
   const [periodYear, setPeriodYear] = useState(new Date().getUTCFullYear());
+  const [monthEndYear, setMonthEndYear] = useState(new Date().getUTCFullYear());
+  const [monthEndMonth, setMonthEndMonth] = useState(
+    new Date().getUTCMonth() + 1,
+  );
   const [yearEndYear, setYearEndYear] = useState(new Date().getUTCFullYear());
   const [cashFlowFrom, setCashFlowFrom] = useState(
     () => `${new Date().getUTCFullYear()}-01-01`,
@@ -528,6 +532,26 @@ export function FinancePanel() {
     }
   }
 
+  async function onMonthEndClose() {
+    setBusyId('month-end-close');
+    setError(null);
+    setMessage(null);
+    try {
+      const journal = await glJournalApi.monthEndClose({
+        year: monthEndYear,
+        month: monthEndMonth,
+      });
+      setMessage(
+        `月结 ${monthEndYear}-${String(monthEndMonth).padStart(2, '0')} 完成：凭证 ${journal.number}（${journal.entryDate}）；期间未自动关账`,
+      );
+      await refresh();
+    } catch (err) {
+      setError(errMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onYearEndClose() {
     setBusyId('year-end-close');
     setError(null);
@@ -642,7 +666,10 @@ export function FinancePanel() {
     }
   }
 
-  async function onImportStatementCsv(statement: BankStatementDto) {
+  async function importStatementCsvText(
+    statement: BankStatementDto,
+    csv: string,
+  ) {
     if (statement.status !== 'DRAFT') {
       setError('仅 DRAFT 对账单可导入');
       return;
@@ -651,9 +678,7 @@ export function FinancePanel() {
     setError(null);
     setMessage(null);
     try {
-      const updated = await bankStatementApi.import(statement.id, {
-        csv: importCsvText,
-      });
+      const updated = await bankStatementApi.import(statement.id, { csv });
       setMessage(`已导入 ${updated.lines.length} 行（含原有行）`);
       setImportCsvText('txnDate,amount,memo\n');
       await refresh();
@@ -661,6 +686,23 @@ export function FinancePanel() {
       setError(errMessage(err));
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function onImportStatementCsv(statement: BankStatementDto) {
+    await importStatementCsvText(statement, importCsvText);
+  }
+
+  async function onImportStatementCsvFile(
+    statement: BankStatementDto,
+    file: File | null,
+  ) {
+    if (!file) return;
+    try {
+      const csv = await file.text();
+      await importStatementCsvText(statement, csv);
+    } catch (err) {
+      setError(errMessage(err));
     }
   }
 
@@ -675,7 +717,9 @@ export function FinancePanel() {
     if (amountRaw) {
       amount = Number(amountRaw);
       if (!Number.isFinite(amount) || amount === 0) {
-        setError('勾对金额须为非零数字（与流水同号；可小于流水以拆分余量）');
+        setError(
+          '勾对金额须为非零数字（与流水同号；可小于流水或凭证剩余以部分勾对）',
+        );
         return;
       }
     }
@@ -688,7 +732,11 @@ export function FinancePanel() {
         journalLineId,
         ...(amount === undefined ? {} : { amount }),
       });
-      setMessage(amount === undefined ? '已勾对' : '已勾对（若金额小于流水则已拆出余量行）');
+      setMessage(
+        amount === undefined
+          ? '已勾对（省略金额时按流水与凭证剩余取较小值）'
+          : '已勾对（小于流水则拆余量；凭证可跨多笔流水部分勾对）',
+      );
       setMatchAmountByLine((prev) => {
         const next = { ...prev };
         delete next[lineId];
@@ -1079,7 +1127,7 @@ export function FinancePanel() {
       <div className="panel">
         <h2>会计期间</h2>
         <p className="status-msg mt-0">
-          按月软关账：关闭后该月 entryDate 不可再过账；可重开。
+          按月软关账：关闭后该月 entryDate 不可再过账；可重开。关账不出损益凭证，建议先月结损益再关账。
         </p>
         <form
           className="form-grid mb-4"
@@ -1156,10 +1204,51 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
+        <h2>月结损益</h2>
+        <p className="status-msg mt-0">
+          将月末日及以前 REVENUE/EXPENSE 余额结转到 3103；幂等；该月期间须
+          OPEN。不自动软关账。
+        </p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onMonthEndClose();
+          }}
+        >
+          <label>
+            年份
+            <Input
+              className="field"
+              type="number"
+              value={monthEndYear}
+              onChange={(e) => setMonthEndYear(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            月份
+            <Input
+              className="field"
+              type="number"
+              min={1}
+              max={12}
+              value={monthEndMonth}
+              onChange={(e) => setMonthEndMonth(Number(e.target.value))}
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'month-end-close'}>
+              执行月结
+            </Button>
+          </div>
+        </form>
+      </div>
+
+      <div className="panel">
         <h2>年终结转</h2>
         <p className="status-msg mt-0">
           将年末日及以前 REVENUE/EXPENSE 余额结转到 3103 未分配利润；幂等；12
-          月期间须 OPEN。
+          月期间须 OPEN。若各月已月结，年结可能无余额可结。
         </p>
         <form
           className="form-grid mb-4"
@@ -1262,7 +1351,7 @@ export function FinancePanel() {
       <div className="panel">
         <h2>银行对账</h2>
         <p className="status-msg mt-0">
-          银行账户挂 GL 资产科目；对账单行（流入为正）可 CSV 导入；勾对时可填小于流水的金额以拆出余量行，已勾对行可取消勾对；全部勾对后完成对账。
+          银行账户挂 GL 资产科目；对账单行（流入为正）可文件或粘贴 CSV 导入；勾对支持银行流水与凭证分录双向部分金额（多笔流水可对同一分录），已勾对行可取消勾对；全部勾对后完成对账。
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateBankAccount}>
           <label>
@@ -1451,7 +1540,23 @@ export function FinancePanel() {
                     <div className="grid gap-2 border-t pt-3">
                       <label className="grid gap-1">
                         <span className="text-muted-foreground text-xs">
-                          CSV 导入（表头 txnDate,amount,memo；追加到本单）
+                          选择 CSV 文件（表头 txnDate,amount,memo；追加到本单）
+                        </span>
+                        <Input
+                          className="field"
+                          type="file"
+                          accept=".csv,text/csv"
+                          disabled={busyId === `import-${statement.id}`}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            void onImportStatementCsvFile(statement, file);
+                          }}
+                        />
+                      </label>
+                      <label className="grid gap-1">
+                        <span className="text-muted-foreground text-xs">
+                          或粘贴 CSV 文本
                         </span>
                         <Textarea
                           className="field min-h-24 font-mono text-xs"
@@ -1466,7 +1571,7 @@ export function FinancePanel() {
                           disabled={busyId === `import-${statement.id}`}
                           onClick={() => void onImportStatementCsv(statement)}
                         >
-                          导入 CSV
+                          导入粘贴内容
                         </Button>
                       </div>
                     </div>
@@ -1508,8 +1613,11 @@ export function FinancePanel() {
                                   key={cand.journalLineId}
                                   value={cand.journalLineId}
                                 >
-                                  {cand.journalNumber} · {cand.signedAmount} ·{' '}
-                                  {cand.entryDate}
+                                  {cand.journalNumber} · 剩余 {cand.openAmount}
+                                  {cand.matchedAmount > 0
+                                    ? `（已勾 ${cand.matchedAmount}）`
+                                    : ''}{' '}
+                                  · {cand.entryDate}
                                 </NativeSelectOption>
                               ))}
                             </NativeSelect>

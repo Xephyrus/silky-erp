@@ -3,9 +3,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
+  ApprovalRequestStatus,
   DEFAULT_PAGE_SIZE,
   LeaveRequestStatus,
   LeaveType,
@@ -19,11 +22,17 @@ import type {
   PageMeta,
   UpdateLeaveRequestRequest,
 } from '@silky/contracts';
-import { LeaveRequestEntity, PayrollRunEntity } from '@silky/database';
+import {
+  ApprovalRequestEntity,
+  LeaveRequestEntity,
+  PayrollRunEntity,
+} from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import {
   assertSameCalendarMonth,
+  inclusiveDayCount,
   requireIsoDate,
   round4,
   yearMonthOf,
@@ -35,8 +44,10 @@ import { LeaveBalanceService } from './leave-balance.service.js';
 export class LeaveRequestService {
   constructor(
     private readonly dataSource: DataSource,
+    private readonly moduleRef: ModuleRef,
     private readonly employees: HrEmployeeService,
     private readonly leaveBalances: LeaveBalanceService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(LeaveRequestEntity)
     private readonly leaveRequests: Repository<LeaveRequestEntity>,
   ) {}
@@ -107,6 +118,7 @@ export class LeaveRequestService {
     const endDate = requireIsoDate(input.endDate, 'endDate');
     assertSameCalendarMonth(startDate, endDate);
     const days = this.requirePositiveDays(input.days);
+    this.assertDaysWithinRange(startDate, endDate, days);
     const saved = await this.leaveRequests.save(
       this.leaveRequests.create({
         tenantId,
@@ -158,9 +170,12 @@ export class LeaveRequestService {
       assertSameCalendarMonth(startDate, endDate);
       row.startDate = startDate;
       row.endDate = endDate;
-      if (input.days !== undefined) {
-        row.days = String(this.requirePositiveDays(input.days));
-      }
+      const days =
+        input.days !== undefined
+          ? this.requirePositiveDays(input.days)
+          : Number(row.days);
+      this.assertDaysWithinRange(startDate, endDate, days);
+      row.days = String(days);
       if (input.reason !== undefined) {
         row.reason = this.normalizeReason(input.reason);
       }
@@ -181,40 +196,87 @@ export class LeaveRequestService {
   }
 
   async submit(tenantId: string, id: string): Promise<LeaveRequestDto> {
-    return this.transition(tenantId, id, LeaveRequestStatus.DRAFT, LeaveRequestStatus.SUBMITTED);
-  }
-
-  async approve(tenantId: string, id: string): Promise<LeaveRequestDto> {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(LeaveRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
       if (!row) throw new NotFoundException('Leave request not found');
-      if (row.status !== LeaveRequestStatus.SUBMITTED) {
+      if (row.status !== LeaveRequestStatus.DRAFT) {
         throw new BadRequestException(
-          `Cannot move leave request from ${row.status} to ${LeaveRequestStatus.APPROVED}`,
+          `Cannot move leave request from ${row.status} to ${LeaveRequestStatus.SUBMITTED}`,
         );
       }
-      const { year } = yearMonthOf(row.startDate);
-      await this.leaveBalances.consumeOnApprove(
+      row.status = LeaveRequestStatus.SUBMITTED;
+      await repo.save(row);
+      await this.approvalWriter.createPending(
         tenantId,
-        row.employeeId,
-        row.leaveType,
-        year,
-        Number(row.days),
+        {
+          documentType: ApprovalDocumentType.LEAVE_REQUEST,
+          documentId: row.id,
+          documentAmount: null,
+        },
         manager,
       );
-      row.status = LeaveRequestStatus.APPROVED;
-      return this.toDto(await repo.save(row));
+      return this.toDto(row);
     });
   }
 
+  /** Thin wrapper → shared ApprovalRequest decide path. */
+  async approve(tenantId: string, id: string): Promise<LeaveRequestDto> {
+    const pending = await this.requirePendingApproval(tenantId, id);
+    const approvalService = await this.approvalService();
+    await approvalService.approve(tenantId, pending.id, {});
+    return this.get(tenantId, id);
+  }
+
+  /** Thin wrapper → shared ApprovalRequest decide path (reverts to DRAFT). */
   async reject(tenantId: string, id: string): Promise<LeaveRequestDto> {
-    return this.transition(
+    const pending = await this.requirePendingApproval(tenantId, id);
+    const approvalService = await this.approvalService();
+    await approvalService.reject(tenantId, pending.id, {});
+    return this.get(tenantId, id);
+  }
+
+  async applyApprovedLeaveRequest(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const repo = manager.getRepository(LeaveRequestEntity);
+    const row = await findOneForUpdate(manager, repo, { id, tenantId });
+    if (!row) throw new NotFoundException('Leave request not found');
+    if (row.status !== LeaveRequestStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Cannot approve leave request in status ${row.status}`,
+      );
+    }
+    const { year } = yearMonthOf(row.startDate);
+    await this.leaveBalances.consumeOnApprove(
       tenantId,
-      id,
-      LeaveRequestStatus.SUBMITTED,
-      LeaveRequestStatus.REJECTED,
+      row.employeeId,
+      row.leaveType,
+      year,
+      Number(row.days),
+      manager,
     );
+    row.status = LeaveRequestStatus.APPROVED;
+    await repo.save(row);
+  }
+
+  async revertLeaveRequestApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const repo = manager.getRepository(LeaveRequestEntity);
+    const row = await findOneForUpdate(manager, repo, { id, tenantId });
+    if (!row) throw new NotFoundException('Leave request not found');
+    if (row.status !== LeaveRequestStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Cannot revert leave request approval in status ${row.status}`,
+      );
+    }
+    row.status = LeaveRequestStatus.DRAFT;
+    await repo.save(row);
   }
 
   async cancel(tenantId: string, id: string): Promise<LeaveRequestDto> {
@@ -229,6 +291,14 @@ export class LeaveRequestService {
       ) {
         throw new BadRequestException(
           `Cannot cancel leave request in status ${row.status}`,
+        );
+      }
+      if (row.status === LeaveRequestStatus.SUBMITTED) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.LEAVE_REQUEST,
+          row.id,
+          manager,
         );
       }
       if (row.status === LeaveRequestStatus.APPROVED) {
@@ -248,24 +318,34 @@ export class LeaveRequestService {
     });
   }
 
-  private async transition(
+  /** Lazy resolve avoids ESM cycle with ApprovalService → HrService. */
+  private async approvalService() {
+    const { ApprovalService } = await import(
+      '../approval/approval.service.js'
+    );
+    return this.moduleRef.get(ApprovalService, { strict: false });
+  }
+
+  private async requirePendingApproval(
     tenantId: string,
-    id: string,
-    from: LeaveRequestStatus,
-    to: LeaveRequestStatus,
-  ): Promise<LeaveRequestDto> {
-    return this.dataSource.transaction(async (manager) => {
-      const repo = manager.getRepository(LeaveRequestEntity);
-      const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Leave request not found');
-      if (row.status !== from) {
-        throw new BadRequestException(
-          `Cannot move leave request from ${row.status} to ${to}`,
-        );
-      }
-      row.status = to;
-      return this.toDto(await repo.save(row));
-    });
+    documentId: string,
+  ): Promise<ApprovalRequestEntity> {
+    const pending = await this.dataSource
+      .getRepository(ApprovalRequestEntity)
+      .findOne({
+        where: {
+          tenantId,
+          documentType: ApprovalDocumentType.LEAVE_REQUEST,
+          documentId,
+          status: ApprovalRequestStatus.PENDING,
+        },
+      });
+    if (!pending) {
+      throw new BadRequestException(
+        'No PENDING approval request for this leave request',
+      );
+    }
+    return pending;
   }
 
   private async assertMonthNotPosted(
@@ -279,7 +359,7 @@ export class LeaveRequestService {
         tenantId,
         year,
         month,
-        status: PayrollRunStatus.POSTED,
+        status: In([PayrollRunStatus.POSTED, PayrollRunStatus.PAID]),
       },
     });
     if (posted) {
@@ -301,7 +381,24 @@ export class LeaveRequestService {
     if (!Number.isFinite(n) || n <= 0) {
       throw new BadRequestException('days must be a positive number');
     }
-    return round4(n);
+    const rounded = round4(n);
+    if (!(rounded > 0)) {
+      throw new BadRequestException('days must be a positive number');
+    }
+    return rounded;
+  }
+
+  private assertDaysWithinRange(
+    startDate: string,
+    endDate: string,
+    days: number,
+  ): void {
+    const span = inclusiveDayCount(startDate, endDate);
+    if (days - span > 1e-9) {
+      throw new BadRequestException(
+        `days cannot exceed the calendar span (${span}) between startDate and endDate`,
+      );
+    }
   }
 
   private normalizeReason(value: string | null | undefined): string | null {

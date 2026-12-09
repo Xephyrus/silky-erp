@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BomExplosionMode } from '@silky/common';
 import {
   ActiveBomGraph,
   assertAcyclicBomGraph,
@@ -109,5 +110,49 @@ describe('bom-explode.util', () => {
     expect(() => explodeBomToLeaves(new Map(), 'fg', 1)).toThrow(
       /no active BOM/i,
     );
+  });
+
+  it('STOP_AT_MAKE stops on make-parts with active BOM', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        outputQuantity: 1,
+        lines: [
+          { componentItemId: 'sub', quantity: 2 },
+          { componentItemId: 'raw', quantity: 1 },
+        ],
+      },
+      {
+        itemId: 'sub',
+        outputQuantity: 1,
+        lines: [{ componentItemId: 'leaf', quantity: 3 }],
+      },
+    ]);
+    const rows = explodeBomToLeaves(
+      graph,
+      'fg',
+      4,
+      BomExplosionMode.STOP_AT_MAKE,
+    );
+    expect(rows).toEqual([
+      { itemId: 'raw', quantity: 4 },
+      { itemId: 'sub', quantity: 8 },
+    ]);
+  });
+
+  it('STOP_AT_MAKE still flattens when LEAF mode is explicit', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [{ componentItemId: 'sub', quantity: 2 }],
+      },
+      {
+        itemId: 'sub',
+        lines: [{ componentItemId: 'leaf', quantity: 3 }],
+      },
+    ]);
+    expect(
+      explodeBomToLeaves(graph, 'fg', 2, BomExplosionMode.LEAF),
+    ).toEqual([{ itemId: 'leaf', quantity: 12 }]);
   });
 });

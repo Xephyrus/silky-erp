@@ -22,6 +22,7 @@ import type {
 import { ApprovalRequestEntity, RoleEntity } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { RequestContext } from '../../common/request-context.js';
+import { HrService } from '../hr/hr.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { ManufacturingService } from '../manufacturing/manufacturing.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
@@ -234,6 +235,10 @@ export class ApprovalService {
     return this.moduleRef.get(ManufacturingService, { strict: false });
   }
 
+  private hr(): HrService {
+    return this.moduleRef.get(HrService, { strict: false });
+  }
+
   private async applyApproved(
     tenantId: string,
     documentType: ApprovalDocumentType,
@@ -278,6 +283,16 @@ export class ApprovalService {
         return;
       case ApprovalDocumentType.WORK_ORDER:
         await this.manufacturing().applyApprovedWorkOrder(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.LEAVE_REQUEST:
+        await this.hr().applyApprovedLeaveRequest(tenantId, documentId, manager);
+        return;
+      case ApprovalDocumentType.OVERTIME_REQUEST:
+        await this.hr().applyApprovedOvertimeRequest(
           tenantId,
           documentId,
           manager,
@@ -334,6 +349,20 @@ export class ApprovalService {
         return;
       case ApprovalDocumentType.WORK_ORDER:
         await this.manufacturing().revertWorkOrderApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.LEAVE_REQUEST:
+        await this.hr().revertLeaveRequestApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.OVERTIME_REQUEST:
+        await this.hr().revertOvertimeRequestApproval(
           tenantId,
           documentId,
           manager,
