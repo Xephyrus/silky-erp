@@ -10,6 +10,9 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  AUTH_SESSION_EVENT,
+  AUTH_STORAGE_KEY,
+  clearAuthSession,
   getAuthSession,
   loadSessionFromStorage,
   login as apiLogin,
@@ -37,6 +40,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const stored = loadSessionFromStorage();
     setSession(stored);
     setReady(true);
+  }, []);
+
+  useEffect(() => {
+    const onCleared = () => setSession(null);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== AUTH_STORAGE_KEY) return;
+      if (!event.newValue) {
+        clearAuthSession();
+        return;
+      }
+      const stored = loadSessionFromStorage();
+      setAuthSession(stored);
+      setSession(stored);
+    };
+    window.addEventListener(AUTH_SESSION_EVENT, onCleared);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(AUTH_SESSION_EVENT, onCleared);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string, tenantSlug = 'demo') => {

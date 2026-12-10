@@ -93,16 +93,27 @@ export class StockTransferService {
       throw new BadRequestException('inventory.transfer.quantityMustBePositive');
     }
 
-    const doc = await this.createStockTransfer(tenantId, {
-      fromWarehouseId: input.fromWarehouseId,
-      toWarehouseId: input.toWarehouseId,
-      lines: [{ itemId: input.itemId, quantity: input.quantity }],
+    const doc = await this.dataSource.transaction(async (manager) => {
+      const created = await this.createStockTransfer(
+        tenantId,
+        {
+          fromWarehouseId: input.fromWarehouseId,
+          toWarehouseId: input.toWarehouseId,
+          lines: [{ itemId: input.itemId, quantity: input.quantity }],
+        },
+        manager,
+      );
+      // Instant transfer bypasses approval: create, issue and receive are one
+      // atomic operation so a failure cannot leave an orphan DRAFT/IN_TRANSIT.
+      await this.executeIssue(
+        tenantId,
+        created.id,
+        manager,
+        StockTransferStatus.DRAFT,
+      );
+      await this.receiveStockTransfer(tenantId, created.id, {}, manager);
+      return created;
     });
-    // Instant transfer bypasses approval (single-shot create→issue→receive).
-    await this.dataSource.transaction(async (manager) => {
-      await this.executeIssue(tenantId, doc.id, manager, StockTransferStatus.DRAFT);
-    });
-    await this.receiveStockTransfer(tenantId, doc.id, {});
 
     const [fromLevels, toLevels] = await Promise.all([
       this.listStockLevelsLocal(tenantId, {
@@ -209,6 +220,7 @@ export class StockTransferService {
   async createStockTransfer(
     tenantId: string,
     input: CreateStockTransferRequest,
+    manager?: EntityManager,
   ): Promise<StockTransferDto> {
     this.assertTransferLines(input.lines);
     if (input.fromWarehouseId === input.toWarehouseId) {
@@ -228,7 +240,7 @@ export class StockTransferService {
 
     const reason = this.normalizeTransferReason(input.reason);
 
-    return this.dataSource.transaction(async (manager) => {
+    const run = async (manager: EntityManager): Promise<StockTransferDto> => {
       const headers = manager.getRepository(StockTransferEntity);
       const linesRepo = manager.getRepository(StockTransferLineEntity);
 
@@ -262,7 +274,10 @@ export class StockTransferService {
         doc,
         await linesRepo.find({ where: { stockTransferId: doc.id, tenantId } }),
       );
-    });
+    };
+
+    if (manager) return run(manager);
+    return this.dataSource.transaction(run);
   }
 
   async updateStockTransfer(
@@ -534,8 +549,9 @@ export class StockTransferService {
     tenantId: string,
     transferId: string,
     input: ReceiveStockTransferRequest,
+    manager?: EntityManager,
   ): Promise<StockTransferDto> {
-    return this.dataSource.transaction(async (manager) => {
+    const run = async (manager: EntityManager): Promise<StockTransferDto> => {
       const headers = manager.getRepository(StockTransferEntity);
       const linesRepo = manager.getRepository(StockTransferLineEntity);
 
@@ -711,7 +727,10 @@ export class StockTransferService {
       this.applyStockTransferReceivedStatus(doc, lines);
       await headers.save(doc);
       return this.toStockTransferDto(doc, lines);
-    });
+    };
+
+    if (manager) return run(manager);
+    return this.dataSource.transaction(run);
   }
 
   private aggregateLevelsDto(

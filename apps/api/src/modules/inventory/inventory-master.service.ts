@@ -1048,6 +1048,17 @@ export class InventoryMasterService {
       levelWhere.warehouseId = query.warehouseId;
     }
     const levels = await this.stockLevels.find({ where: levelWhere });
+    const closedLots = await this.lots.find({
+      where: {
+        tenantId,
+        itemId: In(candidates.map((item) => item.id)),
+        status: LotStatus.CLOSED,
+      },
+      select: ['itemId', 'code'],
+    });
+    const closedKeys = new Set(
+      closedLots.map((lot) => `${lot.itemId}::${lot.code}`),
+    );
     const transitIds = new Set(
       (
         await this.warehouses.find({
@@ -1062,6 +1073,12 @@ export class InventoryMasterService {
     >();
     for (const level of levels) {
       if (!query.warehouseId && transitIds.has(level.warehouseId)) {
+        continue;
+      }
+      if (
+        level.lotCode &&
+        closedKeys.has(`${level.itemId}::${level.lotCode}`)
+      ) {
         continue;
       }
       const onHand = Number(level.quantity);
@@ -1133,6 +1150,7 @@ export class InventoryMasterService {
       where: {
         tenantId,
         status: In([
+          PurchaseOrderStatus.DRAFT,
           PurchaseOrderStatus.SUBMITTED,
           PurchaseOrderStatus.PARTIALLY_RECEIVED,
         ]),

@@ -197,7 +197,8 @@ import type {
 } from '@silky/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api/v1';
-const AUTH_STORAGE_KEY = 'silky.auth';
+export const AUTH_STORAGE_KEY = 'silky.auth';
+export const AUTH_SESSION_EVENT = 'silky:auth-session-changed';
 const API_READY_TIMEOUT_MS = 30_000;
 const API_READY_RETRY_MS = 750;
 const API_READY_REQUEST_TIMEOUT_MS = 2_500;
@@ -237,6 +238,17 @@ function invalidateGetCache(): void {
   getInFlight.clear();
 }
 
+function cacheScope(): string {
+  const session = memorySession;
+  return session ? `${session.tenantId}:${session.email}` : 'anonymous';
+}
+
+function notifyAuthSessionCleared(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_EVENT));
+  }
+}
+
 async function cachedGet<T>(key: string, loader: () => Promise<T>): Promise<T> {
   const entry = getCache.get(key);
   if (entry && entry.expiresAt > Date.now()) {
@@ -271,7 +283,16 @@ async function cachedGet<T>(key: string, loader: () => Promise<T>): Promise<T> {
 }
 
 export function setAuthSession(session: AuthSession | null): void {
+  const previous = memorySession;
   memorySession = session;
+  if (
+    !session ||
+    !previous ||
+    previous.tenantId !== session.tenantId ||
+    previous.email !== session.email
+  ) {
+    invalidateGetCache();
+  }
   if (typeof window === 'undefined') {
     return;
   }
@@ -311,6 +332,8 @@ export function loadSessionFromStorage(): AuthSession | null {
 
 export function clearAuthSession(): void {
   setAuthSession(null);
+  invalidateGetCache();
+  notifyAuthSessionCleared();
 }
 
 function acceptLanguageHeaders(init?: HeadersInit): Headers {
@@ -443,33 +466,50 @@ async function refreshAccessToken(): Promise<AuthSession | null> {
       clearAuthSession();
       return null;
     }
-    try {
-      const data = await rawRequest<RefreshResponse>(
-        '/auth/refresh',
-        {
-          method: 'POST',
-          body: JSON.stringify({ refreshToken: current.refreshToken }),
-        },
-        false,
-      );
-      const active = memorySession;
-      if (active?.refreshToken !== current.refreshToken) {
+
+    const performRefresh = async (): Promise<AuthSession | null> => {
+      // Another tab may have already rotated the token while we waited for
+      // the cross-tab lock. Reuse its session instead of replaying a revoked
+      // refresh token (which triggers server-side reuse detection).
+      const latest = loadSessionFromStorage();
+      if (latest && latest.refreshToken !== current.refreshToken) {
+        setAuthSession(latest);
+        return latest;
+      }
+      try {
+        const data = await rawRequest<RefreshResponse>(
+          '/auth/refresh',
+          {
+            method: 'POST',
+            body: JSON.stringify({ refreshToken: current.refreshToken }),
+          },
+          false,
+        );
+        const active = memorySession;
+        if (active?.refreshToken !== current.refreshToken) {
+          return active;
+        }
+        const next = sessionFromAuthResponse(data);
+        setAuthSession(next);
+        return next;
+      } catch {
+        const active = memorySession;
+        if (active?.refreshToken === current.refreshToken) {
+          clearAuthSession();
+          return null;
+        }
         return active;
       }
-      const next = sessionFromAuthResponse(data);
-      setAuthSession(next);
-      return next;
-    } catch {
-      const active = memorySession;
-      if (active?.refreshToken === current.refreshToken) {
-        clearAuthSession();
-        return null;
-      }
-      return active;
-    } finally {
-      refreshInFlight = null;
-    }
-  })();
+    };
+
+    const locks =
+      typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    return locks
+      ? locks.request('silky-auth-refresh', performRefresh)
+      : performRefresh();
+  })().finally(() => {
+    refreshInFlight = null;
+  });
 
   return refreshInFlight;
 }
@@ -499,7 +539,7 @@ async function request<T>(
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  return cachedGet(`get:${path}`, () => request<T>(path));
+  return cachedGet(`get:${cacheScope()}:${path}`, () => request<T>(path));
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
@@ -567,7 +607,7 @@ async function requestPagedUncached<T>(path: string): Promise<PagedResult<T>> {
 }
 
 async function requestPaged<T>(path: string): Promise<PagedResult<T>> {
-  return cachedGet(`paged:${path}`, () => requestPagedUncached<T>(path));
+  return cachedGet(`paged:${cacheScope()}:${path}`, () => requestPagedUncached<T>(path));
 }
 
 export async function login(

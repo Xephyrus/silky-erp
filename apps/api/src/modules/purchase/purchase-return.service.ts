@@ -531,15 +531,14 @@ export class PurchaseReturnService {
           });
         }
 
-        const sliceBin = plan.binId ?? input.binId;
+        const sliceBin = plan.binId?.trim() ?? input.binId?.trim();
         const sliceLot = plan.lotCode ?? input.lotCode;
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
-          ...(sliceBin != null && sliceLot !== undefined
-            ? { binId: sliceBin, lotCode: sliceLot }
-            : {}),
+          ...(sliceBin ? { binId: sliceBin } : {}),
+          ...(sliceLot !== undefined ? { lotCode: sliceLot } : {}),
           quantity: qty,
           type: StockMovementType.OUTBOUND,
           referenceType: 'purchase_return',

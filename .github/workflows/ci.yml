@@ -15,7 +15,7 @@ env:
 
 jobs:
   quality:
-    name: Install · typecheck · audit
+    name: Install · typecheck · test · audit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -37,6 +37,9 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
 
       - name: Audit (npmjs registry)
         run: pnpm audit --registry https://registry.npmjs.org

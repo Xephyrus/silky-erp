@@ -9,6 +9,16 @@ export class InitialSchema1733654400000 implements MigrationInterface {
   name = 'InitialSchema1733654400000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
+    const options = queryRunner.connection.options as { schema?: string };
+    const schema = options.schema ?? 'public';
+    const existing = (await queryRunner.getTables()).filter(
+      (table) => table.schema === schema && table.name !== 'typeorm_migrations',
+    );
+    if (existing.length > 0) {
+      throw new Error(
+        'InitialSchema requires an empty database; refusing to synchronize over existing tables',
+      );
+    }
     await queryRunner.connection.synchronize();
   }
 

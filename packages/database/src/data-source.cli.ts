@@ -8,7 +8,7 @@ import { createDataSource } from './data-source.js';
 process.env.DB_TYPE = 'postgres';
 resetEnvCache();
 
-const env = loadEnv({ override: true });
+const env = loadEnv();
 if (env.DB_TYPE !== 'postgres') {
   throw new Error('CLI migrations require DB_TYPE=postgres');
 }

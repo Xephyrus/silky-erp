@@ -177,9 +177,17 @@ export class StockEngineService {
     }
 
     const run = async (manager: EntityManager) => {
-      const sliceSpecified =
-        Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+      const hasBin = Boolean(input.binId?.trim());
+      const hasLot = input.lotCode !== undefined && input.lotCode !== null;
+      const sliceSpecified = hasBin && hasLot;
       const isOutbound = input.type === StockMovementType.OUTBOUND;
+      if (hasBin) {
+        await this.master.assertBin(
+          input.tenantId,
+          input.warehouseId,
+          input.binId!.trim(),
+        );
+      }
 
       if (isOutbound && !sliceSpecified) {
         await this.applyOutboundFifo(manager, {
@@ -187,6 +195,10 @@ export class StockEngineService {
           itemId: input.itemId,
           warehouseId: input.warehouseId,
           quantity: input.quantity,
+          ...(hasBin ? { binId: input.binId!.trim() } : {}),
+          ...(hasLot
+            ? { lotCode: this.master.normalizeLotCode(input.lotCode) }
+            : {}),
           movementType: input.type,
           referenceType: input.referenceType,
           referenceId: input.referenceId,
@@ -809,6 +821,8 @@ export class StockEngineService {
       itemId: string;
       warehouseId: string;
       quantity: number;
+      binId?: string;
+      lotCode?: string;
       movementType: StockMovementType;
       referenceType: string;
       referenceId: string;
@@ -827,6 +841,8 @@ export class StockEngineService {
           tenantId: params.tenantId,
           itemId: params.itemId,
           warehouseId: params.warehouseId,
+          ...(params.binId ? { binId: params.binId } : {}),
+          ...(params.lotCode !== undefined ? { lotCode: params.lotCode } : {}),
         },
         order: { createdAt: 'ASC' },
       }),

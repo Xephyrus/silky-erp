@@ -59,7 +59,10 @@ import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 
 function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 const BUCKET_KEYS: Record<FinanceAgingBucket, 'finance.aging.bucket.0_30' | 'finance.aging.bucket.31_60' | 'finance.aging.bucket.61_90' | 'finance.aging.bucket.90_plus'> = {
@@ -147,7 +150,7 @@ export function FinancePanel() {
   );
   const [yearEndYear, setYearEndYear] = useState(new Date().getUTCFullYear());
   const [cashFlowFrom, setCashFlowFrom] = useState(
-    () => `${new Date().getUTCFullYear()}-01-01`,
+    () => `${new Date().getFullYear()}-01-01`,
   );
   const [cashFlowTo, setCashFlowTo] = useState(todayIsoDate());
   const [cashFlow, setCashFlow] = useState<CashFlowStatementDto | null>(null);

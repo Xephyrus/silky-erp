@@ -2682,7 +2682,18 @@ try {
     (sum, row) => sum + Number(row.availableQuantity ?? 0),
     0,
   );
-  const targetReorderPoint = availableForReorder + 5;
+  const openPoPage = await reqPaged('/purchase-orders?pageSize=100', { token });
+  const openPoStatuses = new Set(['DRAFT', 'SUBMITTED', 'PARTIALLY_RECEIVED']);
+  const openPoQtyForItem = (openPoPage.items ?? [])
+    .filter((po) => openPoStatuses.has(po.status))
+    .flatMap((po) => po.lines ?? [])
+    .filter((line) => line.itemId === item.id)
+    .reduce(
+      (sum, line) =>
+        sum + Number(line.quantity) - Number(line.receivedQuantity ?? 0),
+      0,
+    );
+  const targetReorderPoint = availableForReorder + openPoQtyForItem + 5;
   const itemForReorder = await req(`/items/${item.id}`, {
     method: 'PUT',
     token,
@@ -2702,8 +2713,9 @@ try {
       Boolean(suggestion) &&
       Number(suggestion.suggestedQuantity) === 5 &&
       Number(suggestion.availableQuantity) === availableForReorder &&
-      Number(suggestion.openPurchaseQuantity) === 0 &&
-      Number(suggestion.projectedAvailableQuantity) === availableForReorder &&
+      Number(suggestion.openPurchaseQuantity) === openPoQtyForItem &&
+      Number(suggestion.projectedAvailableQuantity) ===
+        availableForReorder + openPoQtyForItem &&
       suggestion.belowSafety === (availableForReorder + 1e-9 < 2),
     suggestedQuantity: suggestion?.suggestedQuantity,
     availableQuantity: suggestion?.availableQuantity,
@@ -2751,11 +2763,8 @@ try {
     : []
   ).find((row) => row.itemId === item.id);
   results.push({
-    step: 'reorder-suggestions-ignore-draft-po',
-    ok:
-      Boolean(suggestionWithDraft) &&
-      Number(suggestionWithDraft.openPurchaseQuantity) === 0 &&
-      Number(suggestionWithDraft.suggestedQuantity) === 5,
+    step: 'reorder-suggestions-count-draft-po',
+    ok: suggestionWithDraft == null,
     openPurchaseQuantity: suggestionWithDraft?.openPurchaseQuantity,
     suggestedQuantity: suggestionWithDraft?.suggestedQuantity,
   });

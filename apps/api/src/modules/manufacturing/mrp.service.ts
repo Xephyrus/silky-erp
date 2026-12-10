@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
+  LotStatus,
   PurchaseOrderStatus,
   SalesOrderStatus,
   WorkOrderStatus,
@@ -21,6 +22,7 @@ import type {
 import {
   BomEntity,
   ItemEntity,
+  LotEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
   SalesOrderEntity,
@@ -88,6 +90,8 @@ export class MrpService {
     private readonly items: Repository<ItemEntity>,
     @InjectRepository(StockLevelEntity)
     private readonly stockLevels: Repository<StockLevelEntity>,
+    @InjectRepository(LotEntity)
+    private readonly lots: Repository<LotEntity>,
     @InjectRepository(PurchaseOrderEntity)
     private readonly purchaseOrders: Repository<PurchaseOrderEntity>,
     @InjectRepository(PurchaseOrderLineEntity)
@@ -527,7 +531,24 @@ export class MrpService {
         itemId: In(itemIds),
       },
     });
+    const closedLots = await this.lots.find({
+      where: {
+        tenantId,
+        itemId: In(itemIds),
+        status: LotStatus.CLOSED,
+      },
+      select: ['itemId', 'code'],
+    });
+    const closedKeys = new Set(
+      closedLots.map((lot) => `${lot.itemId}::${lot.code}`),
+    );
     for (const level of levels) {
+      if (
+        level.lotCode &&
+        closedKeys.has(`${level.itemId}::${level.lotCode}`)
+      ) {
+        continue;
+      }
       const available =
         Number(level.quantity) - Number(level.reservedQuantity ?? 0);
       map.set(
@@ -539,7 +560,9 @@ export class MrpService {
   }
 
   /**
-   * Open PO remaining qty excluding DRAFT, scoped to the MRP warehouse.
+   * Open PO remaining qty including DRAFT, scoped to the MRP warehouse.
+   * DRAFT is included so repeated MRP runs do not suggest the same supply
+   * again before the generated draft is submitted.
    * Only orders with warehouseId locked (after first receive) count; unassigned
    * SUBMITTED POs are excluded so the same inbound is not deducted at every WH
    * (aligned with reorder suggestions when warehouseId is set).
@@ -556,6 +579,7 @@ export class MrpService {
         tenantId,
         warehouseId,
         status: In([
+          PurchaseOrderStatus.DRAFT,
           PurchaseOrderStatus.SUBMITTED,
           PurchaseOrderStatus.PARTIALLY_RECEIVED,
         ]),
