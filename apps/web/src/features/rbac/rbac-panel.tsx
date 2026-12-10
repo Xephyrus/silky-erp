@@ -836,6 +836,7 @@ export function RbacPanel() {
             <label htmlFor="new-user-name">{t('rbac.displayName')}</label>
             <Input
               id="new-user-name"
+              autoComplete="name"
               value={newUserName}
               onChange={(e) => setNewUserName(e.target.value)}
               required
