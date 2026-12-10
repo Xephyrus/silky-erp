@@ -240,6 +240,8 @@ export const zhCN = {
   'identity.cannotDeactivateLastAdmin': '不能停用本租户最后一个活跃 admin',
 
   'approval.pageTitle': '审批',
+  'approval.requestsTitle': '审批单',
+  'approval.requestsLede': '处理待审批单据，支持按状态和单据类型筛选。',
   'approval.pageLede':
     '交易单据与请假/加班统一审批：可按金额阈值与角色配置步骤（请假/加班无金额）；末步批准后激活单据并扣假期额度。',
   'approval.documentType': '单据类型',

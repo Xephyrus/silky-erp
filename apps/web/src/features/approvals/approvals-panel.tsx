@@ -6,6 +6,7 @@ import type {
   ApprovalFlowDto,
   ApprovalFlowStepDto,
   ApprovalRequestDto,
+  PageMeta,
   RoleDto,
 } from '@silky/contracts';
 import type { MessageKey } from '@silky/i18n';
@@ -23,7 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
+import { TableSkeleton } from '../../components/page-loading';
+import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import { approvalApi, fetchMe, rbacApi } from '../../lib/api';
@@ -85,6 +87,8 @@ export function ApprovalsPanel() {
   const t = useT();
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<ApprovalRequestDto[]>([]);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState<PageMeta | null>(null);
   const [statusFilter, setStatusFilter] = useState<ApprovalRequestStatus | ''>(
     ApprovalRequestStatus.PENDING,
   );
@@ -118,8 +122,8 @@ export function ApprovalsPanel() {
     try {
       const [result, me, roleRows] = await Promise.all([
         approvalApi.list({
-          page: 1,
-          pageSize: 50,
+          page,
+          pageSize: 20,
           status: statusFilter || undefined,
           documentType: typeFilter || undefined,
         }),
@@ -127,6 +131,7 @@ export function ApprovalsPanel() {
         rbacApi.listRoles(),
       ]);
       setRows(result.items);
+      setMeta(result.meta);
       setMyRoles(me.roles ?? []);
       setRoles(roleRows);
     } catch (err) {
@@ -134,7 +139,7 @@ export function ApprovalsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, typeFilter, t]);
+  }, [page, statusFilter, typeFilter, t]);
 
   const loadFlow = useCallback(
     async (documentType: ApprovalDocumentType) => {
@@ -243,174 +248,196 @@ export function ApprovalsPanel() {
     }
   }
 
-  if (loading && rows.length === 0) {
-    return <PageContentLoading />;
-  }
-
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('approval.pageTitle')}</h1>
-        <p className="text-muted-foreground mt-1 text-sm">{t('approval.pageLede')}</p>
-      </div>
-
-      <StatusBanner error={error} message={message} />
-
-      <div className="flex flex-wrap items-end gap-3">
-        <Field className="w-40">
-          <FieldLabel>{t('common.status')}</FieldLabel>
-          <NativeSelect
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter((e.target.value || '') as ApprovalRequestStatus | '')
-            }
-          >
-            {STATUS_FILTERS.map((status) => (
-              <NativeSelectOption key={status || 'all'} value={status}>
-                {status ? t(STATUS_KEYS[status]) : t('common.all')}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field className="w-44">
-          <FieldLabel>{t('approval.documentType')}</FieldLabel>
-          <NativeSelect
-            value={typeFilter}
-            onChange={(e) =>
-              setTypeFilter((e.target.value || '') as ApprovalDocumentType | '')
-            }
-          >
-            <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
-            {Object.values(ApprovalDocumentType).map((type) => (
-              <NativeSelectOption key={type} value={type}>
-                {docLabel(type)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field className="min-w-48 flex-1">
-          <FieldLabel>{t('approval.decisionNote')}</FieldLabel>
-          <Input
-            value={decisionNote}
-            onChange={(e) => setDecisionNote(e.target.value)}
-            placeholder={t('approval.decisionNotePlaceholder')}
-            maxLength={500}
-          />
-        </Field>
-        <Button type="button" variant="secondary" disabled={loading} onClick={() => void refresh()}>
-          {t('common.refresh')}
-        </Button>
-      </div>
-
-      {loading ? <TableSkeleton rows={6} /> : null}
-
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('approval.number')}</TableHead>
-            <TableHead>{t('common.type')}</TableHead>
-            <TableHead>{t('approval.step')}</TableHead>
-            <TableHead>{t('approval.amount')}</TableHead>
-            <TableHead>{t('common.status')}</TableHead>
-            <TableHead>{t('approval.submittedAt')}</TableHead>
-            <TableHead>{t('approval.note')}</TableHead>
-            <TableHead>{t('common.actions')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={8} className="text-muted-foreground">
-                {t('approval.empty')}
-              </TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row) => {
-              const pending = row.status === ApprovalRequestStatus.PENDING;
-              const allowed = canApprove(row);
-              const roleCode = row.approverRoleId
-                ? roleCodeById.get(row.approverRoleId)
-                : null;
-              const roleLabel = roleCode ?? row.approverRoleId ?? '—';
-              return (
-                <TableRow key={row.id}>
-                  <TableCell className="mono">{row.number}</TableCell>
-                  <TableCell>
-                    {DOC_TYPE_KEYS[row.documentType]
-                      ? docLabel(row.documentType)
-                      : row.documentType}
-                  </TableCell>
-                  <TableCell className="mono text-xs">
-                    {row.stepOrder}/{row.stepCount}
-                    {roleCode ? ` · ${roleCode}` : ''}
-                  </TableCell>
-                  <TableCell className="mono text-xs">
-                    {formatAmount(row.documentAmount)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.status} />
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    {row.submittedAt.replace('T', ' ').slice(0, 19)}
-                  </TableCell>
-                  <TableCell className="max-w-48 truncate text-xs">
-                    {row.decisionNote || row.comment || '—'}
-                  </TableCell>
-                  <TableCell>
-                    {pending ? (
-                      <div className="form-actions flex-wrap">
-                        <Button
-                          type="button"
-                          disabled={busyId === `approve-${row.id}` || !allowed}
-                          title={
-                            allowed
-                              ? undefined
-                              : t('approval.requiresRoleTitle', { role: roleLabel })
-                          }
-                          onClick={() => void runAction(row, 'approve')}
-                        >
-                          {t('approval.approve')}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={busyId === `reject-${row.id}`}
-                          onClick={() => void runAction(row, 'reject')}
-                        >
-                          {t('approval.reject')}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={busyId === `cancel-${row.id}`}
-                          onClick={() => void runAction(row, 'cancel')}
-                        >
-                          {t('common.cancel')}
-                        </Button>
-                        {!allowed ? (
-                          <span className="text-muted-foreground text-xs">
-                            {t('approval.requiresRole', { role: roleLabel })}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">—</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })
-          )}
-        </TableBody>
-      </Table>
-
-      <section className="flex flex-col gap-3 border-t pt-6">
+    <div className="page">
+      <div className="page-header">
         <div>
-          <h2 className="text-lg font-medium tracking-tight">{t('approval.flowTitle')}</h2>
-          <p className="text-muted-foreground mt-1 text-sm">{t('approval.flowLede')}</p>
+          <h1>{t('approval.pageTitle')}</h1>
+          <p className="lede">{t('approval.pageLede')}</p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <Field className="w-44">
+      </div>
+
+      <StatusBanner error={error} message={message} loading={loading ? t('common.refreshing') : null} />
+
+      <section className="panel">
+        <div className="panel-toolbar">
+          <div>
+            <h2>{t('approval.requestsTitle')}</h2>
+            <p className="status-msg">{t('approval.requestsLede')}</p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            {t('common.refresh')}
+          </Button>
+        </div>
+
+        <div className="form-grid">
+          <Field>
+            <FieldLabel>{t('common.status')}</FieldLabel>
+            <NativeSelect
+              value={statusFilter}
+              onChange={(e) => {
+                setPage(1);
+                setStatusFilter((e.target.value || '') as ApprovalRequestStatus | '');
+              }}
+            >
+              {STATUS_FILTERS.map((status) => (
+                <NativeSelectOption key={status || 'all'} value={status}>
+                  {status ? t(STATUS_KEYS[status]) : t('common.all')}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field>
+            <FieldLabel>{t('approval.documentType')}</FieldLabel>
+            <NativeSelect
+              value={typeFilter}
+              onChange={(e) => {
+                setPage(1);
+                setTypeFilter((e.target.value || '') as ApprovalDocumentType | '');
+              }}
+            >
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
+              {Object.values(ApprovalDocumentType).map((type) => (
+                <NativeSelectOption key={type} value={type}>
+                  {docLabel(type)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field className="sm:col-span-2">
+            <FieldLabel>{t('approval.decisionNote')}</FieldLabel>
+            <Input
+              value={decisionNote}
+              onChange={(e) => setDecisionNote(e.target.value)}
+              placeholder={t('approval.decisionNotePlaceholder')}
+              maxLength={500}
+            />
+          </Field>
+        </div>
+
+        {loading && rows.length === 0 ? (
+          <TableSkeleton rows={6} />
+        ) : rows.length === 0 ? (
+          <p className="status-msg">{t('approval.empty')}</p>
+        ) : (
+          <div className={loading ? 'table-busy' : undefined}>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('approval.number')}</TableHead>
+                  <TableHead>{t('common.type')}</TableHead>
+                  <TableHead>{t('approval.step')}</TableHead>
+                  <TableHead className="num">{t('approval.amount')}</TableHead>
+                  <TableHead>{t('common.status')}</TableHead>
+                  <TableHead>{t('approval.submittedAt')}</TableHead>
+                  <TableHead>{t('approval.note')}</TableHead>
+                  <TableHead>{t('common.actions')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => {
+                  const pending = row.status === ApprovalRequestStatus.PENDING;
+                  const allowed = canApprove(row);
+                  const roleCode = row.approverRoleId
+                    ? roleCodeById.get(row.approverRoleId)
+                    : null;
+                  const roleLabel = roleCode ?? row.approverRoleId ?? '—';
+                  return (
+                    <TableRow key={row.id}>
+                      <TableCell className="mono">{row.number}</TableCell>
+                      <TableCell>
+                        {DOC_TYPE_KEYS[row.documentType]
+                          ? docLabel(row.documentType)
+                          : row.documentType}
+                      </TableCell>
+                      <TableCell className="mono text-xs">
+                        {row.stepOrder}/{row.stepCount}
+                        {roleCode ? ` · ${roleCode}` : ''}
+                      </TableCell>
+                      <TableCell className="num">
+                        {formatAmount(row.documentAmount)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          status={row.status}
+                          label={t(STATUS_KEYS[row.status])}
+                        />
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {row.submittedAt.replace('T', ' ').slice(0, 19)}
+                      </TableCell>
+                      <TableCell className="max-w-48 truncate text-xs">
+                        {row.decisionNote || row.comment || '—'}
+                      </TableCell>
+                      <TableCell>
+                        {pending ? (
+                          <div className="form-actions flex-wrap">
+                            <Button
+                              type="button"
+                              disabled={busyId === `approve-${row.id}` || !allowed}
+                              title={
+                                allowed
+                                  ? undefined
+                                  : t('approval.requiresRoleTitle', { role: roleLabel })
+                              }
+                              onClick={() => void runAction(row, 'approve')}
+                            >
+                              {t('approval.approve')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busyId === `reject-${row.id}`}
+                              onClick={() => void runAction(row, 'reject')}
+                            >
+                              {t('approval.reject')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={busyId === `cancel-${row.id}`}
+                              onClick={() => void runAction(row, 'cancel')}
+                            >
+                              {t('common.cancel')}
+                            </Button>
+                            {!allowed ? (
+                              <span className="text-muted-foreground text-xs">
+                                {t('approval.requiresRole', { role: roleLabel })}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <Pager
+              page={page}
+              totalPages={meta?.totalPages ?? 1}
+              total={meta?.total ?? rows.length}
+              busy={loading}
+              onChange={setPage}
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <div>
+          <h2>{t('approval.flowTitle')}</h2>
+          <p className="status-msg mt-1">{t('approval.flowLede')}</p>
+        </div>
+        <div className="form-grid">
+          <Field>
             <FieldLabel>{t('approval.configType')}</FieldLabel>
             <NativeSelect
               value={configType}
@@ -423,7 +450,7 @@ export function ApprovalsPanel() {
               ))}
             </NativeSelect>
           </Field>
-          <Field className="min-w-40 flex-1">
+          <Field className="sm:col-span-2">
             <FieldLabel>{t('approval.flowName')}</FieldLabel>
             <Input
               value={flowName}
@@ -431,7 +458,7 @@ export function ApprovalsPanel() {
               maxLength={120}
             />
           </Field>
-          <Field className="w-36">
+          <Field>
             <FieldLabel>{t('approval.enabled')}</FieldLabel>
             <NativeSelect
               value={flowActive ? 'true' : 'false'}
@@ -441,6 +468,8 @@ export function ApprovalsPanel() {
               <NativeSelectOption value="false">{t('common.no')}</NativeSelectOption>
             </NativeSelect>
           </Field>
+        </div>
+        <div className="form-actions">
           <Button
             type="button"
             variant="secondary"
@@ -467,7 +496,7 @@ export function ApprovalsPanel() {
           </Button>
         </div>
 
-        <Table>
+        <Table className="table">
           <TableHeader>
             <TableRow>
               <TableHead>{t('approval.stepOrder')}</TableHead>
@@ -481,7 +510,7 @@ export function ApprovalsPanel() {
               <TableRow key={`${step.stepOrder}-${index}`}>
                 <TableCell>
                   <Input
-                    className="w-20"
+                    className="field w-24"
                     value={String(step.stepOrder)}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -495,7 +524,7 @@ export function ApprovalsPanel() {
                 </TableCell>
                 <TableCell>
                   <Input
-                    className="w-32"
+                    className="field w-32"
                     value={step.amountMin}
                     placeholder={t('approval.amountMinPlaceholder')}
                     onChange={(e) => {

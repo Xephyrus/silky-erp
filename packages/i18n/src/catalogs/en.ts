@@ -248,6 +248,9 @@ export const en: Record<MessageKey, string> = {
     'Cannot deactivate the last active admin in this tenant',
 
   'approval.pageTitle': 'Approvals',
+  'approval.requestsTitle': 'Approval requests',
+  'approval.requestsLede':
+    'Process pending approvals and filter by status or document type.',
   'approval.pageLede':
     'Shared approval for trading docs and leave/OT: configure amount thresholds and roles (leave/OT have no amount); final approve activates the document and consumes leave balance.',
   'approval.documentType': 'Document type',
