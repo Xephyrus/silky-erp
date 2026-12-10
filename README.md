@@ -1,7 +1,7 @@
 # Silky ERP
 
 [![CI](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-UNLICENSED-lightgrey)](#许可证)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)
 ![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=next.js&logoColor=white)
@@ -188,11 +188,13 @@ docker compose --env-file .env.docker up --build
 
 反向代理钉扎 **`nginx:1.30.8-alpine`**。详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
-CI：`.github/workflows/ci.yml`（typecheck、npmjs audit、web build、镜像构建 + nginx 版本断言）。
+CI：`.github/workflows/ci.yml`（typecheck、test、npmjs audit、web build、镜像构建 + nginx 版本断言）。
 
 ## 许可证
 
-当前仓库 `package.json` 标记为 **`UNLICENSED`**，且未包含 `LICENSE` 文件，属于私有、未授权项目；未经授权不得复制、分发或商用。若后续计划开源，请先确定许可证（例如 Apache-2.0），补充 `LICENSE` 文件后再同步更新徽章。
+本项目采用 [MIT License](./LICENSE) 开源，Copyright (c) 2026 Silky ERP contributors。
+
+你可以自由使用、修改、分发和商用本项目，但需在副本或实质性部分中保留版权声明与许可声明。软件按“原样”提供，不附带任何明示或暗示担保。
 
 ## 安全提示
 

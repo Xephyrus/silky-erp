@@ -1,7 +1,7 @@
 # Silky ERP
 
 [![CI](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-UNLICENSED-lightgrey)](#license)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)
 ![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=next.js&logoColor=white)
@@ -188,11 +188,13 @@ docker compose --env-file .env.docker up --build
 
 Reverse proxy is pinned to **`nginx:1.30.8-alpine`** (CVE-2026-132779+). Details: [docs/DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md).
 
-CI: `.github/workflows/ci.yml` (typecheck, npmjs audit, web build, Docker image builds + nginx version assert).
+CI: `.github/workflows/ci.yml` (typecheck, test, npmjs audit, web build, Docker image builds + nginx version assert).
 
 ## License
 
-This repository is marked **`UNLICENSED`** in `package.json` and has no `LICENSE` file; it is private and not licensed for redistribution or commercial use. If you plan to open-source it, choose a license first (for example Apache-2.0), add the `LICENSE` file, then update this badge.
+This project is released under the [MIT License](./LICENSE), Copyright (c) 2026 Silky ERP contributors.
+
+You may use, modify, distribute, and commercially use this project, provided that the copyright and permission notices are retained in copies or substantial portions of the software. The software is provided "as is", without warranty of any kind.
 
 ## Security notes
 
