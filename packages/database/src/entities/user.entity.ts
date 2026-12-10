@@ -1,5 +1,13 @@
-import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
+import {
+  Column,
+  Entity,
+  ForeignKey,
+  Index,
+  JoinTable,
+  ManyToMany,
+} from 'typeorm';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+import { OrganizationEntity } from './organization.entity.js';
 import { RoleEntity } from './role.entity.js';
 
 @Entity({ name: 'users' })
@@ -18,6 +26,10 @@ export class UserEntity extends TenantBaseEntity {
   isActive!: boolean;
 
   @Column({ name: 'organization_id', type: 'varchar', length: 36, nullable: true })
+  @ForeignKey(() => OrganizationEntity, {
+    name: 'FK_users_organization',
+    onDelete: 'SET NULL',
+  })
   organizationId!: string | null;
 
   @ManyToMany(() => RoleEntity)

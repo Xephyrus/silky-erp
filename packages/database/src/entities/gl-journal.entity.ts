@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { GlJournalStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -48,6 +48,10 @@ export class GlJournalEntity extends TenantBaseEntity {
 @Entity({ name: 'gl_journal_lines' })
 export class GlJournalLineEntity extends TenantBaseEntity {
   @Column({ name: 'journal_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => GlJournalEntity, {
+    name: 'FK_gl_journal_lines_journal',
+    onDelete: 'CASCADE',
+  })
   journalId!: string;
 
   @Column({ name: 'account_id', type: 'varchar', length: 36 })

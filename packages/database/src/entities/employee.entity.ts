@@ -1,6 +1,8 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { EmployeeStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+import { OrganizationEntity } from './organization.entity.js';
+import { UserEntity } from './user.entity.js';
 
 @Entity({ name: 'employees' })
 @Index(['tenantId', 'code'], { unique: true })
@@ -13,10 +15,17 @@ export class EmployeeEntity extends TenantBaseEntity {
   name!: string;
 
   @Column({ name: 'organization_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => OrganizationEntity, {
+    name: 'FK_employees_organization',
+  })
   organizationId!: string;
 
   /** Optional 1:1 link to a login user in the same tenant. */
   @Column({ name: 'user_id', type: 'varchar', length: 36, nullable: true })
+  @ForeignKey(() => UserEntity, {
+    name: 'FK_employees_user',
+    onDelete: 'SET NULL',
+  })
   userId!: string | null;
 
   @Column({ type: 'varchar', length: 32, default: 'ACTIVE' })

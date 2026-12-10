@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { SalesOrderStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -26,6 +26,10 @@ export class SalesOrderEntity extends TenantBaseEntity {
 @Entity({ name: 'sales_order_lines' })
 export class SalesOrderLineEntity extends TenantBaseEntity {
   @Column({ name: 'sales_order_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => SalesOrderEntity, {
+    name: 'FK_sales_order_lines_order',
+    onDelete: 'CASCADE',
+  })
   salesOrderId!: string;
 
   @Column({ name: 'item_id', type: 'varchar', length: 36 })

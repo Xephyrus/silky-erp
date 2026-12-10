@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { PurchaseReturnStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -31,6 +31,10 @@ export class PurchaseReturnEntity extends TenantBaseEntity {
 @Entity({ name: 'purchase_return_lines' })
 export class PurchaseReturnLineEntity extends TenantBaseEntity {
   @Column({ name: 'purchase_return_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => PurchaseReturnEntity, {
+    name: 'FK_purchase_return_lines_return',
+    onDelete: 'CASCADE',
+  })
   purchaseReturnId!: string;
 
   @Column({ name: 'item_id', type: 'varchar', length: 36 })

@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { PurchaseInvoiceStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -50,6 +50,10 @@ export class PurchaseInvoiceEntity extends TenantBaseEntity {
 @Entity({ name: 'purchase_payments' })
 export class PurchasePaymentEntity extends TenantBaseEntity {
   @Column({ name: 'purchase_invoice_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => PurchaseInvoiceEntity, {
+    name: 'FK_purchase_payments_invoice',
+    onDelete: 'CASCADE',
+  })
   purchaseInvoiceId!: string;
 
   @Column({ type: 'decimal', precision: 18, scale: 4 })

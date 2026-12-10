@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { PayrollRunStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -41,6 +41,10 @@ export class PayrollRunEntity extends TenantBaseEntity {
 @Index(['tenantId', 'payrollRunId', 'employeeId'], { unique: true })
 export class PayrollLineEntity extends TenantBaseEntity {
   @Column({ name: 'payroll_run_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => PayrollRunEntity, {
+    name: 'FK_payroll_lines_run',
+    onDelete: 'CASCADE',
+  })
   payrollRunId!: string;
 
   @Column({ name: 'employee_id', type: 'varchar', length: 36 })

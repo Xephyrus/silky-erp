@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { StockTransferStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -31,6 +31,10 @@ export class StockTransferEntity extends TenantBaseEntity {
 @Entity({ name: 'stock_transfer_lines' })
 export class StockTransferLineEntity extends TenantBaseEntity {
   @Column({ name: 'stock_transfer_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => StockTransferEntity, {
+    name: 'FK_stock_transfer_lines_transfer',
+    onDelete: 'CASCADE',
+  })
   stockTransferId!: string;
 
   @Column({ name: 'item_id', type: 'varchar', length: 36 })
