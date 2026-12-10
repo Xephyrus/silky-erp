@@ -80,6 +80,13 @@ export class FinanceService {
     return this.arDocuments.cancelSalesInvoice(tenantId, id);
   }
 
+  voidSalesInvoice(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ArDocumentService['voidSalesInvoice']> {
+    return this.arDocuments.voidSalesInvoice(tenantId, id);
+  }
+
   recordSalesPayment(
     tenantId: string,
     id: string,
@@ -194,6 +201,13 @@ export class FinanceService {
     id: string,
   ): ReturnType<ApDocumentService['cancelPurchaseInvoice']> {
     return this.apDocuments.cancelPurchaseInvoice(tenantId, id);
+  }
+
+  voidPurchaseInvoice(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ApDocumentService['voidPurchaseInvoice']> {
+    return this.apDocuments.voidPurchaseInvoice(tenantId, id);
   }
 
   recordPurchasePayment(

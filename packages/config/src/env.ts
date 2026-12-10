@@ -3,6 +3,9 @@ import { resolve } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
 
+/** Public placeholder used only for local development. */
+export const DEV_JWT_SECRET = 'dev-only-change-me-32b';
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -27,7 +30,7 @@ const envSchema = z
     DB_KEEPALIVE_MINUTES: z.coerce.number().int().min(0).optional(),
     /** In-process TTL for read-mostly reference lists (0 disables caching). */
     CACHE_TTL_MS: z.coerce.number().int().min(0).default(300_000),
-    JWT_SECRET: z.string().min(16).default('dev-only-change-me-32b'),
+    JWT_SECRET: z.string().min(16).default(DEV_JWT_SECRET),
     /** Access token TTL (e.g. 15m, 1h). */
     JWT_EXPIRES_IN: z.string().default('15m'),
     /** Refresh token TTL (e.g. 7d). */
@@ -50,6 +53,19 @@ const envSchema = z
     BOOTSTRAP_TENANT_SLUG: z.string().default(''),
   })
   .superRefine((value, ctx) => {
+    if (value.NODE_ENV === 'production') {
+      if (
+        value.JWT_SECRET === DEV_JWT_SECRET ||
+        value.JWT_SECRET.length < 32
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['JWT_SECRET'],
+          message:
+            'JWT_SECRET must be set to a non-default value of at least 32 characters in production',
+        });
+      }
+    }
     if (value.DB_TYPE === 'postgres' && !value.DATABASE_URL) {
       ctx.addIssue({
         code: 'custom',

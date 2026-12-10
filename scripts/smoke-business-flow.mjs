@@ -3473,6 +3473,16 @@ try {
     step: 'sales-return-negative-unit-price-blocked',
     ok: negativeReturnUnitPriceBlocked,
   });
+  const salesReturnInvoiceDraft = await req('/sales-invoices', {
+    method: 'POST',
+    token,
+    body: { salesOrderId: so.id, notes: 'smoke SR invoice' },
+  });
+  await req(`/sales-invoices/${salesReturnInvoiceDraft.id}/issue`, {
+    method: 'POST',
+    token,
+  });
+
   const salesReturn = await req('/sales-returns', {
     method: 'POST',
     token,

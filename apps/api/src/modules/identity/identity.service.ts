@@ -104,6 +104,10 @@ export class IdentityService {
       tenantId,
       input.organizationId,
     );
+    const roleIds = input.roleIds ?? [];
+    if (roleIds.length > 0) {
+      await this.rbacService.assertCanAssignRoleIds(tenantId, roleIds);
+    }
 
     const passwordHash = await bcrypt.hash(password, 10);
     const saved = await this.users.save(
@@ -118,7 +122,6 @@ export class IdentityService {
       }),
     );
 
-    const roleIds = input.roleIds ?? [];
     if (roleIds.length > 0) {
       const created = await this.rbacService.assignUserRoles(tenantId, saved.id, {
         roleIds,

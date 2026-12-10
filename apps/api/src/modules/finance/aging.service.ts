@@ -3,7 +3,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, LessThanOrEqual, Repository } from 'typeorm';
 import {
   PurchaseDebitNoteStatus,
   PurchaseInvoiceStatus,
@@ -19,9 +19,13 @@ import type {
 } from '@silky/contracts';
 import {
   PurchaseDebitNoteEntity,
+  PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
+  PurchasePaymentEntity,
   SalesCreditNoteEntity,
+  SalesCreditNotePaymentEntity,
   SalesInvoiceEntity,
+  SalesPaymentEntity,
 } from '@silky/database';
 
 @Injectable()
@@ -35,6 +39,14 @@ export class AgingService {
     private readonly purchaseInvoices: Repository<PurchaseInvoiceEntity>,
     @InjectRepository(PurchaseDebitNoteEntity)
     private readonly purchaseDebitNotes: Repository<PurchaseDebitNoteEntity>,
+    @InjectRepository(SalesPaymentEntity)
+    private readonly salesPayments: Repository<SalesPaymentEntity>,
+    @InjectRepository(SalesCreditNotePaymentEntity)
+    private readonly salesCreditNotePayments: Repository<SalesCreditNotePaymentEntity>,
+    @InjectRepository(PurchasePaymentEntity)
+    private readonly purchasePayments: Repository<PurchasePaymentEntity>,
+    @InjectRepository(PurchaseDebitNotePaymentEntity)
+    private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
   ) {}
 
   async getCustomerOpenArNet(tenantId: string, customerId: string): Promise<number> {
@@ -76,10 +88,19 @@ export class AgingService {
     query: FinanceAgingQuery = {},
   ): Promise<FinanceAgingSummaryDto> {
     const asOf = this.parseAsOf(query.asOf);
-    const openStatuses = [SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID];
+    const asOfEnd = this.endOfDay(asOf);
+    const openStatuses = [
+      SalesInvoiceStatus.ISSUED,
+      SalesInvoiceStatus.PARTIALLY_PAID,
+      SalesInvoiceStatus.PAID,
+    ];
     const [invoices, creditNotes] = await Promise.all([
       this.salesInvoices.find({
-        where: { tenantId, status: In(openStatuses) },
+        where: {
+          tenantId,
+          status: In(openStatuses),
+          issuedAt: LessThanOrEqual(asOfEnd),
+        },
         order: { issuedAt: 'ASC' },
       }),
       this.salesCreditNotes.find({
@@ -88,11 +109,44 @@ export class AgingService {
           status: In([
             SalesCreditNoteStatus.ISSUED,
             SalesCreditNoteStatus.PARTIALLY_PAID,
+            SalesCreditNoteStatus.PAID,
           ]),
+          issuedAt: LessThanOrEqual(asOfEnd),
         },
         order: { issuedAt: 'ASC' },
       }),
     ]);
+
+    const [invoicePayments, creditNotePayments] = await Promise.all([
+      invoices.length === 0
+        ? Promise.resolve([])
+        : this.salesPayments.find({
+            where: {
+              tenantId,
+              salesInvoiceId: In(invoices.map((row) => row.id)),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['salesInvoiceId', 'amount'],
+          }),
+      creditNotes.length === 0
+        ? Promise.resolve([])
+        : this.salesCreditNotePayments.find({
+            where: {
+              tenantId,
+              salesCreditNoteId: In(creditNotes.map((row) => row.id)),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['salesCreditNoteId', 'amount'],
+          }),
+    ]);
+    const paidInvoiceByInvoice = this.sumPayments(
+      invoicePayments,
+      (row) => row.salesInvoiceId,
+    );
+    const paidCreditNoteById = this.sumPayments(
+      creditNotePayments,
+      (row) => row.salesCreditNoteId,
+    );
 
     const lines: FinanceAgingLineDto[] = [];
     for (const row of invoices) {
@@ -104,7 +158,8 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount: Number(row.paidAmount),
+        paidAmount:
+          paidInvoiceByInvoice.get(row.id) ?? 0,
         asOf,
       });
       if (line) lines.push(line);
@@ -118,7 +173,8 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount: Number(row.paidAmount),
+        paidAmount:
+          paidCreditNoteById.get(row.id) ?? 0,
         asOf,
       });
       if (line) lines.push(line);
@@ -132,13 +188,19 @@ export class AgingService {
     query: FinanceAgingQuery = {},
   ): Promise<FinanceAgingSummaryDto> {
     const asOf = this.parseAsOf(query.asOf);
+    const asOfEnd = this.endOfDay(asOf);
     const openStatuses = [
       PurchaseInvoiceStatus.ISSUED,
       PurchaseInvoiceStatus.PARTIALLY_PAID,
+      PurchaseInvoiceStatus.PAID,
     ];
     const [invoices, debitNotes] = await Promise.all([
       this.purchaseInvoices.find({
-        where: { tenantId, status: In(openStatuses) },
+        where: {
+          tenantId,
+          status: In(openStatuses),
+          issuedAt: LessThanOrEqual(asOfEnd),
+        },
         order: { issuedAt: 'ASC' },
       }),
       this.purchaseDebitNotes.find({
@@ -147,11 +209,44 @@ export class AgingService {
           status: In([
             PurchaseDebitNoteStatus.ISSUED,
             PurchaseDebitNoteStatus.PARTIALLY_PAID,
+            PurchaseDebitNoteStatus.PAID,
           ]),
+          issuedAt: LessThanOrEqual(asOfEnd),
         },
         order: { issuedAt: 'ASC' },
       }),
     ]);
+
+    const [invoicePayments, debitNotePayments] = await Promise.all([
+      invoices.length === 0
+        ? Promise.resolve([])
+        : this.purchasePayments.find({
+            where: {
+              tenantId,
+              purchaseInvoiceId: In(invoices.map((row) => row.id)),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['purchaseInvoiceId', 'amount'],
+          }),
+      debitNotes.length === 0
+        ? Promise.resolve([])
+        : this.purchaseDebitNotePayments.find({
+            where: {
+              tenantId,
+              purchaseDebitNoteId: In(debitNotes.map((row) => row.id)),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['purchaseDebitNoteId', 'amount'],
+          }),
+    ]);
+    const paidInvoiceById = this.sumPayments(
+      invoicePayments,
+      (row) => row.purchaseInvoiceId,
+    );
+    const paidDebitNoteById = this.sumPayments(
+      debitNotePayments,
+      (row) => row.purchaseDebitNoteId,
+    );
 
     const lines: FinanceAgingLineDto[] = [];
     for (const row of invoices) {
@@ -163,7 +258,8 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount: Number(row.paidAmount),
+        paidAmount:
+          paidInvoiceById.get(row.id) ?? 0,
         asOf,
       });
       if (line) lines.push(line);
@@ -177,7 +273,8 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount: Number(row.paidAmount),
+        paidAmount:
+          paidDebitNoteById.get(row.id) ?? 0,
         asOf,
       });
       if (line) lines.push(line);
@@ -193,6 +290,24 @@ export class AgingService {
       throw new BadRequestException({ message: 'finance.aging.invalidAsOf', args: { asOf: value } });
     }
     return date;
+  }
+
+  private endOfDay(date: Date): Date {
+    const end = new Date(date);
+    end.setUTCHours(23, 59, 59, 999);
+    return end;
+  }
+
+  private sumPayments<T extends { amount: string }>(
+    rows: T[],
+    key: (row: T) => string,
+  ): Map<string, number> {
+    const totals = new Map<string, number>();
+    for (const row of rows) {
+      const id = key(row);
+      totals.set(id, (totals.get(id) ?? 0) + Number(row.amount));
+    }
+    return totals;
   }
 
   private toAgingLine(input: {

@@ -30,6 +30,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { requireFiniteNumber } from '../../common/number-guard.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { sumLineAmount } from '../approval/document-amount.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
@@ -562,8 +563,11 @@ export class PurchaseOrderService {
         }));
 
       for (const plan of receivePlan) {
-        const qty = plan.quantity;
-        if (qty == null || qty <= 0) {
+        const qty = requireFiniteNumber(
+          plan.quantity,
+          'purchase.order.receiveQuantityPositive',
+        );
+        if (qty <= 0) {
           continue;
         }
         const line = lineById.get(plan.lineId);

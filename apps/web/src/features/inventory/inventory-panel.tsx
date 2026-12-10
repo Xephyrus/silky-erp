@@ -780,7 +780,12 @@ export function InventoryPanel() {
         ) {
           throw new Error(t('inventory.stocktake.countedInvalid'));
         }
-        return { itemId: line.itemId, countedQuantity };
+        return {
+          itemId: line.itemId,
+          binId: line.binId,
+          lotCode: line.lotCode,
+          countedQuantity,
+        };
       });
       await stocktakeApi.update(doc.id, { lines });
       setEditingStocktakeId(null);
@@ -2259,6 +2264,10 @@ export function InventoryPanel() {
                       sku: item?.sku ?? shortId(line.itemId),
                       qty: line.systemQuantity,
                     })}
+                    {' · '}
+                    {t('inventory.bin')} {binMap.get(line.binId)?.code ?? shortId(line.binId)}
+                    {' · '}
+                    {t('inventory.lot')} {line.lotCode || '—'}
                     <Input name="editCounted"
                       className="field"
                       value={editCounted[line.id] ?? ''}

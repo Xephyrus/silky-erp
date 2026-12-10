@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -40,6 +40,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
+import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
 import { toIsoDateOnly } from './accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import { GlService } from './gl.service.js';
@@ -58,6 +59,12 @@ export class ApDocumentService {
     @InjectRepository(PurchaseDebitNotePaymentEntity)
     private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
   ) {}
+
+  private readonly issuedInvoiceStatuses = [
+    PurchaseInvoiceStatus.ISSUED,
+    PurchaseInvoiceStatus.PARTIALLY_PAID,
+    PurchaseInvoiceStatus.PAID,
+  ];
 
   async listPurchaseInvoices(
     tenantId: string,
@@ -151,7 +158,7 @@ export class ApDocumentService {
       const existing = await findOneForUpdate(manager, invoices, {
           tenantId,
           purchaseOrderId: order.id,
-          status: Not(PurchaseInvoiceStatus.CANCELLED),
+          status: PurchaseInvoiceStatus.DRAFT,
         });
       if (existing) {
         throw new BadRequestException(
@@ -162,9 +169,17 @@ export class ApDocumentService {
       const lines = await orderLines.find({
         where: { purchaseOrderId: order.id, tenantId },
       });
-      const totalAmount = this.sumPurchaseReceivedAmount(lines);
+      const receivedAmount = this.sumPurchaseReceivedAmount(lines);
+      const issuedAmount = await this.sumIssuedPurchaseInvoiceAmount(
+        manager,
+        tenantId,
+        order.id,
+      );
+      const totalAmount = computeUninvoicedAmount(receivedAmount, issuedAmount);
       if (totalAmount <= 0) {
-        throw new BadRequestException('purchase.invoice.noReceivedAmount');
+        throw new BadRequestException(
+          'purchase.invoice.noUninvoicedAmountToIssue',
+        );
       }
 
       const tax = await this.glService.resolveTaxSplit(
@@ -203,27 +218,31 @@ export class ApDocumentService {
     if (input.notes === undefined && input.taxRateId === undefined) {
       throw new BadRequestException('common.atLeastOneField');
     }
-    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('purchase.invoice.notFound');
-    }
-    if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-      throw new BadRequestException({ message: 'purchase.invoice.cannotUpdateStatus', args: { status: row.status } });
-    }
-    if (input.notes !== undefined) {
-      row.notes = normalizeNotes(input.notes);
-    }
-    if (input.taxRateId !== undefined) {
-      const tax = await this.glService.resolveTaxSplit(
-        tenantId,
-        Number(row.totalAmount),
-        input.taxRateId,
-      );
-      row.taxRateId = tax.taxRateId;
-      row.taxAmount = String(tax.taxAmount);
-      row.netAmount = String(tax.netAmount);
-    }
-    return this.toPurchaseInvoiceDto(await this.purchaseInvoices.save(row));
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('purchase.invoice.notFound');
+      }
+      if (row.status !== PurchaseInvoiceStatus.DRAFT) {
+        throw new BadRequestException({ message: 'purchase.invoice.cannotUpdateStatus', args: { status: row.status } });
+      }
+      if (input.notes !== undefined) {
+        row.notes = normalizeNotes(input.notes);
+      }
+      if (input.taxRateId !== undefined) {
+        const tax = await this.glService.resolveTaxSplit(
+          tenantId,
+          Number(row.totalAmount),
+          input.taxRateId,
+          manager,
+        );
+        row.taxRateId = tax.taxRateId;
+        row.taxAmount = String(tax.taxAmount);
+        row.netAmount = String(tax.netAmount);
+      }
+      return this.toPurchaseInvoiceDto(await invoices.save(row));
+    });
   }
 
   async deletePurchaseInvoice(tenantId: string, id: string): Promise<void> {
@@ -265,9 +284,18 @@ export class ApDocumentService {
       const lines = await orderLines.find({
         where: { purchaseOrderId: order.id, tenantId },
       });
-      const totalAmount = this.sumPurchaseReceivedAmount(lines);
+      const receivedAmount = this.sumPurchaseReceivedAmount(lines);
+      const issuedAmount = await this.sumIssuedPurchaseInvoiceAmount(
+        manager,
+        tenantId,
+        order.id,
+        row.id,
+      );
+      const totalAmount = computeUninvoicedAmount(receivedAmount, issuedAmount);
       if (totalAmount <= 0) {
-        throw new BadRequestException('purchase.invoice.noReceivedAmount');
+        throw new BadRequestException(
+          'purchase.invoice.noUninvoicedAmountToIssue',
+        );
       }
 
       row.totalAmount = String(totalAmount);
@@ -281,6 +309,7 @@ export class ApDocumentService {
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
       row.status = PurchaseInvoiceStatus.ISSUED;
+      await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
       row.activeSourceKey = order.id;
       row.issuedAt = new Date();
       const saved = await invoices.save(row);
@@ -297,6 +326,37 @@ export class ApDocumentService {
         manager,
       );
       return this.toPurchaseInvoiceDto(saved);
+    });
+  }
+
+  async voidPurchaseInvoice(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('purchase.invoice.notFound');
+      }
+      if (row.status !== PurchaseInvoiceStatus.ISSUED) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotVoidStatus',
+          args: { status: row.status },
+        });
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('purchase.invoice.cannotVoidWithPayments');
+      }
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'purchase_invoice',
+        row.id,
+        manager,
+      );
+      row.status = PurchaseInvoiceStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toPurchaseInvoiceDto(await invoices.save(row));
     });
   }
 
@@ -319,14 +379,12 @@ export class ApDocumentService {
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('purchase.invoice.cannotCancelWithPayments');
       }
-      if (row.status === PurchaseInvoiceStatus.ISSUED) {
-        await this.glService.assertCancelAllowed(
-          tenantId,
-          'purchase_invoice',
-          row.id,
-          manager,
-        );
-      }
+      await this.glService.assertCancelAllowed(
+        tenantId,
+        'purchase_invoice',
+        row.id,
+        manager,
+      );
       row.status = PurchaseInvoiceStatus.CANCELLED;
       row.activeSourceKey = null;
       return this.toPurchaseInvoiceDto(await invoices.save(row));
@@ -763,6 +821,40 @@ export class ApDocumentService {
     return lines.reduce(
       (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
       0,
+    );
+  }
+
+  private async sumIssuedPurchaseInvoiceAmount(
+    manager: EntityManager,
+    tenantId: string,
+    purchaseOrderId: string,
+    excludeInvoiceId?: string,
+  ): Promise<number> {
+    const rows = await manager.getRepository(PurchaseInvoiceEntity).find({
+      where: {
+        tenantId,
+        purchaseOrderId,
+        status: In(this.issuedInvoiceStatuses),
+        ...(excludeInvoiceId ? { id: Not(excludeInvoiceId) } : {}),
+      },
+      select: ['totalAmount'],
+    });
+    return rows.reduce((sum, row) => sum + Number(row.totalAmount), 0);
+  }
+
+  private async releaseOrderInvoiceSourceKey(
+    manager: EntityManager,
+    tenantId: string,
+    purchaseOrderId: string,
+  ): Promise<void> {
+    await manager.getRepository(PurchaseInvoiceEntity).update(
+      {
+        tenantId,
+        purchaseOrderId,
+        status: Not(PurchaseInvoiceStatus.CANCELLED),
+        activeSourceKey: Not(IsNull()),
+      },
+      { activeSourceKey: null },
     );
   }
 

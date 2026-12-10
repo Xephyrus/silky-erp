@@ -170,6 +170,8 @@ export const zhCN = {
   'rbac.roleCreated': '角色已创建',
   'rbac.rolePermissionsSaved':
     '角色权限已保存；目标用户需刷新权限或重新登录后生效',
+  'rbac.cannotGrantBeyondSelf': '不能授予超出自身权限的角色或权限',
+  'rbac.cannotModifyAdmin': '只有 admin 可以修改 admin 角色或用户',
   'rbac.roleNameRequired': '角色名称不能为空',
   'rbac.roleCodeRequired': '角色 code 不能为空',
   'rbac.noChanges': '未修改',
@@ -301,6 +303,8 @@ export const zhCN = {
   'approval.invalidStatus': '无效的审批状态：{status}',
   'approval.invalidDocumentType': '无效的单据类型：{documentType}',
   'approval.stepsRequired': '至少需要一个审批步骤',
+  'approval.noApplicableStep':
+    '当前审批流程没有适用于该单据金额的步骤，请先完善流程配置',
   'approval.stepOrderInvalid': 'steps[{index}].stepOrder 必须为正整数',
   'approval.amountMinInvalid': 'steps[{index}].amountMin 必须为非负数',
   'approval.stepOrderUnique': 'stepOrder 必须唯一',
@@ -1101,6 +1105,7 @@ export const zhCN = {
   'purchase.return.warehouseRequired': '请选择仓库',
   'purchase.return.partialPosted': '{number} 部分退货出库',
   'purchase.return.posted': '{number} 已退货出库',
+  'purchase.return.postQuantityPositive': '退货出库数量必须为正数',
   'purchase.return.shortLabel': '退货',
 
   'purchase.debitNote.title': '借项通知',
@@ -1160,6 +1165,7 @@ export const zhCN = {
   'purchase.order.lineNotFound': '采购单行不存在：{lineId}',
   'purchase.order.receiveExceedsRemaining':
     '收货数量 {qty} 超过行 {lineId} 剩余 {remaining}',
+  'purchase.order.receiveQuantityPositive': '收货数量必须为正数',
   'purchase.order.cannotUnreceiveStatus':
     '不能对状态为 {status} 的采购单冲回收货',
   'purchase.order.noLockedReceiveWarehouse': '采购单没有锁定的收货仓库',
@@ -1421,6 +1427,7 @@ export const zhCN = {
   'sales.order.shipWarehouseMismatch': "出货仓库必须与确认时预留的仓库一致",
   'sales.order.lineNotFound': "销售单行不存在：{lineId}",
   'sales.order.shipExceedsRemaining': "出货数量 {qty} 超过行 {lineId} 剩余 {remaining}",
+  'sales.order.shipQuantityPositive': "出货数量必须为正数",
   'sales.order.cannotUnshipStatus': "不能对状态为 {status} 的销售单冲回出货",
   'sales.order.noReservedWarehouse': "销售单没有预留仓库",
   'sales.order.unshipWarehouseMismatch': "冲回仓库必须与确认时预留的仓库一致",
@@ -1454,6 +1461,7 @@ export const zhCN = {
   'sales.return.receiveWarehouseMismatch': "收货仓库必须与确认时锁定的仓库一致",
   'sales.return.lineNotFound': "销售退货行不存在：{lineId}",
   'sales.return.receiveExceedsRemaining': "收货数量 {qty} 超过行 {lineId} 剩余 {remaining}",
+  'sales.return.receiveQuantityPositive': "收货数量必须为正数",
   'sales.return.linkedOrderNotFound': "关联销售单不存在",
   'sales.return.cannotLinkOrderStatus': "不能关联状态为 {status} 的销售单",
   'sales.return.customerMustMatchOrder': "退货单客户必须与关联销售单一致",
@@ -1570,6 +1578,8 @@ export const zhCN = {
   'finance.journal.onlyDraftCanDelete': "仅 DRAFT 凭证可删除",
   'finance.journal.cannotPostStatus': "不能过账状态为 {status} 的凭证",
   'finance.journal.onlyPostedCanReverse': "仅 POSTED 凭证可冲销",
+  'finance.journal.cannotReverseBusinessJournal':
+    "业务单据生成的凭证请在对应单据上作废或红冲，不能直接冲销",
   'finance.journal.cannotReverseReversing': "不能冲销冲销凭证",
   'finance.journal.alreadyReversed': "凭证已被冲销",
   'finance.journal.noLinesToReverse': "凭证没有可冲销的分录",
@@ -1731,6 +1741,8 @@ export const zhCN = {
   'sales.invoice.cannotIssueStatus': "不能签发状态为 {status} 的发票",
   'sales.invoice.cannotCancelStatus': "不能取消状态为 {status} 的发票",
   'sales.invoice.cannotCancelWithPayments': "已有付款时不能取消发票",
+  'sales.invoice.cannotVoidStatus': "只能作废已签发且未收款的发票（当前 {status}）",
+  'sales.invoice.cannotVoidWithPayments': "已有付款时不能作废发票",
   'sales.invoice.paymentAmountMustBePositive': "付款金额必须为正数",
   'sales.invoice.cannotRecordPaymentStatus': "不能在状态 {status} 下登记付款",
   'sales.invoice.paymentExceedsOpenBalance': "付款 {amount} 超过未结余额 {openBalance}",
@@ -1738,6 +1750,10 @@ export const zhCN = {
   'sales.creditNote.notFound': "销售贷项通知不存在",
   'sales.creditNote.activeAlreadyExists': "销售退货单已有未取消的贷项通知",
   'sales.creditNote.noReceivedAmount': "销售退货单没有可贷项的已收金额",
+  'sales.creditNote.noIssuedInvoice':
+    "销售退货关联的销售单尚未开票，不能开贷项",
+  'sales.creditNote.exceedsInvoicedAmount':
+    "贷项金额 {amount} 超过该销售单可核销的已开票金额 {available}",
   'sales.creditNote.cannotUpdateStatus': "不能更新状态为 {status} 的贷项通知",
   'sales.creditNote.cannotDeleteStatus': "不能删除状态为 {status} 的贷项通知",
   'sales.creditNote.cannotIssueStatus': "不能签发状态为 {status} 的贷项通知",
@@ -1750,11 +1766,15 @@ export const zhCN = {
   'purchase.invoice.notFound': "采购账单不存在",
   'purchase.invoice.activeAlreadyExists': "采购单已有未取消的采购账单",
   'purchase.invoice.noReceivedAmount': "采购单没有可开账的已收金额",
+  'purchase.invoice.noUninvoicedAmountToIssue':
+    "采购单没有可开账的未开票收货金额",
   'purchase.invoice.cannotUpdateStatus': "不能更新状态为 {status} 的账单",
   'purchase.invoice.cannotDeleteStatus': "不能删除状态为 {status} 的账单",
   'purchase.invoice.cannotIssueStatus': "不能签发状态为 {status} 的账单",
   'purchase.invoice.cannotCancelStatus': "不能取消状态为 {status} 的账单",
   'purchase.invoice.cannotCancelWithPayments': "已有付款时不能取消账单",
+  'purchase.invoice.cannotVoidStatus': "只能作废已签发且未付款的账单（当前 {status}）",
+  'purchase.invoice.cannotVoidWithPayments': "已有付款时不能作废账单",
   'purchase.invoice.paymentAmountMustBePositive': "付款金额必须为正数",
   'purchase.invoice.cannotRecordPaymentStatus': "不能在状态 {status} 下登记付款",
   'purchase.invoice.paymentExceedsOpenBalance': "付款 {amount} 超过未结余额 {openBalance}",

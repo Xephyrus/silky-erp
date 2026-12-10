@@ -41,6 +41,7 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
+import { requireFiniteNumber } from '../../common/number-guard.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { sumLineAmount } from '../approval/document-amount.util.js';
 import { FinanceService } from '../finance/finance.service.js';
@@ -537,8 +538,11 @@ export class SalesOrderService {
         }));
 
       for (const plan of shipPlan) {
-        const qty = plan.quantity;
-        if (qty == null || qty <= 0) {
+        const qty = requireFiniteNumber(
+          plan.quantity,
+          'sales.order.shipQuantityPositive',
+        );
+        if (qty <= 0) {
           continue;
         }
         const line = lineById.get(plan.lineId);

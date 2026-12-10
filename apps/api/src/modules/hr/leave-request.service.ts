@@ -251,6 +251,7 @@ export class LeaveRequestService {
         args: { status: row.status },
       });
     }
+    await this.assertMonthNotPosted(tenantId, row.startDate, manager);
     const { year } = yearMonthOf(row.startDate);
     await this.leaveBalances.consumeOnApprove(
       tenantId,

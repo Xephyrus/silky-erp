@@ -221,8 +221,31 @@ export class OvertimeRequestService {
         args: { status: row.status },
       });
     }
+    await this.assertMonthNotPosted(tenantId, row.workDate, manager);
     row.status = OvertimeRequestStatus.APPROVED;
     await repo.save(row);
+  }
+
+  private async assertMonthNotPosted(
+    tenantId: string,
+    isoDate: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const { year, month } = yearMonthOf(isoDate);
+    const posted = await manager.getRepository(PayrollRunEntity).findOne({
+      where: {
+        tenantId,
+        year,
+        month,
+        status: In([PayrollRunStatus.POSTED, PayrollRunStatus.PAID]),
+      },
+    });
+    if (posted) {
+      throw new BadRequestException({
+        message: 'hr.overtime.postedMonthLock',
+        args: { year, month: String(month).padStart(2, '0') },
+      });
+    }
   }
 
   async revertOvertimeRequestApproval(

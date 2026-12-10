@@ -172,7 +172,7 @@ export class StockEngineService {
   }
 
   async adjustStock(input: StockAdjustInput): Promise<void> {
-    if (input.quantity <= 0) {
+    if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
       throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
 
@@ -915,6 +915,9 @@ export class StockEngineService {
       reason?: string | null;
     },
   ): Promise<StockLevelEntity> {
+    if (!Number.isFinite(params.delta)) {
+      throw new BadRequestException('inventory.stock.quantityMustBePositive');
+    }
     const levels = manager.getRepository(StockLevelEntity);
     const movements = manager.getRepository(StockMovementEntity);
     const lotCode = this.master.normalizeLotCode(params.lotCode);

@@ -37,6 +37,17 @@ describe('sales-credit.util', () => {
     ).toBe(false);
   });
 
+  it('does not let negative net AR increase the available limit', () => {
+    expect(
+      isCreditLimitExceeded({
+        creditLimit: 10,
+        openAr: -100,
+        openSo: 0,
+        orderTotal: 20,
+      }),
+    ).toBe(true);
+  });
+
   it('formats message with open SO', () => {
     expect(
       formatCreditLimitExceededMessage({

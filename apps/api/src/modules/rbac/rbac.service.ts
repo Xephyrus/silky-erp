@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -15,6 +16,10 @@ import type {
   UserDto,
 } from '@silky/contracts';
 import { PermissionEntity, RoleEntity, UserEntity } from '@silky/database';
+import {
+  RequestContext,
+  type RequestActor,
+} from '../../common/request-context.js';
 import { createReferenceCache } from '../../common/ttl-cache.js';
 
 @Injectable()
@@ -112,6 +117,8 @@ export class RbacService {
     }
 
     const permissionRows = await this.resolvePermissions(input.permissionIds ?? []);
+    const actor = RequestContext.current();
+    this.assertCanGrantPermissions(actor, permissionRows);
     const saved = await this.roles.save(
       this.roles.create({
         tenantId,
@@ -148,6 +155,11 @@ export class RbacService {
     });
     if (!role) {
       throw new NotFoundException('rbac.roleNotFound');
+    }
+
+    const actor = RequestContext.current();
+    if (role.code === 'admin' && !this.isAdmin(actor)) {
+      throw new ForbiddenException('rbac.cannotModifyAdmin');
     }
 
     if (nextCode !== undefined && nextCode !== role.code) {
@@ -189,7 +201,21 @@ export class RbacService {
       throw new NotFoundException('rbac.roleNotFound');
     }
 
-    role.permissions = await this.resolvePermissions(input.permissionIds ?? []);
+    const actor = RequestContext.current();
+    if (role.code === 'admin' && !this.isAdmin(actor)) {
+      throw new ForbiddenException('rbac.cannotModifyAdmin');
+    }
+
+    const nextPermissions = await this.resolvePermissions(input.permissionIds ?? []);
+    const beforeKeys = new Set(
+      (role.permissions ?? []).map((permission) => this.permissionKey(permission)),
+    );
+    const added = nextPermissions.filter(
+      (permission) => !beforeKeys.has(this.permissionKey(permission)),
+    );
+    this.assertCanGrantPermissions(actor, added);
+
+    role.permissions = nextPermissions;
     const saved = await this.roles.save(role);
     this.referenceCache.deletePrefix(`roles:${tenantId}`);
     return this.toRoleDto(saved);
@@ -246,13 +272,17 @@ export class RbacService {
         ? []
         : await this.roles.find({
             where: { tenantId, id: In(roleIds) },
+            relations: ['permissions'],
           });
 
     if (nextRoles.length !== roleIds.length) {
       throw new BadRequestException('rbac.rolesNotFoundInTenant');
     }
 
+    const actor = RequestContext.current();
     const currentlyAdmin = (user.roles ?? []).some((role) => role.code === 'admin');
+    this.assertRoleAssignmentAllowed(actor, nextRoles, currentlyAdmin);
+
     const willRemainAdmin = nextRoles.some((role) => role.code === 'admin');
     if (currentlyAdmin && !willRemainAdmin) {
       const otherAdmins = await this.users
@@ -271,6 +301,64 @@ export class RbacService {
     const saved = await this.users.save(user);
     this.referenceCache.deletePrefix(`users:${tenantId}`);
     return this.toUserDto(saved);
+  }
+
+  async assertCanAssignRoleIds(
+    tenantId: string,
+    roleIds: string[],
+  ): Promise<void> {
+    if (roleIds.length === 0) return;
+    const nextRoles = await this.roles.find({
+      where: { tenantId, id: In(roleIds) },
+      relations: ['permissions'],
+    });
+    if (nextRoles.length !== roleIds.length) {
+      throw new BadRequestException('rbac.rolesNotFoundInTenant');
+    }
+    this.assertRoleAssignmentAllowed(RequestContext.current(), nextRoles, false);
+  }
+
+  private isAdmin(actor: RequestActor): boolean {
+    return actor.roles.includes('admin');
+  }
+
+  private permissionKey(permission: Pick<PermissionEntity, 'resource' | 'action'>): string {
+    return `${permission.resource}:${permission.action}`;
+  }
+
+  private assertCanGrantPermissions(
+    actor: RequestActor,
+    permissions: Array<Pick<PermissionEntity, 'resource' | 'action'>>,
+  ): void {
+    if (this.isAdmin(actor) || permissions.length === 0) return;
+    const owned = new Set(actor.permissions);
+    const missing = permissions
+      .map((permission) => this.permissionKey(permission))
+      .filter(
+        (key) =>
+          !owned.has(key) &&
+          !owned.has(`${key.split(':', 1)[0]}:manage`),
+      );
+    if (missing.length > 0) {
+      throw new ForbiddenException({
+        message: 'rbac.cannotGrantBeyondSelf',
+        args: { permissions: missing },
+      });
+    }
+  }
+
+  private assertRoleAssignmentAllowed(
+    actor: RequestActor,
+    nextRoles: RoleEntity[],
+    currentlyAdmin: boolean,
+  ): void {
+    if (this.isAdmin(actor)) return;
+    if (currentlyAdmin || nextRoles.some((role) => role.code === 'admin')) {
+      throw new ForbiddenException('rbac.cannotModifyAdmin');
+    }
+    for (const role of nextRoles) {
+      this.assertCanGrantPermissions(actor, role.permissions ?? []);
+    }
   }
 
   private async resolvePermissions(permissionIds: string[]): Promise<PermissionEntity[]> {

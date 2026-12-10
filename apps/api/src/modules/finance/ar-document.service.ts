@@ -232,27 +232,31 @@ export class ArDocumentService {
     if (input.notes === undefined && input.taxRateId === undefined) {
       throw new BadRequestException('common.atLeastOneField');
     }
-    const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('sales.invoice.notFound');
-    }
-    if (row.status !== SalesInvoiceStatus.DRAFT) {
-      throw new BadRequestException({ message: 'sales.invoice.cannotUpdateStatus', args: { status: row.status } });
-    }
-    if (input.notes !== undefined) {
-      row.notes = normalizeNotes(input.notes);
-    }
-    if (input.taxRateId !== undefined) {
-      const tax = await this.glService.resolveTaxSplit(
-        tenantId,
-        Number(row.totalAmount),
-        input.taxRateId,
-      );
-      row.taxRateId = tax.taxRateId;
-      row.taxAmount = String(tax.taxAmount);
-      row.netAmount = String(tax.netAmount);
-    }
-    return this.toSalesInvoiceDto(await this.salesInvoices.save(row));
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('sales.invoice.notFound');
+      }
+      if (row.status !== SalesInvoiceStatus.DRAFT) {
+        throw new BadRequestException({ message: 'sales.invoice.cannotUpdateStatus', args: { status: row.status } });
+      }
+      if (input.notes !== undefined) {
+        row.notes = normalizeNotes(input.notes);
+      }
+      if (input.taxRateId !== undefined) {
+        const tax = await this.glService.resolveTaxSplit(
+          tenantId,
+          Number(row.totalAmount),
+          input.taxRateId,
+          manager,
+        );
+        row.taxRateId = tax.taxRateId;
+        row.taxAmount = String(tax.taxAmount);
+        row.netAmount = String(tax.netAmount);
+      }
+      return this.toSalesInvoiceDto(await invoices.save(row));
+    });
   }
 
   async deleteSalesInvoice(tenantId: string, id: string): Promise<void> {
@@ -339,8 +343,39 @@ export class ArDocumentService {
     });
   }
 
-  async cancelSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
+  /**
+   * Controlled void for an issued (unpaid) invoice: reverse the GL journal and
+   * release the order source key so the order can be shipped/unship corrected.
+   */
+  async voidSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
     return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('sales.invoice.notFound');
+      }
+      if (row.status !== SalesInvoiceStatus.ISSUED) {
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotVoidStatus',
+          args: { status: row.status },
+        });
+      }
+      if (Number(row.paidAmount) > 0) {
+        throw new BadRequestException('sales.invoice.cannotVoidWithPayments');
+      }
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'sales_invoice',
+        row.id,
+        manager,
+      );
+      row.status = SalesInvoiceStatus.CANCELLED;
+      row.activeSourceKey = null;
+      return this.toSalesInvoiceDto(await invoices.save(row));
+    });
+  }
+
+  async cancelSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {    return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(SalesInvoiceEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
@@ -355,14 +390,12 @@ export class ArDocumentService {
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('sales.invoice.cannotCancelWithPayments');
       }
-      if (row.status === SalesInvoiceStatus.ISSUED) {
-        await this.glService.assertCancelAllowed(
-          tenantId,
-          'sales_invoice',
-          row.id,
-          manager,
-        );
-      }
+      await this.glService.assertCancelAllowed(
+        tenantId,
+        'sales_invoice',
+        row.id,
+        manager,
+      );
       row.status = SalesInvoiceStatus.CANCELLED;
       row.activeSourceKey = null;
       return this.toSalesInvoiceDto(await invoices.save(row));
@@ -509,7 +542,6 @@ export class ArDocumentService {
       const notes = manager.getRepository(SalesCreditNoteEntity);
       const returns = manager.getRepository(SalesReturnEntity);
       const returnLines = manager.getRepository(SalesReturnLineEntity);
-      const invoices = manager.getRepository(SalesInvoiceEntity);
 
       const doc = await findOneForUpdate(manager, returns, {
         id: input.salesReturnId,
@@ -539,17 +571,12 @@ export class ArDocumentService {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
 
-      let salesInvoiceId: string | null = null;
-      if (doc.salesOrderId) {
-        const invoice = await invoices.findOne({
-          where: {
-            tenantId,
-            salesOrderId: doc.salesOrderId,
-            status: Not(SalesInvoiceStatus.CANCELLED),
-          },
-        });
-        salesInvoiceId = invoice?.id ?? null;
-      }
+      const creditLimit = await this.resolveCreditNoteLimit(
+        manager,
+        tenantId,
+        doc,
+        totalAmount,
+      );
 
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
@@ -565,7 +592,7 @@ export class ArDocumentService {
           customerId: doc.customerId,
           salesReturnId: doc.id,
           salesOrderId: doc.salesOrderId,
-          salesInvoiceId,
+          salesInvoiceId: creditLimit.salesInvoiceId,
           activeSourceKey: doc.id,
           status: SalesCreditNoteStatus.DRAFT,
           totalAmount: String(totalAmount),
@@ -658,6 +685,15 @@ export class ArDocumentService {
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
+
+      const creditLimit = await this.resolveCreditNoteLimit(
+        manager,
+        tenantId,
+        doc,
+        totalAmount,
+        row.id,
+      );
+      row.salesInvoiceId = creditLimit.salesInvoiceId;
 
       row.totalAmount = String(totalAmount);
       const tax = await this.glService.resolveTaxSplit(
@@ -838,6 +874,58 @@ export class ArDocumentService {
       },
       { activeSourceKey: null },
     );
+  }
+
+  private async resolveCreditNoteLimit(
+    manager: EntityManager,
+    tenantId: string,
+    doc: SalesReturnEntity,
+    amount: number,
+    excludeNoteId?: string,
+  ): Promise<{ salesInvoiceId: string | null }> {
+    if (!doc.salesOrderId) {
+      return { salesInvoiceId: null };
+    }
+
+    const invoices = await manager.getRepository(SalesInvoiceEntity).find({
+      where: {
+        tenantId,
+        salesOrderId: doc.salesOrderId,
+        status: In(this.issuedInvoiceStatuses),
+      },
+      order: { issuedAt: 'DESC', createdAt: 'DESC' },
+      select: ['id', 'totalAmount'],
+    });
+    if (invoices.length === 0) {
+      throw new BadRequestException('sales.creditNote.noIssuedInvoice');
+    }
+
+    const issuedTotal = invoices.reduce(
+      (sum, invoice) => sum + Number(invoice.totalAmount),
+      0,
+    );
+    const existingNotes = await manager.getRepository(SalesCreditNoteEntity).find({
+      where: {
+        tenantId,
+        salesOrderId: doc.salesOrderId,
+        status: Not(SalesCreditNoteStatus.CANCELLED),
+        ...(excludeNoteId ? { id: Not(excludeNoteId) } : {}),
+      },
+      select: ['totalAmount'],
+    });
+    const creditedTotal = existingNotes.reduce(
+      (sum, note) => sum + Number(note.totalAmount),
+      0,
+    );
+    const available = Math.max(0, issuedTotal - creditedTotal);
+    if (amount > available + 1e-9) {
+      throw new BadRequestException({
+        message: 'sales.creditNote.exceedsInvoicedAmount',
+        args: { amount, available },
+      });
+    }
+
+    return { salesInvoiceId: invoices[0].id };
   }
 
   private assertSalesReturnCreditable(doc: SalesReturnEntity): void {

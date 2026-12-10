@@ -199,6 +199,17 @@ export class FinanceController {
     };
   }
 
+  @Post('sales-invoices/:id/void')
+  @RequirePermissions('sales_invoice:update')
+  async voidSalesInvoice(@Param('id') id: string): Promise<ApiSuccess<SalesInvoiceDto>> {
+    return {
+      data: await this.financeService.voidSalesInvoice(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Post('sales-invoices/:id/payments')
   @RequirePermissions('sales_invoice:update')
   async recordSalesPayment(
@@ -315,6 +326,17 @@ export class FinanceController {
   ): Promise<ApiSuccess<PurchaseInvoiceDto>> {
     return {
       data: await this.financeService.cancelPurchaseInvoice(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-invoices/:id/void')
+  @RequirePermissions('purchase_invoice:update')
+  async voidPurchaseInvoice(@Param('id') id: string): Promise<ApiSuccess<PurchaseInvoiceDto>> {
+    return {
+      data: await this.financeService.voidPurchaseInvoice(
         RequestContext.currentTenantId(),
         id,
       ),

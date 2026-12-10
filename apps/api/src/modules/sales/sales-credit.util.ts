@@ -23,7 +23,11 @@ export function isCreditLimitExceeded(input: {
   if (!Number.isFinite(creditLimit)) {
     return false;
   }
-  return openAr + openSo + orderTotal > creditLimit + 1e-9;
+  // A credit note can legitimately make net AR negative, but that customer
+  // credit must not increase the available credit limit.
+  const effectiveOpenAr = Math.max(0, openAr);
+  const effectiveOpenSo = Math.max(0, openSo);
+  return effectiveOpenAr + effectiveOpenSo + orderTotal > creditLimit + 1e-9;
 }
 
 export function formatCreditLimitExceededMessage(input: {
@@ -43,8 +47,8 @@ export function formatCreditLimitExceededMessage(input: {
   return {
     message: 'sales.order.creditLimitExceeded',
     args: {
-      openAr: input.openAr,
-      openSo: input.openSo,
+      openAr: Math.max(0, input.openAr),
+      openSo: Math.max(0, input.openSo),
       orderTotal: input.orderTotal,
       creditLimit: input.creditLimit,
     },

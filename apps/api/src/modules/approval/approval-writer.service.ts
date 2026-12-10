@@ -162,14 +162,7 @@ export class ApprovalWriterService {
       return documentAmount + 1e-9 >= Number(step.amountMin);
     });
     if (filtered.length === 0) {
-      return [
-        {
-          flowId: null,
-          stepOrder: 1,
-          amountMin: null,
-          approverRoleId: null,
-        },
-      ];
+      throw new BadRequestException('approval.noApplicableStep');
     }
     return filtered.map((step) => ({
       flowId: flow.id,
