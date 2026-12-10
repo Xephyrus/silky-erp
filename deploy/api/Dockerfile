@@ -12,6 +12,7 @@ COPY packages/common/package.json packages/common/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/database/package.json packages/database/
+COPY packages/i18n/package.json packages/i18n/
 COPY packages/ui/package.json packages/ui/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile
@@ -23,6 +24,7 @@ COPY packages/common packages/common
 COPY packages/config packages/config
 COPY packages/contracts packages/contracts
 COPY packages/database packages/database
+COPY packages/i18n packages/i18n
 
 ENV NODE_ENV=production
 ENV PORT=3333

@@ -13,6 +13,7 @@ COPY packages/common/package.json packages/common/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/database/package.json packages/database/
+COPY packages/i18n/package.json packages/i18n/
 COPY packages/ui/package.json packages/ui/
 RUN pnpm install --frozen-lockfile
 
@@ -21,6 +22,7 @@ COPY tsconfig.base.json tsconfig.json ./
 COPY apps/web apps/web
 COPY packages/common packages/common
 COPY packages/contracts packages/contracts
+COPY packages/i18n packages/i18n
 COPY packages/ui packages/ui
 # Browser calls go through nginx same-origin /api/v1
 ARG NEXT_PUBLIC_API_URL=/api/v1
