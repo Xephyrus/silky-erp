@@ -565,25 +565,6 @@ export type PagedResult<T> = {
   meta: PageMeta;
 };
 
-/**
- * Load every page of a server-paginated list. Used by secondary document
- * tables whose UI has no pager yet, so old documents remain reachable.
- * The cap prevents an accidental unbounded request loop.
- */
-export async function apiGetAllPages<T>(
-  loadPage: (page: number) => Promise<PagedResult<T>>,
-  maxPages = 50,
-): Promise<T[]> {
-  const first = await loadPage(1);
-  const items = [...first.items];
-  const totalPages = Math.min(first.meta.totalPages, maxPages);
-  for (let page = 2; page <= totalPages; page += 1) {
-    const next = await loadPage(page);
-    items.push(...next.items);
-  }
-  return items;
-}
-
 async function requestPagedUncached<T>(path: string): Promise<PagedResult<T>> {
   const doFetch = async (): Promise<PagedResult<T>> => {
     const token = memorySession?.accessToken;

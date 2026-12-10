@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } f
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
+import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import type {
   CustomerDto,
@@ -38,7 +39,6 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
-  apiGetAllPages,
   inventoryApi,
   purchaseApi,
   salesApi,
@@ -156,6 +156,9 @@ export function SalesPanel() {
   const [editLines, setEditLines] = useState<DraftLine[]>([]);
 
   const [returns, setReturns] = useState<SalesReturnDto[]>([]);
+  const [returnsPage, setReturnsPage] = useState(1);
+  const [returnsMeta, setReturnsMeta] = useState<PageMeta | null>(null);
+  const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [srCustomerId, setSrCustomerId] = useState('');
   const [srSourceSoId, setSrSourceSoId] = useState('');
   const [srQty, setSrQty] = useState('1');
@@ -165,6 +168,8 @@ export function SalesPanel() {
   const [srReceiveQtys, setSrReceiveQtys] = useState<Record<string, string>>({});
 
   const [quotes, setQuotes] = useState<SalesQuoteDto[]>([]);
+  const [quotesPage, setQuotesPage] = useState(1);
+  const [quotesMeta, setQuotesMeta] = useState<PageMeta | null>(null);
   const [qtCustomerId, setQtCustomerId] = useState('');
   const [qtItemId, setQtItemId] = useState('');
   const [qtQty, setQtQty] = useState('4');
@@ -172,6 +177,8 @@ export function SalesPanel() {
   const [qtNotes, setQtNotes] = useState('');
 
   const [invoices, setInvoices] = useState<SalesInvoiceDto[]>([]);
+  const [invoicesPage, setInvoicesPage] = useState(1);
+  const [invoicesMeta, setInvoicesMeta] = useState<PageMeta | null>(null);
   const [invSoId, setInvSoId] = useState('');
   const [invNotes, setInvNotes] = useState('');
   const [invTaxRateId, setInvTaxRateId] = useState('');
@@ -179,6 +186,8 @@ export function SalesPanel() {
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
   const [creditNotes, setCreditNotes] = useState<SalesCreditNoteDto[]>([]);
+  const [creditNotesPage, setCreditNotesPage] = useState(1);
+  const [creditNotesMeta, setCreditNotesMeta] = useState<PageMeta | null>(null);
   const [cnReturnId, setCnReturnId] = useState('');
   const [cnNotes, setCnNotes] = useState('');
   const [cnRefundAmounts, setCnRefundAmounts] = useState<Record<string, string>>({});
@@ -287,10 +296,10 @@ export function SalesPanel() {
         nextPriceLists,
         nextTaxRates,
         pagedOrders,
-        nextReturns,
-        nextQuotes,
-        nextInvoices,
-        nextCreditNotes,
+        pagedReturns,
+        pagedQuotes,
+        pagedInvoices,
+        pagedCreditNotes,
       ] = await Promise.all([
         salesApi.listCustomers({ deletedOnly: showDeletedCustomers || undefined }),
         inventoryApi.listItems(),
@@ -299,10 +308,10 @@ export function SalesPanel() {
         salesApi.listPriceLists(),
         taxRateApi.list(),
         fetchOrders(),
-        apiGetAllPages((page) => salesReturnApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => salesQuoteApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => salesInvoiceApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => salesCreditNoteApi.list({ page, pageSize: 100 })),
+        salesReturnApi.list({ page: 1, pageSize: 20 }),
+        salesQuoteApi.list({ page: 1, pageSize: 20 }),
+        salesInvoiceApi.list({ page: 1, pageSize: 20 }),
+        salesCreditNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
       setCustomers(nextCustomers);
       setItems(nextItems);
@@ -321,17 +330,25 @@ export function SalesPanel() {
       setEditPlItemId((value) => value || nextItems.find((item) => item.isActive)?.id || '');
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
-      setReturns(nextReturns);
-      setQuotes(nextQuotes);
-      setInvoices(nextInvoices);
-      setCreditNotes(nextCreditNotes);
+      setReturns(pagedReturns.items);
+      setReturnsPage(1);
+      setReturnsMeta(pagedReturns.meta);
+      setQuotes(pagedQuotes.items);
+      setQuotesPage(1);
+      setQuotesMeta(pagedQuotes.meta);
+      setInvoices(pagedInvoices.items);
+      setInvoicesPage(1);
+      setInvoicesMeta(pagedInvoices.meta);
+      setCreditNotes(pagedCreditNotes.items);
+      setCreditNotesPage(1);
+      setCreditNotesMeta(pagedCreditNotes.meta);
       setSoCustomerId((value) => value || nextCustomers[0]?.id || '');
       setSrCustomerId((value) => value || nextCustomers[0]?.id || '');
       setQtCustomerId((value) => value || nextCustomers[0]?.id || '');
       const firstBillable = pagedOrders.items.find(
         (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
       );
-      const firstCreditable = nextReturns.find(
+      const firstCreditable = pagedReturns.items.find(
         (doc) => doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED',
       );
       setInvSoId((value) => value || firstBillable?.id || '');
@@ -360,6 +377,66 @@ export function SalesPanel() {
       setHasLoaded(true);
     }
   }, [fetchOrders, showDeletedCustomers, t]);
+
+  async function loadReturnsPage(page: number) {
+    setPageBusy('returns');
+    setError(null);
+    try {
+      const paged = await salesReturnApi.list({ page, pageSize: 20 });
+      setReturns(paged.items);
+      setReturnsPage(page);
+      setReturnsMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadQuotesPage(page: number) {
+    setPageBusy('quotes');
+    setError(null);
+    try {
+      const paged = await salesQuoteApi.list({ page, pageSize: 20 });
+      setQuotes(paged.items);
+      setQuotesPage(page);
+      setQuotesMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadInvoicesPage(page: number) {
+    setPageBusy('invoices');
+    setError(null);
+    try {
+      const paged = await salesInvoiceApi.list({ page, pageSize: 20 });
+      setInvoices(paged.items);
+      setInvoicesPage(page);
+      setInvoicesMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadCreditNotesPage(page: number) {
+    setPageBusy('creditNotes');
+    setError(null);
+    try {
+      const paged = await salesCreditNoteApi.list({ page, pageSize: 20 });
+      setCreditNotes(paged.items);
+      setCreditNotesPage(page);
+      setCreditNotesMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   useEffect(() => {
     if (initialLoadStarted.current) {
@@ -2702,6 +2779,13 @@ export function SalesPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={quotesPage}
+          totalPages={quotesMeta?.totalPages ?? 1}
+          total={quotesMeta?.total ?? quotes.length}
+          busy={pageBusy === 'quotes'}
+          onChange={(page) => void loadQuotesPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2853,6 +2937,13 @@ export function SalesPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={invoicesPage}
+          totalPages={invoicesMeta?.totalPages ?? 1}
+          total={invoicesMeta?.total ?? invoices.length}
+          busy={pageBusy === 'invoices'}
+          onChange={(page) => void loadInvoicesPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -3114,6 +3205,13 @@ export function SalesPanel() {
             </div>
           </form>
         ) : null}
+        <Pager
+          page={returnsPage}
+          totalPages={returnsMeta?.totalPages ?? 1}
+          total={returnsMeta?.total ?? returns.length}
+          busy={pageBusy === 'returns'}
+          onChange={(page) => void loadReturnsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -3246,6 +3344,13 @@ export function SalesPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={creditNotesPage}
+          totalPages={creditNotesMeta?.totalPages ?? 1}
+          total={creditNotesMeta?.total ?? creditNotes.length}
+          busy={pageBusy === 'creditNotes'}
+          onChange={(page) => void loadCreditNotesPage(page)}
+        />
       </div>
     </div>
   );

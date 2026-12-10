@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { StatusBanner } from '../../components/status-banner';
+import { Pager } from '../../components/pager';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBadge } from '../../components/status-badge';
 import type {
@@ -34,7 +35,6 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
-  apiGetAllPages,
   inventoryApi,
   purchaseApi,
   purchaseDebitNoteApi,
@@ -115,6 +115,9 @@ export function PurchasePanel() {
   const [editVendorAddress, setEditVendorAddress] = useState('');
 
   const [rfqs, setRfqs] = useState<PurchaseRfqDto[]>([]);
+  const [rfqsPage, setRfqsPage] = useState(1);
+  const [rfqsMeta, setRfqsMeta] = useState<PageMeta | null>(null);
+  const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [rfqVendorId, setRfqVendorId] = useState('');
   const [rfqItemId, setRfqItemId] = useState('');
   const [rfqQty, setRfqQty] = useState('10');
@@ -135,6 +138,7 @@ export function PurchasePanel() {
 
   const [returns, setReturns] = useState<PurchaseReturnDto[]>([]);
   const [returnMeta, setReturnMeta] = useState<PageMeta | null>(null);
+  const [returnsPage, setReturnsPage] = useState(1);
   const [prVendorId, setPrVendorId] = useState('');
   const [prSourcePoId, setPrSourcePoId] = useState('');
   const [prQty, setPrQty] = useState('1');
@@ -144,6 +148,8 @@ export function PurchasePanel() {
   const [postQtys, setPostQtys] = useState<Record<string, string>>({});
 
   const [invoices, setInvoices] = useState<PurchaseInvoiceDto[]>([]);
+  const [invoicesPage, setInvoicesPage] = useState(1);
+  const [invoicesMeta, setInvoicesMeta] = useState<PageMeta | null>(null);
   const [invPoId, setInvPoId] = useState('');
   const [invNotes, setInvNotes] = useState('');
   const [invTaxRateId, setInvTaxRateId] = useState('');
@@ -151,6 +157,8 @@ export function PurchasePanel() {
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
   const [debitNotes, setDebitNotes] = useState<PurchaseDebitNoteDto[]>([]);
+  const [debitNotesPage, setDebitNotesPage] = useState(1);
+  const [debitNotesMeta, setDebitNotesMeta] = useState<PageMeta | null>(null);
   const [dnReturnId, setDnReturnId] = useState('');
   const [dnNotes, setDnNotes] = useState('');
   const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
@@ -264,20 +272,20 @@ export function PurchasePanel() {
         nextWarehouses,
         nextTaxRates,
         { pagedOrders, nextSoNumbers },
-        nextRfqs,
-        nextReturns,
-        nextInvoices,
-        nextDebitNotes,
+        pagedRfqs,
+        pagedReturns,
+        pagedInvoices,
+        pagedDebitNotes,
       ] = await Promise.all([
         purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
         taxRateApi.list(),
         fetchOrders(),
-        apiGetAllPages((page) => purchaseRfqApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => purchaseReturnApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => purchaseInvoiceApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => purchaseDebitNoteApi.list({ page, pageSize: 100 })),
+        purchaseRfqApi.list({ page: 1, pageSize: 20 }),
+        purchaseReturnApi.list({ page: 1, pageSize: 20 }),
+        purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
+        purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
 
       setVendors(nextVendors);
@@ -293,22 +301,24 @@ export function PurchasePanel() {
       );
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
-      setRfqs(nextRfqs);
-      setReturns(nextReturns);
-      setReturnMeta({
-        page: 1,
-        pageSize: nextReturns.length || 1,
-        total: nextReturns.length,
-        totalPages: 1,
-      });
-      setInvoices(nextInvoices);
-      setDebitNotes(nextDebitNotes);
+      setRfqs(pagedRfqs.items);
+      setRfqsPage(1);
+      setRfqsMeta(pagedRfqs.meta);
+      setReturns(pagedReturns.items);
+      setReturnsPage(1);
+      setReturnMeta(pagedReturns.meta);
+      setInvoices(pagedInvoices.items);
+      setInvoicesPage(1);
+      setInvoicesMeta(pagedInvoices.meta);
+      setDebitNotes(pagedDebitNotes.items);
+      setDebitNotesPage(1);
+      setDebitNotesMeta(pagedDebitNotes.meta);
       setSalesOrderNumberById(nextSoNumbers);
 
       const firstBillable = pagedOrders.items.find(
         (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
       );
-      const firstDebitable = nextReturns.find(
+      const firstDebitable = pagedReturns.items.find(
         (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
       );
       setPoVendorId((value) => value || nextVendors[0]?.id || '');
@@ -339,6 +349,66 @@ export function PurchasePanel() {
       setHasLoaded(true);
     }
   }, [fetchOrders, showDeletedVendors]);
+
+  async function loadRfqsPage(page: number) {
+    setPageBusy('rfqs');
+    setError(null);
+    try {
+      const paged = await purchaseRfqApi.list({ page, pageSize: 20 });
+      setRfqs(paged.items);
+      setRfqsPage(page);
+      setRfqsMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadReturnsPage(page: number) {
+    setPageBusy('returns');
+    setError(null);
+    try {
+      const paged = await purchaseReturnApi.list({ page, pageSize: 20 });
+      setReturns(paged.items);
+      setReturnsPage(page);
+      setReturnMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadInvoicesPage(page: number) {
+    setPageBusy('invoices');
+    setError(null);
+    try {
+      const paged = await purchaseInvoiceApi.list({ page, pageSize: 20 });
+      setInvoices(paged.items);
+      setInvoicesPage(page);
+      setInvoicesMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadDebitNotesPage(page: number) {
+    setPageBusy('debitNotes');
+    setError(null);
+    try {
+      const paged = await purchaseDebitNoteApi.list({ page, pageSize: 20 });
+      setDebitNotes(paged.items);
+      setDebitNotesPage(page);
+      setDebitNotesMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   useEffect(() => {
     if (initialLoadStarted.current) {
@@ -2054,6 +2124,13 @@ export function PurchasePanel() {
             </div>
           </form>
         ) : null}
+        <Pager
+          page={rfqsPage}
+          totalPages={rfqsMeta?.totalPages ?? 1}
+          total={rfqsMeta?.total ?? rfqs.length}
+          busy={pageBusy === 'rfqs'}
+          onChange={(page) => void loadRfqsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2206,6 +2283,13 @@ export function PurchasePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={invoicesPage}
+          totalPages={invoicesMeta?.totalPages ?? 1}
+          total={invoicesMeta?.total ?? invoices.length}
+          busy={pageBusy === 'invoices'}
+          onChange={(page) => void loadInvoicesPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2452,6 +2536,13 @@ export function PurchasePanel() {
             </div>
           </form>
         ) : null}
+        <Pager
+          page={returnsPage}
+          totalPages={returnMeta?.totalPages ?? 1}
+          total={returnMeta?.total ?? returns.length}
+          busy={pageBusy === 'returns'}
+          onChange={(page) => void loadReturnsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2584,6 +2675,13 @@ export function PurchasePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={debitNotesPage}
+          totalPages={debitNotesMeta?.totalPages ?? 1}
+          total={debitNotesMeta?.total ?? debitNotes.length}
+          busy={pageBusy === 'debitNotes'}
+          onChange={(page) => void loadDebitNotesPage(page)}
+        />
       </div>
     </div>
   );

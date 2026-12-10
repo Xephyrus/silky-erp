@@ -22,15 +22,16 @@ import type {
   ItemDto,
   MrpDemandNetRequirementLineDto,
   MrpNetRequirementLineDto,
+  PageMeta,
   VendorDto,
   WarehouseDto,
   WorkOrderDto,
 } from '@silky/contracts';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
+import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import {
-  apiGetAllPages,
   bomApi,
   inventoryApi,
   mrpApi,
@@ -48,6 +49,9 @@ export function ManufacturingPanel() {
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [boms, setBoms] = useState<BomDto[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderDto[]>([]);
+  const [workOrdersPage, setWorkOrdersPage] = useState(1);
+  const [workOrdersMeta, setWorkOrdersMeta] = useState<PageMeta | null>(null);
+  const [pageBusy, setPageBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -123,20 +127,20 @@ export function ManufacturingPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, nextBoms, nextWorkOrders, nextVendors] =
+      const [nextItems, nextWarehouses, nextBoms, pagedWorkOrders, nextVendors] =
         await Promise.all([
           inventoryApi.listItems(),
           inventoryApi.listWarehouses(),
           bomApi.list(),
-          apiGetAllPages((page) =>
-            workOrderApi.list({ page, pageSize: 100 }),
-          ),
+          workOrderApi.list({ page: 1, pageSize: 20 }),
           purchaseApi.listVendors(),
         ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
       setBoms(nextBoms);
-      setWorkOrders(nextWorkOrders);
+      setWorkOrders(pagedWorkOrders.items);
+      setWorkOrdersPage(1);
+      setWorkOrdersMeta(pagedWorkOrders.meta);
       setVendors(nextVendors);
       setHasLoaded(true);
     } catch (err) {
@@ -145,6 +149,21 @@ export function ManufacturingPanel() {
       setLoading(false);
     }
   }, [t]);
+
+  async function loadWorkOrdersPage(page: number) {
+    setPageBusy(true);
+    setError(null);
+    try {
+      const paged = await workOrderApi.list({ page, pageSize: 20 });
+      setWorkOrders(paged.items);
+      setWorkOrdersPage(page);
+      setWorkOrdersMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(false);
+    }
+  }
 
   useEffect(() => {
     void refresh();
@@ -1236,6 +1255,13 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={workOrdersPage}
+          totalPages={workOrdersMeta?.totalPages ?? 1}
+          total={workOrdersMeta?.total ?? workOrders.length}
+          busy={pageBusy}
+          onChange={(page) => void loadWorkOrdersPage(page)}
+        />
       </div>
     </div>
   );

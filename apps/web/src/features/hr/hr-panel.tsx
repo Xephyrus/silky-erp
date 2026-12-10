@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@silky/ui';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
+import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import type {
@@ -35,12 +36,12 @@ import type {
   LeaveRequestDto,
   OrganizationDto,
   OvertimeRequestDto,
+  PageMeta,
   PayrollRunDto,
   UserDto,
 } from '@silky/contracts';
 import type { MessageKey } from '@silky/i18n';
 import {
-  apiGetAllPages,
   attendanceApi,
   employeeApi,
   leaveBalanceApi,
@@ -117,12 +118,19 @@ export function HrPanel() {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [records, setRecords] = useState<AttendanceRecordDto[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestDto[]>([]);
+  const [leavePage, setLeavePage] = useState(1);
+  const [leaveMeta, setLeaveMeta] = useState<PageMeta | null>(null);
+  const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [leavePolicies, setLeavePolicies] = useState<LeavePolicyDto[]>([]);
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalanceDto[]>([]);
   const [overtimeRequests, setOvertimeRequests] = useState<OvertimeRequestDto[]>(
     [],
   );
+  const [otPage, setOtPage] = useState(1);
+  const [otMeta, setOtMeta] = useState<PageMeta | null>(null);
   const [payrollRuns, setPayrollRuns] = useState<PayrollRunDto[]>([]);
+  const [payrollPage, setPayrollPage] = useState(1);
+  const [payrollMeta, setPayrollMeta] = useState<PageMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -202,10 +210,10 @@ export function HrPanel() {
         nextLiveEmployees,
         nextEmployees,
         pagedAttendance,
-        nextLeave,
+        pagedLeave,
         nextPolicies,
-        nextOt,
-        nextPayroll,
+        pagedOt,
+        pagedPayroll,
       ] = await Promise.all([
         organizationApi.listOrganizations(),
         usersApi.listUsers(),
@@ -220,20 +228,26 @@ export function HrPanel() {
           from: attFrom || undefined,
           to: attTo || undefined,
         }),
-        apiGetAllPages((page) => leaveRequestApi.list({ page, pageSize: 100 })),
+        leaveRequestApi.list({ page: 1, pageSize: 30 }),
         leavePolicyApi.list(),
-        apiGetAllPages((page) => overtimeRequestApi.list({ page, pageSize: 100 })),
-        apiGetAllPages((page) => payrollRunApi.list({ page, pageSize: 100 })),
+        overtimeRequestApi.list({ page: 1, pageSize: 30 }),
+        payrollRunApi.list({ page: 1, pageSize: 20 }),
       ]);
       setOrgs(nextOrgs);
       setUsers(nextUsers);
       setLiveEmployees(nextLiveEmployees);
       setEmployees(showDeletedEmployees ? (nextEmployees ?? []) : nextLiveEmployees);
       setRecords(pagedAttendance.items);
-      setLeaveRequests(nextLeave);
+      setLeaveRequests(pagedLeave.items);
+      setLeavePage(1);
+      setLeaveMeta(pagedLeave.meta);
       setLeavePolicies(nextPolicies);
-      setOvertimeRequests(nextOt);
-      setPayrollRuns(nextPayroll);
+      setOvertimeRequests(pagedOt.items);
+      setOtPage(1);
+      setOtMeta(pagedOt.meta);
+      setPayrollRuns(pagedPayroll.items);
+      setPayrollPage(1);
+      setPayrollMeta(pagedPayroll.meta);
       setEmpOrgId((value) => value || nextOrgs[0]?.id || '');
       const firstActive =
         nextLiveEmployees.find((row) => row.status === EmployeeStatus.ACTIVE)?.id ||
@@ -243,8 +257,8 @@ export function HrPanel() {
       setBalanceEmployeeId((value) => value || firstActive);
       setOtEmployeeId((value) => value || firstActive);
       setSelectedPayrollId((value) => {
-        if (value && nextPayroll.some((row) => row.id === value)) return value;
-        return nextPayroll[0]?.id ?? null;
+        if (value && pagedPayroll.items.some((row) => row.id === value)) return value;
+        return pagedPayroll.items[0]?.id ?? null;
       });
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -259,6 +273,52 @@ export function HrPanel() {
     showDeletedEmployees,
     t,
   ]);
+
+  async function loadLeavePage(page: number) {
+    setPageBusy('leave');
+    setError(null);
+    try {
+      const paged = await leaveRequestApi.list({ page, pageSize: 30 });
+      setLeaveRequests(paged.items);
+      setLeavePage(page);
+      setLeaveMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadOvertimePage(page: number) {
+    setPageBusy('overtime');
+    setError(null);
+    try {
+      const paged = await overtimeRequestApi.list({ page, pageSize: 30 });
+      setOvertimeRequests(paged.items);
+      setOtPage(page);
+      setOtMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadPayrollPage(page: number) {
+    setPageBusy('payroll');
+    setError(null);
+    try {
+      const paged = await payrollRunApi.list({ page, pageSize: 20 });
+      setPayrollRuns(paged.items);
+      setPayrollPage(page);
+      setPayrollMeta(paged.meta);
+      setSelectedPayrollId(paged.items[0]?.id ?? null);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   const refreshBalances = useCallback(async () => {
     const emp =
@@ -1465,6 +1525,13 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={leavePage}
+          totalPages={leaveMeta?.totalPages ?? 1}
+          total={leaveMeta?.total ?? leaveRequests.length}
+          busy={pageBusy === 'leave'}
+          onChange={(page) => void loadLeavePage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1615,6 +1682,13 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={otPage}
+          totalPages={otMeta?.totalPages ?? 1}
+          total={otMeta?.total ?? overtimeRequests.length}
+          busy={pageBusy === 'overtime'}
+          onChange={(page) => void loadOvertimePage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1733,6 +1807,13 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={payrollPage}
+          totalPages={payrollMeta?.totalPages ?? 1}
+          total={payrollMeta?.total ?? payrollRuns.length}
+          busy={pageBusy === 'payroll'}
+          onChange={(page) => void loadPayrollPage(page)}
+        />
 
         {selectedPayroll ? (
           <div className="mt-4">

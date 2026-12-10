@@ -42,12 +42,12 @@ import type {
 } from '@silky/contracts';
 import { LotStatus } from '@silky/common';
 import {
-  apiGetAllPages,
   inventoryApi,
   purchaseApi,
   stocktakeApi,
   stockTransferOrderApi,
 } from '../../lib/api';
+import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
@@ -188,6 +188,8 @@ export function InventoryPanel() {
   const [transferQty, setTransferQty] = useState('1');
   const [transferReason, setTransferReason] = useState('');
   const [transferOrders, setTransferOrders] = useState<StockTransferDto[]>([]);
+  const [transferOrdersPage, setTransferOrdersPage] = useState(1);
+  const [transferOrdersMeta, setTransferOrdersMeta] = useState<PageMeta | null>(null);
   const [receiveQtyByLine, setReceiveQtyByLine] = useState<Record<string, string>>({});
   const [instantItemId, setInstantItemId] = useState('');
   const [instantFromId, setInstantFromId] = useState('');
@@ -195,6 +197,9 @@ export function InventoryPanel() {
   const [instantQty, setInstantQty] = useState('1');
 
   const [stocktakes, setStocktakes] = useState<StocktakeDto[]>([]);
+  const [stocktakesPage, setStocktakesPage] = useState(1);
+  const [stocktakesMeta, setStocktakesMeta] = useState<PageMeta | null>(null);
+  const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [stkWarehouseId, setStkWarehouseId] = useState('');
   const [stkItemId, setStkItemId] = useState('');
   const [stkCounted, setStkCounted] = useState('');
@@ -362,28 +367,32 @@ export function InventoryPanel() {
     t,
   ]);
 
-  const loadStocktakes = useCallback(async () => {
+  const loadStocktakes = useCallback(async (page = 1) => {
+    setPageBusy('stocktakes');
     try {
-      const next = await apiGetAllPages((page) =>
-        stocktakeApi.list({ page, pageSize: 100 }),
-      );
-      setStocktakes(next);
+      const paged = await stocktakeApi.list({ page, pageSize: 20 });
+      setStocktakes(paged.items);
+      setStocktakesPage(page);
+      setStocktakesMeta(paged.meta);
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
+      setPageBusy(null);
       completeInitialLoad('stocktakes');
     }
   }, [completeInitialLoad, t]);
 
-  const loadTransferOrders = useCallback(async () => {
+  const loadTransferOrders = useCallback(async (page = 1) => {
+    setPageBusy('transfers');
     try {
-      const next = await apiGetAllPages((page) =>
-        stockTransferOrderApi.list({ page, pageSize: 100 }),
-      );
-      setTransferOrders(next);
+      const paged = await stockTransferOrderApi.list({ page, pageSize: 20 });
+      setTransferOrders(paged.items);
+      setTransferOrdersPage(page);
+      setTransferOrdersMeta(paged.meta);
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
+      setPageBusy(null);
       completeInitialLoad('transfers');
     }
   }, [completeInitialLoad, t]);
@@ -2298,6 +2307,13 @@ export function InventoryPanel() {
             </div>
           </form>
         ) : null}
+        <Pager
+          page={stocktakesPage}
+          totalPages={stocktakesMeta?.totalPages ?? 1}
+          total={stocktakesMeta?.total ?? stocktakes.length}
+          busy={pageBusy === 'stocktakes'}
+          onChange={(page) => void loadStocktakes(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2669,6 +2685,13 @@ export function InventoryPanel() {
             <Button type="submit">{t('inventory.instant.submit')}</Button>
           </div>
         </form>
+        <Pager
+          page={transferOrdersPage}
+          totalPages={transferOrdersMeta?.totalPages ?? 1}
+          total={transferOrdersMeta?.total ?? transferOrders.length}
+          busy={pageBusy === 'transfers'}
+          onChange={(page) => void loadTransferOrders(page)}
+        />
       </div>
     </div>
   );
