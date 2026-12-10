@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Plus_Jakarta_Sans, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '../features/auth/auth-provider';
+import { LocaleProvider } from '../features/i18n/locale-provider';
 import { ThemeProvider } from '../components/theme-provider';
 
 const sans = Plus_Jakarta_Sans({
@@ -40,7 +41,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="zh-CN" className={`${sans.variable} ${mono.variable}`}>
       <body className={sans.className}>
         <ThemeProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <LocaleProvider>
+            <AuthProvider>{children}</AuthProvider>
+          </LocaleProvider>
         </ThemeProvider>
       </body>
     </html>

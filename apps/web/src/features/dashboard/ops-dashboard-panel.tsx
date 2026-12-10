@@ -14,17 +14,10 @@ import {
 import { CardsSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import type { DashboardSummaryDto } from '@silky/contracts';
-import { ApiError, dashboardApi } from '../../lib/api';
+import { dashboardApi } from '../../lib/api';
 import { useAuth } from '../auth/auth-provider';
-
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要采购/销售/库存/应收读权限）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 function StatCard({
   href,
@@ -60,6 +53,7 @@ function StatCard({
 }
 
 export function OpsDashboardPanel() {
+  const t = useT();
   const { session } = useAuth();
   const [summary, setSummary] = useState<DashboardSummaryDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,34 +66,33 @@ export function OpsDashboardPanel() {
     try {
       setSummary(await dashboardApi.summary());
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
       setSummary(null);
     } finally {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
+  const displayName = session?.displayName || session?.email || '';
+
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>运营看板</h1>
-          <p className="lede">
-            你好，{session?.displayName || session?.email}。开放采销、补货建议与 AR/AP
-            未结合计（只读）。
-          </p>
+          <h1>{t('dashboard.pageTitle')}</h1>
+          <p className="lede">{t('dashboard.pageLede', { name: displayName })}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
-          刷新
+          {t('common.refresh')}
         </Button>
       </div>
 
-      <StatusBanner error={error} loading={loading ? '加载汇总…' : null} />
+      <StatusBanner error={error} loading={loading ? t('dashboard.loading') : null} />
 
       {!hasLoaded && loading && !summary ? (
         <CardsSkeleton />
@@ -112,40 +105,56 @@ export function OpsDashboardPanel() {
         >
           <StatCard
             href="/purchase"
-            title="采购开放"
+            title={t('dashboard.purchaseOpen')}
             items={[
-              { label: '已提交', value: summary.purchase.submitted },
-              { label: '部分收货', value: summary.purchase.partiallyReceived },
+              {
+                label: t('dashboard.metric.submitted'),
+                value: summary.purchase.submitted,
+              },
+              {
+                label: t('dashboard.metric.partiallyReceived'),
+                value: summary.purchase.partiallyReceived,
+              },
             ]}
           />
           <StatCard
             href="/sales"
-            title="销售开放"
+            title={t('dashboard.salesOpen')}
             items={[
-              { label: '已确认', value: summary.sales.confirmed },
-              { label: '部分出货', value: summary.sales.partiallyShipped },
+              {
+                label: t('dashboard.metric.confirmed'),
+                value: summary.sales.confirmed,
+              },
+              {
+                label: t('dashboard.metric.partiallyShipped'),
+                value: summary.sales.partiallyShipped,
+              },
             ]}
           />
           <StatCard
             href="/inventory"
-            title="库存"
+            title={t('dashboard.inventory')}
             items={[
               {
-                label: '补货建议',
+                label: t('dashboard.metric.reorderSuggestions'),
                 value: summary.inventory.reorderSuggestionCount,
               },
             ]}
           />
           <StatCard
             href="/finance"
-            title="财务未结"
+            title={t('dashboard.financeOpen')}
             items={[
               {
-                label: `应收 ${summary.finance.arOpenCount} 笔`,
+                label: t('dashboard.metric.arOpen', {
+                  count: summary.finance.arOpenCount,
+                }),
                 value: summary.finance.arOpenAmount,
               },
               {
-                label: `应付 ${summary.finance.apOpenCount} 笔`,
+                label: t('dashboard.metric.apOpen', {
+                  count: summary.finance.apOpenCount,
+                }),
                 value: summary.finance.apOpenAmount,
               },
             ]}
@@ -157,19 +166,19 @@ export function OpsDashboardPanel() {
 
       <div className="flex flex-wrap gap-3">
         <Link href="/purchase" className={buttonVariants()}>
-          采购
+          {t('shell.nav.purchase')}
         </Link>
         <Link href="/sales" className={buttonVariants({ variant: 'secondary' })}>
-          销售
+          {t('shell.nav.sales')}
         </Link>
         <Link href="/inventory" className={buttonVariants({ variant: 'secondary' })}>
-          库存
+          {t('shell.nav.inventory')}
         </Link>
         <Link href="/finance" className={buttonVariants({ variant: 'secondary' })}>
-          财务
+          {t('shell.nav.finance')}
         </Link>
         <Link href="/organization" className={buttonVariants({ variant: 'ghost' })}>
-          组织权限
+          {t('shell.nav.organization')}
         </Link>
       </div>
     </div>

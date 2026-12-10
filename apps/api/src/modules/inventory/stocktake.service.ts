@@ -55,7 +55,7 @@ export class StocktakeService {
 
     if (query.status) {
       if (!Object.values(StocktakeStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({ message: 'inventory.stocktake.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('st.status = :status', { status: query.status });
     }
@@ -74,7 +74,7 @@ export class StocktakeService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
       }
       qb.andWhere('st.createdAt >= :from', { from });
     }
@@ -82,7 +82,7 @@ export class StocktakeService {
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
       }
       qb.andWhere('st.createdAt <= :to', { to });
     }
@@ -107,7 +107,7 @@ export class StocktakeService {
   async getStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
     const row = await this.stocktakes.findOne({ where: { id: stocktakeId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Stocktake not found');
+      throw new NotFoundException('inventory.stocktake.notFound');
     }
     return this.toStocktakeDto(row);
   }
@@ -120,7 +120,7 @@ export class StocktakeService {
 
     const reason = input.reason?.trim() || null;
     if (reason && reason.length > 200) {
-      throw new BadRequestException('Reason must be at most 200 characters');
+      throw new BadRequestException('inventory.stocktake.reasonTooLong');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -161,9 +161,7 @@ export class StocktakeService {
             lotCode: level.lotCode ?? '',
           }));
         if (!slices.length) {
-          throw new BadRequestException(
-            'No positive stock slices to expand; pass explicit lines',
-          );
+          throw new BadRequestException('inventory.stocktake.noSlicesToExpand');
         }
       } else {
         const seen = new Set<string>();
@@ -173,7 +171,7 @@ export class StocktakeService {
             line.countedQuantity !== undefined &&
             (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
           ) {
-            throw new BadRequestException('Counted quantity must be a non-negative number');
+            throw new BadRequestException('inventory.stocktake.countedQtyNonNegative');
           }
           const binId = line.binId?.trim() || defaultBin.id;
           if (line.binId?.trim()) {
@@ -182,7 +180,7 @@ export class StocktakeService {
           const lotCode = this.master.normalizeLotCode(line.lotCode);
           const key = `${line.itemId}::${binId}::${lotCode}`;
           if (seen.has(key)) {
-            throw new BadRequestException('Duplicate item/bin/lot on stocktake lines');
+            throw new BadRequestException('inventory.stocktake.duplicateLine');
           }
           seen.add(key);
           slices.push({
@@ -234,10 +232,10 @@ export class StocktakeService {
     input: UpdateStocktakeRequest,
   ): Promise<StocktakeDto> {
     if (input.reason === undefined && input.lines === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.lines !== undefined && input.lines.length === 0) {
-      throw new BadRequestException('Stocktake requires at least one line');
+      throw new BadRequestException('inventory.stocktake.requiresLines');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -247,16 +245,16 @@ export class StocktakeService {
 
       const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
       if (!doc) {
-        throw new NotFoundException('Stocktake not found');
+        throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.DRAFT) {
-        throw new BadRequestException(`Cannot update stocktake in status ${doc.status}`);
+        throw new BadRequestException({ message: 'inventory.stocktake.cannotUpdateStatus', args: { status: doc.status } });
       }
 
       if (input.reason !== undefined) {
         const reason = input.reason?.trim() || null;
         if (reason && reason.length > 200) {
-          throw new BadRequestException('Reason must be at most 200 characters');
+          throw new BadRequestException('inventory.stocktake.reasonTooLong');
         }
         doc.reason = reason;
         await headers.save(doc);
@@ -277,7 +275,7 @@ export class StocktakeService {
             line.countedQuantity !== undefined &&
             (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
           ) {
-            throw new BadRequestException('Counted quantity must be a non-negative number');
+            throw new BadRequestException('inventory.stocktake.countedQtyNonNegative');
           }
           const binId = line.binId?.trim() || defaultBin.id;
           if (line.binId?.trim()) {
@@ -286,7 +284,7 @@ export class StocktakeService {
           const lotCode = this.master.normalizeLotCode(line.lotCode);
           const key = `${line.itemId}::${binId}::${lotCode}`;
           if (seen.has(key)) {
-            throw new BadRequestException('Duplicate item/bin/lot on stocktake lines');
+            throw new BadRequestException('inventory.stocktake.duplicateLine');
           }
           seen.add(key);
           slices.push({
@@ -341,10 +339,10 @@ export class StocktakeService {
       const linesRepo = manager.getRepository(StocktakeLineEntity);
       const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
       if (!doc) {
-        throw new NotFoundException('Stocktake not found');
+        throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete stocktake in status ${doc.status}`);
+        throw new BadRequestException({ message: 'inventory.stocktake.cannotDeleteStatus', args: { status: doc.status } });
       }
       await linesRepo.delete({ stocktakeId: doc.id, tenantId });
       await headers.remove(doc);
@@ -354,21 +352,21 @@ export class StocktakeService {
   async submitStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
     const doc = await this.stocktakes.findOne({ where: { id: stocktakeId, tenantId } });
     if (!doc) {
-      throw new NotFoundException('Stocktake not found');
+      throw new NotFoundException('inventory.stocktake.notFound');
     }
     if (doc.status !== StocktakeStatus.DRAFT) {
-      throw new BadRequestException(`Cannot submit stocktake in status ${doc.status}`);
+      throw new BadRequestException({ message: 'inventory.stocktake.cannotSubmitStatus', args: { status: doc.status } });
     }
 
     const lines = await this.stocktakeLines.find({
       where: { stocktakeId: doc.id, tenantId },
     });
     if (!lines.length) {
-      throw new BadRequestException('Stocktake has no lines');
+      throw new BadRequestException('inventory.stocktake.hasNoLines');
     }
     for (const line of lines) {
       if (line.countedQuantity == null) {
-        throw new BadRequestException('All lines must have a counted quantity before submit');
+        throw new BadRequestException('inventory.stocktake.countedRequiredBeforeSubmit');
       }
     }
 
@@ -380,13 +378,13 @@ export class StocktakeService {
   async cancelStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
     const doc = await this.stocktakes.findOne({ where: { id: stocktakeId, tenantId } });
     if (!doc) {
-      throw new NotFoundException('Stocktake not found');
+      throw new NotFoundException('inventory.stocktake.notFound');
     }
     if (
       doc.status !== StocktakeStatus.DRAFT &&
       doc.status !== StocktakeStatus.COUNTED
     ) {
-      throw new BadRequestException(`Cannot cancel stocktake in status ${doc.status}`);
+      throw new BadRequestException({ message: 'inventory.stocktake.cannotCancelStatus', args: { status: doc.status } });
     }
 
     doc.status = StocktakeStatus.CANCELLED;
@@ -405,12 +403,13 @@ export class StocktakeService {
 
       const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
       if (!doc) {
-        throw new NotFoundException('Stocktake not found');
+        throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot refresh system quantities in status ${doc.status}`,
-        );
+        throw new BadRequestException({
+          message: 'inventory.stocktake.cannotRefreshStatus',
+          args: { status: doc.status },
+        });
       }
 
       const lines = await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } });
@@ -438,10 +437,10 @@ export class StocktakeService {
 
       const doc = await headers.findOne({ where: { id: stocktakeId, tenantId } });
       if (!doc) {
-        throw new NotFoundException('Stocktake not found');
+        throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.COUNTED) {
-        throw new BadRequestException(`Cannot post stocktake in status ${doc.status}`);
+        throw new BadRequestException({ message: 'inventory.stocktake.cannotPostStatus', args: { status: doc.status } });
       }
 
       const lines = await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } });
@@ -452,7 +451,7 @@ export class StocktakeService {
       // Refresh system qty from current on-hand so post is not based on a stale COUNTED snapshot.
       for (const line of lines) {
         if (line.countedQuantity == null) {
-          throw new BadRequestException('Counted quantity is required on every line');
+          throw new BadRequestException('inventory.stocktake.countedRequiredOnEveryLine');
         }
         const level = await this.engine.findStockLevelLocked(manager, {
           tenantId,

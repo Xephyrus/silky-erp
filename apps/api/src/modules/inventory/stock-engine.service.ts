@@ -119,21 +119,21 @@ export class StockEngineService {
     }
     if (query.type) {
       if (!Object.values(StockMovementType).includes(query.type)) {
-        throw new BadRequestException(`Invalid movement type: ${query.type}`);
+        throw new BadRequestException({ message: 'inventory.movement.invalidType', args: { type: query.type } });
       }
       qb.andWhere('m.type = :type', { type: query.type });
     }
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
       }
       qb.andWhere('m.occurredAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
       }
       qb.andWhere('m.occurredAt <= :to', { to });
     }
@@ -173,7 +173,7 @@ export class StockEngineService {
 
   async adjustStock(input: StockAdjustInput): Promise<void> {
     if (input.quantity <= 0) {
-      throw new BadRequestException('Quantity must be positive');
+      throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
 
     const run = async (manager: EntityManager) => {
@@ -231,15 +231,15 @@ export class StockEngineService {
     input: AdjustStockRequest,
   ): Promise<StockLevelDto> {
     if (!Number.isFinite(input.quantity) || input.quantity === 0) {
-      throw new BadRequestException('Adjustment quantity must be a non-zero number');
+      throw new BadRequestException('inventory.adjust.quantityNonZero');
     }
 
     const reason = input.reason?.trim() ?? '';
     if (!reason) {
-      throw new BadRequestException('Adjustment reason is required');
+      throw new BadRequestException('inventory.adjust.reasonRequired');
     }
     if (reason.length > 200) {
-      throw new BadRequestException('Adjustment reason must be at most 200 characters');
+      throw new BadRequestException('inventory.adjust.reasonTooLong');
     }
 
     await this.master.assertItem(tenantId, input.itemId);
@@ -273,7 +273,7 @@ export class StockEngineService {
         });
         const first = levels[0];
         if (!first) {
-          throw new BadRequestException('No stock levels after adjustment');
+          throw new BadRequestException('inventory.adjust.noLevelsAfter');
         }
         return this.toStockLevelDto(first);
       }
@@ -304,7 +304,7 @@ export class StockEngineService {
     lotCode?: string;
   }): Promise<StockLevelEntity> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
-      throw new BadRequestException('Reserve quantity must be positive');
+      throw new BadRequestException('inventory.reserve.quantityMustBePositive');
     }
 
     const sliceSpecified =
@@ -443,7 +443,7 @@ export class StockEngineService {
     lotCode?: string;
   }): Promise<StockLevelEntity> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
-      throw new BadRequestException('Release quantity must be positive');
+      throw new BadRequestException('inventory.release.quantityMustBePositive');
     }
 
     const sliceSpecified =
@@ -461,9 +461,10 @@ export class StockEngineService {
       });
       const reserved = locked ? Number(locked.reservedQuantity ?? 0) : 0;
       if (!locked || input.quantity > reserved + 1e-9) {
-        throw new BadRequestException(
-          `Cannot release reservation ${input.quantity} from bin/lot; reserved on slice is ${reserved}`,
-        );
+        throw new BadRequestException({
+          message: 'inventory.release.exceedsSliceReserved',
+          args: { quantity: input.quantity, reserved },
+        });
       }
       locked.reservedQuantity = String(reserved - input.quantity);
       return input.manager.getRepository(StockLevelEntity).save(locked);
@@ -484,9 +485,10 @@ export class StockEngineService {
       0,
     );
     if (input.quantity > reservedTotal + 1e-9) {
-      throw new BadRequestException(
-        `Cannot release reservation ${input.quantity}; reserved is ${reservedTotal}`,
-      );
+      throw new BadRequestException({
+        message: 'inventory.release.exceedsReserved',
+        args: { quantity: input.quantity, reserved: reservedTotal },
+      });
     }
 
     let left = input.quantity;
@@ -510,9 +512,10 @@ export class StockEngineService {
     }
 
     if (left > 1e-9 || !last) {
-      throw new BadRequestException(
-        `Cannot release reservation ${input.quantity}; reserved is ${reservedTotal}`,
-      );
+      throw new BadRequestException({
+        message: 'inventory.release.exceedsReserved',
+        args: { quantity: input.quantity, reserved: reservedTotal },
+      });
     }
     return last;
   }
@@ -531,7 +534,7 @@ export class StockEngineService {
     reason?: string | null;
   }): Promise<void> {
     if (input.quantity <= 0) {
-      throw new BadRequestException('Quantity must be positive');
+      throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
     const sliceSpecified =
       Boolean(input.binId?.trim()) && input.lotCode !== undefined;
@@ -610,7 +613,7 @@ export class StockEngineService {
     reason?: string | null;
   }): Promise<Array<{ binId: string; lotCode: string; quantity: number }>> {
     if (input.quantity <= 0) {
-      throw new BadRequestException('Quantity must be positive');
+      throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
     const sliceSpecified =
       Boolean(input.binId?.trim()) && input.lotCode !== undefined;
@@ -706,9 +709,7 @@ export class StockEngineService {
     const lots = manager ? manager.getRepository(LotEntity) : this.lots;
     const row = await lots.findOne({ where: { tenantId, itemId, code } });
     if (isClosedLotStatus(row?.status)) {
-      throw new BadRequestException(
-        `Lot ${code} is CLOSED and cannot be used for stock moves`,
-      );
+      throw new BadRequestException({ message: 'inventory.lot.closedCannotMove', args: { code } });
     }
   }
 

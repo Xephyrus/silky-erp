@@ -100,12 +100,15 @@ export class RbacService {
   async createRole(tenantId: string, input: CreateRoleRequest): Promise<RoleDto> {
     const code = input.code.trim();
     if (!code || !input.name?.trim()) {
-      throw new BadRequestException('Role code and name are required');
+      throw new BadRequestException('rbac.roleCodeAndNameRequired');
     }
 
     const existing = await this.roles.findOne({ where: { tenantId, code } });
     if (existing) {
-      throw new BadRequestException(`Role code already exists: ${code}`);
+      throw new BadRequestException({
+        message: 'rbac.roleCodeExists',
+        args: { code },
+      });
     }
 
     const permissionRows = await this.resolvePermissions(input.permissionIds ?? []);
@@ -130,13 +133,13 @@ export class RbacService {
     const nextCode = input.code !== undefined ? input.code.trim() : undefined;
 
     if (nextName === undefined && nextCode === undefined) {
-      throw new BadRequestException('At least one of name or code is required');
+      throw new BadRequestException('rbac.roleMetaFieldRequired');
     }
     if (nextName !== undefined && !nextName) {
-      throw new BadRequestException('Role name cannot be empty');
+      throw new BadRequestException('rbac.roleNameEmpty');
     }
     if (nextCode !== undefined && !nextCode) {
-      throw new BadRequestException('Role code cannot be empty');
+      throw new BadRequestException('rbac.roleCodeEmpty');
     }
 
     const role = await this.roles.findOne({
@@ -144,18 +147,21 @@ export class RbacService {
       relations: ['permissions'],
     });
     if (!role) {
-      throw new NotFoundException('Role not found');
+      throw new NotFoundException('rbac.roleNotFound');
     }
 
     if (nextCode !== undefined && nextCode !== role.code) {
       if (role.code === 'admin') {
-        throw new BadRequestException('Cannot change code of the admin role');
+        throw new BadRequestException('rbac.cannotChangeAdminCode');
       }
       const conflict = await this.roles.findOne({
         where: { tenantId, code: nextCode },
       });
       if (conflict && conflict.id !== role.id) {
-        throw new BadRequestException(`Role code already exists: ${nextCode}`);
+        throw new BadRequestException({
+          message: 'rbac.roleCodeExists',
+          args: { code: nextCode },
+        });
       }
       role.code = nextCode;
     }
@@ -180,7 +186,7 @@ export class RbacService {
       relations: ['permissions'],
     });
     if (!role) {
-      throw new NotFoundException('Role not found');
+      throw new NotFoundException('rbac.roleNotFound');
     }
 
     role.permissions = await this.resolvePermissions(input.permissionIds ?? []);
@@ -195,11 +201,14 @@ export class RbacService {
       relations: ['permissions'],
     });
     if (!role) {
-      throw new NotFoundException('Role not found');
+      throw new NotFoundException('rbac.roleNotFound');
     }
 
     if (role.code === 'admin' || role.code === 'viewer') {
-      throw new BadRequestException(`Cannot delete system role: ${role.code}`);
+      throw new BadRequestException({
+        message: 'rbac.cannotDeleteSystemRole',
+        args: { code: role.code },
+      });
     }
 
     const assignedUsers = await this.users
@@ -209,9 +218,7 @@ export class RbacService {
       .andWhere('role.id = :roleId', { roleId })
       .getCount();
     if (assignedUsers > 0) {
-      throw new BadRequestException(
-        'Cannot delete role with assigned users; clear user role assignments first',
-      );
+      throw new BadRequestException('rbac.cannotDeleteRoleWithUsers');
     }
 
     role.permissions = [];
@@ -230,7 +237,7 @@ export class RbacService {
       relations: ['roles'],
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('rbac.userNotFound');
     }
 
     const roleIds = input.roleIds ?? [];
@@ -242,7 +249,7 @@ export class RbacService {
           });
 
     if (nextRoles.length !== roleIds.length) {
-      throw new BadRequestException('One or more roles were not found in this tenant');
+      throw new BadRequestException('rbac.rolesNotFoundInTenant');
     }
 
     const currentlyAdmin = (user.roles ?? []).some((role) => role.code === 'admin');
@@ -256,9 +263,7 @@ export class RbacService {
         .andWhere('role.code = :code', { code: 'admin' })
         .getCount();
       if (otherAdmins === 0) {
-        throw new BadRequestException(
-          'Cannot remove the last admin role assignment in this tenant',
-        );
+        throw new BadRequestException('rbac.cannotRemoveLastAdmin');
       }
     }
 
@@ -274,7 +279,7 @@ export class RbacService {
     }
     const rows = await this.permissions.find({ where: { id: In(permissionIds) } });
     if (rows.length !== permissionIds.length) {
-      throw new BadRequestException('One or more permission ids are invalid');
+      throw new BadRequestException('rbac.invalidPermissionIds');
     }
     return rows;
   }

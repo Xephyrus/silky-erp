@@ -38,6 +38,17 @@ import {
   roundBomQty,
 } from './bom-explode.util.js';
 
+function rethrowBomExplode(error: unknown): never {
+  if (error instanceof BomExplodeError) {
+    throw new BadRequestException(
+      error.args
+        ? { message: error.message, args: error.args }
+        : error.message,
+    );
+  }
+  throw error;
+}
+
 const FIRM_WORK_ORDER_STATUSES = [
   WorkOrderStatus.RELEASED,
   WorkOrderStatus.IN_PROGRESS,
@@ -51,11 +62,11 @@ const FIRM_SALES_ORDER_STATUSES = [
 function requirePositiveQty(value: unknown, field: string): number {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) {
-    throw new BadRequestException(`${field} must be a positive number`);
+    throw new BadRequestException({ message: 'manufacturing.mrp.positiveNumber', args: { field } });
   }
   const rounded = roundBomQty(n);
   if (!(rounded > 0)) {
-    throw new BadRequestException(`${field} must be a positive number`);
+    throw new BadRequestException({ message: 'manufacturing.mrp.positiveNumber', args: { field } });
   }
   return rounded;
 }
@@ -97,7 +108,7 @@ export class MrpService {
   ): Promise<MrpNetRequirementsDto> {
     const warehouseId = String(input.warehouseId ?? '').trim();
     if (!warehouseId) {
-      throw new BadRequestException('warehouseId is required');
+      throw new BadRequestException('manufacturing.mrp.warehouseIdRequired');
     }
     const quantity = requirePositiveQty(input.quantity, 'quantity');
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
@@ -113,13 +124,11 @@ export class MrpService {
         bom.explosionMode,
       );
     } catch (error) {
-      if (error instanceof BomExplodeError) {
-        throw new BadRequestException(error.message);
-      }
+      rethrowBomExplode(error);
       throw error;
     }
     if (leaves.length === 0) {
-      throw new BadRequestException('BOM explode produced no components');
+      throw new BadRequestException('manufacturing.bom.explodeEmpty');
     }
 
     const lines = await this.buildNetLines(tenantId, warehouseId, leaves);
@@ -138,16 +147,14 @@ export class MrpService {
   ): Promise<MrpDemandNetRequirementsDto> {
     const warehouseId = String(input.warehouseId ?? '').trim();
     if (!warehouseId) {
-      throw new BadRequestException('warehouseId is required');
+      throw new BadRequestException('manufacturing.mrp.warehouseIdRequired');
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
     const includeWorkOrders = parseIncludeFlag(input.includeWorkOrders, true);
     const includeSalesOrders = parseIncludeFlag(input.includeSalesOrders, true);
     if (!includeWorkOrders && !includeSalesOrders) {
-      throw new BadRequestException(
-        'At least one of includeWorkOrders or includeSalesOrders must be true',
-      );
+      throw new BadRequestException('manufacturing.mrp.includeSourceRequired');
     }
 
     const gross = new Map<string, number>();
@@ -215,23 +222,21 @@ export class MrpService {
   ): Promise<CreateMrpPurchaseOrderResultDto> {
     const vendorId = String(input.vendorId ?? '').trim();
     if (!vendorId) {
-      throw new BadRequestException('vendorId is required');
+      throw new BadRequestException('manufacturing.mrp.vendorIdRequired');
     }
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
-      throw new BadRequestException('lines are required');
+      throw new BadRequestException('manufacturing.mrp.linesRequired');
     }
     const parsed = input.lines.map((line, index) => {
       const label = `lines[${index}]`;
       const itemId = String(line?.itemId ?? '').trim();
       if (!itemId) {
-        throw new BadRequestException(`${label}.itemId is required`);
+        throw new BadRequestException({ message: 'manufacturing.mrp.lineItemIdRequired', args: { label } });
       }
       const quantity = requirePositiveQty(line.quantity, `${label}.quantity`);
       const unitPrice = Number(line.unitPrice);
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new BadRequestException(
-          `${label}.unitPrice must be a non-negative number`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.mrp.unitPriceNonNegative', args: { label } });
       }
       return {
         itemId,
@@ -253,9 +258,7 @@ export class MrpService {
     ];
     const buyLines = parsed.filter((line) => !activeBomItemIds.has(line.itemId));
     if (buyLines.length === 0) {
-      throw new BadRequestException(
-        'All lines are make-parts with an active BOM; create work orders instead of purchase orders',
-      );
+      throw new BadRequestException('manufacturing.mrp.allMakeParts');
     }
 
     const purchaseOrder = await this.purchaseService.createPurchaseOrder(
@@ -402,9 +405,7 @@ export class MrpService {
           explosionByItem.get(line.itemId),
         );
       } catch (error) {
-        if (error instanceof BomExplodeError) {
-          throw new BadRequestException(error.message);
-        }
+        rethrowBomExplode(error);
         throw error;
       }
       for (const leaf of exploded) {
@@ -444,7 +445,7 @@ export class MrpService {
     return leaves.map((leaf) => {
       const item = itemMap.get(leaf.itemId);
       if (!item) {
-        throw new NotFoundException(`Item not found: ${leaf.itemId}`);
+        throw new NotFoundException({ message: 'manufacturing.mrp.itemNotFound', args: { itemId: leaf.itemId } });
       }
       const availableQuantity = availableByItem.get(leaf.itemId) ?? 0;
       const openPurchaseQuantity = openPoByItem.get(leaf.itemId) ?? 0;
@@ -492,22 +493,22 @@ export class MrpService {
     if (bomId) {
       const bom = await this.boms.findOne({ where: { id: bomId, tenantId } });
       if (!bom) {
-        throw new NotFoundException('BOM not found');
+        throw new NotFoundException('manufacturing.bom.notFound');
       }
       if (!bom.isActive) {
-        throw new BadRequestException('BOM is not active');
+        throw new BadRequestException('manufacturing.bom.notActive');
       }
       return bom;
     }
     const itemId = input.itemId?.trim();
     if (!itemId) {
-      throw new BadRequestException('bomId or itemId is required');
+      throw new BadRequestException('manufacturing.mrp.bomOrItemRequired');
     }
     const bom = await this.boms.findOne({
       where: { tenantId, itemId, isActive: true },
     });
     if (!bom) {
-      throw new BadRequestException('Item has no active BOM');
+      throw new BadRequestException('manufacturing.mrp.itemNoActiveBom');
     }
     return bom;
   }

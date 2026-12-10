@@ -804,7 +804,7 @@ export class FinanceController {
     @Query('to') to?: string,
   ): Promise<ApiSuccess<CashFlowStatementDto>> {
     if (!from || !to) {
-      throw new BadRequestException('from and to are required');
+      throw new BadRequestException('finance.cashFlow.fromAndToRequired');
     }
     return {
       data: await this.glService.getCashFlowStatement(

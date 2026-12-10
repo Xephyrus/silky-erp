@@ -20,20 +20,14 @@ import { Button } from '@silky/ui';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import type { OrganizationDto, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
-import { ApiError, organizationApi, rbacApi, usersApi } from '../../lib/api';
+import { organizationApi, rbacApi, usersApi } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 const PROTECTED_ROLE_CODES = new Set(['admin', 'viewer']);
 
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
-
 export function RbacPanel() {
+  const t = useT();
   const [permissions, setPermissions] = useState<PermissionDto[]>([]);
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [users, setUsers] = useState<UserDto[]>([]);
@@ -70,6 +64,12 @@ export function RbacPanel() {
   const [orgUserId, setOrgUserId] = useState<string | null>(null);
   const [orgAssignId, setOrgAssignId] = useState('');
 
+  const typeLabel = useCallback(
+    (orgType: OrganizationDto['type']) =>
+      orgType === 'DEPARTMENT' ? t('org.typeDepartment') : t('org.typeOrganization'),
+    [t],
+  );
+
   const permissionsByResource = useMemo(() => {
     const map = new Map<string, PermissionDto[]>();
     for (const p of permissions) {
@@ -101,12 +101,12 @@ export function RbacPanel() {
       setUsers(nextUsers);
       setOrganizations(nextOrgs);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refresh();
@@ -178,10 +178,10 @@ export function RbacPanel() {
       setNewCode('');
       setNewName('');
       setCreatePermissionIds(new Set());
-      setMessage('角色已创建');
+      setMessage(t('rbac.roleCreated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -198,10 +198,10 @@ export function RbacPanel() {
         permissionIds: [...editPermissionIds],
       });
       setEditingRoleId(null);
-      setMessage('角色权限已保存；目标用户需刷新权限或重新登录后生效');
+      setMessage(t('rbac.rolePermissionsSaved'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -216,11 +216,11 @@ export function RbacPanel() {
     const name = editMetaName.trim();
     const code = editMetaCode.trim();
     if (!name) {
-      setError('角色名称不能为空');
+      setError(t('rbac.roleNameRequired'));
       return;
     }
     if (!code) {
-      setError('角色 code 不能为空');
+      setError(t('rbac.roleCodeRequired'));
       return;
     }
 
@@ -229,7 +229,7 @@ export function RbacPanel() {
     if (role.code !== 'admin' && code !== role.code) body.code = code;
     if (Object.keys(body).length === 0) {
       setMetaRoleId(null);
-      setMessage('未修改');
+      setMessage(t('rbac.noChanges'));
       return;
     }
 
@@ -239,10 +239,10 @@ export function RbacPanel() {
     try {
       await rbacApi.updateRole(metaRoleId, body);
       setMetaRoleId(null);
-      setMessage('角色信息已更新；目标用户需刷新权限或重新登录后生效');
+      setMessage(t('rbac.roleMetaUpdated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -250,7 +250,11 @@ export function RbacPanel() {
 
   async function onDeleteRole(role: RoleDto) {
     if (PROTECTED_ROLE_CODES.has(role.code)) return;
-    if (!window.confirm(`确认删除角色「${role.name}」(${role.code})？仍有用户挂靠时会失败。`)) {
+    if (
+      !window.confirm(
+        t('rbac.confirmDeleteRole', { name: role.name, code: role.code }),
+      )
+    ) {
       return;
     }
     setBusy(true);
@@ -260,10 +264,10 @@ export function RbacPanel() {
       await rbacApi.deleteRole(role.id);
       if (editingRoleId === role.id) setEditingRoleId(null);
       if (metaRoleId === role.id) setMetaRoleId(null);
-      setMessage('角色已删除');
+      setMessage(t('rbac.roleDeleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -278,10 +282,10 @@ export function RbacPanel() {
     try {
       await usersApi.assignRoles(assigningUserId, { roleIds: [...assignRoleIds] });
       setAssigningUserId(null);
-      setMessage('用户角色已更新；目标用户需刷新权限或重新登录后生效');
+      setMessage(t('rbac.userRolesUpdated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -305,10 +309,10 @@ export function RbacPanel() {
       setNewUserPassword('');
       setCreateUserRoleIds(new Set());
       setCreateUserOrgId('');
-      setMessage('用户已创建');
+      setMessage(t('rbac.userCreated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -320,10 +324,10 @@ export function RbacPanel() {
     setMessage(null);
     try {
       await usersApi.updateUser(user.id, { isActive: !user.isActive });
-      setMessage(user.isActive ? '用户已停用' : '用户已启用');
+      setMessage(user.isActive ? t('rbac.userDeactivated') : t('rbac.userActivated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -339,10 +343,10 @@ export function RbacPanel() {
       await usersApi.setPassword(passwordUserId, { password: passwordValue });
       setPasswordUserId(null);
       setPasswordValue('');
-      setMessage('密码已更新；目标用户需重新登录');
+      setMessage(t('rbac.passwordUpdated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -360,10 +364,10 @@ export function RbacPanel() {
       });
       setOrgUserId(null);
       setOrgAssignId('');
-      setMessage('用户组织已更新');
+      setMessage(t('rbac.userOrgUpdated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -376,7 +380,7 @@ export function RbacPanel() {
     return (
       <div className="perm-groups">
         {permissionsByResource.map(([resource, list]) => (
-          <fieldset key={resource} className="field mb-3" >
+          <fieldset key={resource} className="field mb-3">
             <legend className="mono">{resource}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {list.map((p) => (
@@ -408,7 +412,11 @@ export function RbacPanel() {
   if (!hasLoaded) {
     return (
       <div className="page">
-        <StatusBanner error={error} message={message} loading="加载角色与用户…" />
+        <StatusBanner
+          error={error}
+          message={message}
+          loading={t('rbac.loadingRolesUsers')}
+        />
         <PageContentLoading />
       </div>
     );
@@ -416,84 +424,85 @@ export function RbacPanel() {
 
   return (
     <div className="page">
-      <StatusBanner error={error} message={message} loading={loading ? '刷新中…' : null} />
+      <StatusBanner
+        error={error}
+        message={message}
+        loading={loading ? t('common.refreshing') : null}
+      />
 
       <section className="panel">
-        <h2>角色</h2>
-        <p className="lede">
-          创建角色、改名称/code、覆盖权限或删除。系统角色 admin/viewer 不可删；admin 的 code
-          不可改。改角色后目标用户需刷新权限或重新登录。
-        </p>
+        <h2>{t('rbac.rolesTitle')}</h2>
+        <p className="lede">{t('rbac.rolesLede')}</p>
         {loading && !hasLoaded && roles.length === 0 ? (
           <TableSkeleton rows={4} />
         ) : (
-        <Table className={loading ? 'table table-busy' : 'table'}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>code</TableHead>
-              <TableHead>名称</TableHead>
-              <TableHead>权限数</TableHead>
-              <TableHead>操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {roles.map((role) => {
-              const isProtected = PROTECTED_ROLE_CODES.has(role.code);
-              return (
-                <TableRow key={role.id}>
-                  <TableCell className="mono">{role.code}</TableCell>
-                  <TableCell>{role.name}</TableCell>
-                  <TableCell className="num">{role.permissions.length}</TableCell>
-                  <TableCell className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => startEditMeta(role)}
-                    >
-                      编辑信息
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => startEditRole(role)}
-                    >
-                      编辑权限
-                    </Button>
-                    {!isProtected ? (
+          <Table className={loading ? 'table table-busy' : 'table'}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('common.code')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('rbac.permissionCount')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {roles.map((role) => {
+                const isProtected = PROTECTED_ROLE_CODES.has(role.code);
+                return (
+                  <TableRow key={role.id}>
+                    <TableCell className="mono">{role.code}</TableCell>
+                    <TableCell>{role.name}</TableCell>
+                    <TableCell className="num">{role.permissions.length}</TableCell>
+                    <TableCell className="flex flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="secondary"
                         disabled={busy}
-                        onClick={() => void onDeleteRole(role)}
+                        onClick={() => startEditMeta(role)}
                       >
-                        删除
+                        {t('rbac.editMeta')}
                       </Button>
-                    ) : null}
-                  </TableCell>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => startEditRole(role)}
+                      >
+                        {t('rbac.editPermissions')}
+                      </Button>
+                      {!isProtected ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void onDeleteRole(role)}
+                        >
+                          {t('common.delete')}
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {roles.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4}>{t('rbac.emptyRoles')}</TableCell>
                 </TableRow>
-              );
-            })}
-            {roles.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4}>暂无角色</TableCell>
-              </TableRow>
-            ) : null}
-          </TableBody>
-        </Table>
+              ) : null}
+            </TableBody>
+          </Table>
         )}
 
         {metaRoleId ? (
           <form onSubmit={(e) => void onSaveRoleMeta(e)} className="mt-4">
             <h3>
-              编辑角色信息 —{' '}
+              {t('rbac.editRoleMeta')} —{' '}
               <span className="mono">
                 {roles.find((r) => r.id === metaRoleId)?.code ?? metaRoleId}
               </span>
             </h3>
             <div className="field">
-              <label htmlFor="edit-role-code">code</label>
+              <label htmlFor="edit-role-code">{t('common.code')}</label>
               <Input
                 id="edit-role-code"
                 className="mono"
@@ -505,7 +514,7 @@ export function RbacPanel() {
               />
             </div>
             <div className="field">
-              <label htmlFor="edit-role-name">名称</label>
+              <label htmlFor="edit-role-name">{t('common.name')}</label>
               <Input
                 id="edit-role-name"
                 value={editMetaName}
@@ -518,7 +527,7 @@ export function RbacPanel() {
                 type="submit"
                 disabled={busy || !editMetaCode.trim() || !editMetaName.trim()}
               >
-                {busy ? '保存中…' : '保存信息'}
+                {busy ? t('common.saving') : t('rbac.saveMeta')}
               </Button>
               <Button
                 type="button"
@@ -526,7 +535,7 @@ export function RbacPanel() {
                 disabled={busy}
                 onClick={() => setMetaRoleId(null)}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -535,7 +544,7 @@ export function RbacPanel() {
         {editingRoleId ? (
           <form onSubmit={(e) => void onSaveRolePermissions(e)} className="mt-4">
             <h3>
-              编辑权限 —{' '}
+              {t('rbac.editRolePermissions')} —{' '}
               <span className="mono">
                 {roles.find((r) => r.id === editingRoleId)?.code ?? editingRoleId}
               </span>
@@ -543,7 +552,7 @@ export function RbacPanel() {
             {renderPermissionCheckboxes(editPermissionIds, setEditPermissionIds)}
             <div className="form-actions">
               <Button type="submit" disabled={busy}>
-                {busy ? '保存中…' : '保存权限'}
+                {busy ? t('common.saving') : t('rbac.savePermissions')}
               </Button>
               <Button
                 type="button"
@@ -551,16 +560,16 @@ export function RbacPanel() {
                 disabled={busy}
                 onClick={() => setEditingRoleId(null)}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
         ) : null}
 
         <form onSubmit={(e) => void onCreateRole(e)} className="mt-5">
-          <h3>新建角色</h3>
+          <h3>{t('rbac.newRole')}</h3>
           <div className="field">
-            <label htmlFor="role-code">code</label>
+            <label htmlFor="role-code">{t('common.code')}</label>
             <Input
               id="role-code"
               className="mono"
@@ -571,112 +580,111 @@ export function RbacPanel() {
             />
           </div>
           <div className="field">
-            <label htmlFor="role-name">名称</label>
+            <label htmlFor="role-name">{t('common.name')}</label>
             <Input
               id="role-name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               required
-              placeholder="仓库员"
+              placeholder={t('rbac.roleNamePlaceholder')}
             />
           </div>
           {renderPermissionCheckboxes(createPermissionIds, setCreatePermissionIds)}
           <div className="form-actions">
             <Button type="submit" disabled={busy || !newCode.trim() || !newName.trim()}>
-              {busy ? '创建中…' : '创建角色'}
+              {busy ? t('common.creating') : t('rbac.createRole')}
             </Button>
           </div>
         </form>
       </section>
 
       <section className="panel">
-        <h2>用户</h2>
-        <p className="lede">
-          创建、启停、设密与赋角。改角色/密码后目标用户需刷新权限或重新登录；停用最后一个活跃
-          admin、拆掉最后 admin 角色会被 API 拒绝。
-        </p>
+        <h2>{t('rbac.usersTitle')}</h2>
+        <p className="lede">{t('rbac.usersLede')}</p>
         {loading && !hasLoaded && users.length === 0 ? (
           <TableSkeleton />
         ) : (
-        <Table className={loading ? 'table table-busy' : 'table'}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>邮箱</TableHead>
-              <TableHead>显示名</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead>组织</TableHead>
-              <TableHead>当前角色</TableHead>
-              <TableHead>操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {users.map((user) => {
-              const org = user.organizationId ? orgById.get(user.organizationId) : null;
-              return (
-                <TableRow key={user.id}>
-                  <TableCell className="mono">{user.email}</TableCell>
-                  <TableCell>{user.displayName}</TableCell>
-                  <TableCell>{user.isActive ? '启用' : '停用'}</TableCell>
-                  <TableCell className="mono">
-                    {org
-                      ? `${org.code} · ${org.type === 'DEPARTMENT' ? '部门' : '组织'}`
-                      : user.organizationId
-                        ? user.organizationId.slice(0, 8)
-                        : '—'}
-                  </TableCell>
-                  <TableCell className="mono">{user.roles.join(', ') || '—'}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => startAssignUser(user)}
-                      >
-                        分配角色
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => startAssignOrg(user)}
-                      >
-                        挂组织
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void onToggleActive(user)}
-                      >
-                        {user.isActive ? '停用' : '启用'}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => startSetPassword(user)}
-                      >
-                        设密
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-            {users.length === 0 ? (
+          <Table className={loading ? 'table table-busy' : 'table'}>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={6}>暂无用户</TableCell>
+                <TableHead>{t('common.email')}</TableHead>
+                <TableHead>{t('rbac.displayName')}</TableHead>
+                <TableHead>{t('rbac.status')}</TableHead>
+                <TableHead>{t('rbac.organization')}</TableHead>
+                <TableHead>{t('rbac.currentRoles')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
-            ) : null}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {users.map((user) => {
+                const org = user.organizationId ? orgById.get(user.organizationId) : null;
+                return (
+                  <TableRow key={user.id}>
+                    <TableCell className="mono">{user.email}</TableCell>
+                    <TableCell>{user.displayName}</TableCell>
+                    <TableCell>
+                      {user.isActive ? t('rbac.active') : t('rbac.inactive')}
+                    </TableCell>
+                    <TableCell className="mono">
+                      {org
+                        ? `${org.code} · ${typeLabel(org.type)}`
+                        : user.organizationId
+                          ? user.organizationId.slice(0, 8)
+                          : '—'}
+                    </TableCell>
+                    <TableCell className="mono">{user.roles.join(', ') || '—'}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => startAssignUser(user)}
+                        >
+                          {t('rbac.assignRoles')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => startAssignOrg(user)}
+                        >
+                          {t('rbac.assignOrg')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => void onToggleActive(user)}
+                        >
+                          {user.isActive ? t('rbac.inactive') : t('rbac.active')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => startSetPassword(user)}
+                        >
+                          {t('rbac.setPassword')}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {users.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6}>{t('rbac.emptyUsers')}</TableCell>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
         )}
 
         {assigningUserId ? (
           <form onSubmit={(e) => void onAssignRoles(e)} className="mt-4">
             <h3>
-              分配角色 —{' '}
+              {t('rbac.assignRoles')} —{' '}
               <span className="mono">
                 {users.find((u) => u.id === assigningUserId)?.email ?? assigningUserId}
               </span>
@@ -703,15 +711,17 @@ export function RbacPanel() {
                 </Field>
               ))}
             </div>
-            <p className="status-msg mt-2" >
-              已选：
-              {[...assignRoleIds]
-                .map((id) => roleCodeById.get(id) ?? id)
-                .join(', ') || '无'}
+            <p className="status-msg mt-2">
+              {t('rbac.selectedRoles', {
+                list:
+                  [...assignRoleIds]
+                    .map((id) => roleCodeById.get(id) ?? id)
+                    .join(', ') || t('common.none'),
+              })}
             </p>
             <div className="form-actions">
               <Button type="submit" disabled={busy}>
-                {busy ? '保存中…' : '保存角色'}
+                {busy ? t('common.saving') : t('rbac.saveRoles')}
               </Button>
               <Button
                 type="button"
@@ -719,7 +729,7 @@ export function RbacPanel() {
                 disabled={busy}
                 onClick={() => setAssigningUserId(null)}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -728,13 +738,13 @@ export function RbacPanel() {
         {passwordUserId ? (
           <form onSubmit={(e) => void onSetPassword(e)} className="mt-4">
             <h3>
-              设密 —{' '}
+              {t('rbac.setPassword')} —{' '}
               <span className="mono">
                 {users.find((u) => u.id === passwordUserId)?.email ?? passwordUserId}
               </span>
             </h3>
             <div className="field">
-              <label htmlFor="set-user-password">新密码（≥8）</label>
+              <label htmlFor="set-user-password">{t('rbac.newPassword')}</label>
               <Input
                 id="set-user-password"
                 type="password"
@@ -747,7 +757,7 @@ export function RbacPanel() {
             </div>
             <div className="form-actions">
               <Button type="submit" disabled={busy || passwordValue.length < 8}>
-                {busy ? '保存中…' : '保存密码'}
+                {busy ? t('common.saving') : t('rbac.savePassword')}
               </Button>
               <Button
                 type="button"
@@ -758,7 +768,7 @@ export function RbacPanel() {
                   setPasswordValue('');
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -767,30 +777,30 @@ export function RbacPanel() {
         {orgUserId ? (
           <form onSubmit={(e) => void onAssignOrg(e)} className="mt-4">
             <h3>
-              挂组织 —{' '}
+              {t('rbac.assignOrgTitle')} —{' '}
               <span className="mono">
                 {users.find((u) => u.id === orgUserId)?.email ?? orgUserId}
               </span>
             </h3>
             <div className="field">
-              <label htmlFor="assign-user-org">组织（空=清除）</label>
+              <label htmlFor="assign-user-org">{t('rbac.orgOptionalClear')}</label>
               <NativeSelect
                 id="assign-user-org"
                 className="w-full"
                 value={orgAssignId}
                 onChange={(e) => setOrgAssignId(e.target.value)}
               >
-                <NativeSelectOption value="">无</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
                 {organizations.map((org) => (
                   <NativeSelectOption key={org.id} value={org.id}>
-                    {org.code} · {org.name} · {org.type === 'DEPARTMENT' ? '部门' : '组织'}
+                    {org.code} · {org.name} · {typeLabel(org.type)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </div>
             <div className="form-actions">
               <Button type="submit" disabled={busy}>
-                {busy ? '保存中…' : '保存组织'}
+                {busy ? t('common.saving') : t('rbac.saveOrg')}
               </Button>
               <Button
                 type="button"
@@ -801,16 +811,16 @@ export function RbacPanel() {
                   setOrgAssignId('');
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
         ) : null}
 
         <form onSubmit={(e) => void onCreateUser(e)} className="mt-5">
-          <h3>新建用户</h3>
+          <h3>{t('rbac.newUser')}</h3>
           <div className="field">
-            <label htmlFor="new-user-email">邮箱</label>
+            <label htmlFor="new-user-email">{t('common.email')}</label>
             <Input
               id="new-user-email"
               type="email"
@@ -823,17 +833,17 @@ export function RbacPanel() {
             />
           </div>
           <div className="field">
-            <label htmlFor="new-user-name">显示名</label>
+            <label htmlFor="new-user-name">{t('rbac.displayName')}</label>
             <Input
               id="new-user-name"
               value={newUserName}
               onChange={(e) => setNewUserName(e.target.value)}
               required
-              placeholder="新用户"
+              placeholder={t('rbac.displayNamePlaceholder')}
             />
           </div>
           <div className="field">
-            <label htmlFor="new-user-password">初始密码（≥8）</label>
+            <label htmlFor="new-user-password">{t('rbac.initialPassword')}</label>
             <Input
               id="new-user-password"
               type="password"
@@ -845,23 +855,23 @@ export function RbacPanel() {
             />
           </div>
           <div className="field">
-            <label htmlFor="new-user-org">组织（可选）</label>
+            <label htmlFor="new-user-org">{t('rbac.orgOptional')}</label>
             <NativeSelect
               id="new-user-org"
               className="w-full"
               value={createUserOrgId}
               onChange={(e) => setCreateUserOrgId(e.target.value)}
             >
-              <NativeSelectOption value="">无</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
               {organizations.map((org) => (
                 <NativeSelectOption key={org.id} value={org.id}>
-                  {org.code} · {org.name} · {org.type === 'DEPARTMENT' ? '部门' : '组织'}
+                  {org.code} · {org.name} · {typeLabel(org.type)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </div>
           <fieldset className="field">
-            <legend>可选角色</legend>
+            <legend>{t('rbac.optionalRoles')}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {roles.map((role) => (
                 <Field
@@ -897,7 +907,7 @@ export function RbacPanel() {
                 newUserPassword.length < 8
               }
             >
-              {busy ? '创建中…' : '创建用户'}
+              {busy ? t('common.creating') : t('rbac.createUser')}
             </Button>
           </div>
         </form>

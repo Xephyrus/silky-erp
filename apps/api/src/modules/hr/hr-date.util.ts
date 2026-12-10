@@ -4,18 +4,27 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function requireIsoDate(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} must be YYYY-MM-DD`);
+    throw new BadRequestException({
+      message: 'hr.date.invalidFormat',
+      args: { field },
+    });
   }
   const trimmed = value.trim();
   if (!ISO_DATE_RE.test(trimmed)) {
-    throw new BadRequestException(`${field} must be YYYY-MM-DD`);
+    throw new BadRequestException({
+      message: 'hr.date.invalidFormat',
+      args: { field },
+    });
   }
   const parsed = new Date(`${trimmed}T00:00:00.000Z`);
   if (
     Number.isNaN(parsed.getTime()) ||
     parsed.toISOString().slice(0, 10) !== trimmed
   ) {
-    throw new BadRequestException(`${field} must be a valid calendar date`);
+    throw new BadRequestException({
+      message: 'hr.date.invalidCalendar',
+      args: { field },
+    });
   }
   return trimmed;
 }
@@ -34,12 +43,10 @@ export function assertSameCalendarMonth(
   const a = yearMonthOf(startDate);
   const b = yearMonthOf(endDate);
   if (a.year !== b.year || a.month !== b.month) {
-    throw new BadRequestException(
-      'Leave startDate and endDate must be in the same calendar month',
-    );
+    throw new BadRequestException('hr.date.sameMonthRequired');
   }
   if (endDate < startDate) {
-    throw new BadRequestException('endDate must be on or after startDate');
+    throw new BadRequestException('hr.date.endAfterStart');
   }
 }
 

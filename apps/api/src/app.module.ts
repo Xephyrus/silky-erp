@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { createDataSourceOptions } from '@silky/database';
@@ -8,6 +8,7 @@ import { PermissionsGuard } from './auth/permissions.guard.js';
 import { BootstrapModule } from './bootstrap/bootstrap.module.js';
 import { ReferenceDataWarmupService } from './bootstrap/reference-data-warmup.service.js';
 import { SilkyExceptionFilter } from './common/http-exception.filter.js';
+import { LocaleMiddleware } from './common/locale.middleware.js';
 import { RequestContextInterceptor } from './common/request-context.interceptor.js';
 import { HealthModule } from './health/health.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
@@ -51,4 +52,8 @@ import { SalesModule } from './modules/sales/sales.module.js';
     { provide: APP_FILTER, useClass: SilkyExceptionFilter },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(LocaleMiddleware).forRoutes('*');
+  }
+}

@@ -1,3 +1,5 @@
+import { t as translate } from '@silky/i18n';
+import { getClientLocale } from '../features/i18n/locale-store';
 import type {
   AdjustStockRequest,
   AssignRolesRequest,
@@ -311,6 +313,12 @@ export function clearAuthSession(): void {
   setAuthSession(null);
 }
 
+function acceptLanguageHeaders(init?: HeadersInit): Headers {
+  const headers = new Headers(init);
+  headers.set('Accept-Language', getClientLocale());
+  return headers;
+}
+
 async function waitForApiReady(): Promise<void> {
   const deadline = Date.now() + API_READY_TIMEOUT_MS;
 
@@ -325,6 +333,7 @@ async function waitForApiReady(): Promise<void> {
       const response = await fetch(`${API_BASE}/health/ready`, {
         cache: 'no-store',
         signal: controller.signal,
+        headers: acceptLanguageHeaders(),
       });
       if (response.ok) {
         return;
@@ -345,7 +354,10 @@ async function waitForApiReady(): Promise<void> {
     }
   }
 
-  throw new ApiError(503, '后台服务尚未就绪，请稍后重试');
+  throw new ApiError(
+    503,
+    translate(getClientLocale(), 'errors.apiNotReady'),
+  );
 }
 
 function sessionFromAuthResponse(data: LoginResponse | RefreshResponse): AuthSession {
@@ -381,13 +393,16 @@ async function rawRequest<T>(
   init: RequestInit = {},
   auth = true,
 ): Promise<T> {
-  const headers = new Headers(init.headers);
+  const headers = acceptLanguageHeaders(init.headers);
   headers.set('Content-Type', 'application/json');
 
   if (auth) {
     const token = memorySession?.accessToken;
     if (!token) {
-      throw new ApiError(401, '未登录，请先登录');
+      throw new ApiError(
+        401,
+        translate(getClientLocale(), 'errors.notLoggedIn'),
+      );
     }
     headers.set('Authorization', `Bearer ${token}`);
   }
@@ -514,9 +529,12 @@ async function requestPagedUncached<T>(path: string): Promise<PagedResult<T>> {
   const doFetch = async (): Promise<PagedResult<T>> => {
     const token = memorySession?.accessToken;
     if (!token) {
-      throw new ApiError(401, '未登录，请先登录');
+      throw new ApiError(
+        401,
+        translate(getClientLocale(), 'errors.notLoggedIn'),
+      );
     }
-    const headers = new Headers();
+    const headers = acceptLanguageHeaders();
     headers.set('Content-Type', 'application/json');
     headers.set('Authorization', `Bearer ${token}`);
     const response = await fetch(`${API_BASE}${path}`, {

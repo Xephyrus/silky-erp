@@ -25,13 +25,30 @@ import {
   roundBomQty,
 } from './bom-explode.util.js';
 
+function rethrowBomExplode(error: unknown): never {
+  if (error instanceof BomExplodeError) {
+    throw new BadRequestException(
+      error.args
+        ? { message: error.message, args: error.args }
+        : error.message,
+    );
+  }
+  throw error;
+}
+
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'manufacturing.bom.fieldRequired',
+      args: { field },
+    });
   }
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'manufacturing.bom.fieldRequired',
+      args: { field },
+    });
   }
   return trimmed;
 }
@@ -39,11 +56,17 @@ function requireTrimmed(value: unknown, field: string): string {
 function requirePositiveQty(value: unknown, field: string): number {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) {
-    throw new BadRequestException(`${field} must be a positive number`);
+    throw new BadRequestException({
+      message: 'manufacturing.bom.positiveNumber',
+      args: { field },
+    });
   }
   const rounded = roundBomQty(n);
   if (!(rounded > 0)) {
-    throw new BadRequestException(`${field} must be a positive number`);
+    throw new BadRequestException({
+      message: 'manufacturing.bom.positiveNumber',
+      args: { field },
+    });
   }
   return rounded;
 }
@@ -52,9 +75,7 @@ function parseExplosionMode(value: unknown): BomExplosionMode {
   try {
     return requireBomExplosionMode(value);
   } catch (error) {
-    throw new BadRequestException(
-      error instanceof Error ? error.message : String(error),
-    );
+    rethrowBomExplode(error);
   }
 }
 
@@ -80,7 +101,7 @@ export class BomService {
   async getBom(tenantId: string, bomId: string): Promise<BomDto> {
     const row = await this.boms.findOne({ where: { id: bomId, tenantId } });
     if (!row) {
-      throw new NotFoundException('BOM not found');
+      throw new NotFoundException('manufacturing.bom.notFound');
     }
     return this.toBomDto(row);
   }
@@ -157,7 +178,7 @@ export class BomService {
       input.explosionMode === undefined &&
       input.lines === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -165,7 +186,7 @@ export class BomService {
       const bomLines = manager.getRepository(BomLineEntity);
       const row = await findOneForUpdate(manager, boms, { id: bomId, tenantId });
       if (!row) {
-        throw new NotFoundException('BOM not found');
+        throw new NotFoundException('manufacturing.bom.notFound');
       }
 
       if (input.code !== undefined) {
@@ -279,7 +300,7 @@ export class BomService {
   async deleteBom(tenantId: string, bomId: string): Promise<void> {
     const row = await this.boms.findOne({ where: { id: bomId, tenantId } });
     if (!row) {
-      throw new NotFoundException('BOM not found');
+      throw new NotFoundException('manufacturing.bom.notFound');
     }
     await this.dataSource.transaction(async (manager) => {
       const boms = manager.getRepository(BomEntity);
@@ -308,10 +329,7 @@ export class BomService {
     try {
       assertBomSaveAcyclic(graph, proposed);
     } catch (error) {
-      if (error instanceof BomExplodeError) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
+      rethrowBomExplode(error);
     }
   }
 
@@ -320,7 +338,7 @@ export class BomService {
     finishedItemId: string,
   ): Array<{ componentItemId: string; quantity: number }> {
     if (!Array.isArray(lines) || lines.length === 0) {
-      throw new BadRequestException('BOM must have at least one component line');
+      throw new BadRequestException('manufacturing.bom.minOneLine');
     }
     const seen = new Set<string>();
     const normalized: Array<{ componentItemId: string; quantity: number }> = [];
@@ -331,12 +349,13 @@ export class BomService {
         `${label}.componentItemId`,
       );
       if (componentItemId === finishedItemId) {
-        throw new BadRequestException('BOM component cannot be the finished item');
+        throw new BadRequestException('manufacturing.bom.componentIsFinished');
       }
       if (seen.has(componentItemId)) {
-        throw new BadRequestException(
-          `Duplicate BOM component ${componentItemId}`,
-        );
+        throw new BadRequestException({
+          message: 'manufacturing.bom.duplicateComponent',
+          args: { componentItemId },
+        });
       }
       seen.add(componentItemId);
       normalized.push({
@@ -360,7 +379,10 @@ export class BomService {
         : { tenantId, code },
     });
     if (existing) {
-      throw new BadRequestException(`BOM code ${code} already exists`);
+      throw new BadRequestException({
+        message: 'manufacturing.bom.codeExists',
+        args: { code },
+      });
     }
   }
 
@@ -373,7 +395,7 @@ export class BomService {
     const items = manager.getRepository(ItemEntity);
     const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
     if (!item) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('manufacturing.bom.itemNotFound');
     }
     const boms = manager.getRepository(BomEntity);
     const actives = await boms.find({

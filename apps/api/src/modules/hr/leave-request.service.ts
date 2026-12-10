@@ -71,7 +71,7 @@ export class LeaveRequestService {
     }
     if (query.status) {
       if (!Object.values(LeaveRequestStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid leave status: ${query.status}`);
+        throw new BadRequestException({ message: 'hr.leave.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('lr.status = :status', { status: query.status });
     }
@@ -104,7 +104,7 @@ export class LeaveRequestService {
 
   async get(tenantId: string, id: string): Promise<LeaveRequestDto> {
     const row = await this.leaveRequests.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Leave request not found');
+    if (!row) throw new NotFoundException('hr.leave.notFound');
     return this.toDto(row);
   }
 
@@ -147,14 +147,14 @@ export class LeaveRequestService {
       input.days === undefined &&
       input.reason === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(LeaveRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Leave request not found');
+      if (!row) throw new NotFoundException('hr.leave.notFound');
       if (row.status !== LeaveRequestStatus.DRAFT) {
-        throw new BadRequestException('Only DRAFT leave requests can be updated');
+        throw new BadRequestException('hr.leave.onlyDraftUpdate');
       }
       if (input.leaveType !== undefined) {
         row.leaveType = this.parseLeaveType(input.leaveType);
@@ -187,9 +187,9 @@ export class LeaveRequestService {
     await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(LeaveRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Leave request not found');
+      if (!row) throw new NotFoundException('hr.leave.notFound');
       if (row.status !== LeaveRequestStatus.DRAFT) {
-        throw new BadRequestException('Only DRAFT leave requests can be deleted');
+        throw new BadRequestException('hr.leave.onlyDraftDelete');
       }
       await repo.remove(row);
     });
@@ -199,11 +199,12 @@ export class LeaveRequestService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(LeaveRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Leave request not found');
+      if (!row) throw new NotFoundException('hr.leave.notFound');
       if (row.status !== LeaveRequestStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot move leave request from ${row.status} to ${LeaveRequestStatus.SUBMITTED}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.leave.cannotSubmit',
+          args: { from: row.status, to: LeaveRequestStatus.SUBMITTED },
+        });
       }
       row.status = LeaveRequestStatus.SUBMITTED;
       await repo.save(row);
@@ -243,11 +244,12 @@ export class LeaveRequestService {
   ): Promise<void> {
     const repo = manager.getRepository(LeaveRequestEntity);
     const row = await findOneForUpdate(manager, repo, { id, tenantId });
-    if (!row) throw new NotFoundException('Leave request not found');
+    if (!row) throw new NotFoundException('hr.leave.notFound');
     if (row.status !== LeaveRequestStatus.SUBMITTED) {
-      throw new BadRequestException(
-        `Cannot approve leave request in status ${row.status}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.leave.cannotApprove',
+        args: { status: row.status },
+      });
     }
     const { year } = yearMonthOf(row.startDate);
     await this.leaveBalances.consumeOnApprove(
@@ -269,11 +271,12 @@ export class LeaveRequestService {
   ): Promise<void> {
     const repo = manager.getRepository(LeaveRequestEntity);
     const row = await findOneForUpdate(manager, repo, { id, tenantId });
-    if (!row) throw new NotFoundException('Leave request not found');
+    if (!row) throw new NotFoundException('hr.leave.notFound');
     if (row.status !== LeaveRequestStatus.SUBMITTED) {
-      throw new BadRequestException(
-        `Cannot revert leave request approval in status ${row.status}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.leave.cannotRevert',
+        args: { status: row.status },
+      });
     }
     row.status = LeaveRequestStatus.DRAFT;
     await repo.save(row);
@@ -283,15 +286,16 @@ export class LeaveRequestService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(LeaveRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Leave request not found');
+      if (!row) throw new NotFoundException('hr.leave.notFound');
       if (
         row.status !== LeaveRequestStatus.DRAFT &&
         row.status !== LeaveRequestStatus.SUBMITTED &&
         row.status !== LeaveRequestStatus.APPROVED
       ) {
-        throw new BadRequestException(
-          `Cannot cancel leave request in status ${row.status}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.leave.cannotCancel',
+          args: { status: row.status },
+        });
       }
       if (row.status === LeaveRequestStatus.SUBMITTED) {
         await this.approvalWriter.cancelPendingForDocument(
@@ -341,9 +345,7 @@ export class LeaveRequestService {
         },
       });
     if (!pending) {
-      throw new BadRequestException(
-        'No PENDING approval request for this leave request',
-      );
+      throw new BadRequestException('hr.leave.noPendingApproval');
     }
     return pending;
   }
@@ -363,15 +365,16 @@ export class LeaveRequestService {
       },
     });
     if (posted) {
-      throw new BadRequestException(
-        `Cannot change approved leave in posted payroll month ${year}-${String(month).padStart(2, '0')}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.leave.postedMonthLock',
+        args: { year, month: String(month).padStart(2, '0') },
+      });
     }
   }
 
   private parseLeaveType(value: LeaveType | string): LeaveType {
     if (!Object.values(LeaveType).includes(value as LeaveType)) {
-      throw new BadRequestException(`Invalid leave type: ${value}`);
+      throw new BadRequestException({ message: 'hr.leave.invalidType', args: { leaveType: value } });
     }
     return value as LeaveType;
   }
@@ -379,11 +382,11 @@ export class LeaveRequestService {
   private requirePositiveDays(value: unknown): number {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) {
-      throw new BadRequestException('days must be a positive number');
+      throw new BadRequestException('hr.leave.daysPositive');
     }
     const rounded = round4(n);
     if (!(rounded > 0)) {
-      throw new BadRequestException('days must be a positive number');
+      throw new BadRequestException('hr.leave.daysPositive');
     }
     return rounded;
   }
@@ -395,9 +398,10 @@ export class LeaveRequestService {
   ): void {
     const span = inclusiveDayCount(startDate, endDate);
     if (days - span > 1e-9) {
-      throw new BadRequestException(
-        `days cannot exceed the calendar span (${span}) between startDate and endDate`,
-      );
+      throw new BadRequestException({
+        message: 'hr.leave.daysExceedSpan',
+        args: { span },
+      });
     }
   }
 
@@ -406,7 +410,7 @@ export class LeaveRequestService {
     const trimmed = value.trim();
     if (!trimmed) return null;
     if (trimmed.length > 500) {
-      throw new BadRequestException('reason must be at most 500 characters');
+      throw new BadRequestException('hr.leave.reasonTooLong');
     }
     return trimmed;
   }

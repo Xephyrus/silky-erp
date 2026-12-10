@@ -34,6 +34,17 @@ import {
   explodeBomToLeaves,
 } from './bom-explode.util.js';
 
+function rethrowBomExplode(error: unknown): never {
+  if (error instanceof BomExplodeError) {
+    throw new BadRequestException(
+      error.args
+        ? { message: error.message, args: error.args }
+        : error.message,
+    );
+  }
+  throw error;
+}
+
 const OPEN_WORK_ORDER_STATUSES: WorkOrderStatus[] = [
   WorkOrderStatus.DRAFT,
   WorkOrderStatus.PENDING_APPROVAL,
@@ -44,7 +55,7 @@ const OPEN_WORK_ORDER_STATUSES: WorkOrderStatus[] = [
 function requirePositiveQty(value: unknown, field: string): number {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) {
-    throw new BadRequestException(`${field} must be a positive number`);
+    throw new BadRequestException({ message: 'manufacturing.workOrder.positiveNumber', args: { field } });
   }
   return Math.round(n * 10000) / 10000;
 }
@@ -82,7 +93,7 @@ export class WorkOrderService {
       .where('wo.tenantId = :tenantId', { tenantId });
     if (query.status) {
       if (!Object.values(WorkOrderStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid work order status ${query.status}`);
+        throw new BadRequestException({ message: 'manufacturing.workOrder.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('wo.status = :status', { status: query.status });
     }
@@ -121,7 +132,7 @@ export class WorkOrderService {
       where: { id: workOrderId, tenantId },
     });
     if (!row) {
-      throw new NotFoundException('Work order not found');
+      throw new NotFoundException('manufacturing.workOrder.notFound');
     }
     return this.toWorkOrderDto(row);
   }
@@ -132,11 +143,11 @@ export class WorkOrderService {
   ): Promise<WorkOrderDto> {
     const bomId = String(input.bomId ?? '').trim();
     if (!bomId) {
-      throw new BadRequestException('bomId is required');
+      throw new BadRequestException('manufacturing.workOrder.bomIdRequired');
     }
     const warehouseId = String(input.warehouseId ?? '').trim();
     if (!warehouseId) {
-      throw new BadRequestException('warehouseId is required');
+      throw new BadRequestException('manufacturing.workOrder.warehouseIdRequired');
     }
     const plannedQuantity = requirePositiveQty(
       input.plannedQuantity,
@@ -146,10 +157,10 @@ export class WorkOrderService {
 
     const bom = await this.boms.findOne({ where: { id: bomId, tenantId } });
     if (!bom) {
-      throw new NotFoundException('BOM not found');
+      throw new NotFoundException('manufacturing.bom.notFound');
     }
     if (!bom.isActive) {
-      throw new BadRequestException('BOM is not active');
+      throw new BadRequestException('manufacturing.bom.notActive');
     }
     await this.inventoryService.assertItem(tenantId, bom.itemId);
     const notes = this.normalizeNotes(input.notes);
@@ -203,7 +214,7 @@ export class WorkOrderService {
       input.plannedQuantity === undefined &&
       input.notes === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -214,34 +225,32 @@ export class WorkOrderService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Work order not found');
+        throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (row.status !== WorkOrderStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot update work order in status ${row.status}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotUpdateStatus', args: { status: row.status } });
       }
 
       let bom = await manager.getRepository(BomEntity).findOne({
         where: { id: row.bomId, tenantId },
       });
       if (!bom) {
-        throw new NotFoundException('BOM not found');
+        throw new NotFoundException('manufacturing.bom.notFound');
       }
 
       if (input.bomId !== undefined) {
         const bomId = String(input.bomId).trim();
         if (!bomId) {
-          throw new BadRequestException('bomId is required');
+          throw new BadRequestException('manufacturing.workOrder.bomIdRequired');
         }
         const nextBom = await manager.getRepository(BomEntity).findOne({
           where: { id: bomId, tenantId },
         });
         if (!nextBom) {
-          throw new NotFoundException('BOM not found');
+          throw new NotFoundException('manufacturing.bom.notFound');
         }
         if (!nextBom.isActive) {
-          throw new BadRequestException('BOM is not active');
+          throw new BadRequestException('manufacturing.bom.notActive');
         }
         await this.inventoryService.assertItem(tenantId, nextBom.itemId);
         bom = nextBom;
@@ -252,7 +261,7 @@ export class WorkOrderService {
       if (input.warehouseId !== undefined) {
         const warehouseId = String(input.warehouseId).trim();
         if (!warehouseId) {
-          throw new BadRequestException('warehouseId is required');
+          throw new BadRequestException('manufacturing.workOrder.warehouseIdRequired');
         }
         await this.inventoryService.assertFulfillmentWarehouse(
           tenantId,
@@ -306,12 +315,10 @@ export class WorkOrderService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Work order not found');
+        throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (row.status !== WorkOrderStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot delete work order in status ${row.status}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotDeleteStatus', args: { status: row.status } });
       }
       await workOrderLines.delete({ workOrderId: row.id, tenantId });
       await workOrders.remove(row);
@@ -330,18 +337,16 @@ export class WorkOrderService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Work order not found');
+        throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (row.status !== WorkOrderStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot submit work order in status ${row.status}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotSubmitStatus', args: { status: row.status } });
       }
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
       if (lines.length === 0) {
-        throw new BadRequestException('Work order has no component lines');
+        throw new BadRequestException('manufacturing.workOrder.noLines');
       }
       row.status = WorkOrderStatus.PENDING_APPROVAL;
       const saved = await workOrders.save(row);
@@ -363,9 +368,7 @@ export class WorkOrderService {
     _tenantId: string,
     _workOrderId: string,
   ): Promise<WorkOrderDto> {
-    throw new BadRequestException(
-      'Work orders must be submitted for approval; release runs on approve',
-    );
+    throw new BadRequestException('manufacturing.workOrder.releaseDisabled');
   }
 
   async applyApprovedWorkOrder(
@@ -380,18 +383,16 @@ export class WorkOrderService {
       tenantId,
     });
     if (!row) {
-      throw new NotFoundException('Work order not found');
+      throw new NotFoundException('manufacturing.workOrder.notFound');
     }
     if (row.status !== WorkOrderStatus.PENDING_APPROVAL) {
-      throw new BadRequestException(
-        `Cannot approve work order in status ${row.status}`,
-      );
+      throw new BadRequestException({ message: 'manufacturing.workOrder.cannotApproveStatus', args: { status: row.status } });
     }
     const lines = await workOrderLines.find({
       where: { workOrderId: row.id, tenantId },
     });
     if (lines.length === 0) {
-      throw new BadRequestException('Work order has no component lines');
+      throw new BadRequestException('manufacturing.workOrder.noLines');
     }
     row.status = WorkOrderStatus.RELEASED;
     await workOrders.save(row);
@@ -408,12 +409,10 @@ export class WorkOrderService {
       tenantId,
     });
     if (!row) {
-      throw new NotFoundException('Work order not found');
+      throw new NotFoundException('manufacturing.workOrder.notFound');
     }
     if (row.status !== WorkOrderStatus.PENDING_APPROVAL) {
-      throw new BadRequestException(
-        `Cannot revert work order approval in status ${row.status}`,
-      );
+      throw new BadRequestException({ message: 'manufacturing.workOrder.cannotRevertStatus', args: { status: row.status } });
     }
     row.status = WorkOrderStatus.DRAFT;
     await workOrders.save(row);
@@ -425,7 +424,7 @@ export class WorkOrderService {
     input: IssueWorkOrderRequest,
   ): Promise<WorkOrderDto> {
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
-      throw new BadRequestException('Issue lines are required');
+      throw new BadRequestException('manufacturing.workOrder.issueLinesRequired');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -436,15 +435,13 @@ export class WorkOrderService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Work order not found');
+        throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (
         row.status !== WorkOrderStatus.RELEASED &&
         row.status !== WorkOrderStatus.IN_PROGRESS
       ) {
-        throw new BadRequestException(
-          `Cannot issue materials for work order in status ${row.status}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotIssueStatus', args: { status: row.status } });
       }
 
       const lines = await workOrderLines.find({
@@ -457,28 +454,22 @@ export class WorkOrderService {
         const label = `lines[${index}]`;
         const workOrderLineId = String(entry.workOrderLineId ?? '').trim();
         if (!workOrderLineId) {
-          throw new BadRequestException(`${label}.workOrderLineId is required`);
+          throw new BadRequestException({ message: 'manufacturing.workOrder.lineIdRequired', args: { label } });
         }
         if (seen.has(workOrderLineId)) {
-          throw new BadRequestException(
-            `Duplicate work order line ${workOrderLineId}`,
-          );
+          throw new BadRequestException({ message: 'manufacturing.workOrder.duplicateLine', args: { workOrderLineId } });
         }
         seen.add(workOrderLineId);
         const line = lineMap.get(workOrderLineId);
         if (!line) {
-          throw new BadRequestException(
-            `Work order line ${workOrderLineId} not found on document`,
-          );
+          throw new BadRequestException({ message: 'manufacturing.workOrder.lineNotOnDoc', args: { workOrderLineId } });
         }
         const qty = requirePositiveQty(entry.quantity, `${label}.quantity`);
         const required = Number(line.requiredQuantity);
         const issued = Number(line.issuedQuantity);
         const remaining = round4(required - issued);
         if (qty > remaining + 1e-9) {
-          throw new BadRequestException(
-            `Issue quantity ${qty} exceeds remaining ${remaining} for line ${workOrderLineId}`,
-          );
+          throw new BadRequestException({ message: 'manufacturing.workOrder.issueExceedsRemaining', args: { qty, remaining, workOrderLineId } });
         }
 
         await this.inventoryService.adjustStock({
@@ -517,24 +508,20 @@ export class WorkOrderService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Work order not found');
+        throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (
         row.status !== WorkOrderStatus.RELEASED &&
         row.status !== WorkOrderStatus.IN_PROGRESS
       ) {
-        throw new BadRequestException(
-          `Cannot complete work order in status ${row.status}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotCompleteStatus', args: { status: row.status } });
       }
 
       const planned = Number(row.plannedQuantity);
       const completed = Number(row.completedQuantity);
       const remaining = round4(planned - completed);
       if (qty > remaining + 1e-9) {
-        throw new BadRequestException(
-          `Complete quantity ${qty} exceeds remaining planned ${remaining}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.completeExceedsPlanned', args: { qty, remaining } });
       }
 
       const completedAfter = round4(completed + qty);
@@ -546,9 +533,7 @@ export class WorkOrderService {
         const issued = Number(line.issuedQuantity);
         const needed = round4((required * completedAfter) / planned);
         if (issued + 1e-9 < needed) {
-          throw new BadRequestException(
-            `Insufficient issued quantity for component ${line.componentItemId}: need ${needed}, issued ${issued}`,
-          );
+          throw new BadRequestException({ message: 'manufacturing.workOrder.insufficientIssued', args: { componentItemId: line.componentItemId, needed, issued } });
         }
       }
 
@@ -586,20 +571,18 @@ export class WorkOrderService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Work order not found');
+        throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (
         row.status !== WorkOrderStatus.DRAFT &&
         row.status !== WorkOrderStatus.PENDING_APPROVAL &&
         row.status !== WorkOrderStatus.RELEASED
       ) {
-        throw new BadRequestException(
-          `Cannot cancel work order in status ${row.status}`,
-        );
+        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.completedQuantity) > 0) {
         throw new BadRequestException(
-          'Cannot cancel work order with completed quantity',
+          'manufacturing.workOrder.cannotCancelCompleted',
         );
       }
       const lines = await workOrderLines.find({
@@ -607,7 +590,7 @@ export class WorkOrderService {
       });
       if (lines.some((line) => Number(line.issuedQuantity) > 0)) {
         throw new BadRequestException(
-          'Cannot cancel work order with issued quantity',
+          'manufacturing.workOrder.cannotCancelIssued',
         );
       }
       if (row.status === WorkOrderStatus.PENDING_APPROVAL) {
@@ -646,13 +629,11 @@ export class WorkOrderService {
         mode,
       );
       if (leaves.length === 0) {
-        throw new BadRequestException('BOM explode produced no components');
+        throw new BadRequestException('manufacturing.bom.explodeEmpty');
       }
       return leaves;
     } catch (error) {
-      if (error instanceof BomExplodeError) {
-        throw new BadRequestException(error.message);
-      }
+      rethrowBomExplode(error);
       throw error;
     }
   }
@@ -662,7 +643,7 @@ export class WorkOrderService {
     const trimmed = value.trim();
     if (!trimmed) return null;
     if (trimmed.length > 200) {
-      throw new BadRequestException('notes must be at most 200 characters');
+      throw new BadRequestException('manufacturing.workOrder.notesMax');
     }
     return trimmed;
   }

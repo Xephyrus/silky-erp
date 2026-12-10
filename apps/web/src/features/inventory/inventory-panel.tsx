@@ -42,13 +42,14 @@ import type {
 } from '@silky/contracts';
 import { LotStatus } from '@silky/common';
 import {
-  ApiError,
   inventoryApi,
   purchaseApi,
   stocktakeApi,
   stockTransferOrderApi,
 } from '../../lib/api';
 import { StatusBadge } from '../../components/status-badge';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
 const LOT_STATUSES = [
@@ -67,15 +68,6 @@ type InitialLoadKey =
   | 'movements'
   | 'stocktakes'
   | 'transfers';
-
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要更高角色）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
 
 function shortId(id: string | null): string {
   if (!id) return '—';
@@ -96,6 +88,7 @@ function dayEndIso(date: string): string | undefined {
 }
 
 export function InventoryPanel() {
+  const t = useT();
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [levels, setLevels] = useState<StockLevelDto[]>([]);
@@ -243,9 +236,9 @@ export function InventoryPanel() {
       const bins = await inventoryApi.listWarehouseBins(warehouseId);
       setBinsByWarehouse((prev) => ({ ...prev, [warehouseId]: bins }));
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
-  }, []);
+  }, [t]);
 
   const loadMovements = useCallback(async () => {
     setMovementsLoading(true);
@@ -264,7 +257,7 @@ export function InventoryPanel() {
       setMovements(paged.items);
       setMovementMeta(paged.meta);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setMovementsLoading(false);
       completeInitialLoad('movements');
@@ -277,6 +270,7 @@ export function InventoryPanel() {
     filterType,
     filterWarehouseId,
     movementPage,
+    t,
   ]);
 
   const loadLevels = useCallback(async () => {
@@ -287,11 +281,11 @@ export function InventoryPanel() {
       });
       setLevels(nextLevels);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       completeInitialLoad('levels');
     }
-  }, [completeInitialLoad, levelItemId, levelWarehouseId]);
+  }, [completeInitialLoad, levelItemId, levelWarehouseId, t]);
 
   const loadReorderSuggestions = useCallback(async () => {
     try {
@@ -321,11 +315,11 @@ export function InventoryPanel() {
         return nextMap;
       });
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       completeInitialLoad('reorder');
     }
-  }, [completeInitialLoad, reorderWarehouseId]);
+  }, [completeInitialLoad, reorderWarehouseId, t]);
 
   const refreshMasters = useCallback(async () => {
     setLoading(true);
@@ -355,7 +349,7 @@ export function InventoryPanel() {
       setInstantFromId((value) => value || operable[0]?.id || '');
       setInstantToId((value) => value || operable[1]?.id || operable[0]?.id || '');
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
       completeInitialLoad('masters');
@@ -364,6 +358,7 @@ export function InventoryPanel() {
     completeInitialLoad,
     showDeletedItems,
     showDeletedWarehouses,
+    t,
   ]);
 
   const loadStocktakes = useCallback(async () => {
@@ -371,22 +366,22 @@ export function InventoryPanel() {
       const paged = await stocktakeApi.list({ page: 1, pageSize: 20 });
       setStocktakes(paged.items);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       completeInitialLoad('stocktakes');
     }
-  }, [completeInitialLoad]);
+  }, [completeInitialLoad, t]);
 
   const loadTransferOrders = useCallback(async () => {
     try {
       const paged = await stockTransferOrderApi.list({ page: 1, pageSize: 20 });
       setTransferOrders(paged.items);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       completeInitialLoad('transfers');
     }
-  }, [completeInitialLoad]);
+  }, [completeInitialLoad, t]);
 
   const loadLots = useCallback(async () => {
     try {
@@ -396,11 +391,11 @@ export function InventoryPanel() {
       });
       setLots(next);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       completeInitialLoad('lots');
     }
-  }, [completeInitialLoad, lotFilterItemId, showDeletedLots]);
+  }, [completeInitialLoad, lotFilterItemId, showDeletedLots, t]);
 
   const refresh = useCallback(async () => {
     await Promise.all([
@@ -508,7 +503,7 @@ export function InventoryPanel() {
     setMessage(null);
     setError(null);
     if (!reorderVendorId) {
-      setError('请选择供应商');
+      setError(t('inventory.reorder.vendorRequired'));
       return;
     }
     const lines = reorderSuggestions
@@ -519,11 +514,11 @@ export function InventoryPanel() {
         unitPrice: Number(reorderPriceByItem[row.itemId] ?? 0),
       }));
     if (lines.length === 0) {
-      setError('请至少勾选一行补货建议');
+      setError(t('inventory.reorder.selectAtLeastOne'));
       return;
     }
     if (lines.some((line) => !(line.quantity > 0) || Number.isNaN(line.unitPrice) || line.unitPrice < 0)) {
-      setError('勾选行数量须为正数，单价须为非负数');
+      setError(t('inventory.reorder.qtyPriceInvalid'));
       return;
     }
     setBusyId('reorder-po');
@@ -533,10 +528,10 @@ export function InventoryPanel() {
         lines,
       });
       setSelectedReorderIds({});
-      setMessage(`已根据补货建议创建采购单 ${order.number}（DRAFT）`);
+      setMessage(t('inventory.reorder.poCreated', { number: order.number }));
       await loadReorderSuggestions();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -566,10 +561,10 @@ export function InventoryPanel() {
       setCategory('');
       setSafetyStock('');
       setReorderPoint('');
-      setMessage('物料已创建');
+      setMessage(t('inventory.items.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -589,10 +584,10 @@ export function InventoryPanel() {
         isActive: editActive,
       });
       setEditingItemId(null);
-      setMessage('物料已更新');
+      setMessage(t('inventory.items.updated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -607,10 +602,10 @@ export function InventoryPanel() {
       });
       setWhCode('');
       setWhName('');
-      setMessage('仓库已创建');
+      setMessage(t('inventory.warehouses.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -625,10 +620,10 @@ export function InventoryPanel() {
         name: editWhName.trim(),
       });
       setEditingWhId(null);
-      setMessage('仓库已更新');
+      setMessage(t('inventory.warehouses.updated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -638,10 +633,10 @@ export function InventoryPanel() {
     setError(null);
     try {
       await inventoryApi.restoreItem(item.id);
-      setMessage('物料已恢复');
+      setMessage(t('inventory.items.restored'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -650,15 +645,15 @@ export function InventoryPanel() {
     setError(null);
     try {
       await inventoryApi.restoreWarehouse(warehouse.id);
-      setMessage('仓库已恢复');
+      setMessage(t('inventory.warehouses.restored'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onDeleteItem(item: ItemDto) {
-    if (!window.confirm(`确认删除物料 ${item.sku}？有库存或未结单据时会被拒绝。`)) {
+    if (!window.confirm(t('inventory.items.confirmDelete', { sku: item.sku }))) {
       return;
     }
     setMessage(null);
@@ -666,15 +661,15 @@ export function InventoryPanel() {
     try {
       await inventoryApi.deleteItem(item.id);
       if (editingItemId === item.id) setEditingItemId(null);
-      setMessage('物料已删除');
+      setMessage(t('inventory.items.deleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onDeleteWarehouse(warehouse: WarehouseDto) {
-    if (!window.confirm(`确认删除仓库 ${warehouse.code}？有库存时会被拒绝。`)) {
+    if (!window.confirm(t('inventory.warehouses.confirmDelete', { code: warehouse.code }))) {
       return;
     }
     setMessage(null);
@@ -682,10 +677,10 @@ export function InventoryPanel() {
     try {
       await inventoryApi.deleteWarehouse(warehouse.id);
       if (editingWhId === warehouse.id) setEditingWhId(null);
-      setMessage('仓库已删除');
+      setMessage(t('inventory.warehouses.deleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -694,7 +689,7 @@ export function InventoryPanel() {
     setMessage(null);
     setError(null);
     if (!stkWarehouseId || !stkItemId) {
-      setError('请选择盘点仓库与物料');
+      setError(t('inventory.stocktake.selectWhItem'));
       return;
     }
     const counted =
@@ -703,7 +698,7 @@ export function InventoryPanel() {
       counted !== undefined &&
       (!Number.isFinite(counted) || counted < 0)
     ) {
-      setError('实盘数量须为非负数字');
+      setError(t('inventory.stocktake.countedInvalid'));
       return;
     }
     setBusyId('create-stk');
@@ -713,12 +708,12 @@ export function InventoryPanel() {
         reason: stkReason.trim() || undefined,
         lines: [{ itemId: stkItemId, countedQuantity: counted }],
       });
-      setMessage(`盘点单 ${created.number} 已创建`);
+      setMessage(t('inventory.stocktake.created', { number: created.number }));
       setStkCounted('');
       setStkReason('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -733,26 +728,26 @@ export function InventoryPanel() {
     setError(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await stocktakeApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'submit') {
         await stocktakeApi.submit(doc.id);
-        setMessage(`${doc.number} 已提交（COUNTED）`);
+        setMessage(t('inventory.stocktake.submitted', { number: doc.number }));
       } else if (action === 'post') {
         await stocktakeApi.post(doc.id);
-        setMessage(`${doc.number} 已过账`);
+        setMessage(t('inventory.stocktake.posted', { number: doc.number }));
       } else if (action === 'refresh') {
         await stocktakeApi.refreshSystem(doc.id);
-        setMessage(`${doc.number} 系统数量已刷新`);
+        setMessage(t('inventory.stocktake.refreshed', { number: doc.number }));
       } else {
         await stocktakeApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       setEditingStocktakeId(null);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -783,16 +778,16 @@ export function InventoryPanel() {
           countedQuantity !== undefined &&
           (!Number.isFinite(countedQuantity) || countedQuantity < 0)
         ) {
-          throw new Error('实盘数量须为非负数字');
+          throw new Error(t('inventory.stocktake.countedInvalid'));
         }
         return { itemId: line.itemId, countedQuantity };
       });
       await stocktakeApi.update(doc.id, { lines });
       setEditingStocktakeId(null);
-      setMessage(`${doc.number} 实盘已保存`);
+      setMessage(t('inventory.stocktake.countsSaved', { number: doc.number }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -804,12 +799,12 @@ export function InventoryPanel() {
     setError(null);
     const quantity = Number(adjustQty);
     if (!Number.isFinite(quantity) || quantity === 0) {
-      setError('调整数量必须为非零数字');
+      setError(t('inventory.adjust.qtyInvalid'));
       return;
     }
     const reason = adjustReason.trim();
     if (!reason) {
-      setError('请填写调整原因');
+      setError(t('inventory.adjust.reasonRequiredUi'));
       return;
     }
     try {
@@ -822,12 +817,12 @@ export function InventoryPanel() {
         reason,
       });
       setAdjustReason('');
-      setMessage('库存已调整');
+      setMessage(t('inventory.adjust.success'));
       await refresh();
       if (adjustWarehouseId) await loadBins(adjustWarehouseId);
       await loadLots();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -836,12 +831,12 @@ export function InventoryPanel() {
     setMessage(null);
     setError(null);
     if (!binWarehouseId) {
-      setError('请选择仓库');
+      setError(t('inventory.validation.selectWarehouse'));
       return;
     }
     const code = binCode.trim();
     if (!code) {
-      setError('请填写库位编码');
+      setError(t('inventory.bins.codeRequired'));
       return;
     }
     try {
@@ -851,10 +846,10 @@ export function InventoryPanel() {
       });
       setBinCode('');
       setBinName('');
-      setMessage('库位已创建');
+      setMessage(t('inventory.bins.created'));
       await loadBins(binWarehouseId);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -871,12 +866,12 @@ export function InventoryPanel() {
     setMessage(null);
     setError(null);
     if (!lotItemId) {
-      setError('请选择物料');
+      setError(t('inventory.validation.selectItem'));
       return;
     }
     const code = lotCode.trim();
     if (!code) {
-      setError('请填写批次编码');
+      setError(t('inventory.lots.codeRequired'));
       return;
     }
     try {
@@ -891,10 +886,10 @@ export function InventoryPanel() {
       setLotExpiryDate('');
       setLotStatus(LotStatus.ACTIVE);
       setLotNotes('');
-      setMessage('批次主档已创建');
+      setMessage(t('inventory.lots.created'));
       await loadLots();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -911,24 +906,24 @@ export function InventoryPanel() {
         notes: editLotNotes.trim() || null,
       });
       setEditingLotId(null);
-      setMessage('批次主档已更新');
+      setMessage(t('inventory.lots.updated'));
       await loadLots();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onDeleteLot(lot: LotDto) {
-    if (!window.confirm(`确认删除批次 ${lot.code}？`)) return;
+    if (!window.confirm(t('inventory.lots.confirmDelete', { code: lot.code }))) return;
     setMessage(null);
     setError(null);
     try {
       await inventoryApi.deleteLot(lot.id);
       if (editingLotId === lot.id) setEditingLotId(null);
-      setMessage(`批次 ${lot.code} 已删除`);
+      setMessage(t('inventory.lots.deleted', { code: lot.code }));
       await loadLots();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -937,10 +932,10 @@ export function InventoryPanel() {
     setError(null);
     try {
       await inventoryApi.restoreLot(lot.id);
-      setMessage(`批次 ${lot.code} 已恢复`);
+      setMessage(t('inventory.lots.restored', { code: lot.code }));
       await loadLots();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -950,15 +945,15 @@ export function InventoryPanel() {
     setError(null);
     const quantity = Number(transferQty);
     if (!fromWarehouseId || !toWarehouseId || !transferItemId) {
-      setError('请选择源仓、目标仓与物料');
+      setError(t('inventory.transfer.selectWhItem'));
       return;
     }
     if (fromWarehouseId === toWarehouseId) {
-      setError('源仓与目标仓不能相同');
+      setError(t('inventory.transfer.sameWarehouseUi'));
       return;
     }
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      setError('调拨数量必须为正数');
+      setError(t('inventory.transfer.qtyInvalidUi'));
       return;
     }
     setBusyId('create-trf');
@@ -969,11 +964,11 @@ export function InventoryPanel() {
         reason: transferReason.trim() || undefined,
         lines: [{ itemId: transferItemId, quantity }],
       });
-      setMessage(`调拨单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('inventory.transfer.created', { number: created.number }));
       setTransferReason('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -988,12 +983,12 @@ export function InventoryPanel() {
     setError(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await stockTransferOrderApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'submit') {
         await stockTransferOrderApi.submit(doc.id);
-        setMessage(`${doc.number} 已提交审批`);
+        setMessage(t('inventory.transfer.submitted', { number: doc.number }));
       } else if (action === 'receive') {
         const linesPayload: Array<{ lineId: string; quantity: number }> = [];
         for (const line of doc.lines) {
@@ -1003,28 +998,28 @@ export function InventoryPanel() {
           const raw = receiveQtyByLine[line.id]?.trim();
           const qty = raw === undefined || raw === '' ? remaining : Number(raw);
           if (!Number.isFinite(qty) || qty <= 0) {
-            throw new Error('接收数量必须为正数');
+            throw new Error(t('inventory.transfer.receiveQtyInvalidUi'));
           }
           if (qty > remaining + 1e-9) {
-            throw new Error('接收数量不能超过待收数量');
+            throw new Error(t('inventory.transfer.receiveQtyExceedsUi'));
           }
           linesPayload.push({ lineId: line.id, quantity: qty });
         }
         if (!linesPayload.length) {
-          throw new Error('没有可接收的数量');
+          throw new Error(t('inventory.transfer.nothingToReceiveUi'));
         }
         const updated = await stockTransferOrderApi.receive(doc.id, {
           lines: linesPayload,
         });
         setReceiveQtyByLine({});
-        setMessage(`${updated.number} 已接收（${updated.status}）`);
+        setMessage(t('inventory.transfer.received', { number: updated.number, status: updated.status }));
       } else {
         await stockTransferOrderApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1036,7 +1031,7 @@ export function InventoryPanel() {
     setError(null);
     const quantity = Number(instantQty);
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      setError('调拨数量必须为正数');
+      setError(t('inventory.transfer.qtyInvalidUi'));
       return;
     }
     try {
@@ -1046,10 +1041,10 @@ export function InventoryPanel() {
         toWarehouseId: instantToId,
         quantity,
       });
-      setMessage('即时调拨完成');
+      setMessage(t('inventory.instant.success'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -1058,13 +1053,13 @@ export function InventoryPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>库存</h1>
+            <h1>{t('inventory.pageTitle')}</h1>
             <p className="lede">
-              主数据维护、水位查看、补货建议、盘点单、手工调整与仓间调拨单。
+              {t('inventory.pageLede')}
             </p>
           </div>
         </div>
-        <StatusBanner error={error} message={message} loading="加载库存…" />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </div>
     );
@@ -1074,17 +1069,17 @@ export function InventoryPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>库存</h1>
+          <h1>{t('inventory.pageTitle')}</h1>
           <p className="lede">
-            主数据维护、水位查看、补货建议、盘点单、手工调整与仓间调拨单。
+            {t('inventory.pageLede')}
           </p>
         </div>
       </div>
-      <StatusBanner error={error} message={message} loading={loading ? '刷新中…' : null} />
+      <StatusBanner error={error} message={message} loading={loading ? t('common.refreshing') : null} />
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>物料</h2>
+          <h2>{t('inventory.items.title')}</h2>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
             <Checkbox
               id="show-deleted-items"
@@ -1092,7 +1087,7 @@ export function InventoryPanel() {
               checked={showDeletedItems}
               onCheckedChange={(checked) => setShowDeletedItems(checked === true)}
             />
-            <FieldLabel htmlFor="show-deleted-items">显示已删除</FieldLabel>
+            <FieldLabel htmlFor="show-deleted-items">{t('common.showDeleted')}</FieldLabel>
           </Field>
         </div>
         {loading && !initialLoadComplete && items.length === 0 ? (
@@ -1101,14 +1096,14 @@ export function InventoryPanel() {
           <Table className={loading ? 'table table-busy' : 'table'}>
             <TableHeader>
               <TableRow>
-                <TableHead>SKU</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead>单位</TableHead>
-                <TableHead>分类</TableHead>
-                <TableHead className="num">安全库存</TableHead>
-                <TableHead className="num">再订货点</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.sku')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('inventory.unit')}</TableHead>
+                <TableHead>{t('inventory.category')}</TableHead>
+                <TableHead className="num">{t('inventory.safetyStock')}</TableHead>
+                <TableHead className="num">{t('inventory.reorderPoint')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1120,19 +1115,19 @@ export function InventoryPanel() {
                   <TableCell>{item.category ?? '—'}</TableCell>
                   <TableCell className="num">{item.safetyStock ?? '—'}</TableCell>
                   <TableCell className="num">{item.reorderPoint ?? '—'}</TableCell>
-                  <TableCell>{item.isActive ? '启用' : '停用'}</TableCell>
+                  <TableCell>{item.isActive ? t('common.active') : t('common.inactive')}</TableCell>
                   <TableCell className="flex flex-wrap gap-2">
                     {showDeletedItems ? (
                       <Button variant="secondary" onClick={() => void onRestoreItem(item)}>
-                        恢复
+                        {t('common.restore')}
                       </Button>
                     ) : (
                       <>
                         <Button variant="secondary" onClick={() => startEditItem(item)}>
-                          编辑
+                          {t('common.edit')}
                         </Button>
                         <Button variant="ghost" onClick={() => void onDeleteItem(item)}>
-                          删除
+                          {t('common.delete')}
                         </Button>
                       </>
                     )}
@@ -1150,7 +1145,7 @@ export function InventoryPanel() {
             <Input name="sku" className="field" value={sku} onChange={(e) => setSku(e.target.value)} required />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input name="itemName"
               className="field"
               value={itemName}
@@ -1159,20 +1154,20 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            单位
+            {t('inventory.unit')}
             <Input name="unit" className="field" value={unit} onChange={(e) => setUnit(e.target.value)} required />
           </label>
           <label>
-            分类
+            {t('inventory.category')}
             <Input name="category"
               className="field"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            安全库存
+            {t('inventory.safetyStock')}
             <Input name="safetyStock"
               className="field"
               type="number"
@@ -1180,11 +1175,11 @@ export function InventoryPanel() {
               step="any"
               value={safetyStock}
               onChange={(e) => setSafetyStock(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            再订货点
+            {t('inventory.reorderPoint')}
             <Input name="reorderPoint"
               className="field"
               type="number"
@@ -1192,11 +1187,11 @@ export function InventoryPanel() {
               step="any"
               value={reorderPoint}
               onChange={(e) => setReorderPoint(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">新建物料</Button>
+            <Button type="submit">{t('inventory.items.create')}</Button>
           </div>
         </form>
         {editingItemId ? (
@@ -1211,7 +1206,7 @@ export function InventoryPanel() {
               />
             </label>
             <label>
-              名称
+              {t('common.name')}
               <Input name="editName"
                 className="field"
                 value={editName}
@@ -1220,7 +1215,7 @@ export function InventoryPanel() {
               />
             </label>
             <label>
-              单位
+              {t('inventory.unit')}
               <Input name="editUnit"
                 className="field"
                 value={editUnit}
@@ -1229,16 +1224,16 @@ export function InventoryPanel() {
               />
             </label>
             <label>
-              分类
+              {t('inventory.category')}
               <Input name="editCategory"
                 className="field"
                 value={editCategory}
                 onChange={(e) => setEditCategory(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              安全库存
+              {t('inventory.safetyStock')}
               <Input name="editSafetyStock"
                 className="field"
                 type="number"
@@ -1246,11 +1241,11 @@ export function InventoryPanel() {
                 step="any"
                 value={editSafetyStock}
                 onChange={(e) => setEditSafetyStock(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              再订货点
+              {t('inventory.reorderPoint')}
               <Input name="editReorderPoint"
                 className="field"
                 type="number"
@@ -1258,7 +1253,7 @@ export function InventoryPanel() {
                 step="any"
                 value={editReorderPoint}
                 onChange={(e) => setEditReorderPoint(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <Field orientation="horizontal" className="w-auto items-center gap-2">
@@ -1268,12 +1263,12 @@ export function InventoryPanel() {
                 checked={editActive}
                 onCheckedChange={(checked) => setEditActive(checked === true)}
               />
-              <FieldLabel htmlFor="edit-active-item">启用</FieldLabel>
+              <FieldLabel htmlFor="edit-active-item">{t('common.active')}</FieldLabel>
             </Field>
             <div className="form-actions">
-              <Button type="submit">保存物料</Button>
+              <Button type="submit">{t('inventory.items.save')}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditingItemId(null)}>
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1284,7 +1279,7 @@ export function InventoryPanel() {
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>仓库</h2>
+          <h2>{t('inventory.warehouses.title')}</h2>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
             <Checkbox
               id="show-deleted-warehouses"
@@ -1292,16 +1287,16 @@ export function InventoryPanel() {
               checked={showDeletedWarehouses}
               onCheckedChange={(checked) => setShowDeletedWarehouses(checked === true)}
             />
-            <FieldLabel htmlFor="show-deleted-warehouses">显示已删除</FieldLabel>
+            <FieldLabel htmlFor="show-deleted-warehouses">{t('common.showDeleted')}</FieldLabel>
           </Field>
         </div>
         <Table className="table">
           <TableHeader>
             <TableRow>
-              <TableHead>编码</TableHead>
-              <TableHead>名称</TableHead>
-              <TableHead>类型</TableHead>
-              <TableHead>操作</TableHead>
+              <TableHead>{t('common.encoding')}</TableHead>
+              <TableHead>{t('common.name')}</TableHead>
+              <TableHead>{t('common.type')}</TableHead>
+              <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1309,16 +1304,16 @@ export function InventoryPanel() {
               <TableRow key={warehouse.id}>
                 <TableCell className="mono">{warehouse.code}</TableCell>
                 <TableCell>{warehouse.name}</TableCell>
-                <TableCell>{warehouse.isTransit ? '在途' : '普通'}</TableCell>
+                <TableCell>{warehouse.isTransit ? t('inventory.warehouse.transit') : t('inventory.warehouse.normal')}</TableCell>
                 <TableCell className="flex flex-wrap gap-2">
                   {warehouse.isTransit ? (
-                    <span className="status-msg">系统仓</span>
+                    <span className="status-msg">{t('inventory.warehouse.system')}</span>
                   ) : showDeletedWarehouses ? (
                     <Button
                       variant="secondary"
                       onClick={() => void onRestoreWarehouse(warehouse)}
                     >
-                      恢复
+                      {t('common.restore')}
                     </Button>
                   ) : (
                     <>
@@ -1326,13 +1321,13 @@ export function InventoryPanel() {
                         variant="secondary"
                         onClick={() => startEditWarehouse(warehouse)}
                       >
-                        编辑
+                        {t('common.edit')}
                       </Button>
                       <Button
                         variant="ghost"
                         onClick={() => void onDeleteWarehouse(warehouse)}
                       >
-                        删除
+                        {t('common.delete')}
                       </Button>
                     </>
                   )}
@@ -1345,7 +1340,7 @@ export function InventoryPanel() {
           <>
         <form className="form-grid mt-4"  onSubmit={onCreateWarehouse}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input name="whCode"
               className="field"
               value={whCode}
@@ -1354,7 +1349,7 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input name="whName"
               className="field"
               value={whName}
@@ -1363,13 +1358,13 @@ export function InventoryPanel() {
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">新建仓库</Button>
+            <Button type="submit">{t('inventory.warehouses.create')}</Button>
           </div>
         </form>
         {editingWhId ? (
           <form className="form-grid mt-4"  onSubmit={onUpdateWarehouse}>
             <label>
-              编码
+              {t('common.encoding')}
               <Input name="editWhCode"
                 className="field"
                 value={editWhCode}
@@ -1378,7 +1373,7 @@ export function InventoryPanel() {
               />
             </label>
             <label>
-              名称
+              {t('common.name')}
               <Input name="editWhName"
                 className="field"
                 value={editWhName}
@@ -1387,9 +1382,9 @@ export function InventoryPanel() {
               />
             </label>
             <div className="form-actions">
-              <Button type="submit">保存仓库</Button>
+              <Button type="submit">{t('inventory.warehouses.save')}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditingWhId(null)}>
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1399,13 +1394,13 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2>库位</h2>
+        <h2>{t('inventory.bins.title')}</h2>
         <p className="status-msg mt-0">
-          建仓自动生成 DEFAULT 库位；水位按库位+批次切片。不可删除默认库位。
+          {t('inventory.bins.lede')}
         </p>
         <div className="form-grid mb-3">
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect name="binWarehouseId"
               className="w-full"
               value={binWarehouseId}
@@ -1420,15 +1415,15 @@ export function InventoryPanel() {
           </label>
         </div>
         {(binsByWarehouse[binWarehouseId] ?? []).length === 0 ? (
-          <p className="status-msg">暂无库位</p>
+          <p className="status-msg">{t('inventory.bins.empty')}</p>
         ) : (
           <Table className="table mb-3">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead>默认</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('inventory.bins.defaultCol')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1436,7 +1431,7 @@ export function InventoryPanel() {
                 <TableRow key={bin.id}>
                   <TableCell className="mono">{bin.code}</TableCell>
                   <TableCell>{bin.name}</TableCell>
-                  <TableCell>{bin.isDefault ? '是' : '—'}</TableCell>
+                  <TableCell>{bin.isDefault ? t('common.yes') : '—'}</TableCell>
                   <TableCell>
                     {bin.isDefault ? (
                       '—'
@@ -1447,15 +1442,15 @@ export function InventoryPanel() {
                           void (async () => {
                             try {
                               await inventoryApi.deleteWarehouseBin(bin.warehouseId, bin.id);
-                              setMessage(`库位 ${bin.code} 已删除`);
+                              setMessage(t('inventory.bins.deleted', { code: bin.code }));
                               await loadBins(bin.warehouseId);
                             } catch (err) {
-                              setError(errMessage(err));
+                              setError(formatPanelError(err, t));
                             }
                           })();
                         }}
                       >
-                        删除
+                        {t('common.delete')}
                       </Button>
                     )}
                   </TableCell>
@@ -1466,7 +1461,7 @@ export function InventoryPanel() {
         )}
         <form className="form-grid" onSubmit={onCreateBin}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input name="binCode"
               className="field"
               value={binCode}
@@ -1476,7 +1471,7 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input name="binName"
               className="field"
               value={binName}
@@ -1485,14 +1480,14 @@ export function InventoryPanel() {
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">新建库位</Button>
+            <Button type="submit">{t('inventory.bins.create')}</Button>
           </div>
         </form>
       </div>
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>批次主档</h2>
+          <h2>{t('inventory.lots.title')}</h2>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
               id="show-deleted-lots"
@@ -1500,22 +1495,22 @@ export function InventoryPanel() {
               checked={showDeletedLots}
               onCheckedChange={(checked) => setShowDeletedLots(checked === true)}
             />
-            <FieldLabel htmlFor="show-deleted-lots">显示已删除</FieldLabel>
+            <FieldLabel htmlFor="show-deleted-lots">{t('common.showDeleted')}</FieldLabel>
           </label>
         </div>
         <p className="lede">
-          按物料+批次码唯一；空批次仍表示无主档。入库非空批次会自动 ensure。出库暂不按状态拦截。
+          {t('inventory.lots.lede')}
         </p>
         <div className="form-grid mb-3">
           <label>
-            筛选物料
+            {t('inventory.lots.filterItem')}
             <NativeSelect
               name="lotFilterItemId"
               className="w-full"
               value={lotFilterItemId}
               onChange={(e) => setLotFilterItemId(e.target.value)}
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {items.map((item) => (
                 <NativeSelectOption key={item.id} value={item.id}>
                   {item.sku} · {item.name}
@@ -1525,17 +1520,17 @@ export function InventoryPanel() {
           </label>
         </div>
         {lots.length === 0 ? (
-          <p className="status-msg">暂无批次主档</p>
+          <p className="status-msg">{t('inventory.lots.empty')}</p>
         ) : (
           <Table className="table mb-3">
             <TableHeader>
               <TableRow>
-                <TableHead>物料</TableHead>
-                <TableHead>批次</TableHead>
-                <TableHead>到期日</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>备注</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.item')}</TableHead>
+                <TableHead>{t('inventory.lot')}</TableHead>
+                <TableHead>{t('inventory.expiryDate')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.notes')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1558,7 +1553,7 @@ export function InventoryPanel() {
                           variant="secondary"
                           onClick={() => void onRestoreLot(lot)}
                         >
-                          恢复
+                          {t('common.restore')}
                         </Button>
                       ) : (
                         <>
@@ -1566,10 +1561,10 @@ export function InventoryPanel() {
                             variant="secondary"
                             onClick={() => startEditLot(lot)}
                           >
-                            编辑
+                            {t('common.edit')}
                           </Button>
                           <Button variant="ghost" onClick={() => void onDeleteLot(lot)}>
-                            删除
+                            {t('common.delete')}
                           </Button>
                         </>
                       )}
@@ -1582,7 +1577,7 @@ export function InventoryPanel() {
         )}
         <form className="form-grid" onSubmit={(e) => void onCreateLot(e)}>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect
               name="lotItemId"
               className="w-full"
@@ -1598,7 +1593,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            批次码
+            {t('inventory.lotCode')}
             <Input
               name="lotCode"
               className="field mono"
@@ -1609,7 +1604,7 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            到期日
+            {t('inventory.expiryDate')}
             <Input
               name="lotExpiryDate"
               className="field"
@@ -1619,7 +1614,7 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            状态
+            {t('common.status')}
             <NativeSelect
               name="lotStatus"
               className="w-full"
@@ -1634,24 +1629,24 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input
               name="lotNotes"
               className="field"
               value={lotNotes}
               onChange={(e) => setLotNotes(e.target.value)}
               maxLength={500}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">新建批次</Button>
+            <Button type="submit">{t('inventory.lots.create')}</Button>
           </div>
         </form>
         {editingLotId ? (
           <form className="form-grid mt-4" onSubmit={(e) => void onUpdateLot(e)}>
             <label>
-              批次码
+              {t('inventory.lotCode')}
               <Input
                 name="editLotCode"
                 className="field mono"
@@ -1662,7 +1657,7 @@ export function InventoryPanel() {
               />
             </label>
             <label>
-              到期日
+              {t('inventory.expiryDate')}
               <Input
                 name="editLotExpiryDate"
                 className="field"
@@ -1672,7 +1667,7 @@ export function InventoryPanel() {
               />
             </label>
             <label>
-              状态
+              {t('common.status')}
               <NativeSelect
                 name="editLotStatus"
                 className="w-full"
@@ -1687,7 +1682,7 @@ export function InventoryPanel() {
               </NativeSelect>
             </label>
             <label>
-              备注
+              {t('common.notes')}
               <Input
                 name="editLotNotes"
                 className="field"
@@ -1697,9 +1692,9 @@ export function InventoryPanel() {
               />
             </label>
             <div className="form-actions">
-              <Button type="submit">保存批次</Button>
+              <Button type="submit">{t('inventory.lots.save')}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditingLotId(null)}>
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1707,16 +1702,16 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2>库存水位</h2>
+        <h2>{t('inventory.levels.title')}</h2>
         <div className="form-grid mb-3">
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="levelItemId"
               className="w-full"
               value={levelItemId}
               onChange={(e) => setLevelItemId(e.target.value)}
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {items.map((item) => (
                 <NativeSelectOption key={item.id} value={item.id}>
                   {item.sku} · {item.name}
@@ -1725,17 +1720,17 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect name="levelWarehouseId"
               className="w-full"
               value={levelWarehouseId}
               onChange={(e) => setLevelWarehouseId(e.target.value)}
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {warehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
-                  {warehouse.isTransit ? ' ·在途' : ''}
+                  {warehouse.isTransit ? t('inventory.warehouse.transitSuffix') : ''}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -1744,20 +1739,20 @@ export function InventoryPanel() {
         {!initialLoadComplete && levels.length === 0 ? (
           <TableSkeleton rows={5} />
         ) : levels.length === 0 ? (
-          <p className="status-msg">暂无库存水位。可先收货或手工调整。</p>
+          <p className="status-msg">{t('inventory.levels.empty')}</p>
         ) : (
           <Table className={loading ? 'table table-busy' : 'table'}>
             <TableHeader>
               <TableRow>
-                <TableHead>SKU</TableHead>
-                <TableHead>物料</TableHead>
-                <TableHead>仓库</TableHead>
-                <TableHead>库位</TableHead>
-                <TableHead>批次</TableHead>
-                <TableHead className="num">在手</TableHead>
-                <TableHead className="num">预留</TableHead>
-                <TableHead className="num">可用</TableHead>
-                <TableHead>补货提示</TableHead>
+                <TableHead>{t('inventory.sku')}</TableHead>
+                <TableHead>{t('inventory.item')}</TableHead>
+                <TableHead>{t('inventory.warehouse')}</TableHead>
+                <TableHead>{t('inventory.bin')}</TableHead>
+                <TableHead>{t('inventory.lot')}</TableHead>
+                <TableHead className="num">{t('inventory.onHand')}</TableHead>
+                <TableHead className="num">{t('inventory.reserved')}</TableHead>
+                <TableHead className="num">{t('inventory.available')}</TableHead>
+                <TableHead>{t('inventory.levels.reorderHint')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1774,7 +1769,7 @@ export function InventoryPanel() {
                     <TableCell>{item?.name ?? '—'}</TableCell>
                     <TableCell>
                       {warehouse
-                        ? `${warehouse.code} · ${warehouse.name}${warehouse.isTransit ? ' ·在途' : ''}`
+                        ? `${warehouse.code} · ${warehouse.name}${warehouse.isTransit ? t('inventory.warehouse.transitSuffix') : ''}`
                         : level.warehouseId.slice(0, 8)}
                     </TableCell>
                     <TableCell className="mono">
@@ -1786,7 +1781,7 @@ export function InventoryPanel() {
                     <TableCell className="num">{level.availableQuantity}</TableCell>
                     <TableCell>
                       {belowReorder
-                        ? `低于再订货点 ${item?.reorderPoint}`
+                        ? t('inventory.levels.belowReorderPoint', { n: item?.reorderPoint ?? '' })
                         : '—'}
                     </TableCell>
                   </TableRow>
@@ -1798,19 +1793,19 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2>补货建议</h2>
+        <h2>{t('inventory.reorder.title')}</h2>
         <p className="status-msg mt-0">
-          按再订货点对比可用量（默认全仓合计）；勾选后选择供应商可生成 DRAFT 采购单。
+          {t('inventory.reorder.lede')}
         </p>
         <div className="form-grid mb-3">
           <label>
-            仓库范围
+            {t('inventory.reorder.warehouseScope')}
             <NativeSelect name="reorderWarehouseId"
               className="w-full"
               value={reorderWarehouseId}
               onChange={(e) => setReorderWarehouseId(e.target.value)}
             >
-              <NativeSelectOption value="">全仓合计</NativeSelectOption>
+              <NativeSelectOption value="">{t('inventory.reorder.allWarehouses')}</NativeSelectOption>
               {fulfillmentWarehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
@@ -1819,13 +1814,13 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            供应商
+            {t('inventory.vendor')}
             <NativeSelect name="reorderVendorId"
               className="w-full"
               value={reorderVendorId}
               onChange={(e) => setReorderVendorId(e.target.value)}
             >
-              <NativeSelectOption value="">请选择</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.pleaseSelect')}</NativeSelectOption>
               {vendors.map((vendor) => (
                 <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
@@ -1837,7 +1832,7 @@ export function InventoryPanel() {
         {!initialLoadComplete && reorderSuggestions.length === 0 ? (
           <TableSkeleton rows={4} />
         ) : reorderSuggestions.length === 0 ? (
-          <p className="status-msg">暂无低于再订货点的物料。</p>
+          <p className="status-msg">{t('inventory.reorder.empty')}</p>
         ) : (
           <>
             <Table className="table">
@@ -1845,8 +1840,8 @@ export function InventoryPanel() {
                 <TableRow>
                   <TableHead>
                     <Checkbox
-                      name="全选补货建议"
-                      aria-label="全选补货建议"
+                      name="reorder-select-all"
+                      aria-label={t('inventory.reorder.selectAll')}
                       checked={
                         reorderSuggestions.length > 0 &&
                         reorderSuggestions.every((row) => selectedReorderIds[row.itemId])
@@ -1860,15 +1855,15 @@ export function InventoryPanel() {
                       }}
                     />
                   </TableHead>
-                  <TableHead>SKU</TableHead>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">可用</TableHead>
-                  <TableHead className="num">在途 PO</TableHead>
-                  <TableHead className="num">预计可用</TableHead>
-                  <TableHead className="num">再订货点</TableHead>
-                  <TableHead className="num">建议数量</TableHead>
-                  <TableHead className="num">单价</TableHead>
-                  <TableHead>提示</TableHead>
+                  <TableHead>{t('inventory.sku')}</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('inventory.available')}</TableHead>
+                  <TableHead className="num">{t('inventory.reorder.openPo')}</TableHead>
+                  <TableHead className="num">{t('inventory.reorder.projectedAvailable')}</TableHead>
+                  <TableHead className="num">{t('inventory.reorderPoint')}</TableHead>
+                  <TableHead className="num">{t('inventory.reorder.suggestedQty')}</TableHead>
+                  <TableHead className="num">{t('inventory.reorder.unitPrice')}</TableHead>
+                  <TableHead>{t('inventory.reorder.hint')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1880,7 +1875,7 @@ export function InventoryPanel() {
                     <TableCell>
                       <Checkbox
                         name="selectedReorderIds"
-                        aria-label={`选择补货建议 ${row.itemId}`}
+                        aria-label={t('inventory.reorder.selectRow', { id: row.itemId })}
                         checked={Boolean(selectedReorderIds[row.itemId])}
                         onCheckedChange={(checked) =>
                           setSelectedReorderIds((prev) => ({
@@ -1925,7 +1920,7 @@ export function InventoryPanel() {
                         }
                       />
                     </TableCell>
-                    <TableCell>{row.belowSafety ? '低于安全库存' : '低于再订货点'}</TableCell>
+                    <TableCell>{row.belowSafety ? t('inventory.reorder.belowSafety') : t('inventory.reorder.belowReorder')}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1936,7 +1931,7 @@ export function InventoryPanel() {
                 disabled={busyId === 'reorder-po'}
                 onClick={() => void onCreatePoFromReorder()}
               >
-                {busyId === 'reorder-po' ? '生成中…' : '生成 DRAFT 采购单'}
+                {busyId === 'reorder-po' ? t('inventory.reorder.generating') : t('inventory.reorder.createDraftPo')}
               </Button>
             </div>
           </>
@@ -1944,17 +1939,17 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2>库存流水</h2>
-        <p className="status-msg mt-0">按时间倒序分页；筛选在服务端执行。</p>
+        <h2>{t('inventory.movements.title')}</h2>
+        <p className="status-msg mt-0">{t('inventory.movements.lede')}</p>
         <div className="form-grid mb-3">
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="filterItemId"
               className="w-full"
               value={filterItemId}
               onChange={(e) => setMovementFilter(setFilterItemId, e.target.value)}
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {items.map((item) => (
                 <NativeSelectOption key={item.id} value={item.id}>
                   {item.sku} · {item.name}
@@ -1963,13 +1958,13 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect name="filterWarehouseId"
               className="w-full"
               value={filterWarehouseId}
               onChange={(e) => setMovementFilter(setFilterWarehouseId, e.target.value)}
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {warehouses.map((warehouse) => (
                 <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                   {warehouse.code} · {warehouse.name}
@@ -1978,7 +1973,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            类型
+            {t('common.type')}
             <NativeSelect name="filterType"
               className="w-full"
               value={filterType}
@@ -1986,7 +1981,7 @@ export function InventoryPanel() {
                 setMovementFilter(setFilterType, e.target.value as MovementTypeFilter)
               }
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {MOVEMENT_TYPES.map((type) => (
                 <NativeSelectOption key={type} value={type}>
                   {type}
@@ -1995,7 +1990,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            从
+            {t('common.from')}
             <Input name="filterFrom"
               className="field"
               type="date"
@@ -2004,7 +1999,7 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            到
+            {t('common.to')}
             <Input name="filterTo"
               className="field"
               type="date"
@@ -2016,18 +2011,18 @@ export function InventoryPanel() {
         {!initialLoadComplete && movementsLoading && movements.length === 0 ? (
           <TableSkeleton rows={5} />
         ) : movements.length === 0 ? (
-          <p className="status-msg">暂无流水（或筛选无结果）。</p>
+          <p className="status-msg">{t('inventory.movements.empty')}</p>
         ) : (
           <Table className={movementsLoading ? 'table table-busy' : 'table'}>
             <TableHeader>
               <TableRow>
-                <TableHead>时间</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>物料</TableHead>
-                <TableHead>仓库</TableHead>
-                <TableHead className="num">数量</TableHead>
-                <TableHead>参考</TableHead>
-                <TableHead>原因</TableHead>
+                <TableHead>{t('inventory.time')}</TableHead>
+                <TableHead>{t('common.type')}</TableHead>
+                <TableHead>{t('inventory.item')}</TableHead>
+                <TableHead>{t('inventory.warehouse')}</TableHead>
+                <TableHead className="num">{t('inventory.quantity')}</TableHead>
+                <TableHead>{t('inventory.reference')}</TableHead>
+                <TableHead>{t('inventory.reason')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2073,7 +2068,7 @@ export function InventoryPanel() {
         {movementMeta ? (
           <div className="form-actions mt-3 items-center">
             <span className="status-msg">
-              第 {movementMeta.page}/{movementMeta.totalPages} 页 · 共 {movementMeta.total} 条
+              {t('common.pageStatus', { page: movementMeta.page, totalPages: movementMeta.totalPages, total: movementMeta.total })}
             </span>
             <Button
               type="button"
@@ -2081,7 +2076,7 @@ export function InventoryPanel() {
               disabled={movementPage <= 1 || movementsLoading}
               onClick={() => setMovementPage((p) => Math.max(1, p - 1))}
             >
-              上一页
+              {t('common.prevPage')}
             </Button>
             <Button
               type="button"
@@ -2089,20 +2084,20 @@ export function InventoryPanel() {
               disabled={movementPage >= movementMeta.totalPages || movementsLoading}
               onClick={() => setMovementPage((p) => p + 1)}
             >
-              下一页
+              {t('common.nextPage')}
             </Button>
           </div>
         ) : null}
       </div>
 
       <div className="panel">
-        <h2>盘点</h2>
+        <h2>{t('inventory.stocktake.title')}</h2>
         <p className="status-msg mt-0">
-          按仓建单并录入实盘；提交后过账生成 ADJUSTMENT（不改预留）。负差异不得低于预留量。
+          {t('inventory.stocktake.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateStocktake}>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect name="stkWarehouseId"
               className="w-full"
               value={stkWarehouseId}
@@ -2117,7 +2112,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="stkItemId"
               className="w-full"
               value={stkItemId}
@@ -2132,41 +2127,41 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            实盘数量（可空）
+            {t('inventory.stocktake.countedQty')}
             <Input name="stkCounted"
               className="field"
               value={stkCounted}
               onChange={(e) => setStkCounted(e.target.value)}
-              placeholder="创建后可再填"
+              placeholder={t('inventory.stocktake.countedPlaceholder')}
             />
           </label>
           <label>
-            原因
+            {t('inventory.reason')}
             <Input name="stkReason"
               className="field"
               value={stkReason}
               onChange={(e) => setStkReason(e.target.value)}
               maxLength={200}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-stk'}>
-              新建盘点单
+              {t('inventory.stocktake.create')}
             </Button>
           </div>
         </form>
         {stocktakes.length === 0 ? (
-          <p className="status-msg">暂无盘点单</p>
+          <p className="status-msg">{t('inventory.stocktake.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>仓库</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('inventory.warehouse')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2177,7 +2172,12 @@ export function InventoryPanel() {
                     const item = itemMap.get(line.itemId);
                     const counted =
                       line.countedQuantity == null ? '—' : String(line.countedQuantity);
-                    return `${item?.sku ?? 'item'} 系统${line.systemQuantity}/实盘${counted}(Δ${line.variance})`;
+                    return t('inventory.stocktake.lineSummary', {
+                      sku: item?.sku ?? 'item',
+                      sys: line.systemQuantity,
+                      counted,
+                      var: line.variance,
+                    });
                   })
                   .join(', ');
                 return (
@@ -2197,28 +2197,28 @@ export function InventoryPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => startEditStocktakeCounts(doc)}
                             >
-                              录实盘
+                              {t('inventory.stocktake.enterCounts')}
                             </Button>
                             <Button
                               variant="ghost"
                               disabled={busyId === doc.id}
                               onClick={() => void runStocktakeAction(doc, 'refresh')}
                             >
-                              刷新系统数
+                              {t('inventory.stocktake.refreshSystem')}
                             </Button>
                             <Button
                               variant="secondary"
                               disabled={busyId === doc.id}
                               onClick={() => void runStocktakeAction(doc, 'submit')}
                             >
-                              提交
+                              {t('common.submit')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runStocktakeAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -2227,7 +2227,7 @@ export function InventoryPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runStocktakeAction(doc, 'post')}
                           >
-                            过账
+                            {t('inventory.stocktake.post')}
                           </Button>
                         ) : null}
                         {doc.status === 'DRAFT' || doc.status === 'COUNTED' ? (
@@ -2236,7 +2236,7 @@ export function InventoryPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runStocktakeAction(doc, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                       </div>
@@ -2249,13 +2249,16 @@ export function InventoryPanel() {
         )}
         {editingStocktakeId ? (
           <form className="form-grid mt-4" onSubmit={onSaveStocktakeCounts}>
-            <p className="status-msg m-0">编辑实盘数量（草稿）</p>
+            <p className="status-msg m-0">{t('inventory.stocktake.editCounts')}</p>
             {(stocktakes.find((row) => row.id === editingStocktakeId)?.lines ?? []).map(
               (line) => {
                 const item = itemMap.get(line.itemId);
                 return (
                   <label key={line.id}>
-                    {item?.sku ?? shortId(line.itemId)}（系统 {line.systemQuantity}）
+                    {t('inventory.stocktake.systemQtyLabel', {
+                      sku: item?.sku ?? shortId(line.itemId),
+                      qty: line.systemQuantity,
+                    })}
                     <Input name="editCounted"
                       className="field"
                       value={editCounted[line.id] ?? ''}
@@ -2269,14 +2272,14 @@ export function InventoryPanel() {
             )}
             <div className="form-actions">
               <Button type="submit" disabled={busyId === editingStocktakeId}>
-                保存实盘
+                {t('inventory.stocktake.saveCounts')}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 onClick={() => setEditingStocktakeId(null)}
               >
-                关闭
+                {t('common.close')}
               </Button>
             </div>
           </form>
@@ -2284,10 +2287,10 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2>手工调整</h2>
+        <h2>{t('inventory.adjust.title')}</h2>
         <form className="form-grid" onSubmit={onAdjust}>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="adjustItemId"
               className="w-full"
               value={adjustItemId}
@@ -2302,7 +2305,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect name="adjustWarehouseId"
               className="w-full"
               value={adjustWarehouseId}
@@ -2320,30 +2323,30 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            库位
+            {t('inventory.bin')}
             <NativeSelect name="adjustBinId"
               className="w-full"
               value={adjustBinId}
               onChange={(e) => setAdjustBinId(e.target.value)}
             >
-              <NativeSelectOption value="">DEFAULT（自动）</NativeSelectOption>
+              <NativeSelectOption value="">{t('inventory.adjust.defaultBin')}</NativeSelectOption>
               {adjustBins.map((bin) => (
                 <NativeSelectOption key={bin.id} value={bin.id}>
                   {bin.code}
-                  {bin.isDefault ? ' · 默认' : ''} · {bin.name}
+                  {bin.isDefault ? t('inventory.bins.defaultSuffix') : ''} · {bin.name}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </label>
           <label>
-            批次
+            {t('inventory.lot')}
             <Input
               name="adjustLotCode"
               className="field"
               list="adjust-lot-suggestions"
               value={adjustLotCode}
               onChange={(e) => setAdjustLotCode(e.target.value)}
-              placeholder="空=无批次；可选手输新码"
+              placeholder={t('inventory.adjust.lotPlaceholder')}
               maxLength={64}
             />
             <datalist id="adjust-lot-suggestions">
@@ -2356,7 +2359,7 @@ export function InventoryPanel() {
             </datalist>
           </label>
           <label>
-            数量（有符号）
+            {t('inventory.adjust.signedQty')}
             <Input name="adjustQty"
               className="field"
               value={adjustQty}
@@ -2365,30 +2368,30 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            原因
+            {t('inventory.reason')}
             <Input name="adjustReason"
               className="field"
               value={adjustReason}
               onChange={(e) => setAdjustReason(e.target.value)}
               required
               maxLength={200}
-              placeholder="如：盘点差异"
+              placeholder={t('inventory.adjust.reasonPlaceholder')}
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">调整</Button>
+            <Button type="submit">{t('inventory.adjust.submit')}</Button>
           </div>
         </form>
       </div>
 
       <div className="panel">
-        <h2>调拨单</h2>
+        <h2>{t('inventory.transfer.title')}</h2>
         <p className="lede">
-          DRAFT → 发出（源仓出库进入在途仓）→ 部分/全部接收（在途出库入目标仓 DEFAULT）。发出后不可取消。
+          {t('inventory.transfer.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateTransferOrder}>
           <label>
-            源仓
+            {t('inventory.fromWarehouse')}
             <NativeSelect name="fromWarehouseId"
               className="w-full"
               value={fromWarehouseId}
@@ -2403,7 +2406,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            目标仓
+            {t('inventory.toWarehouse')}
             <NativeSelect name="toWarehouseId"
               className="w-full"
               value={toWarehouseId}
@@ -2418,7 +2421,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="transferItemId"
               className="w-full"
               value={transferItemId}
@@ -2433,7 +2436,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            数量
+            {t('inventory.quantity')}
             <Input name="transferQty"
               className="field"
               value={transferQty}
@@ -2442,36 +2445,36 @@ export function InventoryPanel() {
             />
           </label>
           <label>
-            原因（可选）
+            {t('inventory.reasonOptional')}
             <Input name="transferReason"
               className="field"
               value={transferReason}
               onChange={(e) => setTransferReason(e.target.value)}
               maxLength={200}
-              placeholder="如：补仓"
+              placeholder={t('inventory.transfer.reasonPlaceholder')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-trf'}>
-              创建草稿
+              {t('inventory.transfer.createDraft')}
             </Button>
             <Button type="button" variant="secondary" onClick={() => void refresh()}>
-              刷新
+              {t('common.refresh')}
             </Button>
           </div>
         </form>
 
         {transferOrders.length === 0 ? (
-          <p className="status-msg">暂无调拨单</p>
+          <p className="status-msg">{t('inventory.transfer.empty')}</p>
         ) : (
           <Table className="data-table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>源仓 → 目标仓</TableHead>
-                <TableHead>行</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('inventory.transfer.route')}</TableHead>
+                <TableHead>{t('inventory.lines')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2500,11 +2503,14 @@ export function InventoryPanel() {
                           <div key={line.id} className="mb-1">
                             <span className="mono">{item?.sku ?? shortId(line.itemId)}</span>
                             {' · '}
-                            订 {line.quantity} / 发 {line.shippedQuantity} / 收{' '}
-                            {line.receivedQuantity}
+                            {t('inventory.transfer.lineQty', {
+                              q: line.quantity,
+                              s: line.shippedQuantity,
+                              r: line.receivedQuantity,
+                            })}
                             {canReceive && remaining > 1e-9 ? (
                               <label className="ml-2 inline-flex items-center gap-1 text-sm">
-                                本次收
+                                {t('inventory.transfer.receiveThis')}
                                 <Input name="receiveQtyByLine"
                                   className="field"
                                   style={{ width: '4.5rem' }}
@@ -2536,7 +2542,7 @@ export function InventoryPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runTransferAction(doc, 'submit')}
                             >
-                              提交审批
+                              {t('inventory.transfer.submitApproval')}
                             </Button>
                             <Button
                               type="button"
@@ -2544,7 +2550,7 @@ export function InventoryPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runTransferAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                             <Button
                               type="button"
@@ -2552,7 +2558,7 @@ export function InventoryPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runTransferAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -2563,7 +2569,7 @@ export function InventoryPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runTransferAction(doc, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                         {canReceive ? (
@@ -2572,7 +2578,7 @@ export function InventoryPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runTransferAction(doc, 'receive')}
                           >
-                            接收
+                            {t('inventory.transfer.receive')}
                           </Button>
                         ) : null}
                       </div>
@@ -2586,13 +2592,13 @@ export function InventoryPanel() {
       </div>
 
       <div className="panel">
-        <h2>即时调拨</h2>
+        <h2>{t('inventory.instant.title')}</h2>
         <p className="lede">
-          一次完成发出+接收（封装正式调拨单）；事务内经在途后入目标仓，适合快捷操作。
+          {t('inventory.instant.lede')}
         </p>
         <form className="form-grid" onSubmit={onInstantTransfer}>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="instantItemId"
               className="w-full"
               value={instantItemId}
@@ -2607,7 +2613,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            源仓
+            {t('inventory.fromWarehouse')}
             <NativeSelect name="instantFromId"
               className="w-full"
               value={instantFromId}
@@ -2622,7 +2628,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            目标仓
+            {t('inventory.toWarehouse')}
             <NativeSelect name="instantToId"
               className="w-full"
               value={instantToId}
@@ -2637,7 +2643,7 @@ export function InventoryPanel() {
             </NativeSelect>
           </label>
           <label>
-            数量
+            {t('inventory.quantity')}
             <Input name="instantQty"
               className="field"
               value={instantQty}
@@ -2646,7 +2652,7 @@ export function InventoryPanel() {
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">即时调拨</Button>
+            <Button type="submit">{t('inventory.instant.submit')}</Button>
           </div>
         </form>
       </div>

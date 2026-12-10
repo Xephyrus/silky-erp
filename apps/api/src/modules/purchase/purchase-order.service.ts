@@ -64,7 +64,10 @@ export class PurchaseOrderService {
 
     if (query.status) {
       if (!Object.values(PurchaseOrderStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({
+          message: 'purchase.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('po.status = :status', { status: query.status });
     }
@@ -89,7 +92,10 @@ export class PurchaseOrderService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('po.createdAt >= :from', { from });
     }
@@ -97,7 +103,10 @@ export class PurchaseOrderService {
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('po.createdAt <= :to', { to });
     }
@@ -122,7 +131,7 @@ export class PurchaseOrderService {
   async getPurchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrderDto> {
     const order = await this.purchaseOrders.findOne({ where: { id: orderId, tenantId } });
     if (!order) {
-      throw new NotFoundException('Purchase order not found');
+      throw new NotFoundException('purchase.order.notFound');
     }
     return this.toPurchaseOrderDto(order);
   }
@@ -132,14 +141,14 @@ export class PurchaseOrderService {
     input: CreatePurchaseOrderRequest,
   ): Promise<PurchaseOrderDto> {
     if (!input.lines?.length) {
-      throw new BadRequestException('Purchase order requires at least one line');
+      throw new BadRequestException('purchase.order.requiresAtLeastOneLine');
     }
 
     const vendor = await this.vendors.findOne({
       where: { id: input.vendorId, tenantId },
     });
     if (!vendor) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
     for (const [index, line] of input.lines.entries()) {
       this.assertPoLineAmounts(line, index);
@@ -191,10 +200,13 @@ export class PurchaseOrderService {
       const lines = manager.getRepository(PurchaseOrderLineEntity);
       const order = await orders.findOne({ where: { id: orderId, tenantId } });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       if (order.status !== PurchaseOrderStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete order in status ${order.status}`);
+        throw new BadRequestException({
+          message: 'purchase.order.cannotDeleteStatus',
+          args: { status: order.status },
+        });
       }
       await lines.delete({ purchaseOrderId: order.id, tenantId });
       await orders.remove(order);
@@ -207,10 +219,10 @@ export class PurchaseOrderService {
     input: UpdatePurchaseOrderRequest,
   ): Promise<PurchaseOrderDto> {
     if (input.vendorId === undefined && input.lines === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.lines !== undefined && input.lines.length === 0) {
-      throw new BadRequestException('Purchase order requires at least one line');
+      throw new BadRequestException('purchase.order.requiresAtLeastOneLine');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -219,10 +231,13 @@ export class PurchaseOrderService {
 
       const order = await orders.findOne({ where: { id: orderId, tenantId } });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       if (order.status !== PurchaseOrderStatus.DRAFT) {
-        throw new BadRequestException(`Cannot update order in status ${order.status}`);
+        throw new BadRequestException({
+          message: 'purchase.order.cannotUpdateStatus',
+          args: { status: order.status },
+        });
       }
 
       if (input.vendorId !== undefined) {
@@ -230,7 +245,7 @@ export class PurchaseOrderService {
           where: { id: input.vendorId, tenantId },
         });
         if (!vendor) {
-          throw new NotFoundException('Vendor not found');
+          throw new NotFoundException('purchase.vendor.notFound');
         }
         order.vendorId = input.vendorId;
         await orders.save(order);
@@ -283,14 +298,14 @@ export class PurchaseOrderService {
     },
   ): Promise<PurchaseOrderDto> {
     if (!input.lines?.length) {
-      throw new BadRequestException('Purchase order requires at least one line');
+      throw new BadRequestException('purchase.order.requiresAtLeastOneLine');
     }
 
     const vendor = await this.vendors.findOne({
       where: { id: input.vendorId, tenantId },
     });
     if (!vendor) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
     for (const [index, line] of input.lines.entries()) {
       this.assertPoLineAmounts(line, index);
@@ -395,10 +410,13 @@ export class PurchaseOrderService {
       const orders = manager.getRepository(PurchaseOrderEntity);
       const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       if (order.status !== PurchaseOrderStatus.DRAFT) {
-        throw new BadRequestException(`Cannot submit order in status ${order.status}`);
+        throw new BadRequestException({
+          message: 'purchase.order.cannotSubmitStatus',
+          args: { status: order.status },
+        });
       }
 
       const lines = await manager.getRepository(PurchaseOrderLineEntity).find({
@@ -427,12 +445,13 @@ export class PurchaseOrderService {
     const orders = manager.getRepository(PurchaseOrderEntity);
     const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
     if (!order) {
-      throw new NotFoundException('Purchase order not found');
+      throw new NotFoundException('purchase.order.notFound');
     }
     if (order.status !== PurchaseOrderStatus.PENDING_APPROVAL) {
-      throw new BadRequestException(
-        `Cannot approve purchase order in status ${order.status}`,
-      );
+      throw new BadRequestException({
+        message: 'purchase.order.cannotApproveStatus',
+        args: { status: order.status },
+      });
     }
     order.status = PurchaseOrderStatus.SUBMITTED;
     order.orderedAt = new Date();
@@ -447,12 +466,13 @@ export class PurchaseOrderService {
     const orders = manager.getRepository(PurchaseOrderEntity);
     const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
     if (!order) {
-      throw new NotFoundException('Purchase order not found');
+      throw new NotFoundException('purchase.order.notFound');
     }
     if (order.status !== PurchaseOrderStatus.PENDING_APPROVAL) {
-      throw new BadRequestException(
-        `Cannot revert purchase order approval in status ${order.status}`,
-      );
+      throw new BadRequestException({
+        message: 'purchase.order.cannotRevertApprovalStatus',
+        args: { status: order.status },
+      });
     }
     order.status = PurchaseOrderStatus.DRAFT;
     await orders.save(order);
@@ -464,21 +484,24 @@ export class PurchaseOrderService {
       const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
       const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       if (
         order.status !== PurchaseOrderStatus.DRAFT &&
         order.status !== PurchaseOrderStatus.PENDING_APPROVAL &&
         order.status !== PurchaseOrderStatus.SUBMITTED
       ) {
-        throw new BadRequestException(`Cannot cancel order in status ${order.status}`);
+        throw new BadRequestException({
+          message: 'purchase.order.cannotCancelStatus',
+          args: { status: order.status },
+        });
       }
 
       const lines = await linesRepo.find({
         where: { purchaseOrderId: order.id, tenantId },
       });
       if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
-        throw new BadRequestException('Cannot cancel purchase order with received quantity');
+        throw new BadRequestException('purchase.order.cannotCancelWithReceivedQty');
       }
 
       if (order.status === PurchaseOrderStatus.PENDING_APPROVAL) {
@@ -509,18 +532,19 @@ export class PurchaseOrderService {
 
       const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       if (
         order.status !== PurchaseOrderStatus.SUBMITTED &&
         order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED
       ) {
-        throw new BadRequestException(`Cannot receive order in status ${order.status}`);
+        throw new BadRequestException({
+          message: 'purchase.order.cannotReceiveStatus',
+          args: { status: order.status },
+        });
       }
       if (order.warehouseId && order.warehouseId !== input.warehouseId) {
-        throw new BadRequestException(
-          'Receive warehouse must match the warehouse locked on first receive',
-        );
+        throw new BadRequestException('purchase.order.receiveWarehouseMismatch');
       }
 
       const lines = await linesRepo.find({ where: { purchaseOrderId: order.id, tenantId } });
@@ -544,14 +568,18 @@ export class PurchaseOrderService {
         }
         const line = lineById.get(plan.lineId);
         if (!line) {
-          throw new BadRequestException(`Purchase order line not found: ${plan.lineId}`);
+          throw new BadRequestException({
+            message: 'purchase.order.lineNotFound',
+            args: { lineId: plan.lineId },
+          });
         }
 
         const remaining = Number(line.quantity) - Number(line.receivedQuantity);
         if (qty > remaining + 1e-9) {
-          throw new BadRequestException(
-            `Receive quantity ${qty} exceeds remaining ${remaining} on line ${line.id}`,
-          );
+          throw new BadRequestException({
+            message: 'purchase.order.receiveExceedsRemaining',
+            args: { qty, remaining, lineId: line.id },
+          });
         }
 
         line.receivedQuantity = String(Number(line.receivedQuantity) + qty);
@@ -598,21 +626,22 @@ export class PurchaseOrderService {
 
       const order = await findOneForUpdate(manager, orders, { id: orderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       if (
         order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED &&
         order.status !== PurchaseOrderStatus.RECEIVED
       ) {
-        throw new BadRequestException(`Cannot unreceive order in status ${order.status}`);
+        throw new BadRequestException({
+          message: 'purchase.order.cannotUnreceiveStatus',
+          args: { status: order.status },
+        });
       }
       if (!order.warehouseId) {
-        throw new BadRequestException('Purchase order has no locked receive warehouse');
+        throw new BadRequestException('purchase.order.noLockedReceiveWarehouse');
       }
       if (input.warehouseId !== order.warehouseId) {
-        throw new BadRequestException(
-          'Unreceive warehouse must match the warehouse locked on first receive',
-        );
+        throw new BadRequestException('purchase.order.unreceiveWarehouseMismatch');
       }
 
       const openInvoice = await manager.getRepository(PurchaseInvoiceEntity).findOne({
@@ -623,9 +652,7 @@ export class PurchaseOrderService {
         },
       });
       if (openInvoice) {
-        throw new BadRequestException(
-          'Cannot unreceive purchase order with an active purchase invoice; cancel the invoice first',
-        );
+        throw new BadRequestException('purchase.order.cannotUnreceiveWithActiveInvoice');
       }
 
       const lines = await linesRepo.find({ where: { purchaseOrderId: order.id, tenantId } });
@@ -649,14 +676,18 @@ export class PurchaseOrderService {
         }
         const line = lineById.get(plan.lineId);
         if (!line) {
-          throw new BadRequestException(`Purchase order line not found: ${plan.lineId}`);
+          throw new BadRequestException({
+            message: 'purchase.order.lineNotFound',
+            args: { lineId: plan.lineId },
+          });
         }
 
         const received = Number(line.receivedQuantity);
         if (qty > received + 1e-9) {
-          throw new BadRequestException(
-            `Unreceive quantity ${qty} exceeds received ${received} on line ${line.id}`,
-          );
+          throw new BadRequestException({
+            message: 'purchase.order.unreceiveExceedsReceived',
+            args: { qty, received, lineId: line.id },
+          });
         }
 
         const sliceBin = plan.binId ?? input.binId;
@@ -702,15 +733,17 @@ export class PurchaseOrderService {
     const label = index == null ? 'Line' : `lines[${index}]`;
     const qty = Number(line.quantity);
     if (!Number.isFinite(qty) || !(qty > 0)) {
-      throw new BadRequestException(
-        `${label}.quantity must be a positive number`,
-      );
+      throw new BadRequestException({
+        message: 'purchase.order.lineQuantityMustBePositive',
+        args: { label },
+      });
     }
     const unitPrice = Number(line.unitPrice);
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-      throw new BadRequestException(
-        `${label}.unitPrice must be a non-negative number`,
-      );
+      throw new BadRequestException({
+        message: 'purchase.order.lineUnitPriceNonNegative',
+        args: { label },
+      });
     }
   }
 

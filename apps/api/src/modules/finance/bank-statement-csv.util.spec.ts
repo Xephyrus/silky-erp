@@ -48,12 +48,12 @@ describe('parseBankStatementCsv', () => {
   it('rejects zero amount', () => {
     expect(() =>
       parseBankStatementCsv('txnDate,amount,memo\n2026-01-01,0,x'),
-    ).toThrow(/non-zero/);
+    ).toThrow(/finance\.bank\.csvRowAmountInvalid/);
   });
 
   it('rejects empty body', () => {
     expect(() => parseBankStatementCsv('txnDate,amount,memo\n')).toThrow(
-      /at least one data row/,
+      'finance.bank.csvNeedsHeaderAndRow',
     );
   });
 });

@@ -1,21 +1,23 @@
 'use client';
 
 import { Button } from '@silky/ui';
+import { useT } from '../features/i18n/locale-provider';
 import { useTheme } from './theme-provider';
 
 export function ThemeToggle() {
   const { isDark, toggleTheme } = useTheme();
-  const targetTheme = isDark ? '浅色' : '深色';
+  const t = useT();
+  const theme = isDark ? t('shell.theme.light') : t('shell.theme.dark');
 
   return (
     <Button
       variant="ghost"
       size="sm"
       onClick={(event) => toggleTheme(event)}
-      aria-label={`切换到${targetTheme}主题`}
-      title={`切换到${targetTheme}主题`}
+      aria-label={t('shell.theme.switchTo', { theme })}
+      title={t('shell.theme.switchTo', { theme })}
     >
-      {targetTheme}模式
+      {t('shell.theme.mode', { theme })}
     </Button>
   );
 }

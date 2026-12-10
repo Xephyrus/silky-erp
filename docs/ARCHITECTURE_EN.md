@@ -35,6 +35,7 @@ silky-erp/
 ├── packages/
 │   ├── contracts/           # Shared DTO / API types (@silky/contracts)
 │   ├── common/              # Enums, errors, pure utils (@silky/common)
+│   ├── i18n/                # zh-CN/en catalogs + t()/resolveLocale (@silky/i18n)
 │   ├── config/              # Env schema & loaders (@silky/config)
 │   ├── database/            # Entities, Postgres migrations, DataSource (@silky/database)
 │   └── ui/                  # Shared React components / tokens (@silky/ui)
@@ -113,11 +114,19 @@ Later modules plug in as Nest modules under the same patterns.
 
 ## Request flow
 
-1. Guard: JWT → user, roles, tenant
-2. Pipe: DTO validation (`class-validator` / Zod at edges)
-3. Command or Query handler (CQRS)
-4. Domain service + TypeORM repository
-5. Map to `@silky/contracts` response shapes
+1. Middleware: `Accept-Language` → `@silky/i18n` `resolveLocale` (default `zh-CN`)
+2. Guard: JWT → user, roles, tenant
+3. Pipe: DTO validation (`class-validator` / Zod at edges)
+4. Command or Query handler (CQRS)
+5. Domain service + TypeORM repository
+6. Map to `@silky/contracts` response shapes; exception filter translates `ErrorCode` / known message keys by locale
+
+## Internationalization (zh-CN / en)
+
+- Shared catalog package `@silky/i18n`; both API and Web call `t()` with the same keys.
+- API: `Accept-Language` header; unrecognized → Chinese.
+- Web: `localStorage` key `silky.locale` + shell/login switcher; requests send the same locale.
+- Domain copy migrates to keys module-by-module (shell/login/common errors landed first).
 
 ## Database modes
 

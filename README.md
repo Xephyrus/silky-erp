@@ -1,6 +1,12 @@
 # Silky ERP
 
-![CI](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-UNLICENSED-lightgrey)](#许可证)
+![Node.js](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)
+![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=next.js&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
 
 > 中文（默认） · [English](./README_EN.md)
 
@@ -8,13 +14,22 @@
 
 Phase 1 模块：**组织 / RBAC**、**审批**（交易单据/请假/加班多步审批，可选金额阈值与角色）、**人事雏形**（员工月薪 + 手工考勤 + 请假/加班统一审批 + 自然年假期额度 + 简易月薪核算）、**库存**、**制造雏形**（多层 BOM LEAF/STOP_AT_MAKE + 工单领料/完工 + 手工/需求驱动 MRP→DRAFT PO）、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄）与 **总账/税务雏形**（COA + 凭证 + 税率），首页为**运营看板**。
 
-## 技术栈
+## 技术栈与版本
 
-- pnpm workspace
-- NestJS API（`apps/api`）
-- Next.js + React（`apps/web`）
-- TypeORM + Neon PostgreSQL / SQLite
-- 共享包 `@silky/*`
+| 层 | 技术 | 版本 |
+| --- | --- | --- |
+| 运行时 | Node.js | 24.x |
+| 包管理 | pnpm workspace | 12.23.0 |
+| API | NestJS | 11.x |
+| ORM | TypeORM | 0.3.31 |
+| 数据库 | PostgreSQL / SQLite（sql.js） | 18 / 1.17.x |
+| Web | Next.js | 15.x |
+| UI | React + Tailwind CSS | 19.x / 4.x |
+| 语言 | TypeScript | 5.8.x |
+| 校验 | class-validator / class-transformer | 0.14.x / 0.5.x |
+| 认证 | Passport + JWT | 0.7.x / 4.x |
+| 国际化 | `@silky/i18n`（zh-CN / en-US） | workspace |
+| 反向代理 | nginx | 1.30.8-alpine |
 
 ## 文档
 
@@ -50,6 +65,18 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DB?sslm
 ```
 
 切勿提交 `.env`，也不要把真实凭据贴进聊天或文档。
+
+### 本地 PostgreSQL（可选）
+
+除 SQLite / Neon 外，也可以直接使用本机 PostgreSQL：
+
+```env
+DB_TYPE=postgres
+DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/silky_erp
+DB_SSL=false
+```
+
+先创建数据库（例如 `CREATE DATABASE silky_erp;`）。非生产环境由 TypeORM `synchronize` 自动建表并写入种子；生产环境先执行 `pnpm migration:run`。本地 PostgreSQL 不会启用 Neon 保活，也不会输出 pooler 警告。
 
 ## 开发
 
@@ -162,6 +189,10 @@ docker compose --env-file .env.docker up --build
 反向代理钉扎 **`nginx:1.30.8-alpine`**。详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
 CI：`.github/workflows/ci.yml`（typecheck、npmjs audit、web build、镜像构建 + nginx 版本断言）。
+
+## 许可证
+
+当前仓库 `package.json` 标记为 **`UNLICENSED`**，且未包含 `LICENSE` 文件，属于私有、未授权项目；未经授权不得复制、分发或商用。若后续计划开源，请先确定许可证（例如 Apache-2.0），补充 `LICENSE` 文件后再同步更新徽章。
 
 ## 安全提示
 

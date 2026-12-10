@@ -190,7 +190,7 @@ export class AgingService {
     if (!value) return new Date();
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException(`Invalid asOf datetime: ${value}`);
+      throw new BadRequestException({ message: 'finance.aging.invalidAsOf', args: { asOf: value } });
     }
     return date;
   }

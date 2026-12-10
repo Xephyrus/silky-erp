@@ -38,8 +38,8 @@ import type {
   PayrollRunDto,
   UserDto,
 } from '@silky/contracts';
+import type { MessageKey } from '@silky/i18n';
 import {
-  ApiError,
   attendanceApi,
   employeeApi,
   leaveBalanceApi,
@@ -50,6 +50,8 @@ import {
   payrollRunApi,
   usersApi,
 } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 const POLICY_LEAVE_TYPES = [
   LeaveType.ANNUAL,
@@ -61,28 +63,24 @@ const EMPLOYEE_STATUSES = Object.values(EmployeeStatus);
 const ATTENDANCE_STATUSES = Object.values(AttendanceStatus);
 const LEAVE_TYPES = Object.values(LeaveType);
 
-const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
-  [AttendanceStatus.PRESENT]: '出勤',
-  [AttendanceStatus.ABSENT]: '缺勤',
-  [AttendanceStatus.HALF_DAY]: '半天',
-  [AttendanceStatus.REMOTE]: '远程',
+const ATTENDANCE_STATUS_KEYS: Record<AttendanceStatus, MessageKey> = {
+  [AttendanceStatus.PRESENT]: 'hr.attendance.PRESENT',
+  [AttendanceStatus.ABSENT]: 'hr.attendance.ABSENT',
+  [AttendanceStatus.HALF_DAY]: 'hr.attendance.HALF_DAY',
+  [AttendanceStatus.REMOTE]: 'hr.attendance.REMOTE',
 };
 
-const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
-  [LeaveType.ANNUAL]: '年假',
-  [LeaveType.SICK]: '病假',
-  [LeaveType.PERSONAL]: '事假',
-  [LeaveType.UNPAID]: '无薪假',
+const LEAVE_TYPE_KEYS: Record<LeaveType, MessageKey> = {
+  [LeaveType.ANNUAL]: 'hr.leaveType.ANNUAL',
+  [LeaveType.SICK]: 'hr.leaveType.SICK',
+  [LeaveType.PERSONAL]: 'hr.leaveType.PERSONAL',
+  [LeaveType.UNPAID]: 'hr.leaveType.UNPAID',
 };
 
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要更高角色）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
+const EMPLOYEE_STATUS_KEYS: Record<EmployeeStatus, MessageKey> = {
+  [EmployeeStatus.ACTIVE]: 'hr.employee.status.ACTIVE',
+  [EmployeeStatus.INACTIVE]: 'hr.employee.status.INACTIVE',
+};
 
 function todayIsoDate(): string {
   const d = new Date();
@@ -98,6 +96,20 @@ function currentYearMonth(): { year: number; month: number } {
 }
 
 export function HrPanel() {
+  const t = useT();
+  const leaveTypeLabel = useCallback(
+    (type: LeaveType) => t(LEAVE_TYPE_KEYS[type]),
+    [t],
+  );
+  const attendanceStatusLabel = useCallback(
+    (status: AttendanceStatus) => t(ATTENDANCE_STATUS_KEYS[status]),
+    [t],
+  );
+  const employeeStatusLabel = useCallback(
+    (status: EmployeeStatus) => t(EMPLOYEE_STATUS_KEYS[status]),
+    [t],
+  );
+
   const [employees, setEmployees] = useState<EmployeeDto[]>([]);
   const [liveEmployees, setLiveEmployees] = useState<EmployeeDto[]>([]);
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
@@ -242,7 +254,7 @@ export function HrPanel() {
         setLeaveBalances([]);
       }
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
       setHasLoaded(true);
@@ -254,6 +266,7 @@ export function HrPanel() {
     balanceEmployeeId,
     balanceYear,
     showDeletedEmployees,
+    t,
   ]);
 
   useEffect(() => {
@@ -295,7 +308,7 @@ export function HrPanel() {
     setError(null);
     setMessage(null);
     if (!empCode.trim() || !empName.trim() || !empOrgId) {
-      setError('请填写编码、名称并选择组织');
+      setError(t('hr.employeeCodeNameOrgRequired'));
       return;
     }
     let baseSalary: number | null | undefined;
@@ -304,7 +317,7 @@ export function HrPanel() {
     } else {
       const n = Number(empBaseSalary);
       if (!Number.isFinite(n) || n < 0) {
-        setError('月薪须为非负数');
+        setError(t('hr.baseSalaryNonNegative'));
         return;
       }
       baseSalary = n;
@@ -325,32 +338,32 @@ export function HrPanel() {
       };
       if (editingEmployeeId) {
         const updated = await employeeApi.update(editingEmployeeId, body);
-        setMessage(`员工 ${updated.code} 已更新`);
+        setMessage(t('hr.employeeUpdated', { code: updated.code }));
       } else {
         const created = await employeeApi.create(body);
-        setMessage(`员工 ${created.code} 已创建`);
+        setMessage(t('hr.employeeCreated', { code: created.code }));
       }
       resetEmployeeForm();
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
   }
 
   async function onDeleteEmployee(row: EmployeeDto) {
-    if (!window.confirm(`确认删除员工 ${row.code}？`)) return;
+    if (!window.confirm(t('hr.confirmDeleteEmployee', { code: row.code }))) return;
     setBusyId(row.id);
     setError(null);
     setMessage(null);
     try {
       await employeeApi.delete(row.id);
-      setMessage(`员工 ${row.code} 已删除`);
+      setMessage(t('hr.employeeDeleted', { code: row.code }));
       if (editingEmployeeId === row.id) resetEmployeeForm();
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -362,10 +375,10 @@ export function HrPanel() {
     setMessage(null);
     try {
       const restored = await employeeApi.restore(row.id);
-      setMessage(`员工 ${restored.code} 已恢复`);
+      setMessage(t('hr.employeeRestored', { code: restored.code }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -376,13 +389,13 @@ export function HrPanel() {
     setError(null);
     setMessage(null);
     if (!attEmployeeId || !attWorkDate) {
-      setError('请选择员工与工作日');
+      setError(t('hr.attendanceEmployeeDateRequired'));
       return;
     }
     const hours =
       attHours.trim() === '' ? undefined : Number(attHours);
     if (hours !== undefined && (!Number.isFinite(hours) || hours < 0)) {
-      setError('工时须为非负数');
+      setError(t('hr.hoursNonNegative'));
       return;
     }
     setBusyId('create-att');
@@ -394,28 +407,35 @@ export function HrPanel() {
         hours: hours ?? null,
         notes: attNotes.trim() || undefined,
       });
-      setMessage(`考勤 ${created.workDate} 已录入（${created.status}）`);
+      setMessage(
+        t('hr.attendanceCreated', {
+          workDate: created.workDate,
+          status: attendanceStatusLabel(created.status),
+        }),
+      );
       setAttNotes('');
       setAttHours('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
   }
 
   async function onDeleteAttendance(row: AttendanceRecordDto) {
-    if (!window.confirm(`确认删除 ${row.workDate} 的考勤记录？`)) return;
+    if (!window.confirm(t('hr.confirmDeleteAttendance', { workDate: row.workDate }))) {
+      return;
+    }
     setBusyId(row.id);
     setError(null);
     setMessage(null);
     try {
       await attendanceApi.delete(row.id);
-      setMessage('考勤记录已删除');
+      setMessage(t('hr.attendanceDeleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -426,12 +446,12 @@ export function HrPanel() {
     setError(null);
     setMessage(null);
     if (!leaveEmployeeId || !leaveStart || !leaveEnd) {
-      setError('请选择员工与请假起止日');
+      setError(t('hr.leaveEmployeeDatesRequired'));
       return;
     }
     const days = Number(leaveDays);
     if (!Number.isFinite(days) || days <= 0) {
-      setError('请假天数须为正数');
+      setError(t('hr.leaveDaysPositive'));
       return;
     }
     setBusyId('create-leave');
@@ -444,11 +464,11 @@ export function HrPanel() {
         days,
         reason: leaveReason.trim() || undefined,
       });
-      setMessage(`请假单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('hr.leaveCreated', { number: created.number }));
       setLeaveReason('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -460,7 +480,7 @@ export function HrPanel() {
     setMessage(null);
     const days = Number(policyDays);
     if (!Number.isFinite(days) || days <= 0) {
-      setError('年额度须为正数');
+      setError(t('hr.annualDaysPositive'));
       return;
     }
     setBusyId('create-policy');
@@ -470,11 +490,14 @@ export function HrPanel() {
         annualDays: days,
       });
       setMessage(
-        `已配置 ${LEAVE_TYPE_LABELS[created.leaveType]} 年额度 ${created.annualDays} 天`,
+        t('hr.policySaved', {
+          type: leaveTypeLabel(created.leaveType),
+          days: created.annualDays,
+        }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -483,7 +506,7 @@ export function HrPanel() {
   async function onDeletePolicy(row: LeavePolicyDto) {
     if (
       !window.confirm(
-        `确认删除 ${LEAVE_TYPE_LABELS[row.leaveType]} 年额度政策？`,
+        t('hr.confirmDeletePolicy', { type: leaveTypeLabel(row.leaveType) }),
       )
     ) {
       return;
@@ -493,10 +516,10 @@ export function HrPanel() {
     setMessage(null);
     try {
       await leavePolicyApi.delete(row.id);
-      setMessage('假期政策已删除');
+      setMessage(t('hr.policyDeleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -504,12 +527,12 @@ export function HrPanel() {
 
   async function onLoadBalances() {
     if (!balanceEmployeeId) {
-      setError('请选择员工查看余额');
+      setError(t('hr.selectEmployeeForBalance'));
       return;
     }
     const yearNum = Number(balanceYear);
     if (!Number.isInteger(yearNum) || yearNum < 2000) {
-      setError('年份无效');
+      setError(t('hr.invalidYear'));
       return;
     }
     setBusyId('load-balances');
@@ -521,9 +544,11 @@ export function HrPanel() {
         year: yearNum,
       });
       setLeaveBalances(rows);
-      setMessage(`已加载 ${yearNum} 年假期余额（${rows.length} 行）`);
+      setMessage(
+        t('hr.balancesLoaded', { year: yearNum, count: rows.length }),
+      );
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -538,16 +563,23 @@ export function HrPanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除请假单 ${row.number}？`)) return;
+        if (!window.confirm(t('hr.confirmDeleteLeave', { number: row.number }))) {
+          return;
+        }
         await leaveRequestApi.delete(row.id);
-        setMessage(`请假单 ${row.number} 已删除`);
+        setMessage(t('hr.leaveDeleted', { number: row.number }));
       } else {
         const updated = await leaveRequestApi[action](row.id);
-        setMessage(`请假单 ${updated.number} → ${updated.status}`);
+        setMessage(
+          t('hr.statusChanged', {
+            number: updated.number,
+            status: updated.status,
+          }),
+        );
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -558,12 +590,12 @@ export function HrPanel() {
     setError(null);
     setMessage(null);
     if (!otEmployeeId || !otWorkDate) {
-      setError('请选择员工与加班日');
+      setError(t('hr.otEmployeeDateRequired'));
       return;
     }
     const hours = Number(otHours);
     if (!Number.isFinite(hours) || hours <= 0) {
-      setError('加班小时须为正数');
+      setError(t('hr.otHoursPositive'));
       return;
     }
     setBusyId('create-ot');
@@ -574,11 +606,11 @@ export function HrPanel() {
         hours,
         reason: otReason.trim() || undefined,
       });
-      setMessage(`加班单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('hr.otCreated', { number: created.number }));
       setOtReason('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -593,16 +625,23 @@ export function HrPanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除加班单 ${row.number}？`)) return;
+        if (!window.confirm(t('hr.confirmDeleteOt', { number: row.number }))) {
+          return;
+        }
         await overtimeRequestApi.delete(row.id);
-        setMessage(`加班单 ${row.number} 已删除`);
+        setMessage(t('hr.otDeleted', { number: row.number }));
       } else {
         const updated = await overtimeRequestApi[action](row.id);
-        setMessage(`加班单 ${updated.number} → ${updated.status}`);
+        setMessage(
+          t('hr.statusChanged', {
+            number: updated.number,
+            status: updated.status,
+          }),
+        );
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -620,17 +659,23 @@ export function HrPanel() {
       month < 1 ||
       month > 12
     ) {
-      setError('请填写有效年月');
+      setError(t('hr.validYearMonthRequired'));
       return;
     }
     setBusyId('create-payroll');
     try {
       const created = await payrollRunApi.create({ year, month });
-      setMessage(`薪资运行 ${created.number} 已创建（${created.year}-${created.month}）`);
+      setMessage(
+        t('hr.payrollCreated', {
+          number: created.number,
+          year: created.year,
+          month: String(created.month).padStart(2, '0'),
+        }),
+      );
       setSelectedPayrollId(created.id);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -644,14 +689,15 @@ export function HrPanel() {
     setError(null);
     setMessage(null);
     try {
-      if (action === 'cancel' && !window.confirm(`确认取消薪资运行 ${row.number}？`)) {
+      if (
+        action === 'cancel' &&
+        !window.confirm(t('hr.confirmCancelPayroll', { number: row.number }))
+      ) {
         return;
       }
       if (
         action === 'payout' &&
-        !window.confirm(
-          `确认出款薪资运行 ${row.number}？将生成 Dr 2211 / Cr 1001 凭证并置为 PAID。`,
-        )
+        !window.confirm(t('hr.confirmPayoutPayroll', { number: row.number }))
       ) {
         return;
       }
@@ -659,11 +705,16 @@ export function HrPanel() {
         action === 'payout'
           ? await payrollRunApi.payout(row.id, {})
           : await payrollRunApi[action](row.id);
-      setMessage(`薪资运行 ${updated.number} → ${updated.status}`);
+      setMessage(
+        t('hr.statusChanged', {
+          number: updated.number,
+          status: updated.status,
+        }),
+      );
       setSelectedPayrollId(updated.id);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -674,11 +725,11 @@ export function HrPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>人事</h1>
-            <p className="lede">员工、考勤、请假/加班审批与简易月薪核算。</p>
+            <h1>{t('hr.pageTitle')}</h1>
+            <p className="lede">{t('hr.pageLedeShort')}</p>
           </div>
         </div>
-        <StatusBanner error={error} message={message} loading="加载人事…" />
+        <StatusBanner error={error} message={message} loading={t('hr.loading')} />
         <PageContentLoading />
       </div>
     );
@@ -688,39 +739,38 @@ export function HrPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>人事</h1>
+          <h1>{t('hr.pageTitle')}</h1>
           <p className="lede">
-            员工月薪主档；手工考勤；请假/加班提交后进统一审批台（亦可在此批准/拒绝）；自然年假期额度（末步批准扣减）；按月简易薪资（底薪+加班−无薪假）；过账计提（Dr 6602 / Cr 2211）后可整单出款清应付（Dr 2211 / Cr 1001→PAID）。不做打卡机、社保代扣与按员工银行明细。
+            {t('hr.pageLede')}
           </p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
-          刷新
+          {t('common.refresh')}
         </Button>
       </div>
 
       <StatusBanner
         message={message}
         error={error}
-        loading={loading ? '加载人事…' : null}
+        loading={loading ? t('hr.loading') : null}
       />
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>员工</h2>
+          <h2>{t('hr.employeesTitle')}</h2>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
             <Checkbox
               id="show-deleted-employees"
               checked={showDeletedEmployees}
               onCheckedChange={(checked) => setShowDeletedEmployees(checked === true)}
             />
-            <FieldLabel htmlFor="show-deleted-employees">显示已删除</FieldLabel>
+            <FieldLabel htmlFor="show-deleted-employees">{t('hr.showDeleted')}</FieldLabel>
           </Field>
         </div>
 
         {!showDeletedEmployees ? (
           <form className="form-grid mb-4" onSubmit={onSubmitEmployee}>
-            <label>
-              编码
+            <label>{t('common.code')}
               <Input
                 className="field"
                 value={empCode}
@@ -728,8 +778,7 @@ export function HrPanel() {
                 required
               />
             </label>
-            <label>
-              姓名
+            <label>{t('common.name')}
               <Input
                 className="field"
                 value={empName}
@@ -737,41 +786,38 @@ export function HrPanel() {
                 required
               />
             </label>
-            <label>
-              组织
+            <label>{t('rbac.organization')}
               <NativeSelect
                 className="w-full"
                 value={empOrgId}
                 onChange={(e) => setEmpOrgId(e.target.value)}
                 required
               >
-                <NativeSelectOption value="">选择组织</NativeSelectOption>
+                <NativeSelectOption value="">{t('hr.selectOrganization')}</NativeSelectOption>
                 {orgs.map((org) => (
                   <NativeSelectOption key={org.id} value={org.id}>
                     {org.code} · {org.name}
-                    {org.type === 'DEPARTMENT' ? '（部门）' : ''}
+                    {org.type === 'DEPARTMENT' ? t('hr.departmentParen') : ''}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
-            <label>
-              关联用户
+            <label>{t('hr.linkedUser')}
               <NativeSelect
                 className="w-full"
                 value={empUserId}
                 onChange={(e) => setEmpUserId(e.target.value)}
               >
-                <NativeSelectOption value="">无</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
                 {users.map((user) => (
                   <NativeSelectOption key={user.id} value={user.id}>
                     {user.email}
-                    {user.isActive ? '' : '（停用）'}
+                    {user.isActive ? '' : t('common.inactiveParen')}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
-            <label>
-              状态
+            <label>{t('common.status')}
               <NativeSelect
                 className="w-full"
                 value={empStatus}
@@ -779,13 +825,12 @@ export function HrPanel() {
               >
                 {EMPLOYEE_STATUSES.map((status) => (
                   <NativeSelectOption key={status} value={status}>
-                    {status}
+                    {employeeStatusLabel(status)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
-            <label>
-              入职日
+            <label>{t('hr.hireDate')}
               <Input
                 className="field"
                 type="date"
@@ -793,8 +838,7 @@ export function HrPanel() {
                 onChange={(e) => setEmpHireDate(e.target.value)}
               />
             </label>
-            <label>
-              月薪
+            <label>{t('hr.baseSalary')}
               <Input
                 className="field num"
                 type="number"
@@ -802,19 +846,17 @@ export function HrPanel() {
                 step="any"
                 value={empBaseSalary}
                 onChange={(e) => setEmpBaseSalary(e.target.value)}
-                placeholder="空则不参与薪资"
+                placeholder={t('hr.baseSalaryPlaceholder')}
               />
             </label>
-            <label>
-              电话
+            <label>{t('common.phone')}
               <Input
                 className="field"
                 value={empPhone}
                 onChange={(e) => setEmpPhone(e.target.value)}
               />
             </label>
-            <label>
-              邮箱
+            <label>{t('common.email')}
               <Input
                 className="field"
                 type="email"
@@ -822,8 +864,7 @@ export function HrPanel() {
                 onChange={(e) => setEmpEmail(e.target.value)}
               />
             </label>
-            <label className="col-span-full">
-              备注
+            <label className="col-span-full">{t('common.notes')}
               <Input
                 className="field"
                 value={empNotes}
@@ -838,11 +879,11 @@ export function HrPanel() {
                   (editingEmployeeId != null && busyId === `emp-edit-${editingEmployeeId}`)
                 }
               >
-                {editingEmployeeId ? '保存员工' : '新建员工'}
+                {editingEmployeeId ? t('hr.saveEmployee') : t('hr.createEmployee')}
               </Button>
               {editingEmployeeId ? (
                 <Button type="button" variant="secondary" onClick={resetEmployeeForm}>
-                  取消编辑
+                  {t('hr.cancelEdit')}
                 </Button>
               ) : null}
             </div>
@@ -853,20 +894,20 @@ export function HrPanel() {
           <TableSkeleton />
         ) : employees.length === 0 ? (
           <p className="status-msg">
-            {showDeletedEmployees ? '暂无已删除员工' : '暂无员工'}
+            {showDeletedEmployees ? t('hr.emptyDeletedEmployees') : t('hr.emptyEmployees')}
           </p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>姓名</TableHead>
-                <TableHead>组织</TableHead>
-                <TableHead>用户</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">月薪</TableHead>
-                <TableHead>入职日</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('common.code')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('rbac.organization')}</TableHead>
+                <TableHead>{t('hr.linkedUser')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('hr.baseSalary')}</TableHead>
+                <TableHead>{t('hr.hireDate')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -897,7 +938,7 @@ export function HrPanel() {
                             disabled={busyId === row.id}
                             onClick={() => void onRestoreEmployee(row)}
                           >
-                            恢复
+                            {t('common.restore')}
                           </Button>
                         ) : (
                           <>
@@ -906,7 +947,7 @@ export function HrPanel() {
                               variant="secondary"
                               onClick={() => startEditEmployee(row)}
                             >
-                              编辑
+                              {t('common.edit')}
                             </Button>
                             <Button
                               type="button"
@@ -914,7 +955,7 @@ export function HrPanel() {
                               disabled={busyId === row.id}
                               onClick={() => void onDeleteEmployee(row)}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         )}
@@ -929,18 +970,17 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
-        <h2>考勤日记录</h2>
-        <p className="status-msg mt-0">仅 ACTIVE 员工可录入；同一员工同一天不可重复。</p>
+        <h2>{t('hr.attendanceTitle')}</h2>
+        <p className="status-msg mt-0">{t('hr.attendanceLede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateAttendance}>
-          <label>
-            员工
+          <label>{t('common.employee')}
             <NativeSelect
               className="w-full"
               value={attEmployeeId}
               onChange={(e) => setAttEmployeeId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择员工</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.selectEmployee')}</NativeSelectOption>
               {activeEmployees.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -948,8 +988,7 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>
-            工作日
+          <label>{t('hr.workDate')}
             <Input
               className="field"
               type="date"
@@ -958,8 +997,7 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            状态
+          <label>{t('common.status')}
             <NativeSelect
               className="w-full"
               value={attStatus}
@@ -967,13 +1005,12 @@ export function HrPanel() {
             >
               {ATTENDANCE_STATUSES.map((status) => (
                 <NativeSelectOption key={status} value={status}>
-                  {ATTENDANCE_STATUS_LABELS[status]}
+                  {attendanceStatusLabel(status)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </label>
-          <label>
-            工时
+          <label>{t('hr.hours')}
             <Input
               className="field num"
               type="number"
@@ -981,21 +1018,20 @@ export function HrPanel() {
               step="any"
               value={attHours}
               onChange={(e) => setAttHours(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
-          <label>
-            备注
+          <label>{t('common.notes')}
             <Input
               className="field"
               value={attNotes}
               onChange={(e) => setAttNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-att'}>
-              录入考勤
+              {t('hr.recordAttendance')}
             </Button>
           </div>
         </form>
@@ -1007,14 +1043,13 @@ export function HrPanel() {
             void refresh();
           }}
         >
-          <label>
-            筛选员工
+          <label>{t('hr.filterEmployee')}
             <NativeSelect
               className="w-full"
               value={attFilterEmployeeId}
               onChange={(e) => setAttFilterEmployeeId(e.target.value)}
             >
-              <NativeSelectOption value="">全部</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {liveEmployees.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -1022,8 +1057,7 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>
-            从
+          <label>{t('common.from')}
             <Input
               className="field"
               type="date"
@@ -1031,8 +1065,7 @@ export function HrPanel() {
               onChange={(e) => setAttFrom(e.target.value)}
             />
           </label>
-          <label>
-            至
+          <label>{t('common.to')}
             <Input
               className="field"
               type="date"
@@ -1042,7 +1075,7 @@ export function HrPanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" variant="secondary">
-              应用筛选
+              {t('common.applyFilter')}
             </Button>
           </div>
         </form>
@@ -1050,17 +1083,17 @@ export function HrPanel() {
         {loading && !records.length ? (
           <TableSkeleton />
         ) : records.length === 0 ? (
-          <p className="status-msg">暂无考勤记录</p>
+          <p className="status-msg">{t('hr.emptyAttendance')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>工作日</TableHead>
-                <TableHead>员工</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">工时</TableHead>
-                <TableHead>备注</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('hr.workDate')}</TableHead>
+                <TableHead>{t('common.employee')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('hr.hours')}</TableHead>
+                <TableHead>{t('common.notes')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1084,7 +1117,7 @@ export function HrPanel() {
                         disabled={busyId === row.id}
                         onClick={() => void onDeleteAttendance(row)}
                       >
-                        删除
+                        {t('common.delete')}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -1096,13 +1129,12 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
-        <h2>假期额度</h2>
+        <h2>{t('hr.balanceTitle')}</h2>
         <p className="status-msg mt-0">
-          按自然年授予；租户政策可被员工覆盖；批准有额度类型时扣减余额，取消已批准则退回；无薪假不走额度。
+          {t('hr.balanceLede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePolicy}>
-          <label>
-            类型
+          <label>{t('common.type')}
             <NativeSelect
               className="w-full"
               value={policyType}
@@ -1110,13 +1142,12 @@ export function HrPanel() {
             >
               {POLICY_LEAVE_TYPES.map((type) => (
                 <NativeSelectOption key={type} value={type}>
-                  {LEAVE_TYPE_LABELS[type]}
+                  {leaveTypeLabel(type)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </label>
-          <label>
-            年额度（天）
+          <label>{t('hr.annualDays')}
             <Input
               className="field num"
               type="number"
@@ -1129,25 +1160,25 @@ export function HrPanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-policy'}>
-              保存政策
+              {t('hr.savePolicy')}
             </Button>
           </div>
         </form>
         {leavePolicies.length === 0 ? (
-          <p className="status-msg">暂无假期政策（seed 默认可含年假）</p>
+          <p className="status-msg">{t('hr.emptyPolicies')}</p>
         ) : (
           <Table className="table mb-4">
             <TableHeader>
               <TableRow>
-                <TableHead>类型</TableHead>
-                <TableHead className="num">年额度</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('common.type')}</TableHead>
+                <TableHead className="num">{t('hr.annualQuota')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {leavePolicies.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell>{LEAVE_TYPE_LABELS[row.leaveType]}</TableCell>
+                  <TableCell>{leaveTypeLabel(row.leaveType)}</TableCell>
                   <TableCell className="num">{row.annualDays}</TableCell>
                   <TableCell>
                     <Button
@@ -1156,7 +1187,7 @@ export function HrPanel() {
                       disabled={busyId === `del-policy-${row.id}`}
                       onClick={() => void onDeletePolicy(row)}
                     >
-                      删除
+                      {t('common.delete')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -1171,14 +1202,13 @@ export function HrPanel() {
             void onLoadBalances();
           }}
         >
-          <label>
-            员工
+          <label>{t('common.employee')}
             <NativeSelect
               className="w-full"
               value={balanceEmployeeId}
               onChange={(e) => setBalanceEmployeeId(e.target.value)}
             >
-              <NativeSelectOption value="">选择员工</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.selectEmployee')}</NativeSelectOption>
               {activeEmployees.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -1186,8 +1216,7 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>
-            年份
+          <label>{t('common.year')}
             <Input
               className="field num"
               type="number"
@@ -1203,27 +1232,27 @@ export function HrPanel() {
               variant="secondary"
               disabled={busyId === 'load-balances'}
             >
-              查询余额
+              {t('hr.queryBalance')}
             </Button>
           </div>
         </form>
         {leaveBalances.length === 0 ? (
-          <p className="status-msg">尚未加载余额（或该年无额度行）</p>
+          <p className="status-msg">{t('hr.emptyBalances')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>类型</TableHead>
-                <TableHead>年</TableHead>
-                <TableHead className="num">授予</TableHead>
-                <TableHead className="num">已用</TableHead>
-                <TableHead className="num">剩余</TableHead>
+                <TableHead>{t('common.type')}</TableHead>
+                <TableHead>{t('common.year')}</TableHead>
+                <TableHead className="num">{t('hr.granted')}</TableHead>
+                <TableHead className="num">{t('hr.used')}</TableHead>
+                <TableHead className="num">{t('hr.remaining')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {leaveBalances.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell>{LEAVE_TYPE_LABELS[row.leaveType]}</TableCell>
+                  <TableCell>{leaveTypeLabel(row.leaveType)}</TableCell>
                   <TableCell className="mono">{row.year}</TableCell>
                   <TableCell className="num">{row.grantedDays}</TableCell>
                   <TableCell className="num">{row.usedDays}</TableCell>
@@ -1236,21 +1265,19 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
-        <h2>请假单</h2>
+        <h2>{t('hr.leaveTitle')}</h2>
         <p className="status-msg mt-0">
-          DRAFT→SUBMITTED（挂 PENDING 审批）→APPROVED；拒绝/取消待审回 DRAFT；起止须同自然月；末步批准有额度类型时扣减余额；UNPAID
-          计入薪资扣款。
+          {t('hr.leaveLede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateLeave}>
-          <label>
-            员工
+          <label>{t('common.employee')}
             <NativeSelect
               className="w-full"
               value={leaveEmployeeId}
               onChange={(e) => setLeaveEmployeeId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择员工</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.selectEmployee')}</NativeSelectOption>
               {activeEmployees.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -1258,8 +1285,7 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>
-            类型
+          <label>{t('common.type')}
             <NativeSelect
               className="w-full"
               value={leaveType}
@@ -1267,13 +1293,12 @@ export function HrPanel() {
             >
               {LEAVE_TYPES.map((type) => (
                 <NativeSelectOption key={type} value={type}>
-                  {LEAVE_TYPE_LABELS[type]}
+                  {leaveTypeLabel(type)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </label>
-          <label>
-            开始
+          <label>{t('common.start')}
             <Input
               className="field"
               type="date"
@@ -1282,8 +1307,7 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            结束
+          <label>{t('common.end')}
             <Input
               className="field"
               type="date"
@@ -1292,8 +1316,7 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            天数
+          <label>{t('hr.days')}
             <Input
               className="field num"
               type="number"
@@ -1304,18 +1327,17 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            事由
+          <label>{t('common.reason')}
             <Input
               className="field"
               value={leaveReason}
               onChange={(e) => setLeaveReason(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-leave'}>
-              新建请假
+              {t('hr.createLeave')}
             </Button>
           </div>
         </form>
@@ -1323,18 +1345,18 @@ export function HrPanel() {
         {loading && !leaveRequests.length ? (
           <TableSkeleton />
         ) : leaveRequests.length === 0 ? (
-          <p className="status-msg">暂无请假单</p>
+          <p className="status-msg">{t('hr.emptyLeave')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>员工</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>区间</TableHead>
-                <TableHead className="num">天数</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('hr.number')}</TableHead>
+                <TableHead>{t('common.employee')}</TableHead>
+                <TableHead>{t('common.type')}</TableHead>
+                <TableHead>{t('hr.range')}</TableHead>
+                <TableHead className="num">{t('hr.days')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1346,7 +1368,7 @@ export function HrPanel() {
                     <TableCell>
                       {emp ? `${emp.code} · ${emp.name}` : row.employeeId.slice(0, 8)}
                     </TableCell>
-                    <TableCell>{LEAVE_TYPE_LABELS[row.leaveType] ?? row.leaveType}</TableCell>
+                    <TableCell>{leaveTypeLabel(row.leaveType)}</TableCell>
                     <TableCell className="mono">
                       {row.startDate} → {row.endDate}
                     </TableCell>
@@ -1364,7 +1386,7 @@ export function HrPanel() {
                               disabled={busyId === `submit-leave-${row.id}`}
                               onClick={() => void runLeaveAction(row, 'submit')}
                             >
-                              提交
+                              {t('common.submit')}
                             </Button>
                             <Button
                               type="button"
@@ -1372,7 +1394,7 @@ export function HrPanel() {
                               disabled={busyId === `delete-leave-${row.id}`}
                               onClick={() => void runLeaveAction(row, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -1384,7 +1406,7 @@ export function HrPanel() {
                               disabled={busyId === `approve-leave-${row.id}`}
                               onClick={() => void runLeaveAction(row, 'approve')}
                             >
-                              批准
+                              {t('hr.approve')}
                             </Button>
                             <Button
                               type="button"
@@ -1392,7 +1414,7 @@ export function HrPanel() {
                               disabled={busyId === `reject-leave-${row.id}`}
                               onClick={() => void runLeaveAction(row, 'reject')}
                             >
-                              驳回
+                              {t('hr.reject')}
                             </Button>
                           </>
                         ) : null}
@@ -1405,7 +1427,7 @@ export function HrPanel() {
                             disabled={busyId === `cancel-leave-${row.id}`}
                             onClick={() => void runLeaveAction(row, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                       </div>
@@ -1419,20 +1441,19 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
-        <h2>加班单</h2>
+        <h2>{t('hr.overtimeTitle')}</h2>
         <p className="status-msg mt-0">
-          提交后进统一审批；已批准小时按 1.5× 时薪计入当月薪资（日薪=月薪/21.75，时薪=日薪/8）。
+          {t('hr.overtimeLede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateOvertime}>
-          <label>
-            员工
+          <label>{t('common.employee')}
             <NativeSelect
               className="w-full"
               value={otEmployeeId}
               onChange={(e) => setOtEmployeeId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择员工</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.selectEmployee')}</NativeSelectOption>
               {activeEmployees.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -1440,8 +1461,7 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>
-            加班日
+          <label>{t('hr.overtimeDate')}
             <Input
               className="field"
               type="date"
@@ -1450,8 +1470,7 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            小时
+          <label>{t('hr.otHours')}
             <Input
               className="field num"
               type="number"
@@ -1462,18 +1481,17 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            事由
+          <label>{t('common.reason')}
             <Input
               className="field"
               value={otReason}
               onChange={(e) => setOtReason(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-ot'}>
-              新建加班
+              {t('hr.createOvertime')}
             </Button>
           </div>
         </form>
@@ -1481,17 +1499,17 @@ export function HrPanel() {
         {loading && !overtimeRequests.length ? (
           <TableSkeleton />
         ) : overtimeRequests.length === 0 ? (
-          <p className="status-msg">暂无加班单</p>
+          <p className="status-msg">{t('hr.emptyOvertime')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>员工</TableHead>
-                <TableHead>加班日</TableHead>
-                <TableHead className="num">小时</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('hr.number')}</TableHead>
+                <TableHead>{t('common.employee')}</TableHead>
+                <TableHead>{t('hr.overtimeDate')}</TableHead>
+                <TableHead className="num">{t('hr.otHours')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1518,7 +1536,7 @@ export function HrPanel() {
                               disabled={busyId === `submit-ot-${row.id}`}
                               onClick={() => void runOtAction(row, 'submit')}
                             >
-                              提交
+                              {t('common.submit')}
                             </Button>
                             <Button
                               type="button"
@@ -1526,7 +1544,7 @@ export function HrPanel() {
                               disabled={busyId === `delete-ot-${row.id}`}
                               onClick={() => void runOtAction(row, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -1538,7 +1556,7 @@ export function HrPanel() {
                               disabled={busyId === `approve-ot-${row.id}`}
                               onClick={() => void runOtAction(row, 'approve')}
                             >
-                              批准
+                              {t('hr.approve')}
                             </Button>
                             <Button
                               type="button"
@@ -1546,7 +1564,7 @@ export function HrPanel() {
                               disabled={busyId === `reject-ot-${row.id}`}
                               onClick={() => void runOtAction(row, 'reject')}
                             >
-                              驳回
+                              {t('hr.reject')}
                             </Button>
                           </>
                         ) : null}
@@ -1559,7 +1577,7 @@ export function HrPanel() {
                             disabled={busyId === `cancel-ot-${row.id}`}
                             onClick={() => void runOtAction(row, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                       </div>
@@ -1573,13 +1591,12 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
-        <h2>薪资运行</h2>
+        <h2>{t('hr.payrollTitle')}</h2>
         <p className="status-msg mt-0">
-          拉取 ACTIVE 且有月薪的员工生成行；DRAFT 可重算/过账/取消；过账写计提；POSTED 可整单出款→PAID；POSTED/PAID 后该月已批准请假/加班不可取消。
+          {t('hr.payrollLede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePayroll}>
-          <label>
-            年
+          <label>{t('common.year')}
             <Input
               className="field num"
               type="number"
@@ -1590,8 +1607,7 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>
-            月
+          <label>{t('common.month')}
             <Input
               className="field num"
               type="number"
@@ -1605,7 +1621,7 @@ export function HrPanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-payroll'}>
-              创建薪资运行
+              {t('hr.createPayroll')}
             </Button>
           </div>
         </form>
@@ -1613,16 +1629,16 @@ export function HrPanel() {
         {loading && !payrollRuns.length ? (
           <TableSkeleton />
         ) : payrollRuns.length === 0 ? (
-          <p className="status-msg">暂无薪资运行</p>
+          <p className="status-msg">{t('hr.emptyPayroll')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>年月</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>过账/出款</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('hr.number')}</TableHead>
+                <TableHead>{t('hr.yearMonth')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('hr.postedPaid')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1636,11 +1652,7 @@ export function HrPanel() {
                     <StatusBadge status={row.status} />
                   </TableCell>
                   <TableCell className="mono">
-                    {row.paidAt
-                      ? `出款 ${row.paidAt}`
-                      : row.postedAt
-                        ? `过账 ${row.postedAt}`
-                        : '—'}
+                    {row.paidAt ? t('hr.paidAt', { at: row.paidAt }) : row.postedAt ? t('hr.postedAt', { at: row.postedAt }) : '—'}
                   </TableCell>
                   <TableCell>
                     <div className="form-actions">
@@ -1649,7 +1661,7 @@ export function HrPanel() {
                         variant="secondary"
                         onClick={() => setSelectedPayrollId(row.id)}
                       >
-                        明细
+                        {t('common.details')}
                       </Button>
                       {row.status === PayrollRunStatus.DRAFT ? (
                         <>
@@ -1659,14 +1671,14 @@ export function HrPanel() {
                             disabled={busyId === `recalculate-pay-${row.id}`}
                             onClick={() => void runPayrollAction(row, 'recalculate')}
                           >
-                            重算
+                            {t('hr.recalculate')}
                           </Button>
                           <Button
                             type="button"
                             disabled={busyId === `post-pay-${row.id}`}
                             onClick={() => void runPayrollAction(row, 'post')}
                           >
-                            过账
+                            {t('hr.post')}
                           </Button>
                           <Button
                             type="button"
@@ -1674,7 +1686,7 @@ export function HrPanel() {
                             disabled={busyId === `cancel-pay-${row.id}`}
                             onClick={() => void runPayrollAction(row, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         </>
                       ) : null}
@@ -1684,7 +1696,7 @@ export function HrPanel() {
                           disabled={busyId === `payout-pay-${row.id}`}
                           onClick={() => void runPayrollAction(row, 'payout')}
                         >
-                          出款
+                          {t('hr.payout')}
                         </Button>
                       ) : null}
                     </div>
@@ -1698,22 +1710,21 @@ export function HrPanel() {
         {selectedPayroll ? (
           <div className="mt-4">
             <h3 className="mt-0">
-              {selectedPayroll.number} 明细（{selectedPayroll.year}-
-              {String(selectedPayroll.month).padStart(2, '0')}）
+              {t('hr.payrollLinesTitle', { number: selectedPayroll.number, year: selectedPayroll.year, month: String(selectedPayroll.month).padStart(2, '0') })}
             </h3>
             {selectedPayroll.lines.length === 0 ? (
-              <p className="status-msg">无薪资行（无 ACTIVE 有月薪员工）</p>
+              <p className="status-msg">{t('hr.emptyPayrollLines')}</p>
             ) : (
               <Table className="table">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>员工</TableHead>
-                    <TableHead className="num">底薪</TableHead>
-                    <TableHead className="num">加班时</TableHead>
-                    <TableHead className="num">加班费</TableHead>
-                    <TableHead className="num">无薪假天</TableHead>
-                    <TableHead className="num">无薪扣款</TableHead>
-                    <TableHead className="num">应发</TableHead>
+                    <TableHead>{t('common.employee')}</TableHead>
+                    <TableHead className="num">{t('hr.lineBase')}</TableHead>
+                    <TableHead className="num">{t('hr.lineOtHours')}</TableHead>
+                    <TableHead className="num">{t('hr.lineOtPay')}</TableHead>
+                    <TableHead className="num">{t('hr.lineUnpaidDays')}</TableHead>
+                    <TableHead className="num">{t('hr.lineUnpaidDeduction')}</TableHead>
+                    <TableHead className="num">{t('hr.lineGross')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

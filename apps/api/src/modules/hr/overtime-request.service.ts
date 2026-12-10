@@ -62,9 +62,10 @@ export class OvertimeRequestService {
     }
     if (query.status) {
       if (!Object.values(OvertimeRequestStatus).includes(query.status)) {
-        throw new BadRequestException(
-          `Invalid overtime status: ${query.status}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.overtime.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('ot.status = :status', { status: query.status });
     }
@@ -97,7 +98,7 @@ export class OvertimeRequestService {
 
   async get(tenantId: string, id: string): Promise<OvertimeRequestDto> {
     const row = await this.overtimeRequests.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Overtime request not found');
+    if (!row) throw new NotFoundException('hr.overtime.notFound');
     return this.toDto(row);
   }
 
@@ -132,16 +133,14 @@ export class OvertimeRequestService {
       input.hours === undefined &&
       input.reason === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(OvertimeRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Overtime request not found');
+      if (!row) throw new NotFoundException('hr.overtime.notFound');
       if (row.status !== OvertimeRequestStatus.DRAFT) {
-        throw new BadRequestException(
-          'Only DRAFT overtime requests can be updated',
-        );
+        throw new BadRequestException('hr.overtime.onlyDraftUpdate');
       }
       if (input.workDate !== undefined) {
         row.workDate = requireIsoDate(input.workDate, 'workDate');
@@ -160,11 +159,9 @@ export class OvertimeRequestService {
     await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(OvertimeRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Overtime request not found');
+      if (!row) throw new NotFoundException('hr.overtime.notFound');
       if (row.status !== OvertimeRequestStatus.DRAFT) {
-        throw new BadRequestException(
-          'Only DRAFT overtime requests can be deleted',
-        );
+        throw new BadRequestException('hr.overtime.onlyDraftDelete');
       }
       await repo.remove(row);
     });
@@ -174,11 +171,12 @@ export class OvertimeRequestService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(OvertimeRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Overtime request not found');
+      if (!row) throw new NotFoundException('hr.overtime.notFound');
       if (row.status !== OvertimeRequestStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot move overtime request from ${row.status} to ${OvertimeRequestStatus.SUBMITTED}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.overtime.cannotSubmit',
+          args: { from: row.status, to: OvertimeRequestStatus.SUBMITTED },
+        });
       }
       row.status = OvertimeRequestStatus.SUBMITTED;
       await repo.save(row);
@@ -216,11 +214,12 @@ export class OvertimeRequestService {
   ): Promise<void> {
     const repo = manager.getRepository(OvertimeRequestEntity);
     const row = await findOneForUpdate(manager, repo, { id, tenantId });
-    if (!row) throw new NotFoundException('Overtime request not found');
+    if (!row) throw new NotFoundException('hr.overtime.notFound');
     if (row.status !== OvertimeRequestStatus.SUBMITTED) {
-      throw new BadRequestException(
-        `Cannot approve overtime request in status ${row.status}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.overtime.cannotApprove',
+        args: { status: row.status },
+      });
     }
     row.status = OvertimeRequestStatus.APPROVED;
     await repo.save(row);
@@ -233,11 +232,12 @@ export class OvertimeRequestService {
   ): Promise<void> {
     const repo = manager.getRepository(OvertimeRequestEntity);
     const row = await findOneForUpdate(manager, repo, { id, tenantId });
-    if (!row) throw new NotFoundException('Overtime request not found');
+    if (!row) throw new NotFoundException('hr.overtime.notFound');
     if (row.status !== OvertimeRequestStatus.SUBMITTED) {
-      throw new BadRequestException(
-        `Cannot revert overtime request approval in status ${row.status}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.overtime.cannotRevert',
+        args: { status: row.status },
+      });
     }
     row.status = OvertimeRequestStatus.DRAFT;
     await repo.save(row);
@@ -247,15 +247,16 @@ export class OvertimeRequestService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(OvertimeRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Overtime request not found');
+      if (!row) throw new NotFoundException('hr.overtime.notFound');
       if (
         row.status !== OvertimeRequestStatus.DRAFT &&
         row.status !== OvertimeRequestStatus.SUBMITTED &&
         row.status !== OvertimeRequestStatus.APPROVED
       ) {
-        throw new BadRequestException(
-          `Cannot cancel overtime request in status ${row.status}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.overtime.cannotCancel',
+          args: { status: row.status },
+        });
       }
       if (row.status === OvertimeRequestStatus.SUBMITTED) {
         await this.approvalWriter.cancelPendingForDocument(
@@ -276,9 +277,10 @@ export class OvertimeRequestService {
           },
         });
         if (posted) {
-          throw new BadRequestException(
-            `Cannot change approved overtime in posted payroll month ${year}-${String(month).padStart(2, '0')}`,
-          );
+          throw new BadRequestException({
+            message: 'hr.overtime.postedMonthLock',
+            args: { year, month: String(month).padStart(2, '0') },
+          });
         }
       }
       row.status = OvertimeRequestStatus.CANCELLED;
@@ -309,9 +311,7 @@ export class OvertimeRequestService {
         },
       });
     if (!pending) {
-      throw new BadRequestException(
-        'No PENDING approval request for this overtime request',
-      );
+      throw new BadRequestException('hr.overtime.noPendingApproval');
     }
     return pending;
   }
@@ -319,11 +319,11 @@ export class OvertimeRequestService {
   private requirePositiveHours(value: unknown): number {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) {
-      throw new BadRequestException('hours must be a positive number');
+      throw new BadRequestException('hr.overtime.hoursPositive');
     }
     const rounded = round4(n);
     if (!(rounded > 0)) {
-      throw new BadRequestException('hours must be a positive number');
+      throw new BadRequestException('hr.overtime.hoursPositive');
     }
     return rounded;
   }
@@ -333,7 +333,7 @@ export class OvertimeRequestService {
     const trimmed = value.trim();
     if (!trimmed) return null;
     if (trimmed.length > 500) {
-      throw new BadRequestException('reason must be at most 500 characters');
+      throw new BadRequestException('hr.overtime.reasonTooLong');
     }
     return trimmed;
   }

@@ -35,6 +35,7 @@ silky-erp/
 ├── packages/
 │   ├── contracts/           # 共享 DTO / API 类型 (@silky/contracts)
 │   ├── common/              # 枚举、错误、纯工具 (@silky/common)
+│   ├── i18n/                # 中英词条与 t()/resolveLocale (@silky/i18n)
 │   ├── config/              # 环境 schema 与加载 (@silky/config)
 │   ├── database/            # 实体、Postgres 迁移、DataSource (@silky/database)
 │   └── ui/                  # 共享 React 组件 / token (@silky/ui)
@@ -113,11 +114,19 @@ flowchart TB
 
 ## 请求链路
 
-1. Guard：JWT → 用户、角色、租户
-2. Pipe：DTO 校验（`class-validator` / 边界 Zod）
-3. Command 或 Query（CQRS）
-4. 领域服务 + TypeORM repository
-5. 映射为 `@silky/contracts` 响应形状
+1. Middleware：`Accept-Language` → `@silky/i18n` `resolveLocale`（默认 `zh-CN`）
+2. Guard：JWT → 用户、角色、租户
+3. Pipe：DTO 校验（`class-validator` / 边界 Zod）
+4. Command 或 Query（CQRS）
+5. 领域服务 + TypeORM repository
+6. 映射为 `@silky/contracts` 响应形状；异常过滤器按 locale 翻译 `ErrorCode` / 已知 message key
+
+## 国际化（中英）
+
+- 共享词条包 `@silky/i18n`（`zh-CN` / `en`）；前后端共用 `t()` / key。
+- API：请求头 `Accept-Language`；无法识别时默认中文。
+- Web：`localStorage` `silky.locale` + 壳层/登录切换；请求带同语言头。
+- 领域业务文案按模块分批迁 key（本阶段已落地壳层/登录/通用错误）。
 
 ## 数据库模式
 

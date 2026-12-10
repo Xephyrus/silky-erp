@@ -49,7 +49,7 @@ export class VendorService {
   async getVendor(tenantId: string, vendorId: string): Promise<VendorDto> {
     const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
     return this.toVendorDto(row);
   }
@@ -77,7 +77,7 @@ export class VendorService {
   ): Promise<VendorDto> {
     const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
     if (
       input.code === undefined &&
@@ -87,7 +87,7 @@ export class VendorService {
       input.contactEmail === undefined &&
       input.address === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.code !== undefined) {
       const code = input.code.trim();
@@ -117,7 +117,7 @@ export class VendorService {
   async deleteVendor(tenantId: string, vendorId: string): Promise<void> {
     const row = await this.vendors.findOne({ where: { id: vendorId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
 
     const openStatuses = [
@@ -132,7 +132,7 @@ export class VendorService {
       .andWhere('po.status IN (:...statuses)', { statuses: openStatuses })
       .getCount();
     if (openOrders > 0) {
-      throw new BadRequestException('Cannot delete vendor with open purchase orders');
+      throw new BadRequestException('purchase.vendor.cannotDeleteWithOpenOrders');
     }
 
     await this.vendors.softRemove(row);
@@ -145,10 +145,10 @@ export class VendorService {
       withDeleted: true,
     });
     if (!row) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
     if (!row.deletedAt) {
-      throw new BadRequestException('Vendor is not deleted');
+      throw new BadRequestException('purchase.vendor.notDeleted');
     }
     await this.vendors.recover(row);
     this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
@@ -167,7 +167,7 @@ export class VendorService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Vendor code already exists: ${code}`);
+      throw new BadRequestException({ message: 'purchase.vendor.codeExists', args: { code } });
     }
   }
 
@@ -183,7 +183,7 @@ export class VendorService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({ message: 'purchase.textTooLong', args: { maxLen } });
     }
     return trimmed;
   }

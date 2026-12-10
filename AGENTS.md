@@ -26,7 +26,7 @@ Confirmed choices:
 
 - Never commit secrets; never write real `DATABASE_URL` credentials into docs, samples, or chat responses.
 - Prefer editing existing modules under `apps/api/src/modules/*` over inventing parallel structures. Trading domains keep **facade + sub-services**; Controllers / cross-module DI inject facades only.
-- Shared types go in `@silky/contracts`; env loading in `@silky/config`; entities in `@silky/database`.
+- Shared types go in `@silky/contracts`; env loading in `@silky/config`; entities in `@silky/database`; shared UI/API copy keys in `@silky/i18n` (Accept-Language, default `zh-CN`).
 - Tenant isolation is mandatory on tenant-scoped data.
 - UI follows Silky tokens in `@silky/ui` — avoid purple-gradient / generic AI aesthetics.
 

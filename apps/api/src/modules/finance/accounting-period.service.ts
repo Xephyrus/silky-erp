@@ -35,19 +35,19 @@ export function toIsoDateOnly(value: Date | string = new Date()): string {
     }
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) {
-      throw new BadRequestException('Invalid date');
+      throw new BadRequestException('finance.period.invalidDate');
     }
     return parsed.toISOString().slice(0, 10);
   }
   if (Number.isNaN(value.getTime())) {
-    throw new BadRequestException('Invalid date');
+    throw new BadRequestException('finance.period.invalidDate');
   }
   return value.toISOString().slice(0, 10);
 }
 
 export function requireIsoDate(value: unknown, field = 'date'): string {
   if (typeof value !== 'string' || !ISO_DATE.test(value.trim())) {
-    throw new BadRequestException(`${field} must be YYYY-MM-DD`);
+    throw new BadRequestException({ message: 'hr.date.invalidFormat', args: { field: field } });
   }
   const trimmed = value.trim();
   const [y, m, d] = trimmed.split('-').map(Number);
@@ -57,7 +57,7 @@ export function requireIsoDate(value: unknown, field = 'date'): string {
     dt.getUTCMonth() !== m - 1 ||
     dt.getUTCDate() !== d
   ) {
-    throw new BadRequestException(`${field} must be a valid calendar date`);
+    throw new BadRequestException({ message: 'hr.date.invalidCalendar', args: { field: field } });
   }
   return trimmed;
 }
@@ -81,13 +81,13 @@ export class AccountingPeriodService {
     } = { tenantId };
     if (query.year !== undefined) {
       if (!Number.isInteger(query.year) || query.year < 1970 || query.year > 2100) {
-        throw new BadRequestException('year must be an integer between 1970 and 2100');
+        throw new BadRequestException('finance.period.yearRange');
       }
       where.year = query.year;
     }
     if (query.status !== undefined) {
       if (!Object.values(AccountingPeriodStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status ${query.status}`);
+        throw new BadRequestException({ message: 'finance.period.invalidStatus', args: { status: query.status } });
       }
       where.status = query.status;
     }
@@ -100,7 +100,7 @@ export class AccountingPeriodService {
 
   async ensureYear(tenantId: string, year: number): Promise<AccountingPeriodDto[]> {
     if (!Number.isInteger(year) || year < 1970 || year > 2100) {
-      throw new BadRequestException('year must be an integer between 1970 and 2100');
+      throw new BadRequestException('finance.period.yearRange');
     }
     await this.dataSource.transaction(async (manager) => {
       await this.ensureYearInternal(tenantId, year, manager);
@@ -116,10 +116,10 @@ export class AccountingPeriodService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Accounting period not found');
+        throw new NotFoundException('finance.period.notFound');
       }
       if (row.status === AccountingPeriodStatus.CLOSED) {
-        throw new BadRequestException('Period is already closed');
+        throw new BadRequestException('finance.period.alreadyClosed');
       }
       row.status = AccountingPeriodStatus.CLOSED;
       row.closedAt = new Date();
@@ -135,10 +135,10 @@ export class AccountingPeriodService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Accounting period not found');
+        throw new NotFoundException('finance.period.notFound');
       }
       if (row.status !== AccountingPeriodStatus.CLOSED) {
-        throw new BadRequestException('Only CLOSED periods can be reopened');
+        throw new BadRequestException('finance.period.onlyClosedCanReopen');
       }
       row.status = AccountingPeriodStatus.OPEN;
       row.closedAt = null;
@@ -164,12 +164,10 @@ export class AccountingPeriodService {
       const code = periodCode(year, month);
       const row = await findOneForUpdate(mgr, periods, { tenantId, code });
       if (!row) {
-        throw new BadRequestException(`Accounting period ${code} not found`);
+        throw new NotFoundException({ message: 'finance.period.notFoundByCode', args: { code } });
       }
       if (row.status === AccountingPeriodStatus.CLOSED) {
-        throw new BadRequestException(
-          `Accounting period ${code} is closed; cannot post entryDate ${entryDate}`,
-        );
+        throw new BadRequestException({ message: 'finance.period.closedCannotPost', args: { code, entryDate } });
       }
     };
 

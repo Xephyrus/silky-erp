@@ -86,7 +86,7 @@ export class PayrollService {
     }
     if (query.status) {
       if (!Object.values(PayrollRunStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid payroll status: ${query.status}`);
+        throw new BadRequestException({ message: 'hr.payroll.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('pr.status = :status', { status: query.status });
     }
@@ -114,7 +114,7 @@ export class PayrollService {
 
   async get(tenantId: string, id: string): Promise<PayrollRunDto> {
     const row = await this.payrollRuns.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Payroll run not found');
+    if (!row) throw new NotFoundException('hr.payroll.notFound');
     return this.toDto(row, this.payrollLines);
   }
 
@@ -137,9 +137,10 @@ export class PayrollService {
         },
       });
       if (existing) {
-        throw new BadRequestException(
-          `Active payroll run already exists for ${year}-${String(month).padStart(2, '0')}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.payroll.activeExists',
+          args: { year, month: String(month).padStart(2, '0') },
+        });
       }
 
       const periodKey = payrollPeriodKey(year, month);
@@ -160,9 +161,10 @@ export class PayrollService {
         );
       } catch (err) {
         if (isUniqueViolation(err)) {
-          throw new ConflictException(
-            `Active payroll run already exists for ${periodKey}`,
-          );
+          throw new ConflictException({
+            message: 'hr.payroll.activeExistsPeriod',
+            args: { period: periodKey },
+          });
         }
         throw err;
       }
@@ -176,9 +178,9 @@ export class PayrollService {
       const runs = manager.getRepository(PayrollRunEntity);
       const linesRepo = manager.getRepository(PayrollLineEntity);
       const run = await findOneForUpdate(manager, runs, { id, tenantId });
-      if (!run) throw new NotFoundException('Payroll run not found');
+      if (!run) throw new NotFoundException('hr.payroll.notFound');
       if (run.status !== PayrollRunStatus.DRAFT) {
-        throw new BadRequestException('Only DRAFT payroll runs can be recalculated');
+        throw new BadRequestException('hr.payroll.onlyDraftRecalculate');
       }
       await linesRepo.delete({ payrollRunId: run.id, tenantId });
       await this.buildLines(tenantId, run, manager);
@@ -191,17 +193,18 @@ export class PayrollService {
       const runs = manager.getRepository(PayrollRunEntity);
       const linesRepo = manager.getRepository(PayrollLineEntity);
       const run = await findOneForUpdate(manager, runs, { id, tenantId });
-      if (!run) throw new NotFoundException('Payroll run not found');
+      if (!run) throw new NotFoundException('hr.payroll.notFound');
       if (run.status !== PayrollRunStatus.DRAFT) {
-        throw new BadRequestException(
-          `Cannot post payroll run in status ${run.status}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.payroll.cannotPost',
+          args: { status: run.status },
+        });
       }
       const lines = await linesRepo.find({
         where: { payrollRunId: run.id, tenantId },
       });
       if (lines.length === 0) {
-        throw new BadRequestException('Payroll run has no lines');
+        throw new BadRequestException('hr.payroll.noLines');
       }
       const grossPay = round4(
         lines.reduce((sum, line) => sum + Number(line.grossPay), 0),
@@ -229,9 +232,9 @@ export class PayrollService {
       const runs = manager.getRepository(PayrollRunEntity);
       const linesRepo = manager.getRepository(PayrollLineEntity);
       const run = await findOneForUpdate(manager, runs, { id, tenantId });
-      if (!run) throw new NotFoundException('Payroll run not found');
+      if (!run) throw new NotFoundException('hr.payroll.notFound');
       if (run.status !== PayrollRunStatus.DRAFT) {
-        throw new BadRequestException('Only DRAFT payroll runs can be cancelled');
+        throw new BadRequestException('hr.payroll.onlyDraftCancel');
       }
       run.status = PayrollRunStatus.CANCELLED;
       run.activePeriodKey = null;
@@ -249,20 +252,21 @@ export class PayrollService {
       const runs = manager.getRepository(PayrollRunEntity);
       const linesRepo = manager.getRepository(PayrollLineEntity);
       const run = await findOneForUpdate(manager, runs, { id, tenantId });
-      if (!run) throw new NotFoundException('Payroll run not found');
+      if (!run) throw new NotFoundException('hr.payroll.notFound');
       if (run.status === PayrollRunStatus.PAID) {
-        throw new BadRequestException('Payroll run is already paid out');
+        throw new BadRequestException('hr.payroll.alreadyPaid');
       }
       if (run.status !== PayrollRunStatus.POSTED) {
-        throw new BadRequestException(
-          `Cannot payout payroll run in status ${run.status}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.payroll.cannotPayout',
+          args: { status: run.status },
+        });
       }
       const lines = await linesRepo.find({
         where: { payrollRunId: run.id, tenantId },
       });
       if (lines.length === 0) {
-        throw new BadRequestException('Payroll run has no lines');
+        throw new BadRequestException('hr.payroll.noLines');
       }
       const grossPay = round4(
         lines.reduce((sum, line) => sum + Number(line.grossPay), 0),
@@ -286,7 +290,7 @@ export class PayrollService {
       const notes =
         input.notes == null ? null : String(input.notes).trim() || null;
       if (notes && notes.length > 500) {
-        throw new BadRequestException('notes must be at most 500 characters');
+        throw new BadRequestException('hr.payroll.notesTooLong');
       }
       run.payoutNotes = notes;
       const saved = await runs.save(run);
@@ -312,9 +316,7 @@ export class PayrollService {
       (row) => row.baseSalary != null && Number(row.baseSalary) > 0,
     );
     if (eligible.length === 0) {
-      throw new BadRequestException(
-        'No ACTIVE employees with baseSalary for payroll',
-      );
+      throw new BadRequestException('hr.payroll.noEligibleEmployees');
     }
 
     const monthPrefix = `${run.year}-${String(run.month).padStart(2, '0')}`;
@@ -386,7 +388,7 @@ export class PayrollService {
   private requireYear(value: unknown): number {
     const n = Number(value);
     if (!Number.isInteger(n) || n < 2000 || n > 2100) {
-      throw new BadRequestException('year must be an integer between 2000 and 2100');
+      throw new BadRequestException('hr.payroll.yearRange');
     }
     return n;
   }
@@ -394,7 +396,7 @@ export class PayrollService {
   private requireMonth(value: unknown): number {
     const n = Number(value);
     if (!Number.isInteger(n) || n < 1 || n > 12) {
-      throw new BadRequestException('month must be an integer between 1 and 12');
+      throw new BadRequestException('hr.payroll.monthRange');
     }
     return n;
   }

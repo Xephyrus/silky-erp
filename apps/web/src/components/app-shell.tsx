@@ -4,26 +4,30 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button, Separator, cn } from '@silky/ui';
+import type { MessageKey } from '@silky/i18n';
 import { useAuth } from '../features/auth/auth-provider';
+import { LocaleSwitcher } from '../features/i18n/locale-switcher';
+import { useT } from '../features/i18n/locale-provider';
 import { BrandMark } from './brand-mark';
 import { ThemeToggle } from './theme-toggle';
 
-const nav = [
-  { href: '/', label: '概览' },
-  { href: '/organization', label: '组织权限' },
-  { href: '/approvals', label: '审批' },
-  { href: '/hr', label: '人事' },
-  { href: '/inventory', label: '库存' },
-  { href: '/manufacturing', label: '制造' },
-  { href: '/purchase', label: '采购' },
-  { href: '/sales', label: '销售' },
-  { href: '/finance', label: '财务' },
+const nav: Array<{ href: string; labelKey: MessageKey }> = [
+  { href: '/', labelKey: 'shell.nav.overview' },
+  { href: '/organization', labelKey: 'shell.nav.organization' },
+  { href: '/approvals', labelKey: 'shell.nav.approvals' },
+  { href: '/hr', labelKey: 'shell.nav.hr' },
+  { href: '/inventory', labelKey: 'shell.nav.inventory' },
+  { href: '/manufacturing', labelKey: 'shell.nav.manufacturing' },
+  { href: '/purchase', labelKey: 'shell.nav.purchase' },
+  { href: '/sales', labelKey: 'shell.nav.sales' },
+  { href: '/finance', labelKey: 'shell.nav.finance' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { session, logout } = useAuth();
+  const t = useT();
   const [routeBusy, setRouteBusy] = useState(false);
 
   useEffect(() => {
@@ -38,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex flex-col gap-1.5 px-1">
           <BrandMark size={36} wordmark="short" priority />
           <div className="text-muted-foreground pl-0.5 text-xs tracking-wide">
-            运营工作台
+            {t('shell.opsConsole')}
           </div>
         </div>
         <nav className="flex flex-col gap-0.5">
@@ -55,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     : 'text-sidebar-foreground hover:bg-sidebar-accent/80',
                 )}
               >
-                {item.label}
+                {t(item.labelKey)}
               </Link>
             );
           })}
@@ -72,8 +76,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         ) : null}
         <header className="bg-card/90 flex items-center justify-between gap-4 border-b px-5 backdrop-blur-sm">
-          <span className="text-muted-foreground text-sm">运营工作台</span>
+          <span className="text-muted-foreground text-sm">
+            {t('shell.opsConsole')}
+          </span>
           <div className="flex items-center gap-3">
+            <LocaleSwitcher />
             <ThemeToggle />
             <span className="text-muted-foreground mono text-xs sm:text-sm">
               {session?.email ?? '—'}
@@ -89,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 })();
               }}
             >
-              退出
+              {t('shell.logout')}
             </Button>
           </div>
         </header>

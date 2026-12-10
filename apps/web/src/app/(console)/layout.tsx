@@ -6,10 +6,12 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '../../components/app-shell';
 import { PageLoading } from '../../components/page-loading';
 import { useAuth } from '../../features/auth/auth-provider';
+import { useT } from '../../features/i18n/locale-provider';
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
   const { session, ready } = useAuth();
   const router = useRouter();
+  const t = useT();
 
   useEffect(() => {
     if (ready && !session) {
@@ -18,11 +20,21 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
   }, [ready, session, router]);
 
   if (!ready) {
-    return <PageLoading className="min-h-screen" label="正在恢复会话" />;
+    return (
+      <PageLoading
+        className="min-h-screen"
+        label={t('auth.login.restoringSession')}
+      />
+    );
   }
 
   if (!session) {
-    return <PageLoading className="min-h-screen" label="正在跳转登录" />;
+    return (
+      <PageLoading
+        className="min-h-screen"
+        label={t('shell.redirectingToLogin')}
+      />
+    );
   }
 
   return <AppShell>{children}</AppShell>;

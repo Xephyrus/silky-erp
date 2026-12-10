@@ -42,11 +42,11 @@ import { round4 } from './gl-math.util.js';
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({ message: 'common.fieldRequired', args: { field: field } });
   }
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({ message: 'common.fieldRequired', args: { field: field } });
   }
   return trimmed;
 }
@@ -54,7 +54,7 @@ function requireTrimmed(value: unknown, field: string): string {
 function requireFiniteNumber(value: unknown, field: string): number {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) {
-    throw new BadRequestException(`${field} must be a finite number`);
+    throw new BadRequestException({ message: 'common.fieldMustBeFinite', args: { field: field } });
   }
   return round4(n);
 }
@@ -118,11 +118,11 @@ export class BankReconService {
       input.glAccountId === undefined &&
       input.isActive === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.bankAccounts.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Bank account not found');
+      throw new NotFoundException('finance.bank.accountNotFound');
     }
     if (input.code !== undefined) {
       const code = requireTrimmed(input.code, 'code');
@@ -146,13 +146,13 @@ export class BankReconService {
   async deleteBankAccount(tenantId: string, id: string): Promise<void> {
     const row = await this.bankAccounts.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Bank account not found');
+      throw new NotFoundException('finance.bank.accountNotFound');
     }
     const used = await this.statements.findOne({
       where: { tenantId, bankAccountId: id },
     });
     if (used) {
-      throw new BadRequestException('Cannot delete bank account with statements');
+      throw new BadRequestException('finance.bank.cannotDeleteAccountWithStatements');
     }
     await this.bankAccounts.remove(row);
   }
@@ -175,7 +175,7 @@ export class BankReconService {
   async getStatement(tenantId: string, id: string): Promise<BankStatementDto> {
     const row = await this.statements.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Bank statement not found');
+      throw new NotFoundException('finance.bank.statementNotFound');
     }
     return this.toStatementDto(row);
   }
@@ -240,7 +240,7 @@ export class BankReconService {
       input.closingBalance === undefined &&
       input.lines === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -248,7 +248,7 @@ export class BankReconService {
       const statementLines = manager.getRepository(BankStatementLineEntity);
       const row = await findOneForUpdate(manager, statements, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Bank statement not found');
+        throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(row);
 
@@ -295,7 +295,7 @@ export class BankReconService {
       const statementLines = manager.getRepository(BankStatementLineEntity);
       const row = await findOneForUpdate(manager, statements, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Bank statement not found');
+        throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(row);
       await statementLines.delete({ statementId: row.id, tenantId });
@@ -316,6 +316,20 @@ export class BankReconService {
       parsed = parseBankStatementCsv(input.csv);
     } catch (err) {
       if (err instanceof BankStatementCsvError) {
+        try {
+          const parsed = JSON.parse(err.message) as {
+            message?: string;
+            args?: Record<string, string | number>;
+          };
+          if (parsed && typeof parsed.message === 'string') {
+            throw new BadRequestException({
+              message: parsed.message,
+              args: parsed.args,
+            });
+          }
+        } catch (inner) {
+          if (inner instanceof BadRequestException) throw inner;
+        }
         throw new BadRequestException(err.message);
       }
       throw err;
@@ -329,7 +343,7 @@ export class BankReconService {
         tenantId,
       });
       if (!statement) {
-        throw new NotFoundException('Bank statement not found');
+        throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(statement);
 
@@ -440,7 +454,7 @@ export class BankReconService {
         tenantId,
       });
       if (!statement) {
-        throw new NotFoundException('Bank statement not found');
+        throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(statement);
 
@@ -450,17 +464,17 @@ export class BankReconService {
         statementId,
       });
       if (!line) {
-        throw new NotFoundException('Statement line not found');
+        throw new NotFoundException('finance.bank.lineNotFound');
       }
       if (line.matchedJournalLineId) {
-        throw new BadRequestException('Statement line is already matched');
+        throw new BadRequestException('finance.bank.lineAlreadyMatched');
       }
 
       const bankAccount = await bankAccounts.findOne({
         where: { id: statement.bankAccountId, tenantId },
       });
       if (!bankAccount) {
-        throw new NotFoundException('Bank account not found');
+        throw new NotFoundException('finance.bank.accountNotFound');
       }
 
       // Lock journal line after statement/line so concurrent matches serialize on Postgres.
@@ -469,11 +483,11 @@ export class BankReconService {
         tenantId,
       });
       if (!journalLine) {
-        throw new NotFoundException('Journal line not found');
+        throw new NotFoundException('finance.bank.journalLineNotFound');
       }
       if (journalLine.accountId !== bankAccount.glAccountId) {
         throw new BadRequestException(
-          'Journal line account does not match bank GL account',
+          'finance.bank.journalLineAccountMismatch',
         );
       }
 
@@ -481,25 +495,25 @@ export class BankReconService {
         where: { id: journalLine.journalId, tenantId },
       });
       if (!journal || journal.status !== GlJournalStatus.POSTED) {
-        throw new BadRequestException('Journal line must belong to a POSTED journal');
+        throw new BadRequestException('finance.bank.journalLineMustBePosted');
       }
 
       const lineAmount = Number(line.amount);
       if (Math.abs(lineAmount) < 1e-9) {
-        throw new BadRequestException('Statement line amount cannot be zero');
+        throw new BadRequestException('finance.bank.lineAmountCannotBeZero');
       }
 
       const debit = Number(journalLine.debit);
       const credit = Number(journalLine.credit);
       if (debit > 1e-9 && credit > 1e-9) {
         throw new BadRequestException(
-          'Journal line must be debit-only or credit-only',
+          'finance.bank.journalLineDebitOrCreditOnly',
         );
       }
       const jlSigned = round4(debit - credit);
       const jlAbs = round4(Math.abs(jlSigned));
       if (jlAbs < 1e-9) {
-        throw new BadRequestException('Journal line amount cannot be zero');
+        throw new BadRequestException('finance.bank.journalLineAmountCannotBeZero');
       }
 
       const alreadyMatchedRows = await statementLines.find({
@@ -513,7 +527,7 @@ export class BankReconService {
       );
       const openAbs = round4(jlAbs - alreadyMatchedAbs);
       if (openAbs < 1e-9) {
-        throw new BadRequestException('Journal line is already fully matched');
+        throw new BadRequestException('finance.bank.journalLineFullyMatched');
       }
 
       let matchAmount: number;
@@ -524,16 +538,16 @@ export class BankReconService {
         matchAmount = requireFiniteNumber(input.amount, 'amount');
       }
       if (Math.abs(matchAmount) < 1e-9) {
-        throw new BadRequestException('Match amount cannot be zero');
+        throw new BadRequestException('finance.bank.matchAmountCannotBeZero');
       }
       if (Math.sign(matchAmount) !== Math.sign(lineAmount)) {
         throw new BadRequestException(
-          'Match amount must have the same sign as the statement line',
+          'finance.bank.matchAmountSameSign',
         );
       }
       if (Math.abs(matchAmount) - Math.abs(lineAmount) > 1e-9) {
         throw new BadRequestException(
-          'Match amount cannot exceed the statement line amount',
+          'finance.bank.matchExceedsLineAmount',
         );
       }
       matchAmount = round4(matchAmount);
@@ -541,17 +555,17 @@ export class BankReconService {
       if (matchAmount > 0) {
         if (!(jlSigned > 0) || credit > 1e-9) {
           throw new BadRequestException(
-            'Inflow match requires a debit-only journal line with open amount',
+            'finance.bank.inflowRequiresDebitOpen',
           );
         }
       } else if (!(jlSigned < 0) || debit > 1e-9) {
         throw new BadRequestException(
-          'Outflow match requires a credit-only journal line with open amount',
+          'finance.bank.outflowRequiresCreditOpen',
         );
       }
       if (Math.abs(matchAmount) - openAbs > 1e-9) {
         throw new BadRequestException(
-          'Match amount cannot exceed the journal line open amount',
+          'finance.bank.matchExceedsJournalOpen',
         );
       }
 
@@ -589,7 +603,7 @@ export class BankReconService {
         tenantId,
       });
       if (!statement) {
-        throw new NotFoundException('Bank statement not found');
+        throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(statement);
 
@@ -599,10 +613,10 @@ export class BankReconService {
         statementId,
       });
       if (!line) {
-        throw new NotFoundException('Statement line not found');
+        throw new NotFoundException('finance.bank.lineNotFound');
       }
       if (!line.matchedJournalLineId) {
-        throw new BadRequestException('Statement line is not matched');
+        throw new BadRequestException('finance.bank.lineNotMatched');
       }
       line.matchedJournalLineId = null;
       await statementLines.save(line);
@@ -624,7 +638,7 @@ export class BankReconService {
         tenantId,
       });
       if (!statement) {
-        throw new NotFoundException('Bank statement not found');
+        throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(statement);
 
@@ -633,10 +647,10 @@ export class BankReconService {
         order: { createdAt: 'ASC' },
       });
       if (lines.length === 0) {
-        throw new BadRequestException('Statement has no lines');
+        throw new BadRequestException('finance.bank.statementHasNoLines');
       }
       if (lines.some((line) => !line.matchedJournalLineId)) {
-        throw new BadRequestException('All statement lines must be matched');
+        throw new BadRequestException('finance.bank.allLinesMustBeMatched');
       }
 
       const opening = Number(statement.openingBalance);
@@ -646,9 +660,7 @@ export class BankReconService {
       );
       const expectedClosing = round4(opening + sumLines);
       if (Math.abs(expectedClosing - closing) > 1e-9) {
-        throw new BadRequestException(
-          `Opening + line sum (${expectedClosing}) does not equal closing (${closing})`,
-        );
+        throw new BadRequestException({ message: 'finance.bank.openingPlusLinesMismatch', args: { expectedClosing, closing } });
       }
 
       const claimedByJl = new Map<string, number>();
@@ -666,13 +678,11 @@ export class BankReconService {
           where: { id: jlId, tenantId },
         });
         if (!jl) {
-          throw new BadRequestException(`Matched journal line ${jlId} not found`);
+          throw new BadRequestException({ message: 'finance.bank.matchedJournalLineNotFound', args: { journalLineId: jlId } });
         }
         const jlSigned = round4(Number(jl.debit) - Number(jl.credit));
         if (Math.sign(claimed) !== Math.sign(jlSigned) && Math.abs(claimed) > 1e-9) {
-          throw new BadRequestException(
-            `Matched amounts for journal line ${jlId} have the wrong sign`,
-          );
+          throw new BadRequestException({ message: 'finance.bank.matchedAmountsWrongSign', args: { journalLineId: jlId } });
         }
         const globalRows = await statementLines.find({
           where: { tenantId, matchedJournalLineId: jlId },
@@ -681,16 +691,12 @@ export class BankReconService {
           globalRows.reduce((sum, row) => sum + Math.abs(Number(row.amount)), 0),
         );
         if (globalMatchedAbs - Math.abs(jlSigned) > 1e-9) {
-          throw new BadRequestException(
-            `Matched amounts for journal line ${jlId} exceed the journal line`,
-          );
+          throw new BadRequestException({ message: 'finance.bank.matchedAmountsExceed', args: { journalLineId: jlId } });
         }
         matchedNet = round4(matchedNet + claimed);
       }
       if (Math.abs(matchedNet - sumLines) > 1e-9) {
-        throw new BadRequestException(
-          `Matched journal net (${matchedNet}) does not equal statement line sum (${sumLines})`,
-        );
+        throw new BadRequestException({ message: 'finance.bank.matchedNetMismatch', args: { matchedNet, sumLines } });
       }
 
       statement.status = BankStatementStatus.RECONCILED;
@@ -702,9 +708,7 @@ export class BankReconService {
 
   private assertDraft(row: BankStatementEntity): void {
     if (row.status !== BankStatementStatus.DRAFT) {
-      throw new BadRequestException(
-        `Cannot modify statement in status ${row.status}`,
-      );
+      throw new BadRequestException({ message: 'finance.bank.cannotModifyStatementStatus', args: { status: row.status } });
     }
   }
 
@@ -712,13 +716,13 @@ export class BankReconService {
     lines: BankStatementLineInput[],
   ): Array<{ txnDate: string; amount: number; memo: string | null }> {
     if (!Array.isArray(lines)) {
-      throw new BadRequestException('lines must be an array');
+      throw new BadRequestException('finance.bank.linesMustBeArray');
     }
     return lines.map((line, index) => {
       const label = `lines[${index}]`;
       const amount = requireFiniteNumber(line.amount, `${label}.amount`);
       if (Math.abs(amount) < 1e-9) {
-        throw new BadRequestException(`${label}.amount cannot be zero`);
+        throw new BadRequestException({ message: 'finance.bank.indexedAmountCannotBeZero', args: { label: label } });
       }
       const memoRaw = line.memo?.trim();
       return {
@@ -735,7 +739,7 @@ export class BankReconService {
   ): Promise<BankAccountEntity> {
     const row = await this.bankAccounts.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Bank account not found');
+      throw new NotFoundException('finance.bank.accountNotFound');
     }
     return row;
   }
@@ -748,13 +752,13 @@ export class BankReconService {
       where: { id: glAccountId, tenantId },
     });
     if (!account) {
-      throw new BadRequestException('GL account not found');
+      throw new BadRequestException('finance.coa.notFound');
     }
     if (account.type !== GlAccountType.ASSET) {
-      throw new BadRequestException('Bank GL account must be ASSET');
+      throw new BadRequestException('finance.bank.glMustBeAsset');
     }
     if (!account.isPostable) {
-      throw new BadRequestException('Bank GL account must be postable');
+      throw new BadRequestException('finance.bank.glMustBePostable');
     }
   }
 
@@ -767,7 +771,7 @@ export class BankReconService {
       where: { tenantId, code },
     });
     if (existing && existing.id !== excludeId) {
-      throw new BadRequestException(`Bank account code ${code} already exists`);
+      throw new BadRequestException({ message: 'finance.bank.accountCodeExists', args: { code: code } });
     }
   }
 

@@ -66,7 +66,7 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 
 ## i18n
 
-- UI strings prepared for i18n (Chinese primary for phase 1 UX copy).
+- Shared UI/API copy via `@silky/i18n` (Chinese default; shell/login/common errors bilingual; migrate domain panels by module).
 - Code identifiers remain English per naming conventions.
 
 ## Accessibility

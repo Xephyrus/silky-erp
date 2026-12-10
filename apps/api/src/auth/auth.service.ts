@@ -23,11 +23,17 @@ import type { JwtPayload } from './jwt.strategy.js';
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'common.fieldRequired',
+      args: { field },
+    });
   }
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'common.fieldRequired',
+      args: { field },
+    });
   }
   return trimmed;
 }
@@ -99,7 +105,7 @@ export class AuthService {
 
     const tenant = await this.tenants.findOne({ where: { slug: tenantSlug } });
     if (!tenant) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('errors.invalidCredentials');
     }
 
     const record = await this.loadAuthRecord({
@@ -107,12 +113,12 @@ export class AuthService {
       email,
     });
     if (!record || !record.user.isActive) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('errors.invalidCredentials');
     }
 
     const ok = await bcrypt.compare(password, record.user.passwordHash);
     if (!ok) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('errors.invalidCredentials');
     }
 
     return this.issueSession(record);
@@ -121,24 +127,24 @@ export class AuthService {
   async refresh(input: RefreshRequest): Promise<RefreshResponse> {
     const raw = input.refreshToken?.trim();
     if (!raw) {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw new UnauthorizedException('errors.invalidRefreshToken');
     }
 
     const tokenHash = hashRefreshToken(raw);
     const existing = await this.refreshTokens.findOne({ where: { tokenHash } });
     if (!existing) {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw new UnauthorizedException('errors.invalidRefreshToken');
     }
 
     if (existing.revokedAt) {
       await this.revokeAllUserRefreshTokens(existing.tenantId, existing.userId);
-      throw new UnauthorizedException('Refresh token reuse detected');
+      throw new UnauthorizedException('errors.refreshTokenReuse');
     }
 
     if (existing.expiresAt.getTime() <= Date.now()) {
       existing.revokedAt = new Date();
       await this.refreshTokens.save(existing);
-      throw new UnauthorizedException('Refresh token expired');
+      throw new UnauthorizedException('errors.refreshTokenExpired');
     }
 
     const record = await this.loadAuthRecord({
@@ -148,7 +154,7 @@ export class AuthService {
     if (!record || !record.user.isActive) {
       existing.revokedAt = new Date();
       await this.refreshTokens.save(existing);
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('errors.invalidCredentials');
     }
 
     existing.revokedAt = new Date();

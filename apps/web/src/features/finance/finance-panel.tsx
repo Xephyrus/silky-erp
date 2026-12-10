@@ -55,43 +55,50 @@ import {
   salesInvoiceApi,
   taxRateApi,
 } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-const BUCKET_LABELS: Record<FinanceAgingBucket, string> = {
-  '0_30': '0–30 天',
-  '31_60': '31–60 天',
-  '61_90': '61–90 天',
-  '90_plus': '90+ 天',
+const BUCKET_KEYS: Record<FinanceAgingBucket, 'finance.aging.bucket.0_30' | 'finance.aging.bucket.31_60' | 'finance.aging.bucket.61_90' | 'finance.aging.bucket.90_plus'> = {
+  '0_30': 'finance.aging.bucket.0_30',
+  '31_60': 'finance.aging.bucket.31_60',
+  '61_90': 'finance.aging.bucket.61_90',
+  '90_plus': 'finance.aging.bucket.90_plus',
 };
 
-const DOC_TYPE_LABELS: Record<FinanceAgingLineDto['docType'], string> = {
-  sales_invoice: '应收发票',
-  sales_credit_note: '贷项通知',
-  purchase_invoice: '应付账单',
-  purchase_debit_note: '借项通知',
+
+const DOC_TYPE_KEYS: Record<
+  FinanceAgingLineDto['docType'],
+  'sales.invoice.title' | 'sales.creditNote.title' | 'purchase.invoice.title' | 'purchase.debitNote.title'
+> = {
+  sales_invoice: 'sales.invoice.title',
+  sales_credit_note: 'sales.creditNote.title',
+  purchase_invoice: 'purchase.invoice.title',
+  purchase_debit_note: 'purchase.debitNote.title',
 };
 
-const ACCOUNT_TYPE_LABELS: Record<GlAccountType, string> = {
-  [GlAccountType.ASSET]: '资产',
-  [GlAccountType.LIABILITY]: '负债',
-  [GlAccountType.EQUITY]: '权益',
-  [GlAccountType.REVENUE]: '收入',
-  [GlAccountType.EXPENSE]: '费用',
+
+const ACCOUNT_TYPE_KEYS: Record<
+  GlAccountType,
+  | 'finance.coa.type.asset'
+  | 'finance.coa.type.liability'
+  | 'finance.coa.type.equity'
+  | 'finance.coa.type.revenue'
+  | 'finance.coa.type.expense'
+> = {
+  [GlAccountType.ASSET]: 'finance.coa.type.asset',
+  [GlAccountType.LIABILITY]: 'finance.coa.type.liability',
+  [GlAccountType.EQUITY]: 'finance.coa.type.equity',
+  [GlAccountType.REVENUE]: 'finance.coa.type.revenue',
+  [GlAccountType.EXPENSE]: 'finance.coa.type.expense',
 };
+
 
 const ACCOUNT_TYPES = Object.values(GlAccountType);
 
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要更高角色）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
 
 function lineKey(line: FinanceAgingLineDto): string {
   return `${line.docType}:${line.id}`;
@@ -104,6 +111,7 @@ type JournalDraftLine = {
 };
 
 export function FinancePanel() {
+  const t = useT();
   const [ar, setAr] = useState<FinanceAgingSummaryDto | null>(null);
   const [ap, setAp] = useState<FinanceAgingSummaryDto | null>(null);
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
@@ -124,7 +132,7 @@ export function FinancePanel() {
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
   const [taxCode, setTaxCode] = useState('VAT13');
-  const [taxName, setTaxName] = useState('增值税 13%');
+  const [taxName, setTaxName] = useState(() => t('finance.tax.defaultName'));
   const [taxRateValue, setTaxRateValue] = useState('0.13');
   const [taxIsDefault, setTaxIsDefault] = useState(true);
 
@@ -144,7 +152,7 @@ export function FinancePanel() {
   const [cashFlowTo, setCashFlowTo] = useState(todayIsoDate());
   const [cashFlow, setCashFlow] = useState<CashFlowStatementDto | null>(null);
   const [bankCode, setBankCode] = useState('MAIN-BANK');
-  const [bankName, setBankName] = useState('基本户');
+  const [bankName, setBankName] = useState(() => t('finance.bank.defaultName'));
   const [bankGlAccountId, setBankGlAccountId] = useState('');
   const [stmtBankAccountId, setStmtBankAccountId] = useState('');
   const [stmtDate, setStmtDate] = useState(todayIsoDate());
@@ -260,7 +268,7 @@ export function FinancePanel() {
         ];
       });
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
       setHasLoaded(true);
@@ -275,7 +283,7 @@ export function FinancePanel() {
     const key = lineKey(line);
     const amount = Number(payAmounts[key] ?? '');
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('请输入正数金额');
+      setError(t('finance.openDocs.amountInvalid'));
       return;
     }
     setBusyId(key);
@@ -284,20 +292,20 @@ export function FinancePanel() {
     try {
       if (line.docType === 'sales_invoice') {
         const updated = await salesInvoiceApi.recordPayment(line.id, { amount });
-        setMessage(`${updated.number} 已收款 ${amount}`);
+        setMessage(t('finance.openDocs.received', { number: updated.number, amount: amount }));
       } else if (line.docType === 'sales_credit_note') {
         const updated = await salesCreditNoteApi.recordPayment(line.id, { amount });
-        setMessage(`${updated.number} 已退款 ${amount}`);
+        setMessage(t('finance.openDocs.refunded', { number: updated.number, amount: amount }));
       } else if (line.docType === 'purchase_invoice') {
         const updated = await purchaseInvoiceApi.recordPayment(line.id, { amount });
-        setMessage(`${updated.number} 已付款 ${amount}`);
+        setMessage(t('finance.openDocs.paid', { number: updated.number, amount: amount }));
       } else {
         const updated = await purchaseDebitNoteApi.recordPayment(line.id, { amount });
-        setMessage(`${updated.number} 已冲账 ${amount}`);
+        setMessage(t('finance.openDocs.offset', { number: updated.number, amount: amount }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -309,7 +317,7 @@ export function FinancePanel() {
     setMessage(null);
     const rate = Number(taxRateValue);
     if (!taxCode.trim() || !taxName.trim() || !Number.isFinite(rate) || rate < 0) {
-      setError('请填写有效税率编码、名称与非负比率（如 0.13）');
+      setError(t('finance.tax.invalid'));
       return;
     }
     setBusyId('create-tax');
@@ -321,10 +329,10 @@ export function FinancePanel() {
         isDefault: taxIsDefault,
         isActive: true,
       });
-      setMessage(`税率 ${created.code} 已创建`);
+      setMessage(t('finance.tax.created', { code: created.code }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -336,10 +344,10 @@ export function FinancePanel() {
     setMessage(null);
     try {
       await taxRateApi.update(rate.id, { isDefault: true, isActive: true });
-      setMessage(`已将 ${rate.code} 设为默认税率`);
+      setMessage(t('finance.tax.defaultSet', { code: rate.code }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -350,7 +358,7 @@ export function FinancePanel() {
     setError(null);
     setMessage(null);
     if (!acctCode.trim() || !acctName.trim()) {
-      setError('请填写科目编码与名称');
+      setError(t('finance.coa.codeNameRequired'));
       return;
     }
     setBusyId('create-acct');
@@ -361,12 +369,12 @@ export function FinancePanel() {
         type: acctType,
         isPostable: true,
       });
-      setMessage(`科目 ${created.code} 已创建`);
+      setMessage(t('finance.coa.created', { code: created.code }));
       setAcctCode('');
       setAcctName('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -384,17 +392,17 @@ export function FinancePanel() {
       }))
       .filter((line) => line.accountId && (line.debit > 0 || line.credit > 0));
     if (lines.length < 2) {
-      setError('手录凭证至少两行有效分录');
+      setError(t('finance.journals.needTwoLines'));
       return;
     }
     const debitSum = lines.reduce((sum, line) => sum + line.debit, 0);
     const creditSum = lines.reduce((sum, line) => sum + line.credit, 0);
     if (Math.abs(debitSum - creditSum) > 0.0001) {
-      setError(`借贷不平衡：借 ${debitSum} / 贷 ${creditSum}`);
+      setError(t('finance.journals.unbalanced', { debit: debitSum, credit: creditSum }));
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(journalEntryDate)) {
-      setError('凭证日期须为 YYYY-MM-DD');
+      setError(t('finance.journals.dateInvalid'));
       return;
     }
     setBusyId(editingJournalId ? `save-${editingJournalId}` : 'create-journal');
@@ -410,17 +418,17 @@ export function FinancePanel() {
       };
       if (editingJournalId) {
         const updated = await glJournalApi.update(editingJournalId, payload);
-        setMessage(`凭证 ${updated.number} 已更新`);
+        setMessage(t('finance.journals.updated', { number: updated.number }));
         setEditingJournalId(null);
       } else {
         const created = await glJournalApi.create(payload);
-        setMessage(`凭证 ${created.number} 已创建（DRAFT）`);
+        setMessage(t('finance.journals.createdDraft', { number: created.number }));
       }
       setJournalMemo('');
       setJournalEntryDate(todayIsoDate());
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -445,43 +453,43 @@ export function FinancePanel() {
     setMessage(null);
     try {
       const posted = await glJournalApi.post(journal.id);
-      setMessage(`凭证 ${posted.number} 已过账`);
+      setMessage(t('finance.journals.posted', { number: posted.number }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
   }
 
   async function onDeleteJournal(journal: GlJournalDto) {
-    if (!window.confirm(`删除草稿凭证 ${journal.number}？`)) return;
+    if (!window.confirm(t('finance.journals.confirmDelete', { number: journal.number }))) return;
     setBusyId(`del-${journal.id}`);
     setError(null);
     setMessage(null);
     try {
       await glJournalApi.delete(journal.id);
       if (editingJournalId === journal.id) setEditingJournalId(null);
-      setMessage(`凭证 ${journal.number} 已删除`);
+      setMessage(t('finance.journals.deleted', { number: journal.number }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
   }
 
   async function onReverseJournal(journal: GlJournalDto) {
-    if (!window.confirm(`冲销已过账凭证 ${journal.number}？`)) return;
+    if (!window.confirm(t('finance.journals.confirmReverse', { number: journal.number }))) return;
     setBusyId(`rev-${journal.id}`);
     setError(null);
     setMessage(null);
     try {
       const reversing = await glJournalApi.reverse(journal.id);
-      setMessage(`已生成冲销凭证 ${reversing.number}`);
+      setMessage(t('finance.journals.reversed', { number: reversing.number }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -494,9 +502,9 @@ export function FinancePanel() {
     try {
       const rows = await accountingPeriodApi.ensureYear({ year: periodYear });
       setPeriods(rows);
-      setMessage(`已确保 ${periodYear} 年 12 个会计期间`);
+      setMessage(t('finance.periods.ensured', { year: periodYear }));
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -508,10 +516,10 @@ export function FinancePanel() {
     setMessage(null);
     try {
       await accountingPeriodApi.close(period.id);
-      setMessage(`期间 ${period.code} 已关账`);
+      setMessage(t('finance.periods.closed', { code: period.code }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -523,10 +531,10 @@ export function FinancePanel() {
     setMessage(null);
     try {
       await accountingPeriodApi.reopen(period.id);
-      setMessage(`期间 ${period.code} 已重开`);
+      setMessage(t('finance.periods.reopened', { code: period.code }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -542,11 +550,15 @@ export function FinancePanel() {
         month: monthEndMonth,
       });
       setMessage(
-        `月结 ${monthEndYear}-${String(monthEndMonth).padStart(2, '0')} 完成：凭证 ${journal.number}（${journal.entryDate}）；期间未自动关账`,
+        t('finance.monthEnd.done', {
+          period: `${monthEndYear}-${String(monthEndMonth).padStart(2, '0')}`,
+          number: journal.number,
+          entryDate: journal.entryDate,
+        }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -559,11 +571,11 @@ export function FinancePanel() {
     try {
       const journal = await glJournalApi.yearEndClose({ year: yearEndYear });
       setMessage(
-        `年结 ${yearEndYear} 完成：凭证 ${journal.number}（${journal.entryDate}）`,
+        t('finance.yearEnd.done', { year: yearEndYear, number: journal.number, entryDate: journal.entryDate }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -580,10 +592,10 @@ export function FinancePanel() {
       });
       setCashFlow(report);
       setMessage(
-        `现金流量表 ${report.from} → ${report.to}（净变动 ${report.netChange}）`,
+        t('finance.cashFlow.loaded', { from: report.from, to: report.to, net: report.netChange }),
       );
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -592,7 +604,7 @@ export function FinancePanel() {
   async function onCreateBankAccount(event: SubmitEvent) {
     event.preventDefault();
     if (!bankCode.trim() || !bankName.trim() || !bankGlAccountId) {
-      setError('请填写银行账户编码、名称并选择 GL 科目');
+      setError(t('finance.bank.accountFieldsRequired'));
       return;
     }
     setBusyId('create-bank');
@@ -604,11 +616,11 @@ export function FinancePanel() {
         name: bankName.trim(),
         glAccountId: bankGlAccountId,
       });
-      setMessage(`银行账户 ${created.code} 已创建`);
+      setMessage(t('finance.bank.accountCreated', { code: created.code }));
       setStmtBankAccountId(created.id);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -618,7 +630,7 @@ export function FinancePanel() {
     event.preventDefault();
     const amount = Number(stmtLineAmount);
     if (!stmtBankAccountId || !Number.isFinite(amount) || amount === 0) {
-      setError('请选择银行账户并填写非零流水金额（流入为正）');
+      setError(t('finance.bank.statementLineRequired'));
       return;
     }
     setBusyId('create-stmt');
@@ -639,14 +651,14 @@ export function FinancePanel() {
         ],
       });
       setSelectedStatementId(created.id);
-      setMessage('对账单已创建（DRAFT）');
+      setMessage(t('finance.bank.statementCreated'));
       setStmtLineAmount('');
       setStmtLineMemo('');
       const nextCandidates = await bankAccountApi.candidates(stmtBankAccountId);
       setCandidates(nextCandidates);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -662,7 +674,7 @@ export function FinancePanel() {
       );
       setCandidates(nextCandidates);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -671,7 +683,7 @@ export function FinancePanel() {
     csv: string,
   ) {
     if (statement.status !== 'DRAFT') {
-      setError('仅 DRAFT 对账单可导入');
+      setError(t('finance.bank.importDraftOnly'));
       return;
     }
     setBusyId(`import-${statement.id}`);
@@ -679,11 +691,11 @@ export function FinancePanel() {
     setMessage(null);
     try {
       const updated = await bankStatementApi.import(statement.id, { csv });
-      setMessage(`已导入 ${updated.lines.length} 行（含原有行）`);
+      setMessage(t('finance.bank.imported', { count: updated.lines.length }));
       setImportCsvText('txnDate,amount,memo\n');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -702,14 +714,14 @@ export function FinancePanel() {
       const csv = await file.text();
       await importStatementCsvText(statement, csv);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onMatchLine(statement: BankStatementDto, lineId: string) {
     const journalLineId = matchCandidateByLine[lineId];
     if (!journalLineId) {
-      setError('请先选择要勾对的分录');
+      setError(t('finance.bank.selectMatchFirst'));
       return;
     }
     const amountRaw = (matchAmountByLine[lineId] ?? '').trim();
@@ -718,7 +730,7 @@ export function FinancePanel() {
       amount = Number(amountRaw);
       if (!Number.isFinite(amount) || amount === 0) {
         setError(
-          '勾对金额须为非零数字（与流水同号；可小于流水或凭证剩余以部分勾对）',
+          t('finance.bank.matchAmountInvalid'),
         );
         return;
       }
@@ -734,8 +746,8 @@ export function FinancePanel() {
       });
       setMessage(
         amount === undefined
-          ? '已勾对（省略金额时按流水与凭证剩余取较小值）'
-          : '已勾对（小于流水则拆余量；凭证可跨多笔流水部分勾对）',
+          ? t('finance.bank.matchedDefault')
+          : t('finance.bank.matchedPartial'),
       );
       setMatchAmountByLine((prev) => {
         const next = { ...prev };
@@ -748,7 +760,7 @@ export function FinancePanel() {
       setCandidates(nextCandidates);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -756,7 +768,7 @@ export function FinancePanel() {
 
   async function onUnmatchLine(statement: BankStatementDto, lineId: string) {
     if (statement.status !== 'DRAFT') {
-      setError('仅 DRAFT 对账单可取消勾对');
+      setError(t('finance.bank.unmatchDraftOnly'));
       return;
     }
     setBusyId(`unmatch-${lineId}`);
@@ -764,14 +776,14 @@ export function FinancePanel() {
     setMessage(null);
     try {
       await bankStatementApi.unmatch(statement.id, lineId);
-      setMessage('已取消勾对');
+      setMessage(t('finance.bank.unmatchedDone'));
       const nextCandidates = await bankAccountApi.candidates(
         statement.bankAccountId,
       );
       setCandidates(nextCandidates);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -783,10 +795,10 @@ export function FinancePanel() {
     setMessage(null);
     try {
       const done = await bankStatementApi.complete(statement.id);
-      setMessage(`对账单已完成（${done.status}）`);
+      setMessage(t('finance.bank.completed', { status: done.status }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -803,16 +815,17 @@ export function FinancePanel() {
             <CardsSkeleton count={4} className="xl:grid-cols-4" />
           ) : !summary ? (
             <div className="min-h-36">
-              <p className="status-msg">暂无账龄数据</p>
+              <p className="status-msg">{t('finance.aging.empty')}</p>
             </div>
           ) : (
             <>
               <p className="status-msg">
-                净未结 <strong>{summary.totalOpenAmount}</strong>
-                {' · '}发票 {summary.invoiceOpenAmount}
-                {' · '}贷/借项 {summary.noteOpenAmount}
-                {' · '}asOf{' '}
-                <span className="mono">{new Date(summary.asOf).toLocaleString()}</span>
+                {t('finance.aging.summary', {
+                  total: summary.totalOpenAmount,
+                  invoice: summary.invoiceOpenAmount,
+                  note: summary.noteOpenAmount,
+                  asOf: new Date(summary.asOf).toLocaleString(),
+                })}
               </p>
               <div className="form-grid">
                 {summary.buckets.map((row) => (
@@ -821,10 +834,10 @@ export function FinancePanel() {
                     className="bg-muted/30 ring-foreground/5 rounded-lg px-3 py-2 ring-1"
                   >
                     <div className="text-muted-foreground text-xs">
-                      {BUCKET_LABELS[row.bucket]}
+                      {t(BUCKET_KEYS[row.bucket])}
                     </div>
                     <div className="num text-lg font-semibold">{row.openAmount}</div>
-                    <div className="status-msg">{row.count} 笔</div>
+                    <div className="status-msg">{t('finance.aging.count', { count: row.count })}</div>
                   </div>
                 ))}
               </div>
@@ -839,38 +852,38 @@ export function FinancePanel() {
     summary: FinanceAgingSummaryDto | null,
     side: 'ar' | 'ap',
   ) {
-    const partnerLabel = side === 'ar' ? '客户' : '供应商';
+    const partnerLabel = side === 'ar' ? t('sales.customers.title') : t('inventory.vendor');
     const payLabel =
       side === 'ar'
         ? (docType: FinanceAgingLineDto['docType']) =>
-            docType === 'sales_credit_note' ? '退款' : '收款'
+            docType === 'sales_credit_note' ? t('sales.creditNote.refund') : t('sales.invoice.pay')
         : (docType: FinanceAgingLineDto['docType']) =>
-            docType === 'purchase_debit_note' ? '冲账' : '付款';
+            docType === 'purchase_debit_note' ? t('purchase.debitNote.refund') : t('purchase.invoice.pay');
 
     return (
       <Card>
         <CardHeader>
-          <CardTitle>{side === 'ar' ? '应收开放单据' : '应付开放单据'}</CardTitle>
+          <CardTitle>{side === 'ar' ? t('finance.openDocs.arTitle') : t('finance.openDocs.apTitle')}</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3">
           {!hasLoaded && loading && !summary ? (
             <TableSkeleton />
           ) : !summary || summary.lines.length === 0 ? (
             <div className="min-h-76">
-              <p className="status-msg">暂无未结单据</p>
+              <p className="status-msg">{t('finance.openDocs.empty')}</p>
             </div>
           ) : (
             <Table className={loading ? 'table table-busy' : 'table'}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>类型</TableHead>
-                  <TableHead>单号</TableHead>
+                  <TableHead>{t('common.type')}</TableHead>
+                  <TableHead>{t('inventory.docNumber')}</TableHead>
                   <TableHead>{partnerLabel}</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="num">未结</TableHead>
-                  <TableHead className="num">账龄天</TableHead>
-                  <TableHead>分桶</TableHead>
-                  <TableHead>收付</TableHead>
+                  <TableHead>{t('common.status')}</TableHead>
+                  <TableHead className="num">{t('finance.openDocs.colOpen')}</TableHead>
+                  <TableHead className="num">{t('finance.openDocs.colDays')}</TableHead>
+                  <TableHead>{t('finance.openDocs.colBucket')}</TableHead>
+                  <TableHead>{t('finance.openDocs.colPay')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -882,7 +895,7 @@ export function FinancePanel() {
                       : vendorMap.get(line.partnerId);
                   return (
                     <TableRow key={key}>
-                      <TableCell>{DOC_TYPE_LABELS[line.docType]}</TableCell>
+                      <TableCell>{t(DOC_TYPE_KEYS[line.docType])}</TableCell>
                       <TableCell className="mono">{line.number}</TableCell>
                       <TableCell>
                         {partner
@@ -894,7 +907,7 @@ export function FinancePanel() {
                       </TableCell>
                       <TableCell className="num">{line.openAmount}</TableCell>
                       <TableCell className="num">{line.daysOutstanding}</TableCell>
-                      <TableCell>{BUCKET_LABELS[line.bucket]}</TableCell>
+                      <TableCell>{t(BUCKET_KEYS[line.bucket])}</TableCell>
                       <TableCell>
                         <div className="form-actions">
                           <Input
@@ -904,7 +917,10 @@ export function FinancePanel() {
                             type="number"
                             min="0"
                             step="any"
-                            aria-label={`${payLabel(line.docType)}金额 ${line.number}`}
+                            aria-label={t('finance.openDocs.payAmountAria', {
+                              action: payLabel(line.docType),
+                              number: line.number,
+                            })}
                             value={payAmounts[key] ?? ''}
                             onChange={(e) =>
                               setPayAmounts((prev) => ({
@@ -937,35 +953,31 @@ export function FinancePanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>财务</h1>
-          <p className="lede">
-            应收/应付账龄与开放单据收付款；会计期间关账、年终结转、现金流量表雏形、银行对账、手录凭证（含冲销）与科目余额。新建发票仍在销售/采购面板。
-          </p>
+          <h1>{t('finance.pageTitle')}</h1>
+          <p className="lede">{t('finance.pageLede')}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
-          刷新
+          {t('common.refresh')}
         </Button>
       </div>
 
       <StatusBanner
         message={message}
         error={error}
-        loading={loading ? '加载财务…' : null}
+        loading={loading ? t('finance.loading') : null}
       />
 
-      {renderBuckets(ar, '应收账龄')}
+      {renderBuckets(ar, t('finance.aging.arTitle'))}
       {renderLines(ar, 'ar')}
-      {renderBuckets(ap, '应付账龄')}
+      {renderBuckets(ap, t('finance.aging.apTitle'))}
       {renderLines(ap, 'ap')}
 
       <div className="panel">
-        <h2>税率主档</h2>
-        <p className="status-msg mt-0">
-          发票含税合计按税率拆净额/税额；未绑税率则税额为 0。
-        </p>
+        <h2>{t('finance.tax.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.tax.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateTaxRate}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input
               className="field"
               value={taxCode}
@@ -974,7 +986,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input
               className="field"
               value={taxName}
@@ -983,7 +995,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            比率
+            {t('finance.tax.rate')}
             <Input
               className="field num"
               type="number"
@@ -999,28 +1011,28 @@ export function FinancePanel() {
               checked={taxIsDefault}
               onCheckedChange={(checked) => setTaxIsDefault(checked === true)}
             />
-            设为默认
+            {t('finance.tax.setDefault')}
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-tax'}>
-              新建税率
+              {t('finance.tax.create')}
             </Button>
           </div>
         </form>
         {!hasLoaded && loading ? (
           <TableSkeleton />
         ) : taxRates.length === 0 ? (
-          <p className="status-msg">暂无税率</p>
+          <p className="status-msg">{t('finance.tax.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead className="num">比率</TableHead>
-                <TableHead>默认</TableHead>
-                <TableHead>启用</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead className="num">{t('finance.tax.rate')}</TableHead>
+                <TableHead>{t('finance.tax.colDefault')}</TableHead>
+                <TableHead>{t('finance.tax.colActive')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1029,8 +1041,8 @@ export function FinancePanel() {
                   <TableCell className="mono">{rate.code}</TableCell>
                   <TableCell>{rate.name}</TableCell>
                   <TableCell className="num">{(Number(rate.rate) * 100).toFixed(2)}%</TableCell>
-                  <TableCell>{rate.isDefault ? '是' : '—'}</TableCell>
-                  <TableCell>{rate.isActive ? '是' : '否'}</TableCell>
+                  <TableCell>{rate.isDefault ? t('common.yes') : '—'}</TableCell>
+                  <TableCell>{rate.isActive ? t('common.yes') : t('common.no')}</TableCell>
                   <TableCell>
                     {!rate.isDefault ? (
                       <Button
@@ -1039,7 +1051,7 @@ export function FinancePanel() {
                         disabled={busyId === rate.id}
                         onClick={() => void onSetDefaultTax(rate)}
                       >
-                        设默认
+                        {t('finance.tax.setDefaultAction')}
                       </Button>
                     ) : null}
                   </TableCell>
@@ -1051,13 +1063,11 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
-        <h2>科目表</h2>
-        <p className="status-msg mt-0">
-          租户首次访问会种子默认科目（现金、应收、应付、收入、进销项税等）。
-        </p>
+        <h2>{t('finance.coa.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.coa.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateAccount}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input
               className="field"
               value={acctCode}
@@ -1066,7 +1076,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input
               className="field"
               value={acctName}
@@ -1075,7 +1085,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            类型
+            {t('common.type')}
             <NativeSelect
               className="w-full"
               value={acctType}
@@ -1083,30 +1093,30 @@ export function FinancePanel() {
             >
               {ACCOUNT_TYPES.map((type) => (
                 <NativeSelectOption key={type} value={type}>
-                  {ACCOUNT_TYPE_LABELS[type]}
+                  {t(ACCOUNT_TYPE_KEYS[type])}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-acct'}>
-              新建科目
+              {t('finance.coa.create')}
             </Button>
           </div>
         </form>
         {!hasLoaded && loading ? (
           <TableSkeleton />
         ) : accounts.length === 0 ? (
-          <p className="status-msg">暂无科目</p>
+          <p className="status-msg">{t('finance.coa.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>可过账</TableHead>
-                <TableHead>系统</TableHead>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('common.type')}</TableHead>
+                <TableHead>{t('finance.coa.colPostable')}</TableHead>
+                <TableHead>{t('finance.coa.colSystem')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1114,9 +1124,9 @@ export function FinancePanel() {
                 <TableRow key={acct.id}>
                   <TableCell className="mono">{acct.code}</TableCell>
                   <TableCell>{acct.name}</TableCell>
-                  <TableCell>{ACCOUNT_TYPE_LABELS[acct.type] ?? acct.type}</TableCell>
-                  <TableCell>{acct.isPostable ? '是' : '否'}</TableCell>
-                  <TableCell>{acct.isSystem ? '是' : '—'}</TableCell>
+                  <TableCell>{t(ACCOUNT_TYPE_KEYS[acct.type]) ?? acct.type}</TableCell>
+                  <TableCell>{acct.isPostable ? t('common.yes') : t('common.no')}</TableCell>
+                  <TableCell>{acct.isSystem ? t('common.yes') : '—'}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1125,10 +1135,8 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
-        <h2>会计期间</h2>
-        <p className="status-msg mt-0">
-          按月软关账：关闭后该月 entryDate 不可再过账；可重开。关账不出损益凭证，建议先月结损益再关账。
-        </p>
+        <h2>{t('finance.periods.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.periods.lede')}</p>
         <form
           className="form-grid mb-4"
           onSubmit={(event) => {
@@ -1137,7 +1145,7 @@ export function FinancePanel() {
           }}
         >
           <label>
-            年份
+            {t('common.year')}
             <Input
               className="field"
               type="number"
@@ -1147,22 +1155,22 @@ export function FinancePanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'ensure-periods'}>
-              确保全年期间
+              {t('finance.periods.ensureYear')}
             </Button>
           </div>
         </form>
         {!hasLoaded && loading ? (
           <TableSkeleton />
         ) : periods.length === 0 ? (
-          <p className="status-msg">暂无期间，先点「确保全年期间」。</p>
+          <p className="status-msg">{t('finance.periods.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>起止</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('finance.periods.colRange')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1183,7 +1191,7 @@ export function FinancePanel() {
                         disabled={busyId === period.id}
                         onClick={() => void onClosePeriod(period)}
                       >
-                        关账
+                        {t('finance.periods.close')}
                       </Button>
                     ) : (
                       <Button
@@ -1192,7 +1200,7 @@ export function FinancePanel() {
                         disabled={busyId === period.id}
                         onClick={() => void onReopenPeriod(period)}
                       >
-                        重开
+                        {t('finance.periods.reopen')}
                       </Button>
                     )}
                   </TableCell>
@@ -1204,11 +1212,8 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
-        <h2>月结损益</h2>
-        <p className="status-msg mt-0">
-          将月末日及以前 REVENUE/EXPENSE 余额结转到 3103；幂等；该月期间须
-          OPEN。不自动软关账。
-        </p>
+        <h2>{t('finance.monthEnd.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.monthEnd.lede')}</p>
         <form
           className="form-grid mb-4"
           onSubmit={(event) => {
@@ -1217,7 +1222,7 @@ export function FinancePanel() {
           }}
         >
           <label>
-            年份
+            {t('common.year')}
             <Input
               className="field"
               type="number"
@@ -1226,7 +1231,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            月份
+            {t('common.month')}
             <Input
               className="field"
               type="number"
@@ -1238,18 +1243,15 @@ export function FinancePanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'month-end-close'}>
-              执行月结
+              {t('finance.monthEnd.run')}
             </Button>
           </div>
         </form>
       </div>
 
       <div className="panel">
-        <h2>年终结转</h2>
-        <p className="status-msg mt-0">
-          将年末日及以前 REVENUE/EXPENSE 余额结转到 3103 未分配利润；幂等；12
-          月期间须 OPEN。若各月已月结，年结可能无余额可结。
-        </p>
+        <h2>{t('finance.yearEnd.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.yearEnd.lede')}</p>
         <form
           className="form-grid mb-4"
           onSubmit={(event) => {
@@ -1258,7 +1260,7 @@ export function FinancePanel() {
           }}
         >
           <label>
-            年份
+            {t('common.year')}
             <Input
               className="field"
               type="number"
@@ -1268,17 +1270,15 @@ export function FinancePanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'year-end-close'}>
-              执行年结
+              {t('finance.yearEnd.run')}
             </Button>
           </div>
         </form>
       </div>
 
       <div className="panel">
-        <h2>现金流量表</h2>
-        <p className="status-msg mt-0">
-          直接法雏形：期间内 1001 已过账流水，按对方科目粗分经营/投资/筹资。
-        </p>
+        <h2>{t('finance.cashFlow.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.cashFlow.lede')}</p>
         <form
           className="form-grid mb-4"
           onSubmit={(event) => {
@@ -1287,7 +1287,7 @@ export function FinancePanel() {
           }}
         >
           <label>
-            从
+            {t('common.from')}
             <Input
               className="field"
               type="date"
@@ -1296,7 +1296,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            至
+            {t('common.to')}
             <Input
               className="field"
               type="date"
@@ -1306,23 +1306,26 @@ export function FinancePanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'cash-flow'}>
-              查询
+              {t('finance.cashFlow.query')}
             </Button>
           </div>
         </form>
         {cashFlow ? (
           <div className="grid gap-3">
             <p className="status-msg m-0">
-              期初现金 {cashFlow.openingCash} · 期末现金 {cashFlow.closingCash} ·
-              净变动 {cashFlow.netChange}
+              {t('finance.cashFlow.summary', {
+                opening: cashFlow.openingCash,
+                closing: cashFlow.closingCash,
+                net: cashFlow.netChange,
+              })}
             </p>
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>分类</TableHead>
-                  <TableHead className="num">流入</TableHead>
-                  <TableHead className="num">流出</TableHead>
-                  <TableHead className="num">净额</TableHead>
+                  <TableHead>{t('finance.cashFlow.colSection')}</TableHead>
+                  <TableHead className="num">{t('finance.cashFlow.colInflow')}</TableHead>
+                  <TableHead className="num">{t('finance.cashFlow.colOutflow')}</TableHead>
+                  <TableHead className="num">{t('finance.cashFlow.colNet')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1330,10 +1333,10 @@ export function FinancePanel() {
                   <TableRow key={row.section}>
                     <TableCell>
                       {row.section === 'operating'
-                        ? '经营'
+                        ? t('finance.cashFlow.section.operating')
                         : row.section === 'investing'
-                          ? '投资'
-                          : '筹资'}
+                          ? t('finance.cashFlow.section.investing')
+                          : t('finance.cashFlow.section.financing')}
                     </TableCell>
                     <TableCell className="num">{row.inflow}</TableCell>
                     <TableCell className="num">{row.outflow}</TableCell>
@@ -1344,18 +1347,16 @@ export function FinancePanel() {
             </Table>
           </div>
         ) : (
-          <p className="status-msg">选择区间后查询。</p>
+          <p className="status-msg">{t('finance.cashFlow.emptyHint')}</p>
         )}
       </div>
 
       <div className="panel">
-        <h2>银行对账</h2>
-        <p className="status-msg mt-0">
-          银行账户挂 GL 资产科目；对账单行（流入为正）可文件或粘贴 CSV 导入；勾对支持银行流水与凭证分录双向部分金额（多笔流水可对同一分录），已勾对行可取消勾对；全部勾对后完成对账。
-        </p>
+        <h2>{t('finance.bank.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.bank.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateBankAccount}>
           <label>
-            账户编码
+            {t('finance.bank.accountCode')}
             <Input
               className="field"
               value={bankCode}
@@ -1364,7 +1365,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input
               className="field"
               value={bankName}
@@ -1373,13 +1374,13 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            GL 科目
+            {t('finance.bank.glAccount')}
             <NativeSelect
               className="w-full"
               value={bankGlAccountId}
               onChange={(e) => setBankGlAccountId(e.target.value)}
             >
-              <NativeSelectOption value="">选择科目</NativeSelectOption>
+              <NativeSelectOption value="">{t('finance.selectAccount')}</NativeSelectOption>
               {accounts
                 .filter((row) => row.type === GlAccountType.ASSET && row.isPostable)
                 .map((acct) => (
@@ -1391,25 +1392,26 @@ export function FinancePanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-bank'}>
-              新建银行账户
+              {t('finance.bank.createAccount')}
             </Button>
           </div>
         </form>
         {bankAccounts.length > 0 ? (
           <p className="status-msg">
-            已有账户：
-            {bankAccounts.map((row) => `${row.code}(${row.name})`).join('、')}
+            {t('finance.bank.existingAccounts', {
+              list: bankAccounts.map((row) => `${row.code}(${row.name})`).join(', '),
+            })}
           </p>
         ) : null}
         <form className="form-grid mb-4" onSubmit={onCreateStatement}>
           <label>
-            银行账户
+            {t('finance.bank.account')}
             <NativeSelect
               className="w-full"
               value={stmtBankAccountId}
               onChange={(e) => setStmtBankAccountId(e.target.value)}
             >
-              <NativeSelectOption value="">选择账户</NativeSelectOption>
+              <NativeSelectOption value="">{t('finance.bank.selectAccount')}</NativeSelectOption>
               {bankAccounts.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -1418,7 +1420,7 @@ export function FinancePanel() {
             </NativeSelect>
           </label>
           <label>
-            对账日
+            {t('finance.bank.statementDate')}
             <Input
               className="field"
               type="date"
@@ -1428,7 +1430,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            期初
+            {t('finance.bank.opening')}
             <Input
               className="field num"
               type="number"
@@ -1438,7 +1440,7 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            期末
+            {t('finance.bank.closing')}
             <Input
               className="field num"
               type="number"
@@ -1448,19 +1450,19 @@ export function FinancePanel() {
             />
           </label>
           <label>
-            流水金额
+            {t('finance.bank.lineAmount')}
             <Input
               className="field num"
               type="number"
               step="any"
               value={stmtLineAmount}
               onChange={(e) => setStmtLineAmount(e.target.value)}
-              placeholder="流入为正"
+              placeholder={t('finance.bank.lineAmountPlaceholder')}
               required
             />
           </label>
           <label>
-            流水摘要
+            {t('finance.bank.lineMemo')}
             <Input
               className="field"
               value={stmtLineMemo}
@@ -1469,22 +1471,22 @@ export function FinancePanel() {
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-stmt'}>
-              新建对账单+一行
+              {t('finance.bank.createStatement')}
             </Button>
           </div>
         </form>
         {statements.length === 0 ? (
-          <p className="status-msg">暂无对账单</p>
+          <p className="status-msg">{t('finance.bank.emptyStatements')}</p>
         ) : (
           <Table className="table mb-4">
             <TableHeader>
               <TableRow>
-                <TableHead>日期</TableHead>
-                <TableHead>账户</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">期初</TableHead>
-                <TableHead className="num">期末</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('finance.bank.colDate')}</TableHead>
+                <TableHead>{t('finance.bank.colAccount')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('finance.bank.opening')}</TableHead>
+                <TableHead className="num">{t('finance.bank.closing')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1507,7 +1509,7 @@ export function FinancePanel() {
                         variant="secondary"
                         onClick={() => void onSelectStatement(statement)}
                       >
-                        勾对
+                        {t('finance.bank.match')}
                       </Button>
                       {statement.status === 'DRAFT' ? (
                         <Button
@@ -1515,7 +1517,7 @@ export function FinancePanel() {
                           disabled={busyId === `complete-${statement.id}`}
                           onClick={() => void onCompleteStatement(statement)}
                         >
-                          完成对账
+                          {t('finance.bank.complete')}
                         </Button>
                       ) : null}
                     </TableCell>
@@ -1534,13 +1536,16 @@ export function FinancePanel() {
               return (
                 <div className="grid gap-3">
                   <h3 className="m-0 text-sm font-medium">
-                    勾对中：{statement.statementDate}（{statement.lines.length} 行）
+                    {t('finance.bank.matchingTitle', {
+                      date: statement.statementDate,
+                      count: statement.lines.length,
+                    })}
                   </h3>
                   {statement.status === 'DRAFT' ? (
                     <div className="grid gap-2 border-t pt-3">
                       <label className="grid gap-1">
                         <span className="text-muted-foreground text-xs">
-                          选择 CSV 文件（表头 txnDate,amount,memo；追加到本单）
+                          {t('finance.bank.csvFileHint')}
                         </span>
                         <Input
                           className="field"
@@ -1556,7 +1561,7 @@ export function FinancePanel() {
                       </label>
                       <label className="grid gap-1">
                         <span className="text-muted-foreground text-xs">
-                          或粘贴 CSV 文本
+                          {t('finance.bank.csvPasteHint')}
                         </span>
                         <Textarea
                           className="field min-h-24 font-mono text-xs"
@@ -1571,7 +1576,7 @@ export function FinancePanel() {
                           disabled={busyId === `import-${statement.id}`}
                           onClick={() => void onImportStatementCsv(statement)}
                         >
-                          导入粘贴内容
+                          {t('finance.bank.importPaste')}
                         </Button>
                       </div>
                     </div>
@@ -1582,21 +1587,21 @@ export function FinancePanel() {
                       className="form-grid items-end border-t pt-3"
                     >
                       <div>
-                        <div className="text-muted-foreground text-xs">流水</div>
+                        <div className="text-muted-foreground text-xs">{t('finance.bank.txnLine')}</div>
                         <div>
                           {line.txnDate} · {line.amount}
                           {line.memo ? ` · ${line.memo}` : ''}
                         </div>
                         <div className="text-muted-foreground text-xs">
                           {line.matchedJournalLineId
-                            ? `已勾对 ${line.matchedJournalLineId.slice(0, 8)}`
-                            : '未勾对'}
+                            ? t('finance.bank.matchedShort', { id: line.matchedJournalLineId.slice(0, 8) })
+                            : t('finance.bank.unmatched')}
                         </div>
                       </div>
                       {statement.status === 'DRAFT' && !line.matchedJournalLineId ? (
                         <>
                           <label>
-                            候选分录
+                            {t('finance.bank.candidateLine')}
                             <NativeSelect
                               className="w-full"
                               value={matchCandidateByLine[line.id] ?? ''}
@@ -1607,23 +1612,29 @@ export function FinancePanel() {
                                 }))
                               }
                             >
-                              <NativeSelectOption value="">选择分录</NativeSelectOption>
+                              <NativeSelectOption value="">{t('finance.bank.selectLine')}</NativeSelectOption>
                               {candidates.map((cand) => (
                                 <NativeSelectOption
                                   key={cand.journalLineId}
                                   value={cand.journalLineId}
                                 >
-                                  {cand.journalNumber} · 剩余 {cand.openAmount}
-                                  {cand.matchedAmount > 0
-                                    ? `（已勾 ${cand.matchedAmount}）`
-                                    : ''}{' '}
-                                  · {cand.entryDate}
+                                  {t('finance.bank.candidateOption', {
+                                    journalNumber: cand.journalNumber,
+                                    openAmount: cand.openAmount,
+                                    matchedSuffix:
+                                      cand.matchedAmount > 0
+                                        ? t('finance.bank.candidateMatchedSuffix', {
+                                            amount: cand.matchedAmount,
+                                          })
+                                        : '',
+                                    entryDate: cand.entryDate,
+                                  })}
                                 </NativeSelectOption>
                               ))}
                             </NativeSelect>
                           </label>
                           <label>
-                            勾对金额
+                            {t('finance.bank.matchAmount')}
                             <Input
                               className="field num"
                               type="number"
@@ -1635,7 +1646,7 @@ export function FinancePanel() {
                                   [line.id]: e.target.value,
                                 }))
                               }
-                              placeholder={`默认整行 ${line.amount}`}
+                              placeholder={t('finance.bank.matchAmountPlaceholder', { amount: line.amount })}
                             />
                           </label>
                           <Button
@@ -1643,7 +1654,7 @@ export function FinancePanel() {
                             disabled={busyId === `match-${line.id}`}
                             onClick={() => void onMatchLine(statement, line.id)}
                           >
-                            勾对
+                            {t('finance.bank.match')}
                           </Button>
                         </>
                       ) : null}
@@ -1654,7 +1665,7 @@ export function FinancePanel() {
                           disabled={busyId === `unmatch-${line.id}`}
                           onClick={() => void onUnmatchLine(statement, line.id)}
                         >
-                          取消勾对
+                          {t('finance.bank.unmatch')}
                         </Button>
                       ) : null}
                     </div>
@@ -1666,13 +1677,11 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
-        <h2>凭证</h2>
-        <p className="status-msg mt-0">
-          手录须借贷平衡并填写记账日；发票签发/收付款会自动生成已过账凭证；已过账可冲销。
-        </p>
+        <h2>{t('finance.journals.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.journals.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateJournal}>
           <label>
-            记账日
+            {t('finance.journals.entryDate')}
             <Input
               className="field"
               type="date"
@@ -1682,18 +1691,18 @@ export function FinancePanel() {
             />
           </label>
           <label className="col-span-full">
-            摘要
+            {t('finance.journals.memo')}
             <Input
               className="field"
               value={journalMemo}
               onChange={(e) => setJournalMemo(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           {journalLines.map((line, index) => (
             <div key={index} className="form-grid col-span-full border-t pt-3">
               <label>
-                科目
+                {t('finance.journals.account')}
                 <NativeSelect
                   className="w-full"
                   value={line.accountId}
@@ -1705,7 +1714,7 @@ export function FinancePanel() {
                     )
                   }
                 >
-                  <NativeSelectOption value="">选择科目</NativeSelectOption>
+                  <NativeSelectOption value="">{t('finance.selectAccount')}</NativeSelectOption>
                   {postableAccounts.map((acct) => (
                     <NativeSelectOption key={acct.id} value={acct.id}>
                       {acct.code} · {acct.name}
@@ -1714,7 +1723,7 @@ export function FinancePanel() {
                 </NativeSelect>
               </label>
               <label>
-                借方
+                {t('finance.journals.debit')}
                 <Input
                   className="field num"
                   type="number"
@@ -1731,7 +1740,7 @@ export function FinancePanel() {
                 />
               </label>
               <label>
-                贷方
+                {t('finance.journals.credit')}
                 <Input
                   className="field num"
                   type="number"
@@ -1760,7 +1769,7 @@ export function FinancePanel() {
                 ])
               }
             >
-              加行
+              {t('finance.journals.addLine')}
             </Button>
             <Button
               type="submit"
@@ -1769,7 +1778,7 @@ export function FinancePanel() {
                 Boolean(editingJournalId && busyId === `save-${editingJournalId}`)
               }
             >
-              {editingJournalId ? '保存草稿' : '新建草稿凭证'}
+              {editingJournalId ? t('finance.journals.saveDraft') : t('finance.journals.createDraft')}
             </Button>
             {editingJournalId ? (
               <Button
@@ -1781,7 +1790,7 @@ export function FinancePanel() {
                   setJournalMemo('');
                 }}
               >
-                取消编辑
+                {t('finance.journals.cancelEdit')}
               </Button>
             ) : null}
           </div>
@@ -1789,19 +1798,19 @@ export function FinancePanel() {
         {!hasLoaded && loading ? (
           <TableSkeleton />
         ) : journals.length === 0 ? (
-          <p className="status-msg">暂无凭证</p>
+          <p className="status-msg">{t('finance.journals.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>记账日</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>来源</TableHead>
-                <TableHead>摘要</TableHead>
-                <TableHead className="num">借方</TableHead>
-                <TableHead className="num">贷方</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('finance.journals.entryDate')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('finance.journals.colSource')}</TableHead>
+                <TableHead>{t('finance.journals.memo')}</TableHead>
+                <TableHead className="num">{t('finance.journals.debit')}</TableHead>
+                <TableHead className="num">{t('finance.journals.credit')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1820,10 +1829,10 @@ export function FinancePanel() {
                     </TableCell>
                     <TableCell className="mono">
                       {journal.reversesJournalId
-                        ? `冲销:${journal.reversesJournalId.slice(0, 8)}`
+                        ? t('finance.journals.sourceReversal', { id: journal.reversesJournalId.slice(0, 8) })
                         : journal.sourceType
                           ? `${journal.sourceType}:${(journal.sourceId ?? '').slice(0, 8)}`
-                          : '手录'}
+                          : t('finance.journals.sourceManual')}
                     </TableCell>
                     <TableCell>{journal.memo || '—'}</TableCell>
                     <TableCell className="num">{debit}</TableCell>
@@ -1836,14 +1845,14 @@ export function FinancePanel() {
                             variant="secondary"
                             onClick={() => loadJournalDraft(journal)}
                           >
-                            编辑
+                            {t('common.edit')}
                           </Button>
                           <Button
                             type="button"
                             disabled={busyId === journal.id}
                             onClick={() => void onPostJournal(journal)}
                           >
-                            过账
+                            {t('finance.journals.post')}
                           </Button>
                           <Button
                             type="button"
@@ -1851,7 +1860,7 @@ export function FinancePanel() {
                             disabled={busyId === `del-${journal.id}`}
                             onClick={() => void onDeleteJournal(journal)}
                           >
-                            删除
+                            {t('common.delete')}
                           </Button>
                         </>
                       ) : journal.status === 'POSTED' && !journal.reversesJournalId ? (
@@ -1861,7 +1870,7 @@ export function FinancePanel() {
                           disabled={busyId === `rev-${journal.id}`}
                           onClick={() => void onReverseJournal(journal)}
                         >
-                          冲销
+                          {t('finance.journals.reverse')}
                         </Button>
                       ) : null}
                     </TableCell>
@@ -1874,24 +1883,22 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
-        <h2>科目余额</h2>
-        <p className="status-msg mt-0">
-          按已过账凭证、记账日截止汇总；余额 = 借方合计 − 贷方合计。
-        </p>
+        <h2>{t('finance.balances.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.balances.lede')}</p>
         {!hasLoaded && loading ? (
           <TableSkeleton />
         ) : balances.length === 0 ? (
-          <p className="status-msg">暂无余额（尚无已过账凭证）</p>
+          <p className="status-msg">{t('finance.balances.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead className="num">借方合计</TableHead>
-                <TableHead className="num">贷方合计</TableHead>
-                <TableHead className="num">余额</TableHead>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('common.type')}</TableHead>
+                <TableHead className="num">{t('finance.balances.colDebitTotal')}</TableHead>
+                <TableHead className="num">{t('finance.balances.colCreditTotal')}</TableHead>
+                <TableHead className="num">{t('finance.balances.colBalance')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1901,7 +1908,7 @@ export function FinancePanel() {
                   <TableCell>
                     {accountMap.get(row.accountId)?.name ?? row.name}
                   </TableCell>
-                  <TableCell>{ACCOUNT_TYPE_LABELS[row.type] ?? row.type}</TableCell>
+                  <TableCell>{t(ACCOUNT_TYPE_KEYS[row.type]) ?? row.type}</TableCell>
                   <TableCell className="num">{row.debitTotal}</TableCell>
                   <TableCell className="num">{row.creditTotal}</TableCell>
                   <TableCell className="num">{row.balance}</TableCell>

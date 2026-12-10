@@ -87,7 +87,7 @@ export class ApprovalService {
 
   async get(tenantId: string, id: string): Promise<ApprovalRequestDto> {
     const row = await this.approvals.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Approval request not found');
+    if (!row) throw new NotFoundException('approval.notFound');
     return this.toDto(row);
   }
 
@@ -99,11 +99,12 @@ export class ApprovalService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ApprovalRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Approval request not found');
+      if (!row) throw new NotFoundException('approval.notFound');
       if (row.status !== ApprovalRequestStatus.PENDING) {
-        throw new BadRequestException(
-          `Cannot approve request in status ${row.status}`,
-        );
+        throw new BadRequestException({
+          message: 'approval.cannotApproveStatus',
+          args: { status: row.status },
+        });
       }
 
       await this.assertApproverRole(tenantId, row.approverRoleId, manager);
@@ -145,11 +146,12 @@ export class ApprovalService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ApprovalRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Approval request not found');
+      if (!row) throw new NotFoundException('approval.notFound');
       if (row.status !== ApprovalRequestStatus.PENDING) {
-        throw new BadRequestException(
-          `Cannot reject request in status ${row.status}`,
-        );
+        throw new BadRequestException({
+          message: 'approval.cannotRejectStatus',
+          args: { status: row.status },
+        });
       }
 
       await this.revertDocument(
@@ -176,11 +178,12 @@ export class ApprovalService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ApprovalRequestEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) throw new NotFoundException('Approval request not found');
+      if (!row) throw new NotFoundException('approval.notFound');
       if (row.status !== ApprovalRequestStatus.PENDING) {
-        throw new BadRequestException(
-          `Cannot cancel request in status ${row.status}`,
-        );
+        throw new BadRequestException({
+          message: 'approval.cannotCancelStatus',
+          args: { status: row.status },
+        });
       }
 
       await this.revertDocument(
@@ -209,13 +212,14 @@ export class ApprovalService {
       where: { id: approverRoleId, tenantId },
     });
     if (!role) {
-      throw new BadRequestException('Approval step role no longer exists');
+      throw new BadRequestException('approval.roleMissing');
     }
     const actorRoles = RequestContext.current().roles ?? [];
     if (!actorRoles.includes(role.code)) {
-      throw new ForbiddenException(
-        `Approval requires role ${role.code}`,
-      );
+      throw new ForbiddenException({
+        message: 'approval.requiresRoleApi',
+        args: { code: role.code },
+      });
     }
   }
 
@@ -299,9 +303,10 @@ export class ApprovalService {
         );
         return;
       default:
-        throw new BadRequestException(
-          `Unsupported document type: ${documentType}`,
-        );
+        throw new BadRequestException({
+          message: 'approval.unsupportedDocumentType',
+          args: { documentType },
+        });
     }
   }
 
@@ -369,21 +374,28 @@ export class ApprovalService {
         );
         return;
       default:
-        throw new BadRequestException(
-          `Unsupported document type: ${documentType}`,
-        );
+        throw new BadRequestException({
+          message: 'approval.unsupportedDocumentType',
+          args: { documentType },
+        });
     }
   }
 
   private assertStatus(status: ApprovalRequestStatus): void {
     if (!Object.values(ApprovalRequestStatus).includes(status)) {
-      throw new BadRequestException(`Invalid approval status: ${status}`);
+      throw new BadRequestException({
+        message: 'approval.invalidStatus',
+        args: { status },
+      });
     }
   }
 
   private assertDocumentType(documentType: ApprovalDocumentType): void {
     if (!Object.values(ApprovalDocumentType).includes(documentType)) {
-      throw new BadRequestException(`Invalid document type: ${documentType}`);
+      throw new BadRequestException({
+        message: 'approval.invalidDocumentType',
+        args: { documentType },
+      });
     }
   }
 

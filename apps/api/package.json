@@ -24,6 +24,7 @@
     "@silky/config": "workspace:*",
     "@silky/contracts": "workspace:*",
     "@silky/database": "workspace:*",
+    "@silky/i18n": "workspace:*",
     "@swc-node/register": "^1.12.1",
     "@swc/core": "^1.16.22",
     "bcryptjs": "^3.0.3",

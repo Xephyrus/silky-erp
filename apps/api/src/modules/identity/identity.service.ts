@@ -88,13 +88,16 @@ export class IdentityService {
     const password = input.password ?? '';
 
     if (!email || !displayName) {
-      throw new BadRequestException('Email and displayName are required');
+      throw new BadRequestException('identity.emailDisplayNameRequired');
     }
     this.assertPassword(password);
 
     const existing = await this.users.findOne({ where: { tenantId, email } });
     if (existing) {
-      throw new BadRequestException(`Email already exists: ${email}`);
+      throw new BadRequestException({
+        message: 'identity.emailExists',
+        args: { email },
+      });
     }
 
     const organizationId = await this.resolveOrganizationId(
@@ -142,13 +145,13 @@ export class IdentityService {
       relations: ['roles'],
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('identity.userNotFound');
     }
 
     if (input.displayName !== undefined) {
       const displayName = input.displayName.trim();
       if (!displayName) {
-        throw new BadRequestException('displayName cannot be empty');
+        throw new BadRequestException('identity.displayNameEmpty');
       }
       user.displayName = displayName;
     }
@@ -191,7 +194,7 @@ export class IdentityService {
       relations: ['roles'],
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('identity.userNotFound');
     }
 
     this.assertPassword(input.password ?? '');
@@ -203,9 +206,10 @@ export class IdentityService {
 
   private assertPassword(password: string): void {
     if (password.length < MIN_PASSWORD_LENGTH) {
-      throw new BadRequestException(
-        `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
-      );
+      throw new BadRequestException({
+        message: 'identity.passwordTooShort',
+        args: { min: MIN_PASSWORD_LENGTH },
+      });
     }
   }
 
@@ -220,7 +224,7 @@ export class IdentityService {
       where: { id: organizationId, tenantId },
     });
     if (!org) {
-      throw new BadRequestException('Organization not found in this tenant');
+      throw new BadRequestException('org.notFoundInTenant');
     }
     return org.id;
   }
@@ -239,9 +243,7 @@ export class IdentityService {
       .andWhere('role.code = :code', { code: 'admin' })
       .getCount();
     if (otherActiveAdmins === 0) {
-      throw new BadRequestException(
-        'Cannot deactivate the last active admin in this tenant',
-      );
+      throw new BadRequestException('identity.cannotDeactivateLastAdmin');
     }
   }
 }

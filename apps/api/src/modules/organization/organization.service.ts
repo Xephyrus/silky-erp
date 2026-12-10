@@ -19,11 +19,17 @@ const ORGANIZATION_TYPES = new Set<OrganizationType>(['ORGANIZATION', 'DEPARTMEN
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'common.fieldRequired',
+      args: { field },
+    });
   }
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'common.fieldRequired',
+      args: { field },
+    });
   }
   return trimmed;
 }
@@ -103,12 +109,12 @@ export class OrganizationService {
       input.parentId === undefined &&
       input.type === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
 
     const row = await this.organizations.findOne({ where: { id: orgId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Organization not found');
+      throw new NotFoundException('org.notFound');
     }
 
     if (input.code !== undefined) {
@@ -124,7 +130,7 @@ export class OrganizationService {
     }
     if (input.parentId !== undefined) {
       if (input.parentId === orgId) {
-        throw new BadRequestException('Organization cannot be its own parent');
+        throw new BadRequestException('org.cannotBeOwnParent');
       }
       if (input.parentId) {
         await this.assertParentInTenant(tenantId, input.parentId);
@@ -143,23 +149,21 @@ export class OrganizationService {
   async deleteOrganization(tenantId: string, orgId: string): Promise<void> {
     const row = await this.organizations.findOne({ where: { id: orgId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Organization not found');
+      throw new NotFoundException('org.notFound');
     }
 
     const childCount = await this.organizations.count({
       where: { tenantId, parentId: orgId },
     });
     if (childCount > 0) {
-      throw new BadRequestException('Cannot delete organization with child organizations');
+      throw new BadRequestException('org.cannotDeleteWithChildren');
     }
 
     const userCount = await this.users.count({
       where: { tenantId, organizationId: orgId },
     });
     if (userCount > 0) {
-      throw new BadRequestException(
-        'Cannot delete organization with assigned users; clear user organization first',
-      );
+      throw new BadRequestException('org.cannotDeleteWithUsers');
     }
 
     await this.organizations.remove(row);
@@ -168,7 +172,7 @@ export class OrganizationService {
 
   private normalizeType(type: string): OrganizationType {
     if (!ORGANIZATION_TYPES.has(type as OrganizationType)) {
-      throw new BadRequestException('type must be ORGANIZATION or DEPARTMENT');
+      throw new BadRequestException('org.invalidType');
     }
     return type as OrganizationType;
   }
@@ -184,7 +188,7 @@ export class OrganizationService {
     parentId: string | null,
   ): void {
     if (type === 'DEPARTMENT' && !parentId) {
-      throw new BadRequestException('DEPARTMENT requires a parentId');
+      throw new BadRequestException('org.departmentRequiresParent');
     }
   }
 
@@ -199,7 +203,10 @@ export class OrganizationService {
         : { tenantId, code },
     });
     if (existing) {
-      throw new BadRequestException(`Organization code already exists: ${code}`);
+      throw new BadRequestException({
+        message: 'org.codeExists',
+        args: { code },
+      });
     }
   }
 
@@ -208,7 +215,7 @@ export class OrganizationService {
       where: { id: parentId, tenantId },
     });
     if (!parent) {
-      throw new BadRequestException('Parent organization not found in this tenant');
+      throw new BadRequestException('org.parentNotFound');
     }
   }
 
@@ -237,9 +244,7 @@ export class OrganizationService {
     }
 
     if (descendants.has(newParentId)) {
-      throw new BadRequestException(
-        'Cannot set parent to a descendant (would create a cycle)',
-      );
+      throw new BadRequestException('org.cycleParent');
     }
   }
 

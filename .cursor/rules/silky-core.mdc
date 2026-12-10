@@ -7,7 +7,7 @@ alwaysApply: true
 
 - Greenfield ERP inspired by Ever Gauzy patterns only — do not vendor or paste Gauzy source.
 - Monorepo with pnpm workspaces; scope packages as `@silky/*`.
-- Stack: NestJS API + Next.js React web + TypeORM; DB via `DB_TYPE=sqlite|postgres`.
+- Stack: NestJS API + Next.js React web + TypeORM; DB via `DB_TYPE=sqlite|postgres`; shared i18n in `@silky/i18n` (Accept-Language, default zh-CN).
 - Phase 1 domains: organization/RBAC, trading multi-step approval (`approval`: ApprovalRequest + optional amount/role steps for PO/SO/transfer/returns/WO/leave/OT), HR lite (`hr`: employees + manual attendance + leave/OT via shared approval + natural-year leave balances + simple payroll with GL accrual on post + bank payout 2211→1001), inventory, manufacturing lite (`manufacturing`: multi-level BOM LEAF/STOP_AT_MAKE + work-order issue/complete + manual/demand-driven MRP→DRAFT PO), purchase, sales, lite AR/AP + GL/tax deepen (`finance`; create docs on sales/purchase panels; aging/COA/journals/periods soft-close + month-end/year-end P&L to 3103 + cash-flow lite/bank recon CSV file-or-paste import + bidirectional partial match on finance console). Trading domains use facade + Nest sub-services; Controllers inject facades only.
 - Never commit `.env` or real database credentials. Use `.env.example` placeholders only.
 - Follow `docs/ARCHITECTURE.md`, `docs/CODING_STANDARDS.md`, `docs/NAMING_CONVENTIONS.md`, `docs/UI_GUIDELINES.md`, `docs/DEPLOYMENT.md`.

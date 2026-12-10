@@ -70,9 +70,10 @@ export class LeaveBalanceService {
       return this.toPolicyDto(saved);
     } catch (err) {
       if (isUniqueViolation(err)) {
-        throw new BadRequestException(
-          `Leave policy already exists for ${leaveType}`,
-        );
+        throw new BadRequestException({
+          message: 'hr.balance.policyExists',
+          args: { leaveType },
+        });
       }
       throw err;
     }
@@ -84,7 +85,7 @@ export class LeaveBalanceService {
     input: UpdateLeavePolicyRequest,
   ): Promise<LeavePolicyDto> {
     const row = await this.policies.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Leave policy not found');
+    if (!row) throw new NotFoundException('hr.balance.policyNotFound');
     row.annualDays = String(
       this.requirePositiveDays(input.annualDays, 'annualDays'),
     );
@@ -93,7 +94,7 @@ export class LeaveBalanceService {
 
   async deletePolicy(tenantId: string, id: string): Promise<void> {
     const row = await this.policies.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Leave policy not found');
+    if (!row) throw new NotFoundException('hr.balance.policyNotFound');
     await this.policies.remove(row);
   }
 
@@ -146,7 +147,7 @@ export class LeaveBalanceService {
 
   async deleteEntitlement(tenantId: string, id: string): Promise<void> {
     const row = await this.entitlements.findOne({ where: { id, tenantId } });
-    if (!row) throw new NotFoundException('Leave entitlement not found');
+    if (!row) throw new NotFoundException('hr.balance.entitlementNotFound');
     await this.entitlements.remove(row);
   }
 
@@ -234,9 +235,15 @@ export class LeaveBalanceService {
     const used = Number(balance.usedDays);
     const requestDays = round4(days);
     if (!canConsume(granted, used, requestDays)) {
-      throw new BadRequestException(
-        `Insufficient ${leaveType} leave balance for ${year}: remaining ${remainingDays(granted, used)}, requested ${requestDays}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.balance.insufficient',
+        args: {
+          leaveType,
+          year,
+          remaining: remainingDays(granted, used),
+          requested: requestDays,
+        },
+      });
     }
     balance.usedDays = String(round4(used + requestDays));
     await manager.getRepository(LeaveBalanceEntity).save(balance);
@@ -352,13 +359,14 @@ export class LeaveBalanceService {
 
   private requireBalanceLeaveType(value: LeaveType | string): LeaveType {
     if (!Object.values(LeaveType).includes(value as LeaveType)) {
-      throw new BadRequestException(`Invalid leave type: ${value}`);
+      throw new BadRequestException({ message: 'hr.balance.invalidType', args: { leaveType: value } });
     }
     const leaveType = value as LeaveType;
     if (!isBalanceLeaveType(leaveType)) {
-      throw new BadRequestException(
-        `Leave type ${leaveType} cannot have an entitlement balance`,
-      );
+      throw new BadRequestException({
+        message: 'hr.balance.typeNoEntitlement',
+        args: { leaveType },
+      });
     }
     return leaveType;
   }
@@ -366,7 +374,7 @@ export class LeaveBalanceService {
   private requirePositiveDays(value: unknown, field: string): number {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) {
-      throw new BadRequestException(`${field} must be a positive number`);
+      throw new BadRequestException({ message: 'hr.balance.positiveNumber', args: { field } });
     }
     return round4(n);
   }
@@ -374,7 +382,7 @@ export class LeaveBalanceService {
   private requireYear(value: unknown): number {
     const n = Number(value);
     if (!Number.isInteger(n) || n < 2000 || n > 2100) {
-      throw new BadRequestException('year must be an integer between 2000 and 2100');
+      throw new BadRequestException('hr.balance.yearRange');
     }
     return n;
   }
@@ -416,11 +424,11 @@ export class LeaveBalanceService {
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({ message: 'hr.balance.fieldRequired', args: { field } });
   }
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({ message: 'hr.balance.fieldRequired', args: { field } });
   }
   return trimmed;
 }

@@ -73,7 +73,7 @@ export class ApprovalWriterService {
     );
     const next = steps.find((s) => s.stepOrder > prior.stepOrder);
     if (!next) {
-      throw new BadRequestException('No further approval steps');
+      throw new BadRequestException('approval.noFurtherSteps');
     }
     return this.insertPending(
       tenantId,
@@ -217,16 +217,14 @@ export class ApprovalWriterService {
       },
     });
     if (existing) {
-      throw new BadRequestException(
-        'Document already has a pending approval request',
-      );
+      throw new BadRequestException('approval.pendingExists');
     }
     const submittedByUserId =
       input.submittedByUserId?.trim() ||
       RequestContext.tryCurrent()?.userId ||
       '';
     if (!submittedByUserId) {
-      throw new BadRequestException('submittedByUserId is required');
+      throw new BadRequestException('approval.submittedByRequired');
     }
     const amountStr =
       resolved.documentAmount == null
@@ -259,7 +257,10 @@ export class ApprovalWriterService {
         value as ApprovalDocumentType,
       )
     ) {
-      throw new BadRequestException(`Invalid documentType: ${value}`);
+      throw new BadRequestException({
+        message: 'approval.invalidDocumentType',
+        args: { documentType: value },
+      });
     }
   }
 

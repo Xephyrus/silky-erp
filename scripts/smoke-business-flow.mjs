@@ -1103,7 +1103,7 @@ try {
   }
   results.push({
     step: 'confirm-so-credit-limit-blocked',
-    ok: creditBlocked && /credit limit/i.test(creditMessage),
+    ok: creditBlocked && /credit limit|信用额度/i.test(creditMessage),
     message: creditMessage,
   });
 
@@ -1682,7 +1682,7 @@ try {
     ok:
       Boolean(ensuredLot?.id) &&
       deleteLotWithStockBlocked &&
-      /stock|reservation/i.test(deleteLotMessage),
+      /stock|reservation|库存|预留/i.test(deleteLotMessage),
     message: deleteLotMessage,
   });
 
@@ -2181,8 +2181,8 @@ try {
     step: 'confirm-so-credit-open-so-exposure-blocked',
     ok:
       openSoCreditBlocked &&
-      /credit limit/i.test(openSoCreditMessage) &&
-      /open SO/i.test(openSoCreditMessage),
+      /credit limit|信用额度/i.test(openSoCreditMessage) &&
+      /open SO|未结销售单/i.test(openSoCreditMessage),
     message: openSoCreditMessage,
   });
   await req(`/sales-orders/${soCreditOpenA.id}/cancel`, { method: 'POST', token });
@@ -4529,8 +4529,8 @@ try {
     step: 'credit-counts-uninvoiced-remainder-after-partial-invoice',
     ok:
       splitCreditBlocked &&
-      /credit limit/i.test(splitCreditMessage) &&
-      /open SO 75/i.test(splitCreditMessage),
+      /credit limit|信用额度/i.test(splitCreditMessage) &&
+      /open SO 75|未结销售单 75/i.test(splitCreditMessage),
     message: splitCreditMessage,
   });
 

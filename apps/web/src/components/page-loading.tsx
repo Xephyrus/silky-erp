@@ -1,13 +1,18 @@
+'use client';
+
 import { Skeleton, Spinner, cn } from '@silky/ui';
+import { useT } from '../features/i18n/locale-provider';
 
 export function PageLoading({
   className,
-  label = '加载中',
+  label,
 }: {
   className?: string;
   /** Visually hidden for screen readers; not shown as plain text. */
   label?: string;
 }) {
+  const t = useT();
+  const resolved = label ?? t('common.loading');
   return (
     <div
       className={cn(
@@ -19,12 +24,13 @@ export function PageLoading({
       aria-busy="true"
     >
       <Spinner className="text-primary size-8" />
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{resolved}</span>
     </div>
   );
 }
 
 export function InlineLoading({ className }: { className?: string }) {
+  const t = useT();
   return (
     <div
       className={cn(
@@ -36,7 +42,7 @@ export function InlineLoading({ className }: { className?: string }) {
       aria-busy="true"
     >
       <Spinner className="text-primary size-5" />
-      <span className="sr-only">加载中</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }
@@ -49,6 +55,7 @@ export function TableSkeleton({
   rows?: number;
   className?: string;
 }) {
+  const t = useT();
   return (
     <div
       className={cn('flex min-h-48 flex-col gap-2 py-1', className)}
@@ -64,7 +71,7 @@ export function TableSkeleton({
           style={{ opacity: 1 - i * 0.08 }}
         />
       ))}
-      <span className="sr-only">加载中</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }
@@ -77,6 +84,7 @@ export function CardsSkeleton({
   count?: number;
   className?: string;
 }) {
+  const t = useT();
   return (
     <div
       className={cn(
@@ -97,7 +105,7 @@ export function CardsSkeleton({
           <Skeleton className="h-3 w-3/4" />
         </div>
       ))}
-      <span className="sr-only">加载中</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }

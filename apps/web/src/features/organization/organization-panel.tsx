@@ -5,7 +5,6 @@ import {
   TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@silky/ui';
 
@@ -16,11 +15,14 @@ import { ApiError, fetchMe } from '../../lib/api';
 import { StatusBanner } from '../../components/status-banner';
 import { TableSkeleton } from '../../components/page-loading';
 import { useAuth } from '../auth/auth-provider';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 import { RbacPanel } from '../rbac/rbac-panel';
 import { OrgTreePanel } from './org-tree-panel';
 
 export function OrganizationPanel() {
   const { refreshSession } = useAuth();
+  const t = useT();
   const [me, setMe] = useState<AuthUserDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -31,9 +33,11 @@ export function OrganizationPanel() {
     try {
       setMe(await fetchMe());
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '加载失败');
+      setError(
+        err instanceof ApiError ? err.message : t('common.loadFailed'),
+      );
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadMe();
@@ -46,13 +50,13 @@ export function OrganizationPanel() {
     try {
       const ok = await refreshSession();
       if (!ok) {
-        setError('刷新失败，请重新登录');
+        setError(t('org.refreshFailedRelogin'));
         return;
       }
       await loadMe();
-      setMessage('已用 refresh 重新签发 access，权限已更新');
+      setMessage(t('org.refreshSuccess'));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '刷新失败');
+      setError(formatPanelError(err, t) || t('org.refreshFailed'));
     } finally {
       setBusy(false);
     }
@@ -62,40 +66,37 @@ export function OrganizationPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>组织权限</h1>
-          <p className="lede">
-            管理组织树、角色与用户赋角；角色变更后目标用户可点「刷新权限」（调用
-            refresh）或重新登录。
-          </p>
+          <h1>{t('org.pageTitle')}</h1>
+          <p className="lede">{t('org.pageLede')}</p>
         </div>
       </div>
       <StatusBanner error={error} message={message} />
 
       <section className="panel">
-        <h2>当前用户</h2>
+        <h2>{t('org.currentUser')}</h2>
         {!me ? (
           <TableSkeleton rows={5} className="min-h-40" />
         ) : (
           <Table className="table">
             <TableBody>
               <TableRow>
-                <TableHead>邮箱</TableHead>
+                <TableHead>{t('common.email')}</TableHead>
                 <TableCell>{me.email}</TableCell>
               </TableRow>
               <TableRow>
-                <TableHead>显示名</TableHead>
+                <TableHead>{t('org.displayName')}</TableHead>
                 <TableCell>{me.displayName}</TableCell>
               </TableRow>
               <TableRow>
-                <TableHead>角色</TableHead>
+                <TableHead>{t('org.roles')}</TableHead>
                 <TableCell className="mono">{me.roles.join(', ') || '—'}</TableCell>
               </TableRow>
               <TableRow>
-                <TableHead>权限数</TableHead>
+                <TableHead>{t('org.permissionCount')}</TableHead>
                 <TableCell className="num">{me.permissions.length}</TableCell>
               </TableRow>
               <TableRow>
-                <TableHead>租户 ID</TableHead>
+                <TableHead>{t('org.tenantId')}</TableHead>
                 <TableCell className="mono">{me.tenantId}</TableCell>
               </TableRow>
             </TableBody>
@@ -108,7 +109,7 @@ export function OrganizationPanel() {
             disabled={busy}
             onClick={() => void onRefreshPermissions()}
           >
-            {busy ? '刷新中…' : '刷新权限'}
+            {busy ? t('common.refreshing') : t('org.refreshPermissions')}
           </Button>
         </div>
       </section>

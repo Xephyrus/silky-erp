@@ -68,7 +68,7 @@ export class HrEmployeeService {
     const code = input.code?.trim() ?? '';
     const name = input.name?.trim() ?? '';
     if (!code || !name) {
-      throw new BadRequestException('code and name are required');
+      throw new BadRequestException('hr.employee.codeNameRequired');
     }
     await this.assertUniqueEmployeeCode(tenantId, code);
     const organizationId = await this.assertOrganization(
@@ -113,12 +113,12 @@ export class HrEmployeeService {
       input.notes === undefined &&
       input.baseSalary === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.code !== undefined) {
       const code = input.code.trim();
       if (!code) {
-        throw new BadRequestException('code is required');
+        throw new BadRequestException('hr.employee.codeRequired');
       }
       await this.assertUniqueEmployeeCode(tenantId, code, employeeId);
       row.code = code;
@@ -126,7 +126,7 @@ export class HrEmployeeService {
     if (input.name !== undefined) {
       const name = input.name.trim();
       if (!name) {
-        throw new BadRequestException('name is required');
+        throw new BadRequestException('hr.employee.nameRequired');
       }
       row.name = name;
     }
@@ -178,10 +178,10 @@ export class HrEmployeeService {
       withDeleted: true,
     });
     if (!row) {
-      throw new NotFoundException('Employee not found');
+      throw new NotFoundException('hr.employee.notFound');
     }
     if (!row.deletedAt) {
-      throw new BadRequestException('Employee is not deleted');
+      throw new BadRequestException('hr.employee.notDeleted');
     }
     await this.employees.recover(row);
     return this.toEmployeeDto(row);
@@ -264,7 +264,7 @@ export class HrEmployeeService {
       where: { id: recordId, tenantId },
     });
     if (!row) {
-      throw new NotFoundException('Attendance record not found');
+      throw new NotFoundException('hr.attendance.notFound');
     }
     if (
       input.workDate === undefined &&
@@ -272,7 +272,7 @@ export class HrEmployeeService {
       input.hours === undefined &&
       input.notes === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     await this.requireActiveEmployee(tenantId, row.employeeId);
     if (input.workDate !== undefined) {
@@ -302,7 +302,7 @@ export class HrEmployeeService {
       where: { id: recordId, tenantId },
     });
     if (!row) {
-      throw new NotFoundException('Attendance record not found');
+      throw new NotFoundException('hr.attendance.notFound');
     }
     // Hard delete so the unique (tenant, employee, workDate) index can be reused.
     await this.attendanceRecords.remove(row);
@@ -316,7 +316,7 @@ export class HrEmployeeService {
       where: { id: employeeId, tenantId },
     });
     if (!row) {
-      throw new NotFoundException('Employee not found');
+      throw new NotFoundException('hr.employee.notFound');
     }
     return row;
   }
@@ -327,7 +327,7 @@ export class HrEmployeeService {
   ): Promise<EmployeeEntity> {
     const row = await this.requireEmployee(tenantId, employeeId);
     if (row.status !== EmployeeStatus.ACTIVE) {
-      throw new BadRequestException('Employee is not ACTIVE');
+      throw new BadRequestException('hr.employee.notActive');
     }
     return row;
   }
@@ -338,13 +338,13 @@ export class HrEmployeeService {
   ): Promise<string> {
     const id = organizationId?.trim() ?? '';
     if (!id) {
-      throw new BadRequestException('organizationId is required');
+      throw new BadRequestException('hr.employee.orgRequired');
     }
     const org = await this.organizations.findOne({
       where: { id, tenantId },
     });
     if (!org) {
-      throw new NotFoundException('Organization not found');
+      throw new NotFoundException('hr.employee.orgNotFound');
     }
     return org.id;
   }
@@ -363,7 +363,7 @@ export class HrEmployeeService {
     }
     const user = await this.users.findOne({ where: { id, tenantId } });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('hr.employee.userNotFound');
     }
     const existing = await this.employees.findOne({
       where: excludeEmployeeId
@@ -372,7 +372,7 @@ export class HrEmployeeService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException('User is already linked to another employee');
+      throw new BadRequestException('hr.employee.userAlreadyLinked');
     }
     return id;
   }
@@ -389,7 +389,7 @@ export class HrEmployeeService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Employee code already exists: ${code}`);
+      throw new BadRequestException({ message: 'hr.employee.codeExists', args: { code } });
     }
   }
 
@@ -405,15 +405,16 @@ export class HrEmployeeService {
         : { tenantId, employeeId, workDate },
     });
     if (existing) {
-      throw new BadRequestException(
-        `Attendance already exists for employee on ${workDate}`,
-      );
+      throw new BadRequestException({
+        message: 'hr.attendance.alreadyExists',
+        args: { workDate },
+      });
     }
   }
 
   private parseEmployeeStatus(value: EmployeeStatus | string): EmployeeStatus {
     if (!Object.values(EmployeeStatus).includes(value as EmployeeStatus)) {
-      throw new BadRequestException(`Invalid employee status: ${value}`);
+      throw new BadRequestException({ message: 'hr.employee.invalidStatus', args: { status: value } });
     }
     return value as EmployeeStatus;
   }
@@ -422,7 +423,7 @@ export class HrEmployeeService {
     value: AttendanceStatus | string,
   ): AttendanceStatus {
     if (!Object.values(AttendanceStatus).includes(value as AttendanceStatus)) {
-      throw new BadRequestException(`Invalid attendance status: ${value}`);
+      throw new BadRequestException({ message: 'hr.attendance.invalidStatus', args: { status: value } });
     }
     return value as AttendanceStatus;
   }
@@ -448,7 +449,7 @@ export class HrEmployeeService {
     }
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0) {
-      throw new BadRequestException('baseSalary must be a non-negative number');
+      throw new BadRequestException('hr.employee.baseSalaryNonNegative');
     }
     return String(round4(n));
   }
@@ -459,7 +460,7 @@ export class HrEmployeeService {
     }
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0) {
-      throw new BadRequestException('hours must be a non-negative number');
+      throw new BadRequestException('hr.attendance.hoursNonNegative');
     }
     return String(Math.round(n * 100) / 100);
   }
@@ -476,7 +477,7 @@ export class HrEmployeeService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({ message: 'hr.employee.textTooLong', args: { maxLen } });
     }
     return trimmed;
   }

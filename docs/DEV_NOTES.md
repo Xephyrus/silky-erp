@@ -19,6 +19,7 @@
 | 首期模块 | 组织/RBAC、库存、制造雏形（`manufacturing`：多层 BOM+工单领料/完工+手工/需求驱动 MRP）、采购、销售、简易应收/应付 + 总账加深（`finance`：期间软关账+月结/年结损益/银行对账双向部分勾对+CSV 文件或粘贴/凭证 entryDate+冲销）、人事加深雏形（`hr`：员工月薪+考勤+请假/加班+简易薪资） |
 | 多租户 | 共享 schema + `tenantId`；租户来自 JWT，禁止裸信 `x-tenant-id` |
 | 数据库 | Neon PostgreSQL（`DB_TYPE=postgres`）+ sql.js SQLite 本地快启 |
+| 国际化 | `@silky/i18n`（zh-CN/en）；API `Accept-Language` 默认中文；Web `silky.locale`；领域文案按模块迁 key |
 
 ---
 
@@ -69,9 +70,10 @@ import { AuthModule } from './auth/auth.module.js';
 ### Neon / Postgres 延迟优化（连接池 / 预热 / 缓存）
 
 - `DATABASE_URL` 使用 Neon 的 `-pooler` 主机；跨境直连会放大 TLS 与建连开销。
+- 本地 PostgreSQL：`DB_TYPE=postgres`、`DB_SSL=false`、`DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/silky_erp`。开发环境由 `synchronize` 建表；生产环境用 `pnpm migration:run`（迁移文件在 `packages/database/src/migrations`）。本地库不会触发 Neon pooler 警告或默认保活。
 - node-postgres 池统一在 `packages/database/src/data-source.ts` 配置：`DB_POOL_MAX`、`DB_CONNECT_TIMEOUT_MS`（默认 20s）以及 TCP keepalive。不设客户端 query timeout，避免极慢的跨境查询被客户端提前中断。
 - `UserEntity.roles` / `RoleEntity.permissions` **不再使用 `eager: true`**：TypeORM 0.3.31 在 eager 关系上再显式传 `relations` 会卡死查询。所有读取必须按需显式写 `relations`（登录/刷新用 `['roles','roles.permissions']`，用户列表只用 `['roles']`）。
-- `DatabaseWarmupService` 在应用启动时执行一次 `SELECT 1` 预热连接。开发环境 Postgres 默认每 4 分钟 ping 一次，用于缓解 Neon 免费计划无法关闭 scale-to-zero 的问题；该保活会消耗 Neon 计算额度，可用 `DB_KEEPALIVE_MINUTES=0` 关闭，或设置正数自定义间隔。生产环境默认不开启。
+- `DatabaseWarmupService` 在应用启动时执行一次 `SELECT 1` 预热连接。开发环境的 Neon 默认每 4 分钟 ping 一次，用于缓解 Neon 免费计划无法关闭 scale-to-zero 的问题；本地 PostgreSQL 不启用默认保活。该保活会消耗 Neon 计算额度，可用 `DB_KEEPALIVE_MINUTES=0` 关闭，或设置正数自定义间隔。生产环境默认不开启。
 - 销售/采购/财务/组织面板高频读取的参考列表（物料、仓库、客户、供应商、价目表、税率、科目、角色、权限、用户、组织）使用 `apps/api/src/common/ttl-cache.ts` 的进程内 TTL 缓存，默认 `CACHE_TTL_MS=300000`（5 分钟）。写操作按租户前缀失效；并发未命中会合并为一次查询。应用启动后会预热权限/角色/用户/组织列表，避免首次打开组织页时再等一条 100+ 权限的关系查询。
 - Web 的 `apps/web/src/lib/api.ts` 对 GET 做 2 秒去重/短缓存：React StrictMode 的双次 effect、同页多个面板同时读取 `/users`、`/organizations` 时只会发一次网络请求；任何写请求成功后立即清空 GET 缓存，面板随后的 `refresh()` 仍读到最新数据。
 - 进程内缓存不跨实例：多 API 副本部署时应换 Redis / `@nestjs/cache-manager`，或接受每个实例最长一个 TTL 的短暂陈旧。

@@ -70,7 +70,10 @@ export class SalesReturnService {
 
     if (query.status) {
       if (!Object.values(SalesReturnStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({
+          message: 'sales.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('sr.status = :status', { status: query.status });
     }
@@ -95,7 +98,10 @@ export class SalesReturnService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('sr.createdAt >= :from', { from });
     }
@@ -103,7 +109,10 @@ export class SalesReturnService {
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('sr.createdAt <= :to', { to });
     }
@@ -128,7 +137,7 @@ export class SalesReturnService {
   async getSalesReturn(tenantId: string, returnId: string): Promise<SalesReturnDto> {
     const row = await this.salesReturns.findOne({ where: { id: returnId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Sales return not found');
+      throw new NotFoundException('sales.return.notFound');
     }
     return this.toSalesReturnDto(row);
   }
@@ -138,14 +147,14 @@ export class SalesReturnService {
     input: CreateSalesReturnRequest,
   ): Promise<SalesReturnDto> {
     if (!input.lines?.length) {
-      throw new BadRequestException('Sales return requires at least one line');
+      throw new BadRequestException('sales.return.requiresAtLeastOneLine');
     }
 
     const customer = await this.customers.findOne({
       where: { id: input.customerId, tenantId },
     });
     if (!customer) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
 
     for (const line of input.lines) {
@@ -157,7 +166,7 @@ export class SalesReturnService {
 
     const reason = input.reason?.trim() || null;
     if (reason && reason.length > 200) {
-      throw new BadRequestException('Reason must be at most 200 characters');
+      throw new BadRequestException('sales.return.reasonTooLong');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -217,10 +226,10 @@ export class SalesReturnService {
       input.reason === undefined &&
       input.lines === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.lines !== undefined && input.lines.length === 0) {
-      throw new BadRequestException('Sales return requires at least one line');
+      throw new BadRequestException('sales.return.requiresAtLeastOneLine');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -229,10 +238,13 @@ export class SalesReturnService {
 
       const doc = await returns.findOne({ where: { id: returnId, tenantId } });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       if (doc.status !== SalesReturnStatus.DRAFT) {
-        throw new BadRequestException(`Cannot update return in status ${doc.status}`);
+        throw new BadRequestException({
+          message: 'sales.return.cannotUpdateStatus',
+          args: { status: doc.status },
+        });
       }
 
       if (input.customerId !== undefined) {
@@ -240,7 +252,7 @@ export class SalesReturnService {
           where: { id: input.customerId, tenantId },
         });
         if (!customer) {
-          throw new NotFoundException('Customer not found');
+          throw new NotFoundException('sales.customer.notFound');
         }
         doc.customerId = input.customerId;
       }
@@ -252,7 +264,7 @@ export class SalesReturnService {
       if (input.reason !== undefined) {
         const reason = input.reason?.trim() || null;
         if (reason && reason.length > 200) {
-          throw new BadRequestException('Reason must be at most 200 characters');
+          throw new BadRequestException('sales.return.reasonTooLong');
         }
         doc.reason = reason;
       }
@@ -315,10 +327,13 @@ export class SalesReturnService {
       const lines = manager.getRepository(SalesReturnLineEntity);
       const doc = await returns.findOne({ where: { id: returnId, tenantId } });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       if (doc.status !== SalesReturnStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete return in status ${doc.status}`);
+        throw new BadRequestException({
+          message: 'sales.return.cannotDeleteStatus',
+          args: { status: doc.status },
+        });
       }
       await lines.delete({ salesReturnId: doc.id, tenantId });
       await returns.remove(doc);
@@ -332,7 +347,7 @@ export class SalesReturnService {
   ): Promise<SalesReturnDto> {
     const warehouseId = input.warehouseId?.trim();
     if (!warehouseId) {
-      throw new BadRequestException('warehouseId is required to submit');
+      throw new BadRequestException('sales.warehouseIdRequiredToSubmit');
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
@@ -341,10 +356,13 @@ export class SalesReturnService {
       const linesRepo = manager.getRepository(SalesReturnLineEntity);
       const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       if (doc.status !== SalesReturnStatus.DRAFT) {
-        throw new BadRequestException(`Cannot submit return in status ${doc.status}`);
+        throw new BadRequestException({
+          message: 'sales.return.cannotSubmitStatus',
+          args: { status: doc.status },
+        });
       }
 
       const lines = await linesRepo.find({
@@ -373,9 +391,7 @@ export class SalesReturnService {
     _returnId: string,
     _input: ConfirmSalesReturnRequest,
   ): Promise<SalesReturnDto> {
-    throw new BadRequestException(
-      'Sales returns must be submitted for approval; confirmation runs on approve',
-    );
+    throw new BadRequestException('sales.return.mustSubmitForApproval');
   }
 
   async applyApprovedSalesReturn(
@@ -387,15 +403,16 @@ export class SalesReturnService {
     const linesRepo = manager.getRepository(SalesReturnLineEntity);
     const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
     if (!doc) {
-      throw new NotFoundException('Sales return not found');
+      throw new NotFoundException('sales.return.notFound');
     }
     if (doc.status !== SalesReturnStatus.PENDING_APPROVAL) {
-      throw new BadRequestException(
-        `Cannot approve sales return in status ${doc.status}`,
-      );
+      throw new BadRequestException({
+        message: 'sales.return.cannotApproveStatus',
+        args: { status: doc.status },
+      });
     }
     if (!doc.warehouseId?.trim()) {
-      throw new BadRequestException('warehouseId is required on pending sales return');
+      throw new BadRequestException('sales.return.warehouseIdRequiredOnPending');
     }
     const lines = await linesRepo.find({
       where: { salesReturnId: doc.id, tenantId },
@@ -413,12 +430,13 @@ export class SalesReturnService {
     const returns = manager.getRepository(SalesReturnEntity);
     const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
     if (!doc) {
-      throw new NotFoundException('Sales return not found');
+      throw new NotFoundException('sales.return.notFound');
     }
     if (doc.status !== SalesReturnStatus.PENDING_APPROVAL) {
-      throw new BadRequestException(
-        `Cannot revert sales return approval in status ${doc.status}`,
-      );
+      throw new BadRequestException({
+        message: 'sales.return.cannotRevertApprovalStatus',
+        args: { status: doc.status },
+      });
     }
     doc.status = SalesReturnStatus.DRAFT;
     doc.warehouseId = null;
@@ -431,21 +449,24 @@ export class SalesReturnService {
       const linesRepo = manager.getRepository(SalesReturnLineEntity);
       const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       if (
         doc.status !== SalesReturnStatus.DRAFT &&
         doc.status !== SalesReturnStatus.PENDING_APPROVAL &&
         doc.status !== SalesReturnStatus.CONFIRMED
       ) {
-        throw new BadRequestException(`Cannot cancel return in status ${doc.status}`);
+        throw new BadRequestException({
+          message: 'sales.return.cannotCancelStatus',
+          args: { status: doc.status },
+        });
       }
 
       const lines = await linesRepo.find({
         where: { salesReturnId: doc.id, tenantId },
       });
       if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
-        throw new BadRequestException('Cannot cancel sales return with received quantity');
+        throw new BadRequestException('sales.return.cannotCancelWithReceivedQty');
       }
 
       if (doc.status === SalesReturnStatus.PENDING_APPROVAL) {
@@ -476,21 +497,22 @@ export class SalesReturnService {
 
       const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       if (
         doc.status !== SalesReturnStatus.CONFIRMED &&
         doc.status !== SalesReturnStatus.PARTIALLY_RECEIVED
       ) {
-        throw new BadRequestException(`Cannot receive return in status ${doc.status}`);
+        throw new BadRequestException({
+          message: 'sales.return.cannotReceiveStatus',
+          args: { status: doc.status },
+        });
       }
       if (!doc.warehouseId) {
-        throw new BadRequestException('Sales return has no warehouse; confirm first');
+        throw new BadRequestException('sales.return.noWarehouseConfirmFirst');
       }
       if (input.warehouseId !== doc.warehouseId) {
-        throw new BadRequestException(
-          'Receive warehouse must match the warehouse locked at confirm',
-        );
+        throw new BadRequestException('sales.return.receiveWarehouseMismatch');
       }
 
       const lines = await linesRepo.find({ where: { salesReturnId: doc.id, tenantId } });
@@ -515,14 +537,18 @@ export class SalesReturnService {
         }
         const line = lineById.get(plan.lineId);
         if (!line) {
-          throw new BadRequestException(`Sales return line not found: ${plan.lineId}`);
+          throw new BadRequestException({
+            message: 'sales.return.lineNotFound',
+            args: { lineId: plan.lineId },
+          });
         }
 
         const remaining = Number(line.quantity) - Number(line.receivedQuantity);
         if (qty > remaining + 1e-9) {
-          throw new BadRequestException(
-            `Receive quantity ${qty} exceeds remaining ${remaining} on line ${line.id}`,
-          );
+          throw new BadRequestException({
+            message: 'sales.return.receiveExceedsRemaining',
+            args: { qty, remaining, lineId: line.id },
+          });
         }
 
         await this.inventoryService.adjustStock({
@@ -564,14 +590,14 @@ export class SalesReturnService {
   }): void {
     const quantity = Number(line.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new BadRequestException('Line quantity must be positive');
+      throw new BadRequestException('sales.return.lineQtyMustBePositive');
     }
     if (line.unitPrice == null || line.unitPrice === '') {
-      throw new BadRequestException('Line unit price must be a finite number >= 0');
+      throw new BadRequestException('sales.return.lineUnitPriceNonNegative');
     }
     const unitPrice = Number(line.unitPrice);
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-      throw new BadRequestException('Line unit price must be a finite number >= 0');
+      throw new BadRequestException('sales.return.lineUnitPriceNonNegative');
     }
   }
 
@@ -614,20 +640,19 @@ export class SalesReturnService {
           })
         : await ordersRepo.findOne({ where: { id: salesOrderId, tenantId } });
       if (!order) {
-        throw new NotFoundException('Linked sales order not found');
+        throw new NotFoundException('sales.return.linkedOrderNotFound');
       }
       if (
         order.status === SalesOrderStatus.DRAFT ||
         order.status === SalesOrderStatus.CANCELLED
       ) {
-        throw new BadRequestException(
-          `Cannot link sales return to order in status ${order.status}`,
-        );
+        throw new BadRequestException({
+          message: 'sales.return.cannotLinkOrderStatus',
+          args: { status: order.status },
+        });
       }
       if (order.customerId !== customerId) {
-        throw new BadRequestException(
-          'Sales return customer must match linked sales order',
-        );
+        throw new BadRequestException('sales.return.customerMustMatchOrder');
       }
 
       const soLines = await soLinesRepo.find({
@@ -637,9 +662,7 @@ export class SalesReturnService {
 
       for (const line of lines) {
         if (!line.salesOrderLineId?.trim()) {
-          throw new BadRequestException(
-            'Linked sales return lines must include salesOrderLineId',
-          );
+          throw new BadRequestException('sales.return.linesRequireSoLineId');
         }
       }
     }
@@ -700,28 +723,30 @@ export class SalesReturnService {
         continue;
       }
       if (!salesOrderId) {
-        throw new BadRequestException(
-          'salesOrderLineId requires a linked salesOrderId',
-        );
+        throw new BadRequestException('sales.return.soLineIdRequiresOrderId');
       }
       const soLine = soLineMap.get(sourceId);
       if (!soLine) {
-        throw new BadRequestException(
-          `Sales order line ${sourceId} not found on linked order`,
-        );
+        throw new BadRequestException({
+          message: 'sales.return.soLineNotOnLinkedOrder',
+          args: { lineId: sourceId },
+        });
       }
       if (soLine.itemId !== line.itemId) {
-        throw new BadRequestException(
-          'Return line item must match linked sales order line',
-        );
+        throw new BadRequestException('sales.return.itemMustMatchSoLine');
       }
       const shipped = Number(soLine.shippedQuantity);
       const requested = requestBySource.get(sourceId) ?? 0;
       const occupied = occupiedBySource.get(sourceId) ?? 0;
       if (occupied + requested > shipped + 1e-9) {
-        throw new BadRequestException(
-          `Return quantity ${occupied + requested} exceeds shipped ${shipped} on SO line (already returned ${occupied})`,
-        );
+        throw new BadRequestException({
+          message: 'sales.return.qtyExceedsSoShipped',
+          args: {
+            qty: occupied + requested,
+            shipped,
+            occupied,
+          },
+        });
       }
       priced.push({
         itemId: line.itemId,
@@ -815,7 +840,10 @@ export class SalesReturnService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({
+        message: 'sales.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }

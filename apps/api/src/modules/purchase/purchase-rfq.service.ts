@@ -60,7 +60,10 @@ export class PurchaseRfqService {
 
     if (query.status) {
       if (!Object.values(PurchaseRfqStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({
+          message: 'purchase.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('rfq.status = :status', { status: query.status });
     }
@@ -79,14 +82,20 @@ export class PurchaseRfqService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('rfq.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('rfq.createdAt <= :to', { to });
     }
@@ -111,7 +120,7 @@ export class PurchaseRfqService {
   async getPurchaseRfq(tenantId: string, rfqId: string): Promise<PurchaseRfqDto> {
     const rfq = await this.purchaseRfqs.findOne({ where: { id: rfqId, tenantId } });
     if (!rfq) {
-      throw new NotFoundException('Purchase RFQ not found');
+      throw new NotFoundException('purchase.rfq.notFound');
     }
     return this.toPurchaseRfqDto(rfq);
   }
@@ -125,7 +134,7 @@ export class PurchaseRfqService {
       where: { id: input.vendorId, tenantId },
     });
     if (!vendor) {
-      throw new NotFoundException('Vendor not found');
+      throw new NotFoundException('purchase.vendor.notFound');
     }
     for (const line of input.lines) {
       await this.inventoryService.assertItem(tenantId, line.itemId, {
@@ -181,7 +190,7 @@ export class PurchaseRfqService {
       input.validUntil === undefined &&
       input.lines === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.lines !== undefined) {
       this.assertRfqLines(input.lines);
@@ -193,10 +202,13 @@ export class PurchaseRfqService {
 
       const rfq = await rfqs.findOne({ where: { id: rfqId, tenantId } });
       if (!rfq) {
-        throw new NotFoundException('Purchase RFQ not found');
+        throw new NotFoundException('purchase.rfq.notFound');
       }
       if (rfq.status !== PurchaseRfqStatus.DRAFT) {
-        throw new BadRequestException(`Cannot update RFQ in status ${rfq.status}`);
+        throw new BadRequestException({
+          message: 'purchase.rfq.cannotUpdateStatus',
+          args: { status: rfq.status },
+        });
       }
 
       if (input.vendorId !== undefined) {
@@ -204,7 +216,7 @@ export class PurchaseRfqService {
           where: { id: input.vendorId, tenantId },
         });
         if (!vendor) {
-          throw new NotFoundException('Vendor not found');
+          throw new NotFoundException('purchase.vendor.notFound');
         }
         rfq.vendorId = input.vendorId;
       }
@@ -250,10 +262,13 @@ export class PurchaseRfqService {
       const lines = manager.getRepository(PurchaseRfqLineEntity);
       const rfq = await rfqs.findOne({ where: { id: rfqId, tenantId } });
       if (!rfq) {
-        throw new NotFoundException('Purchase RFQ not found');
+        throw new NotFoundException('purchase.rfq.notFound');
       }
       if (rfq.status !== PurchaseRfqStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete RFQ in status ${rfq.status}`);
+        throw new BadRequestException({
+          message: 'purchase.rfq.cannotDeleteStatus',
+          args: { status: rfq.status },
+        });
       }
       await lines.delete({ purchaseRfqId: rfq.id, tenantId });
       await rfqs.remove(rfq);
@@ -263,10 +278,13 @@ export class PurchaseRfqService {
   async sendPurchaseRfq(tenantId: string, rfqId: string): Promise<PurchaseRfqDto> {
     const rfq = await this.purchaseRfqs.findOne({ where: { id: rfqId, tenantId } });
     if (!rfq) {
-      throw new NotFoundException('Purchase RFQ not found');
+      throw new NotFoundException('purchase.rfq.notFound');
     }
     if (rfq.status !== PurchaseRfqStatus.DRAFT) {
-      throw new BadRequestException(`Cannot send RFQ in status ${rfq.status}`);
+      throw new BadRequestException({
+        message: 'purchase.rfq.cannotSendStatus',
+        args: { status: rfq.status },
+      });
     }
     rfq.status = PurchaseRfqStatus.SENT;
     rfq.sentAt = new Date();
@@ -277,10 +295,13 @@ export class PurchaseRfqService {
   async acceptPurchaseRfq(tenantId: string, rfqId: string): Promise<PurchaseRfqDto> {
     const rfq = await this.purchaseRfqs.findOne({ where: { id: rfqId, tenantId } });
     if (!rfq) {
-      throw new NotFoundException('Purchase RFQ not found');
+      throw new NotFoundException('purchase.rfq.notFound');
     }
     if (rfq.status !== PurchaseRfqStatus.SENT) {
-      throw new BadRequestException(`Cannot accept RFQ in status ${rfq.status}`);
+      throw new BadRequestException({
+        message: 'purchase.rfq.cannotAcceptStatus',
+        args: { status: rfq.status },
+      });
     }
     rfq.status = PurchaseRfqStatus.ACCEPTED;
     rfq.acceptedAt = new Date();
@@ -291,10 +312,13 @@ export class PurchaseRfqService {
   async rejectPurchaseRfq(tenantId: string, rfqId: string): Promise<PurchaseRfqDto> {
     const rfq = await this.purchaseRfqs.findOne({ where: { id: rfqId, tenantId } });
     if (!rfq) {
-      throw new NotFoundException('Purchase RFQ not found');
+      throw new NotFoundException('purchase.rfq.notFound');
     }
     if (rfq.status !== PurchaseRfqStatus.SENT) {
-      throw new BadRequestException(`Cannot reject RFQ in status ${rfq.status}`);
+      throw new BadRequestException({
+        message: 'purchase.rfq.cannotRejectStatus',
+        args: { status: rfq.status },
+      });
     }
     rfq.status = PurchaseRfqStatus.REJECTED;
     await this.purchaseRfqs.save(rfq);
@@ -304,13 +328,16 @@ export class PurchaseRfqService {
   async cancelPurchaseRfq(tenantId: string, rfqId: string): Promise<PurchaseRfqDto> {
     const rfq = await this.purchaseRfqs.findOne({ where: { id: rfqId, tenantId } });
     if (!rfq) {
-      throw new NotFoundException('Purchase RFQ not found');
+      throw new NotFoundException('purchase.rfq.notFound');
     }
     if (
       rfq.status !== PurchaseRfqStatus.DRAFT &&
       rfq.status !== PurchaseRfqStatus.SENT
     ) {
-      throw new BadRequestException(`Cannot cancel RFQ in status ${rfq.status}`);
+      throw new BadRequestException({
+        message: 'purchase.rfq.cannotCancelStatus',
+        args: { status: rfq.status },
+      });
     }
     rfq.status = PurchaseRfqStatus.CANCELLED;
     await this.purchaseRfqs.save(rfq);
@@ -329,22 +356,23 @@ export class PurchaseRfqService {
 
       const rfq = await rfqs.findOne({ where: { id: rfqId, tenantId } });
       if (!rfq) {
-        throw new NotFoundException('Purchase RFQ not found');
+        throw new NotFoundException('purchase.rfq.notFound');
       }
       if (rfq.status !== PurchaseRfqStatus.ACCEPTED) {
-        throw new BadRequestException(
-          `Cannot convert RFQ in status ${rfq.status}; must be ACCEPTED`,
-        );
+        throw new BadRequestException({
+          message: 'purchase.rfq.cannotConvertStatus',
+          args: { status: rfq.status },
+        });
       }
       if (rfq.purchaseOrderId) {
-        throw new BadRequestException('Purchase RFQ already converted to a purchase order');
+        throw new BadRequestException('purchase.rfq.alreadyConverted');
       }
 
       const lines = await rfqLines.find({
         where: { purchaseRfqId: rfq.id, tenantId },
       });
       if (!lines.length) {
-        throw new BadRequestException('Purchase RFQ has no lines');
+        throw new BadRequestException('purchase.rfq.hasNoLines');
       }
       for (const line of lines) {
         await this.inventoryService.assertItem(tenantId, line.itemId, {
@@ -394,14 +422,14 @@ export class PurchaseRfqService {
     lines: Array<{ itemId: string; quantity: number; unitPrice: number }>,
   ): void {
     if (!lines?.length) {
-      throw new BadRequestException('Purchase RFQ requires at least one line');
+      throw new BadRequestException('purchase.rfq.requiresAtLeastOneLine');
     }
     for (const line of lines) {
       if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
-        throw new BadRequestException('RFQ line quantity must be positive');
+        throw new BadRequestException('purchase.rfq.lineQtyMustBePositive');
       }
       if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0) {
-        throw new BadRequestException('RFQ line unit price must be >= 0');
+        throw new BadRequestException('purchase.rfq.lineUnitPriceNonNegative');
       }
     }
   }
@@ -412,7 +440,10 @@ export class PurchaseRfqService {
     }
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException(`Invalid datetime: ${value}`);
+      throw new BadRequestException({
+        message: 'purchase.rfq.invalidDatetime',
+        args: { value },
+      });
     }
     return date;
   }
@@ -429,7 +460,10 @@ export class PurchaseRfqService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({
+        message: 'purchase.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }

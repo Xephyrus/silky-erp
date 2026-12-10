@@ -38,7 +38,6 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
-  ApiError,
   inventoryApi,
   purchaseApi,
   salesApi,
@@ -48,6 +47,8 @@ import {
   salesReturnApi,
   taxRateApi,
 } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 const SO_STATUSES = [
   'DRAFT',
@@ -63,15 +64,6 @@ type DraftLine = {
   quantity: string;
   unitPrice: string;
 };
-
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要更高角色）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
 
 function newDraftLine(itemId: string, unitPrice = ''): DraftLine {
   return {
@@ -90,6 +82,7 @@ function parseOptionalCreditLimit(raw: string): number | null {
 }
 
 export function SalesPanel() {
+  const t = useT();
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
@@ -275,11 +268,11 @@ export function SalesPanel() {
       );
       setInvSoId((value) => value || firstBillable?.id || '');
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setOrdersLoading(false);
     }
-  }, [fetchOrders]);
+  }, [fetchOrders, t]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -359,13 +352,13 @@ export function SalesPanel() {
       );
       setShortageVendorId((value) => value || nextVendors[0]?.id || '');
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       hasLoadedRef.current = true;
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [fetchOrders, showDeletedCustomers]);
+  }, [fetchOrders, showDeletedCustomers, t]);
 
   useEffect(() => {
     if (initialLoadStarted.current) {
@@ -431,7 +424,7 @@ export function SalesPanel() {
   function priceListLabel(priceListId: string | null): string {
     if (!priceListId) return '—';
     const list = priceLists.find((row) => row.id === priceListId);
-    return list ? `${list.code}${list.isDefault ? ' ·默认' : ''}` : priceListId.slice(0, 8);
+    return list ? `${list.code}${list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}` : priceListId.slice(0, 8);
   }
 
   async function resolveUnitPriceFor(
@@ -586,10 +579,10 @@ export function SalesPanel() {
       setCustomerAddress('');
       setCustomerPriceListId('');
       setCustomerCreditLimit('');
-      setMessage('客户已创建');
+      setMessage(t('sales.customers.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -610,10 +603,10 @@ export function SalesPanel() {
         creditLimit: parseOptionalCreditLimit(editCustomerCreditLimit),
       });
       setEditingCustomerId(null);
-      setMessage('客户已更新');
+      setMessage(t('sales.customers.updated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -622,15 +615,15 @@ export function SalesPanel() {
     setMessage(null);
     try {
       await salesApi.restoreCustomer(customer.id);
-      setMessage('客户已恢复');
+      setMessage(t('sales.customers.restored'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onDeleteCustomer(customer: CustomerDto) {
-    if (!window.confirm(`确认删除客户 ${customer.code}？有未结销售单时会被拒绝。`)) {
+    if (!window.confirm(t('sales.customers.confirmDelete', { code: customer.code }))) {
       return;
     }
     setError(null);
@@ -638,10 +631,10 @@ export function SalesPanel() {
     try {
       await salesApi.deleteCustomer(customer.id);
       if (editingCustomerId === customer.id) setEditingCustomerId(null);
-      setMessage('客户已删除');
+      setMessage(t('sales.customers.deleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -676,10 +669,10 @@ export function SalesPanel() {
       setPlName('');
       setPlIsDefault(false);
       setPlUnitPrice('');
-      setMessage('价目表已创建');
+      setMessage(t('sales.priceLists.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -711,15 +704,15 @@ export function SalesPanel() {
         lines,
       });
       setEditingPriceListId(null);
-      setMessage('价目表已更新');
+      setMessage(t('sales.priceLists.updated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onDeletePriceList(list: PriceListDto) {
-    if (!window.confirm(`确认删除价目表 ${list.code}？已绑定客户时会被拒绝。`)) {
+    if (!window.confirm(t('sales.priceLists.confirmDelete', { code: list.code }))) {
       return;
     }
     setError(null);
@@ -727,10 +720,10 @@ export function SalesPanel() {
     try {
       await salesApi.deletePriceList(list.id);
       if (editingPriceListId === list.id) setEditingPriceListId(null);
-      setMessage('价目表已删除');
+      setMessage(t('sales.priceLists.deleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -758,7 +751,7 @@ export function SalesPanel() {
             (!Number.isFinite(line.unitPrice) || line.unitPrice < 0)),
       )
     ) {
-      setError('请至少填写一行有效物料与正数数量（单价可空以取价目表）');
+      setError(t('sales.so.linesInvalid'));
       return;
     }
     try {
@@ -770,10 +763,10 @@ export function SalesPanel() {
       const unitPrice =
         (await resolveUnitPriceFor(soCustomerId, defaultItemId)) ?? '';
       setDraftLines([newDraftLine(defaultItemId, unitPrice)]);
-      setMessage('销售单已创建（DRAFT）');
+      setMessage(t('sales.so.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -781,12 +774,12 @@ export function SalesPanel() {
     setError(null);
     setMessage(null);
     if (action === 'delete') {
-      const ok = window.confirm(`确认删除草稿 ${order.number}？`);
+      const ok = window.confirm(t('inventory.confirmDeleteDraft', { number: order.number }));
       if (!ok) return;
     }
     if (action === 'submit') {
       if (!shipWarehouseId) {
-        setError('提交审批前请选择履约仓库（批准时按该仓预留库存）');
+        setError(t('sales.so.submitNeedsWarehouse'));
         return;
       }
     }
@@ -794,13 +787,13 @@ export function SalesPanel() {
     try {
       if (action === 'submit') {
         await salesApi.submitOrder(order.id, { warehouseId: shipWarehouseId });
-        setMessage(`${order.number} 已提交审批`);
+        setMessage(t('sales.so.submitted', { number: order.number }));
       } else if (action === 'cancel') {
         await salesApi.cancelOrder(order.id);
-        setMessage(`${order.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: order.number }));
       } else {
         await salesApi.deleteOrder(order.id);
-        setMessage(`${order.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: order.number }));
       }
       if (editingOrderId === order.id) {
         setEditingOrderId(null);
@@ -812,7 +805,7 @@ export function SalesPanel() {
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -822,7 +815,7 @@ export function SalesPanel() {
     setError(null);
     setMessage(null);
     if (!shipWarehouseId) {
-      setError('缺料采购前请先选择履约仓库');
+      setError(t('sales.shortage.warehouseRequired'));
       return;
     }
     setBusyId(order.id);
@@ -833,10 +826,10 @@ export function SalesPanel() {
       if (!shortageVendorId && vendors[0]) setShortageVendorId(vendors[0].id);
       const shortCount = next.lines.filter((line) => line.shortageQuantity > 0).length;
       if (!shortCount) {
-        setMessage(`${order.number} 在该仓无缺料（可用 + 已关联 PO 已覆盖）`);
+        setMessage(t('sales.shortage.noShortageCovered', { number: order.number }));
       }
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -846,12 +839,12 @@ export function SalesPanel() {
     event.preventDefault();
     if (!shortageOrderId || !shortage) return;
     if (!shortageVendorId) {
-      setError('请选择供应商');
+      setError(t('sales.shortage.vendorRequired'));
       return;
     }
     const shortLines = shortage.lines.filter((line) => line.shortageQuantity > 0);
     if (!shortLines.length) {
-      setError('当前无缺料可采购');
+      setError(t('sales.shortage.noneAvailable'));
       return;
     }
     setBusyId(shortageOrderId);
@@ -863,15 +856,17 @@ export function SalesPanel() {
         warehouseId: shortage.warehouseId,
       });
       setMessage(
-        `已生成采购草稿 ${created.number}（关联 ${
-          orders.find((o) => o.id === shortageOrderId)?.number ?? shortageOrderId.slice(0, 8)
-        }）`,
+        t('sales.shortage.created', {
+          poNumber: created.number,
+          soNumber:
+            orders.find((o) => o.id === shortageOrderId)?.number ?? shortageOrderId.slice(0, 8),
+        }),
       );
       setShortageOrderId(null);
       setShortage(null);
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -900,7 +895,7 @@ export function SalesPanel() {
             (!Number.isFinite(line.unitPrice) || line.unitPrice < 0)),
       )
     ) {
-      setError('请至少填写一行有效物料与正数数量（单价可空以取价目表）');
+      setError(t('sales.so.linesInvalid'));
       return;
     }
     setBusyId(editingOrderId);
@@ -913,10 +908,10 @@ export function SalesPanel() {
       });
       setEditingOrderId(null);
       setEditLines([]);
-      setMessage(`${updated.number} 草稿已更新`);
+      setMessage(t('sales.so.draftUpdated', { number: updated.number }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -940,11 +935,11 @@ export function SalesPanel() {
       .filter((line) => line.quantity > 0);
 
     if (lines.length === 0) {
-      setError('请至少填写一行大于 0 的出货数量');
+      setError(t('sales.ship.qtyRequired'));
       return;
     }
     if (!shipWarehouseId) {
-      setError('请选择出货仓库');
+      setError(t('sales.ship.warehouseRequired'));
       return;
     }
 
@@ -961,12 +956,12 @@ export function SalesPanel() {
       setShipLotCode('');
       setMessage(
         updated.status === 'PARTIALLY_SHIPPED'
-          ? `${order.number} 部分出货`
-          : `${order.number} 已出货`,
+          ? t('sales.ship.partial', { number: order.number })
+          : t('sales.ship.done', { number: order.number }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -990,11 +985,11 @@ export function SalesPanel() {
       .filter((line) => line.quantity > 0);
 
     if (lines.length === 0) {
-      setError('请至少填写一行大于 0 的冲回数量');
+      setError(t('sales.unship.qtyRequired'));
       return;
     }
     if (!shipWarehouseId) {
-      setError('请选择冲回仓库');
+      setError(t('sales.unship.warehouseRequired'));
       return;
     }
 
@@ -1014,12 +1009,12 @@ export function SalesPanel() {
       setShipLotCode('');
       setMessage(
         updated.status === 'CONFIRMED'
-          ? `${order.number} 已全部冲回出货`
-          : `${order.number} 已冲回部分出货`,
+          ? t('sales.unship.full', { number: order.number })
+          : t('sales.unship.partial', { number: order.number }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1044,7 +1039,7 @@ export function SalesPanel() {
       qty <= 0 ||
       (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0))
     ) {
-      setError('请选择客户、物料并填写正数数量（单价可空以取价目表）');
+      setError(t('sales.quote.validation'));
       return;
     }
     setBusyId('create-qt');
@@ -1060,11 +1055,11 @@ export function SalesPanel() {
           },
         ],
       });
-      setMessage(`报价单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('sales.quote.created', { number: created.number }));
       setQtNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1079,30 +1074,33 @@ export function SalesPanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await salesQuoteApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'send') {
         await salesQuoteApi.send(doc.id);
-        setMessage(`${doc.number} 已发送`);
+        setMessage(t('sales.quote.sent', { number: doc.number }));
       } else if (action === 'accept') {
         await salesQuoteApi.accept(doc.id);
-        setMessage(`${doc.number} 已接受`);
+        setMessage(t('sales.quote.accepted', { number: doc.number }));
       } else if (action === 'reject') {
         await salesQuoteApi.reject(doc.id);
-        setMessage(`${doc.number} 已拒绝`);
+        setMessage(t('sales.quote.rejected', { number: doc.number }));
       } else if (action === 'cancel') {
         await salesQuoteApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       } else {
         const result = await salesQuoteApi.convert(doc.id);
         setMessage(
-          `${doc.number} 已转销售单 ${result.salesOrder.number}（DRAFT，价格已带入）`,
+          t('sales.quote.converted', {
+            number: doc.number,
+            soNumber: result.salesOrder.number,
+          }),
         );
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1113,7 +1111,7 @@ export function SalesPanel() {
     setError(null);
     setMessage(null);
     if (!invSoId) {
-      setError('请选择已出货销售单');
+      setError(t('sales.invoice.soRequired'));
       return;
     }
     setBusyId('create-inv');
@@ -1124,12 +1122,17 @@ export function SalesPanel() {
         taxRateId: invTaxRateId || undefined,
       });
       setMessage(
-        `销售发票 ${created.number} 已创建（DRAFT；净额 ${created.netAmount} / 税额 ${created.taxAmount} / 含税 ${created.totalAmount}）`,
+        t('sales.invoice.created', {
+          number: created.number,
+          net: created.netAmount,
+          tax: created.taxAmount,
+          gross: created.totalAmount,
+        }),
       );
       setInvNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1144,19 +1147,19 @@ export function SalesPanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await salesInvoiceApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'issue') {
         const issued = await salesInvoiceApi.issue(doc.id);
-        setMessage(`${issued.number} 已开票，金额 ${issued.totalAmount}`);
+        setMessage(t('sales.invoice.issued', { number: issued.number, amount: issued.totalAmount }));
       } else {
         await salesInvoiceApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1167,14 +1170,20 @@ export function SalesPanel() {
     setMessage(null);
     const amount = Number(payAmounts[doc.id] ?? '');
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('请填写正数收款金额');
+      setError(t('sales.invoice.payAmountInvalid'));
       return;
     }
     setBusyId(`pay-${doc.id}`);
     try {
       const updated = await salesInvoiceApi.recordPayment(doc.id, { amount });
       setMessage(
-        `${updated.number} 已收款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+        t('sales.invoice.paid', {
+          number: updated.number,
+          amount,
+          paid: updated.paidAmount,
+          total: updated.totalAmount,
+          status: updated.status,
+        }),
       );
       setPayAmounts((prev) => {
         const next = { ...prev };
@@ -1183,7 +1192,7 @@ export function SalesPanel() {
       });
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1194,7 +1203,7 @@ export function SalesPanel() {
     setError(null);
     setMessage(null);
     if (!cnReturnId) {
-      setError('请选择已入库销售退货单');
+      setError(t('sales.creditNote.returnRequired'));
       return;
     }
     setBusyId('create-cn');
@@ -1203,11 +1212,11 @@ export function SalesPanel() {
         salesReturnId: cnReturnId,
         notes: cnNotes.trim() || undefined,
       });
-      setMessage(`贷项通知 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('sales.creditNote.created', { number: created.number }));
       setCnNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1222,19 +1231,19 @@ export function SalesPanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await salesCreditNoteApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'issue') {
         const issued = await salesCreditNoteApi.issue(doc.id);
-        setMessage(`${issued.number} 已签发，金额 ${issued.totalAmount}`);
+        setMessage(t('sales.creditNote.issued', { number: issued.number, amount: issued.totalAmount }));
       } else {
         await salesCreditNoteApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1245,14 +1254,20 @@ export function SalesPanel() {
     setMessage(null);
     const amount = Number(cnRefundAmounts[doc.id] ?? '');
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('请填写正数退款金额');
+      setError(t('sales.creditNote.refundAmountInvalid'));
       return;
     }
     setBusyId(`cn-pay-${doc.id}`);
     try {
       const updated = await salesCreditNoteApi.recordPayment(doc.id, { amount });
       setMessage(
-        `${updated.number} 已退款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+        t('sales.creditNote.refunded', {
+          number: updated.number,
+          amount,
+          paid: updated.paidAmount,
+          total: updated.totalAmount,
+          status: updated.status,
+        }),
       );
       setCnRefundAmounts((prev) => {
         const next = { ...prev };
@@ -1261,7 +1276,7 @@ export function SalesPanel() {
       });
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1273,7 +1288,7 @@ export function SalesPanel() {
     setMessage(null);
     const qty = Number(srQty);
     if (!srCustomerId || !srItemId || !Number.isFinite(qty) || qty <= 0) {
-      setError('请选择客户、物料并填写正数退货数量');
+      setError(t('sales.return.validation'));
       return;
     }
     setBusyId('create-sr');
@@ -1295,12 +1310,12 @@ export function SalesPanel() {
           },
         ],
       });
-      setMessage(`退货单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('sales.return.created', { number: created.number }));
       setSrQty('1');
       setSrReason('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1315,23 +1330,23 @@ export function SalesPanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await salesReturnApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'submit') {
         if (!shipWarehouseId) {
-          setError('提交审批前请选择履约仓库');
+          setError(t('sales.return.submitNeedsWarehouse'));
           return;
         }
         await salesReturnApi.submit(doc.id, { warehouseId: shipWarehouseId });
-        setMessage(`${doc.number} 已提交审批`);
+        setMessage(t('sales.return.submitted', { number: doc.number }));
       } else {
         await salesReturnApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1359,11 +1374,11 @@ export function SalesPanel() {
       }))
       .filter((line) => line.quantity > 0);
     if (lines.length === 0) {
-      setError('请至少填写一行大于 0 的收货数量');
+      setError(t('sales.return.qtyRequired'));
       return;
     }
     if (!doc.warehouseId && !shipWarehouseId) {
-      setError('请选择仓库');
+      setError(t('sales.return.warehouseRequired'));
       return;
     }
     setBusyId(doc.id);
@@ -1381,12 +1396,12 @@ export function SalesPanel() {
       setReturnLotCode('');
       setMessage(
         updated.status === 'PARTIALLY_RECEIVED'
-          ? `${doc.number} 部分收货入库`
-          : `${doc.number} 已收货入库`,
+          ? t('sales.return.partialReceived', { number: doc.number })
+          : t('sales.return.received', { number: doc.number }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1397,14 +1412,13 @@ export function SalesPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>销售</h1>
+            <h1>{t('sales.pageTitle')}</h1>
             <p className="lede">
-              多行草稿可编辑；提交审批前可按履约仓做缺料采购生成关联 DRAFT
-              PO；批准后预留可用库存，出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
+              {t('sales.pageLede')}
             </p>
           </div>
         </div>
-        <StatusBanner error={error} message={message} loading="加载销售…" />
+        <StatusBanner error={error} message={message} loading={t('sales.loading')} />
         <PageContentLoading />
       </div>
     );
@@ -1414,22 +1428,21 @@ export function SalesPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>销售</h1>
+          <h1>{t('sales.pageTitle')}</h1>
           <p className="lede">
-            多行草稿可编辑；价目表取默认单价；提交审批通过后校验信用并预留库存；提交前可按履约仓做缺料采购生成关联
-            DRAFT PO；出货/冲回必须使用同一仓库。退货单独立入库，不改销售单已发数量。
+            {t('sales.pageLede')}
           </p>
         </div>
       </div>
       <StatusBanner
         error={error}
         message={message}
-        loading={loading || ordersLoading ? '刷新中…' : null}
+        loading={loading || ordersLoading ? t('common.refreshing') : null}
       />
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>客户</h2>
+          <h2>{t('sales.customers.title')}</h2>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
             <Checkbox
               id="show-deleted-customers"
@@ -1437,20 +1450,20 @@ export function SalesPanel() {
               checked={showDeletedCustomers}
               onCheckedChange={(checked) => setShowDeletedCustomers(checked === true)}
             />
-            <FieldLabel htmlFor="show-deleted-customers">显示已删除</FieldLabel>
+            <FieldLabel htmlFor="show-deleted-customers">{t('common.showDeleted')}</FieldLabel>
           </Field>
         </div>
         <Table className="table">
           <TableHeader>
             <TableRow>
-              <TableHead>编码</TableHead>
-              <TableHead>名称</TableHead>
-              <TableHead>价目表</TableHead>
-              <TableHead className="num">信用额度</TableHead>
-              <TableHead>联系人</TableHead>
-              <TableHead>电话</TableHead>
-              <TableHead>地址</TableHead>
-              <TableHead>操作</TableHead>
+              <TableHead>{t('common.encoding')}</TableHead>
+              <TableHead>{t('common.name')}</TableHead>
+              <TableHead>{t('sales.customers.colPriceList')}</TableHead>
+              <TableHead className="num">{t('sales.customers.colCreditLimit')}</TableHead>
+              <TableHead>{t('common.contactName')}</TableHead>
+              <TableHead>{t('common.phone')}</TableHead>
+              <TableHead>{t('common.address')}</TableHead>
+              <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1460,7 +1473,7 @@ export function SalesPanel() {
                 <TableCell>{customer.name}</TableCell>
                 <TableCell className="mono">{priceListLabel(customer.priceListId)}</TableCell>
                 <TableCell className="num">
-                  {customer.creditLimit == null ? '不限' : customer.creditLimit}
+                  {customer.creditLimit == null ? t('sales.customers.creditUnlimited') : customer.creditLimit}
                 </TableCell>
                 <TableCell>{customer.contactName ?? '—'}</TableCell>
                 <TableCell>{customer.contactPhone ?? '—'}</TableCell>
@@ -1468,15 +1481,15 @@ export function SalesPanel() {
                 <TableCell className="flex flex-wrap gap-2">
                   {showDeletedCustomers ? (
                     <Button variant="secondary" onClick={() => void onRestoreCustomer(customer)}>
-                      恢复
+                      {t('common.restore')}
                     </Button>
                   ) : (
                     <>
                       <Button variant="secondary" onClick={() => startEditCustomer(customer)}>
-                        编辑
+                        {t('common.edit')}
                       </Button>
                       <Button variant="ghost" onClick={() => void onDeleteCustomer(customer)}>
-                        删除
+                        {t('common.delete')}
                       </Button>
                     </>
                   )}
@@ -1489,7 +1502,7 @@ export function SalesPanel() {
           <>
         <form className="form-grid mt-4"  onSubmit={onCreateCustomer}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input name="customerCode"
               className="field"
               value={customerCode}
@@ -1498,7 +1511,7 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input name="customerName"
               className="field"
               value={customerName}
@@ -1507,78 +1520,78 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            价目表
+            {t('sales.customers.colPriceList')}
             <NativeSelect
               name="customerPriceListId"
               className="w-full"
               value={customerPriceListId}
               onChange={(e) => setCustomerPriceListId(e.target.value)}
             >
-              <NativeSelectOption value="">无</NativeSelectOption>
+              <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
               {priceLists
                 .filter((list) => list.isActive)
                 .map((list) => (
                   <NativeSelectOption key={list.id} value={list.id}>
                     {list.code} · {list.name}
-                    {list.isDefault ? ' ·默认' : ''}
+                    {list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}
                   </NativeSelectOption>
                 ))}
             </NativeSelect>
           </label>
           <label>
-            信用额度
+            {t('sales.customers.colCreditLimit')}
             <Input
               name="customerCreditLimit"
               className="field num"
               value={customerCreditLimit}
               onChange={(e) => setCustomerCreditLimit(e.target.value)}
-              placeholder="空=不限"
+              placeholder={t('sales.customers.creditLimitPlaceholder')}
             />
           </label>
           <label>
-            联系人
+            {t('common.contactName')}
             <Input name="customerContactName"
               className="field"
               value={customerContactName}
               onChange={(e) => setCustomerContactName(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            电话
+            {t('common.phone')}
             <Input name="customerContactPhone"
               className="field"
               value={customerContactPhone}
               onChange={(e) => setCustomerContactPhone(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            邮箱
+            {t('common.email')}
             <Input name="customerContactEmail"
               className="field"
               value={customerContactEmail}
               onChange={(e) => setCustomerContactEmail(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            地址
+            {t('common.address')}
             <Input name="customerAddress"
               className="field"
               value={customerAddress}
               onChange={(e) => setCustomerAddress(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">新建客户</Button>
+            <Button type="submit">{t('sales.customers.create')}</Button>
           </div>
         </form>
         {editingCustomerId ? (
           <form className="form-grid mt-4"  onSubmit={onUpdateCustomer}>
             <label>
-              编码
+              {t('common.encoding')}
               <Input name="editCustomerCode"
                 className="field"
                 value={editCustomerCode}
@@ -1587,7 +1600,7 @@ export function SalesPanel() {
               />
             </label>
             <label>
-              名称
+              {t('common.name')}
               <Input name="editCustomerName"
                 className="field"
                 value={editCustomerName}
@@ -1596,74 +1609,74 @@ export function SalesPanel() {
               />
             </label>
             <label>
-              价目表
+              {t('sales.customers.colPriceList')}
               <NativeSelect
                 name="editCustomerPriceListId"
                 className="w-full"
                 value={editCustomerPriceListId}
                 onChange={(e) => setEditCustomerPriceListId(e.target.value)}
               >
-                <NativeSelectOption value="">无</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
                 {priceLists
                   .filter((list) => list.isActive)
                   .map((list) => (
                     <NativeSelectOption key={list.id} value={list.id}>
                       {list.code} · {list.name}
-                      {list.isDefault ? ' ·默认' : ''}
+                      {list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}
                     </NativeSelectOption>
                   ))}
               </NativeSelect>
             </label>
             <label>
-              信用额度
+              {t('sales.customers.colCreditLimit')}
               <Input
                 name="editCustomerCreditLimit"
                 className="field num"
                 value={editCustomerCreditLimit}
                 onChange={(e) => setEditCustomerCreditLimit(e.target.value)}
-                placeholder="空=不限"
+                placeholder={t('sales.customers.creditLimitPlaceholder')}
               />
             </label>
             <label>
-              联系人
+              {t('common.contactName')}
               <Input name="editCustomerContactName"
                 className="field"
                 value={editCustomerContactName}
                 onChange={(e) => setEditCustomerContactName(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              电话
+              {t('common.phone')}
               <Input name="editCustomerContactPhone"
                 className="field"
                 value={editCustomerContactPhone}
                 onChange={(e) => setEditCustomerContactPhone(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              邮箱
+              {t('common.email')}
               <Input name="editCustomerContactEmail"
                 className="field"
                 value={editCustomerContactEmail}
                 onChange={(e) => setEditCustomerContactEmail(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              地址
+              {t('common.address')}
               <Input name="editCustomerAddress"
                 className="field"
                 value={editCustomerAddress}
                 onChange={(e) => setEditCustomerAddress(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <div className="form-actions">
-              <Button type="submit">保存客户</Button>
+              <Button type="submit">{t('sales.customers.save')}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditingCustomerId(null)}>
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1673,17 +1686,17 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
-        <h2>价目表</h2>
-        <p className="lede">客户价目表优先；否则用默认价目表。销售单/报价可省略单价由服务端取价。</p>
+        <h2>{t('sales.priceLists.title')}</h2>
+        <p className="lede">{t('sales.priceLists.lede')}</p>
         <Table className="table">
           <TableHeader>
             <TableRow>
-              <TableHead>编码</TableHead>
-              <TableHead>名称</TableHead>
-              <TableHead>默认</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead className="num">行数</TableHead>
-              <TableHead>操作</TableHead>
+              <TableHead>{t('common.encoding')}</TableHead>
+              <TableHead>{t('common.name')}</TableHead>
+              <TableHead>{t('sales.priceLists.colDefault')}</TableHead>
+              <TableHead>{t('common.status')}</TableHead>
+              <TableHead className="num">{t('sales.priceLists.colLineCount')}</TableHead>
+              <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1691,15 +1704,15 @@ export function SalesPanel() {
               <TableRow key={list.id}>
                 <TableCell className="mono">{list.code}</TableCell>
                 <TableCell>{list.name}</TableCell>
-                <TableCell>{list.isDefault ? '是' : '—'}</TableCell>
-                <TableCell>{list.isActive ? '启用' : '停用'}</TableCell>
+                <TableCell>{list.isDefault ? t('common.yes') : '—'}</TableCell>
+                <TableCell>{list.isActive ? t('common.active') : t('common.inactive')}</TableCell>
                 <TableCell className="num">{list.lines.length}</TableCell>
                 <TableCell className="flex flex-wrap gap-2">
                   <Button variant="secondary" onClick={() => startEditPriceList(list)}>
-                    编辑
+                    {t('common.edit')}
                   </Button>
                   <Button variant="ghost" onClick={() => void onDeletePriceList(list)}>
-                    删除
+                    {t('common.delete')}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -1708,7 +1721,7 @@ export function SalesPanel() {
         </Table>
         <form className="form-grid mt-4" onSubmit={(e) => void onCreatePriceList(e)}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input
               name="plCode"
               className="field"
@@ -1718,7 +1731,7 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input
               name="plName"
               className="field"
@@ -1728,7 +1741,7 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect
               name="plItemId"
               className="w-full"
@@ -1743,13 +1756,13 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            单价
+            {t('common.unitPrice')}
             <Input
               name="plUnitPrice"
               className="field num"
               value={plUnitPrice}
               onChange={(e) => setPlUnitPrice(e.target.value)}
-              placeholder="可选首行"
+              placeholder={t('sales.priceLists.unitPricePlaceholder')}
             />
           </label>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
@@ -1759,16 +1772,16 @@ export function SalesPanel() {
               checked={plIsDefault}
               onCheckedChange={(checked) => setPlIsDefault(checked === true)}
             />
-            <FieldLabel htmlFor="pl-is-default">设为默认</FieldLabel>
+            <FieldLabel htmlFor="pl-is-default">{t('sales.priceLists.setDefault')}</FieldLabel>
           </Field>
           <div className="form-actions">
-            <Button type="submit">新建价目表</Button>
+            <Button type="submit">{t('sales.priceLists.create')}</Button>
           </div>
         </form>
         {editingPriceListId ? (
           <form className="form-grid mt-4" onSubmit={(e) => void onUpdatePriceList(e)}>
             <label>
-              编码
+              {t('common.encoding')}
               <Input
                 name="editPlCode"
                 className="field"
@@ -1778,7 +1791,7 @@ export function SalesPanel() {
               />
             </label>
             <label>
-              名称
+              {t('common.name')}
               <Input
                 name="editPlName"
                 className="field"
@@ -1788,7 +1801,7 @@ export function SalesPanel() {
               />
             </label>
             <label>
-              物料（upsert 行）
+              {t('sales.priceLists.itemUpsert')}
               <NativeSelect
                 name="editPlItemId"
                 className="w-full"
@@ -1803,7 +1816,7 @@ export function SalesPanel() {
               </NativeSelect>
             </label>
             <label>
-              单价
+              {t('common.unitPrice')}
               <Input
                 name="editPlUnitPrice"
                 className="field num"
@@ -1818,7 +1831,7 @@ export function SalesPanel() {
                 checked={editPlIsDefault}
                 onCheckedChange={(checked) => setEditPlIsDefault(checked === true)}
               />
-              <FieldLabel htmlFor="edit-pl-default">默认</FieldLabel>
+              <FieldLabel htmlFor="edit-pl-default">{t('sales.priceLists.default')}</FieldLabel>
             </Field>
             <Field orientation="horizontal" className="w-auto items-center gap-2">
               <Checkbox
@@ -1827,12 +1840,12 @@ export function SalesPanel() {
                 checked={editPlIsActive}
                 onCheckedChange={(checked) => setEditPlIsActive(checked === true)}
               />
-              <FieldLabel htmlFor="edit-pl-active">启用</FieldLabel>
+              <FieldLabel htmlFor="edit-pl-active">{t('common.active')}</FieldLabel>
             </Field>
             <div className="form-actions">
-              <Button type="submit">保存价目表</Button>
+              <Button type="submit">{t('sales.priceLists.save')}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditingPriceListId(null)}>
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1840,10 +1853,10 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
-        <h2>新建销售单</h2>
+        <h2>{t('sales.so.createTitle')}</h2>
         <form onSubmit={(e) => void onCreateOrder(e)}>
           <label>
-            客户
+            {t('sales.so.customer')}
             <NativeSelect name="soCustomerId"
               className="w-full"
               value={soCustomerId}
@@ -1860,10 +1873,10 @@ export function SalesPanel() {
           <Table className="table mt-3" >
             <TableHeader>
               <TableRow>
-                <TableHead>物料</TableHead>
-                <TableHead>数量</TableHead>
-                <TableHead>单价</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.item')}</TableHead>
+                <TableHead>{t('inventory.quantity')}</TableHead>
+                <TableHead>{t('common.unitPrice')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1906,7 +1919,7 @@ export function SalesPanel() {
                       disabled={draftLines.length <= 1}
                       onClick={() => removeDraftLine(line.key)}
                     >
-                      删除行
+                      {t('sales.lines.remove')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -1915,19 +1928,19 @@ export function SalesPanel() {
           </Table>
           <div className="form-actions">
             <Button type="button" variant="secondary" onClick={addDraftLine}>
-              添加行
+              {t('sales.lines.add')}
             </Button>
-            <Button type="submit">创建草稿</Button>
+            <Button type="submit">{t('sales.so.createDraft')}</Button>
           </div>
         </form>
       </div>
 
       <div className="panel">
         <div className="panel-toolbar items-end">
-          <h2>销售单</h2>
+          <h2>{t('sales.so.title')}</h2>
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-40">
-              单号
+              {t('inventory.docNumber')}
               <Input name="orderNumber"
                 className="field"
                 value={orderNumber}
@@ -1935,11 +1948,11 @@ export function SalesPanel() {
                   setOrderPage(1);
                   setOrderNumber(e.target.value);
                 }}
-                placeholder="模糊匹配"
+                placeholder={t('common.fuzzyMatch')}
               />
             </label>
             <label className="min-w-40">
-              客户
+              {t('sales.so.customer')}
               <NativeSelect name="filterCustomerId"
                 className="w-full"
                 value={filterCustomerId}
@@ -1948,7 +1961,7 @@ export function SalesPanel() {
                   setFilterCustomerId(e.target.value);
                 }}
               >
-                <NativeSelectOption value="">全部</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
                 {customers.map((customer) => (
                   <NativeSelectOption key={customer.id} value={customer.id}>
                     {customer.code} · {customer.name}
@@ -1957,7 +1970,7 @@ export function SalesPanel() {
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              状态
+              {t('common.status')}
               <NativeSelect name="orderStatus"
                 className="w-full"
                 value={orderStatus}
@@ -1966,7 +1979,7 @@ export function SalesPanel() {
                   setOrderStatus(e.target.value);
                 }}
               >
-                <NativeSelectOption value="">全部</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
                 {SO_STATUSES.map((status) => (
                   <NativeSelectOption key={status} value={status}>
                     {status}
@@ -1975,7 +1988,7 @@ export function SalesPanel() {
               </NativeSelect>
             </label>
             <label className="min-w-36">
-              从
+              {t('common.from')}
               <Input name="filterFrom"
                 className="field"
                 type="date"
@@ -1987,7 +2000,7 @@ export function SalesPanel() {
               />
             </label>
             <label className="min-w-36">
-              到
+              {t('common.to')}
               <Input name="filterTo"
                 className="field"
                 type="date"
@@ -1999,7 +2012,7 @@ export function SalesPanel() {
               />
             </label>
             <label className="min-w-55">
-              履约仓库
+              {t('sales.so.fulfillmentWarehouse')}
               <NativeSelect name="shipWarehouseId"
                 className="w-full"
                 value={shipWarehouseId}
@@ -2022,28 +2035,28 @@ export function SalesPanel() {
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              拣货库位（预留仍按 FIFO 释放）
+              {t('sales.so.pickBin')}
               <NativeSelect name="shipBinId"
                 className="w-full"
                 value={shipBinId}
                 onChange={(e) => setShipBinId(e.target.value)}
               >
-                <NativeSelectOption value="">FIFO 自动</NativeSelectOption>
+                <NativeSelectOption value="">{t('sales.so.fifoAuto')}</NativeSelectOption>
                 {shipBins.map((bin) => (
                   <NativeSelectOption key={bin.id} value={bin.id}>
                     {bin.code}
-                    {bin.isDefault ? ' · 默认' : ''}
+                    {bin.isDefault ? t('inventory.bins.defaultSuffix') : ''}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              出货批次
+              {t('sales.so.shipLot')}
               <Input name="shipLotCode"
                 className="field"
                 value={shipLotCode}
                 onChange={(e) => setShipLotCode(e.target.value)}
-                placeholder={shipBinId ? '空=无批次' : '选库位后生效'}
+                placeholder={shipBinId ? t('sales.so.lotEmptyNone') : t('sales.so.lotNeedsBin')}
                 maxLength={64}
                 disabled={!shipBinId}
               />
@@ -2053,17 +2066,17 @@ export function SalesPanel() {
         {loading && !hasLoaded && orders.length === 0 ? (
           <TableSkeleton />
         ) : orders.length === 0 ? (
-          <p className="status-msg">暂无销售单</p>
+          <p className="status-msg">{t('sales.so.empty')}</p>
         ) : (
           <Table className={loading ? 'table table-busy' : 'table'}>
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>客户</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>履约仓</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('sales.so.customer')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('sales.so.colFulfillmentWh')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2103,7 +2116,7 @@ export function SalesPanel() {
                     </TableCell>
                     <TableCell>
                       {lineSummary || '—'}
-                      {linkedPoCount > 0 ? ` · 关联 PO×${linkedPoCount}` : ''}
+                      {linkedPoCount > 0 ? t('sales.so.linkedPo', { count: linkedPoCount }) : ''}
                     </TableCell>
                     <TableCell>
                       <div className="form-actions">
@@ -2113,7 +2126,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id}
                             onClick={() => startEditOrder(order)}
                           >
-                            编辑
+                            {t('common.edit')}
                           </Button>
                         ) : null}
                         {canEdit ? (
@@ -2122,7 +2135,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id}
                             onClick={() => void runOrderAction(order, 'delete')}
                           >
-                            删除
+                            {t('common.delete')}
                           </Button>
                         ) : null}
                         {canShortagePurchase ? (
@@ -2131,7 +2144,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id || !shipWarehouseId}
                             onClick={() => void openShortagePurchase(order)}
                           >
-                            缺料采购
+                            {t('sales.so.shortagePurchase')}
                           </Button>
                         ) : null}
                         {canSubmit ? (
@@ -2140,7 +2153,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id || !shipWarehouseId}
                             onClick={() => void runOrderAction(order, 'submit')}
                           >
-                            提交审批
+                            {t('sales.so.submitApproval')}
                           </Button>
                         ) : null}
                         {canShip ? (
@@ -2148,7 +2161,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id || !order.warehouseId}
                             onClick={() => startShip(order)}
                           >
-                            出货
+                            {t('sales.ship.action')}
                           </Button>
                         ) : null}
                         {canUnship ? (
@@ -2157,7 +2170,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id || !order.warehouseId}
                             onClick={() => startUnship(order)}
                           >
-                            冲回
+                            {t('sales.unship.action')}
                           </Button>
                         ) : null}
                         {canCancel ? (
@@ -2166,7 +2179,7 @@ export function SalesPanel() {
                             disabled={busyId === order.id}
                             onClick={() => void runOrderAction(order, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                       </div>
@@ -2180,7 +2193,11 @@ export function SalesPanel() {
         {orderMeta ? (
           <div className="form-actions form-actions mt-3 items-center" >
             <span className="status-msg">
-              第 {orderMeta.page}/{orderMeta.totalPages} 页 · 共 {orderMeta.total} 单
+              {t('sales.so.pageStatus', {
+                page: orderMeta.page,
+                totalPages: orderMeta.totalPages,
+                total: orderMeta.total,
+              })}
             </span>
             <Button
               type="button"
@@ -2188,7 +2205,7 @@ export function SalesPanel() {
               disabled={orderPage <= 1 || loading || ordersLoading}
               onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
             >
-              上一页
+              {t('common.prevPage')}
             </Button>
             <Button
               type="button"
@@ -2196,7 +2213,7 @@ export function SalesPanel() {
               disabled={orderPage >= orderMeta.totalPages || loading || ordersLoading}
               onClick={() => setOrderPage((p) => p + 1)}
             >
-              下一页
+              {t('common.nextPage')}
             </Button>
           </div>
         ) : null}
@@ -2207,14 +2224,13 @@ export function SalesPanel() {
             className="mt-4"
           >
             <h3>
-              缺料采购 — <span className="mono">{shortageOrder.number}</span>
+              {t('sales.shortage.title', { number: shortageOrder.number })}
             </h3>
             <p className="status-msg">
-              按履约仓 ATP 计算缺料（开放量 − 可用 − 已关联未取消
-              PO）；将生成 DRAFT 采购单，收货后再确认销售单。
+              {t('sales.shortage.lede')}
             </p>
             <label>
-              供应商
+              {t('inventory.vendor')}
               <NativeSelect name="shortageVendorId"
                 className="w-full"
                 value={shortageVendorId}
@@ -2229,16 +2245,16 @@ export function SalesPanel() {
               </NativeSelect>
             </label>
             {shortage.lines.filter((line) => line.shortageQuantity > 0).length === 0 ? (
-              <p className="status-msg">当前仓无缺料可采购。</p>
+              <p className="status-msg">{t('sales.shortage.noneInWarehouse')}</p>
             ) : (
               <Table className="table mt-3">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>物料</TableHead>
-                    <TableHead>开放量</TableHead>
-                    <TableHead>可用</TableHead>
-                    <TableHead>已覆盖</TableHead>
-                    <TableHead>缺料</TableHead>
+                    <TableHead>{t('inventory.item')}</TableHead>
+                    <TableHead>{t('sales.shortage.colOpen')}</TableHead>
+                    <TableHead>{t('inventory.available')}</TableHead>
+                    <TableHead>{t('sales.shortage.colCovered')}</TableHead>
+                    <TableHead>{t('sales.shortage.colShortage')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -2268,7 +2284,7 @@ export function SalesPanel() {
                   !shortage.lines.some((line) => line.shortageQuantity > 0)
                 }
               >
-                {busyId === shortageOrder.id ? '生成中…' : '生成采购草稿'}
+                {busyId === shortageOrder.id ? t('sales.shortage.generating') : t('sales.shortage.createDraft')}
               </Button>
               <Button
                 type="button"
@@ -2279,7 +2295,7 @@ export function SalesPanel() {
                   setShortage(null);
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -2288,10 +2304,10 @@ export function SalesPanel() {
         {editingOrder ? (
           <form onSubmit={(e) => void onUpdateOrder(e)} className="mt-4">
             <h3>
-              编辑草稿 — <span className="mono">{editingOrder.number}</span>
+              {t('sales.so.editDraftTitle', { number: editingOrder.number })}
             </h3>
             <label>
-              客户
+              {t('sales.so.customer')}
               <NativeSelect name="editCustomerId"
                 className="w-full"
                 value={editCustomerId}
@@ -2308,10 +2324,10 @@ export function SalesPanel() {
             <Table className="table mt-3" >
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead>数量</TableHead>
-                  <TableHead>单价</TableHead>
-                  <TableHead>操作</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead>{t('inventory.quantity')}</TableHead>
+                  <TableHead>{t('common.unitPrice')}</TableHead>
+                  <TableHead>{t('common.actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2354,7 +2370,7 @@ export function SalesPanel() {
                         disabled={editLines.length <= 1}
                         onClick={() => removeEditLine(line.key)}
                       >
-                        删除行
+                        {t('sales.lines.remove')}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -2363,10 +2379,10 @@ export function SalesPanel() {
             </Table>
             <div className="form-actions">
               <Button type="button" variant="secondary" onClick={addEditLine}>
-                添加行
+                {t('sales.lines.add')}
               </Button>
               <Button type="submit" disabled={busyId === editingOrder.id}>
-                {busyId === editingOrder.id ? '保存中…' : '保存草稿'}
+                {busyId === editingOrder.id ? t('common.saving') : t('sales.so.saveDraft')}
               </Button>
               <Button
                 type="button"
@@ -2377,7 +2393,7 @@ export function SalesPanel() {
                   setEditLines([]);
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -2386,18 +2402,18 @@ export function SalesPanel() {
         {shippingOrder ? (
           <form onSubmit={(e) => void onConfirmShip(e)} className="mt-4">
             <h3>
-              部分出货 — <span className="mono">{shippingOrder.number}</span>
+              {t('sales.ship.title', { number: shippingOrder.number })}
             </h3>
             <p className="status-msg mt-0" >
-              本次数量默认剩余量；填 0 表示本轮不发该行。
+              {t('sales.ship.hint')}
             </p>
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">已发/订购</TableHead>
-                  <TableHead className="num">剩余</TableHead>
-                  <TableHead>本次出货</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('sales.ship.shippedOrdered')}</TableHead>
+                  <TableHead className="num">{t('sales.ship.remaining')}</TableHead>
+                  <TableHead>{t('sales.ship.thisQty')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2436,7 +2452,7 @@ export function SalesPanel() {
             </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === shippingOrder.id}>
-                {busyId === shippingOrder.id ? '出货中…' : '确认出货'}
+                {busyId === shippingOrder.id ? t('sales.ship.busy') : t('sales.ship.confirm')}
               </Button>
               <Button
                 type="button"
@@ -2447,7 +2463,7 @@ export function SalesPanel() {
                   setShipQtys({});
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -2456,17 +2472,17 @@ export function SalesPanel() {
         {unshippingOrder ? (
           <form onSubmit={(e) => void onConfirmUnship(e)} className="mt-4">
             <h3>
-              冲回出货 — <span className="mono">{unshippingOrder.number}</span>
+              {t('sales.unship.title', { number: unshippingOrder.number })}
             </h3>
             <p className="status-msg mt-0">
-              本次数量默认已发量；填 0 表示本轮不冲回该行。
+              {t('sales.unship.hint')}
             </p>
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">已发/订购</TableHead>
-                  <TableHead>本次冲回</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('sales.ship.shippedOrdered')}</TableHead>
+                  <TableHead>{t('sales.unship.thisQty')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2503,7 +2519,7 @@ export function SalesPanel() {
             </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === unshippingOrder.id}>
-                {busyId === unshippingOrder.id ? '冲回中…' : '确认冲回'}
+                {busyId === unshippingOrder.id ? t('sales.unship.busy') : t('sales.unship.confirm')}
               </Button>
               <Button
                 type="button"
@@ -2514,7 +2530,7 @@ export function SalesPanel() {
                   setUnshipQtys({});
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -2522,13 +2538,13 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
-        <h2>销售报价单</h2>
+        <h2>{t('sales.quote.title')}</h2>
         <p className="status-msg mt-0">
-          DRAFT → 发送 → 接受后可转为 DRAFT 销售单（行价原样带入，不自动确认/预留）。
+          {t('sales.quote.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesQuote}>
           <label>
-            客户
+            {t('sales.so.customer')}
             <NativeSelect name="qtCustomerId"
               className="w-full"
               value={qtCustomerId}
@@ -2543,7 +2559,7 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="qtItemId"
               className="w-full"
               value={qtItemId}
@@ -2558,7 +2574,7 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            数量
+            {t('inventory.quantity')}
             <Input name="qtQty"
               className="field"
               value={qtQty}
@@ -2567,7 +2583,7 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            单价
+            {t('common.unitPrice')}
             <Input name="qtUnitPrice"
               className="field"
               value={qtUnitPrice}
@@ -2576,33 +2592,33 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input name="qtNotes"
               className="field"
               value={qtNotes}
               onChange={(e) => setQtNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-qt'}>
-              新建报价
+              {t('sales.quote.create')}
             </Button>
           </div>
         </form>
 
         {quotes.length === 0 ? (
-          <p className="status-msg">暂无报价单</p>
+          <p className="status-msg">{t('sales.quote.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>客户</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>销售单</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('sales.so.customer')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('sales.quote.colSalesOrder')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2634,14 +2650,14 @@ export function SalesPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesQuoteAction(doc, 'send')}
                             >
-                              发送
+                              {t('sales.quote.send')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesQuoteAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -2651,21 +2667,21 @@ export function SalesPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesQuoteAction(doc, 'accept')}
                             >
-                              接受
+                              {t('sales.quote.accept')}
                             </Button>
                             <Button
                               variant="secondary"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesQuoteAction(doc, 'reject')}
                             >
-                              拒绝
+                              {t('sales.quote.reject')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesQuoteAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                           </>
                         ) : null}
@@ -2674,7 +2690,7 @@ export function SalesPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runSalesQuoteAction(doc, 'convert')}
                           >
-                            转销售单
+                            {t('sales.quote.convert')}
                           </Button>
                         ) : null}
                       </div>
@@ -2688,20 +2704,20 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
-        <h2>应收发票</h2>
+        <h2>{t('sales.invoice.title')}</h2>
         <p className="status-msg mt-0">
-          仅已出货/部分出货销售单可开票；金额 = Σ(未开票的已出货数量 × 单价) 为含税合计；可选税率，签发时拆净额/税额并过账。同一 SO 可分批开票（先开一部分、继续发货后再开剩余），但同一时间至多一张草稿发票。已签发并过账后不可取消（有付款亦不可取消）。
+          {t('sales.invoice.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesInvoice}>
           <label>
-            销售单
+            {t('sales.invoice.soLabel')}
             <NativeSelect name="invSoId"
               className="w-full"
               value={invSoId}
               onChange={(e) => setInvSoId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择销售单</NativeSelectOption>
+              <NativeSelectOption value="">{t('sales.invoice.selectSo')}</NativeSelectOption>
               {invoiceableSos.map((order) => (
                 <NativeSelectOption key={order.id} value={order.id}>
                   {order.number} · {order.status}
@@ -2710,55 +2726,55 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            税率
+            {t('sales.invoice.taxRate')}
             <NativeSelect
               name="invTaxRateId"
               className="w-full"
               value={invTaxRateId}
               onChange={(e) => setInvTaxRateId(e.target.value)}
             >
-              <NativeSelectOption value="">无税率（税额 0）</NativeSelectOption>
+              <NativeSelectOption value="">{t('sales.invoice.noTax')}</NativeSelectOption>
               {taxRates
                 .filter((rate) => rate.isActive)
                 .map((rate) => (
                   <NativeSelectOption key={rate.id} value={rate.id}>
                     {rate.code} · {(Number(rate.rate) * 100).toFixed(2)}%
-                    {rate.isDefault ? '（默认）' : ''}
+                    {rate.isDefault ? t('common.defaultParen') : ''}
                   </NativeSelectOption>
                 ))}
             </NativeSelect>
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input name="invNotes"
               className="field"
               value={invNotes}
               onChange={(e) => setInvNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-inv'}>
-              新建发票草稿
+              {t('sales.invoice.createDraft')}
             </Button>
           </div>
         </form>
 
         {invoices.length === 0 ? (
-          <p className="status-msg">暂无销售发票</p>
+          <p className="status-msg">{t('sales.invoice.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>客户</TableHead>
-                <TableHead>销售单</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">净额</TableHead>
-                <TableHead className="num">税额</TableHead>
-                <TableHead className="num">含税</TableHead>
-                <TableHead className="num">已收</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('sales.so.customer')}</TableHead>
+                <TableHead>{t('sales.quote.colSalesOrder')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('sales.invoice.colNet')}</TableHead>
+                <TableHead className="num">{t('sales.invoice.colTax')}</TableHead>
+                <TableHead className="num">{t('sales.invoice.colGross')}</TableHead>
+                <TableHead className="num">{t('sales.invoice.colPaid')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2789,21 +2805,21 @@ export function SalesPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesInvoiceAction(doc, 'issue')}
                             >
-                              开票
+                              {t('sales.invoice.issue')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesInvoiceAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                             <Button
                               variant="ghost"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesInvoiceAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -2818,13 +2834,13 @@ export function SalesPanel() {
                                   [doc.id]: e.target.value,
                                 }))
                               }
-                              placeholder="收款"
+                              placeholder={t('sales.invoice.payPlaceholder')}
                             />
                             <Button
                               disabled={busyId === `pay-${doc.id}`}
                               onClick={() => void onRecordSalesPayment(doc)}
                             >
-                              收款
+                              {t('sales.invoice.pay')}
                             </Button>
                           </>
                         ) : null}
@@ -2839,13 +2855,13 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
-        <h2>销售退货单</h2>
+        <h2>{t('sales.return.title')}</h2>
         <p className="status-msg mt-0">
-          可独立创建或关联已出货销售单；提交审批通过后锁仓并收货入库，不影响源单 shippedQuantity。
+          {t('sales.return.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesReturn}>
           <label>
-            客户
+            {t('sales.so.customer')}
             <NativeSelect name="srCustomerId"
               className="w-full"
               value={srCustomerId}
@@ -2860,7 +2876,7 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            关联销售单（可选）
+            {t('sales.return.sourceSo')}
             <NativeSelect name="srSourceSoId"
               className="w-full"
               value={srSourceSoId}
@@ -2878,7 +2894,7 @@ export function SalesPanel() {
                 }
               }}
             >
-              <NativeSelectOption value="">不关联</NativeSelectOption>
+              <NativeSelectOption value="">{t('sales.return.noLink')}</NativeSelectOption>
               {returnableSos.map((order) => (
                 <NativeSelectOption key={order.id} value={order.id}>
                   {order.number} · {order.status}
@@ -2887,7 +2903,7 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="srItemId"
               className="w-full"
               value={srItemId}
@@ -2902,7 +2918,7 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            数量
+            {t('inventory.quantity')}
             <Input name="srQty"
               className="field"
               value={srQty}
@@ -2911,33 +2927,33 @@ export function SalesPanel() {
             />
           </label>
           <label>
-            原因
+            {t('common.reason')}
             <Input name="srReason"
               className="field"
               value={srReason}
               onChange={(e) => setSrReason(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-sr'}>
-              新建退货单
+              {t('sales.return.create')}
             </Button>
           </div>
         </form>
 
         {returns.length === 0 ? (
-          <p className="status-msg">暂无退货单</p>
+          <p className="status-msg">{t('sales.return.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>客户</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>履约仓</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('sales.so.customer')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('sales.so.colFulfillmentWh')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2975,7 +2991,7 @@ export function SalesPanel() {
                             disabled={busyId === doc.id || !shipWarehouseId}
                             onClick={() => void runSalesReturnAction(doc, 'submit')}
                           >
-                            提交审批
+                            {t('sales.so.submitApproval')}
                           </Button>
                         ) : null}
                         {canReceive ? (
@@ -2983,7 +2999,7 @@ export function SalesPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => startReceiveReturn(doc)}
                           >
-                            收货
+                            {t('sales.return.receive')}
                           </Button>
                         ) : null}
                         {canCancel ? (
@@ -2992,7 +3008,7 @@ export function SalesPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runSalesReturnAction(doc, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                         {canSubmit ? (
@@ -3001,7 +3017,7 @@ export function SalesPanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runSalesReturnAction(doc, 'delete')}
                           >
-                            删除
+                            {t('common.delete')}
                           </Button>
                         ) : null}
                       </div>
@@ -3016,11 +3032,13 @@ export function SalesPanel() {
         {receivingReturnId ? (
           <form className="mt-4" onSubmit={onConfirmReceiveReturn}>
             <h3 className="mb-2 text-sm font-medium">
-              退货收货 · {returns.find((row) => row.id === receivingReturnId)?.number}
+              {t('sales.return.receiveTitle', {
+                number: returns.find((row) => row.id === receivingReturnId)?.number ?? '',
+              })}
             </h3>
             <div className="form-grid mb-3">
               <label className="min-w-40">
-                库位
+                {t('inventory.bin')}
                 <NativeSelect name="returnBinId"
                   className="w-full"
                   value={returnBinId}
@@ -3030,18 +3048,18 @@ export function SalesPanel() {
                   {shipBins.map((bin) => (
                     <NativeSelectOption key={bin.id} value={bin.id}>
                       {bin.code}
-                      {bin.isDefault ? ' · 默认' : ''}
+                      {bin.isDefault ? t('inventory.bins.defaultSuffix') : ''}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
               </label>
               <label className="min-w-40">
-                批次
+                {t('inventory.lot')}
                 <Input name="returnLotCode"
                   className="field"
                   value={returnLotCode}
                   onChange={(e) => setReturnLotCode(e.target.value)}
-                  placeholder="可选"
+                  placeholder={t('common.optional')}
                   maxLength={64}
                 />
               </label>
@@ -3049,9 +3067,9 @@ export function SalesPanel() {
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">已收/应退</TableHead>
-                  <TableHead className="num">本次</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('sales.return.receivedExpected')}</TableHead>
+                  <TableHead className="num">{t('sales.return.thisQty')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -3079,7 +3097,7 @@ export function SalesPanel() {
             </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === receivingReturnId}>
-                确认入库
+                {t('sales.return.confirmReceive')}
               </Button>
               <Button
                 type="button"
@@ -3090,7 +3108,7 @@ export function SalesPanel() {
                   setReturnLotCode('');
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -3098,20 +3116,20 @@ export function SalesPanel() {
       </div>
 
       <div className="panel">
-        <h2>贷项通知</h2>
+        <h2>{t('sales.creditNote.title')}</h2>
         <p className="status-msg mt-0">
-          已入库/部分入库退货可开贷项；金额 = Σ(已收数量 × 单价)；同一退货单至多一张未取消贷项；退款不改库存与原发票金额。已签发并过账后不可取消。
+          {t('sales.creditNote.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesCreditNote}>
           <label>
-            销售退货单
+            {t('sales.creditNote.returnLabel')}
             <NativeSelect name="cnReturnId"
               className="w-full"
               value={cnReturnId}
               onChange={(e) => setCnReturnId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择退货单</NativeSelectOption>
+              <NativeSelectOption value="">{t('sales.creditNote.selectReturn')}</NativeSelectOption>
               {creditableReturns.map((doc) => (
                 <NativeSelectOption key={doc.id} value={doc.id}>
                   {doc.number} · {doc.status}
@@ -3120,34 +3138,34 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input name="cnNotes"
               className="field"
               value={cnNotes}
               onChange={(e) => setCnNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-cn'}>
-              新建贷项草稿
+              {t('sales.creditNote.createDraft')}
             </Button>
           </div>
         </form>
 
         {creditNotes.length === 0 ? (
-          <p className="status-msg">暂无贷项通知</p>
+          <p className="status-msg">{t('sales.creditNote.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>客户</TableHead>
-                <TableHead>退货单</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">金额</TableHead>
-                <TableHead className="num">已退</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('sales.so.customer')}</TableHead>
+                <TableHead>{t('sales.creditNote.colReturn')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('sales.creditNote.colAmount')}</TableHead>
+                <TableHead className="num">{t('sales.creditNote.colRefunded')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -3180,21 +3198,21 @@ export function SalesPanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesCreditNoteAction(doc, 'issue')}
                             >
-                              签发
+                              {t('sales.creditNote.issue')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesCreditNoteAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                             <Button
                               variant="ghost"
                               disabled={busyId === doc.id}
                               onClick={() => void runSalesCreditNoteAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -3209,13 +3227,13 @@ export function SalesPanel() {
                                   [doc.id]: e.target.value,
                                 }))
                               }
-                              placeholder="退款"
+                              placeholder={t('sales.creditNote.refundPlaceholder')}
                             />
                             <Button
                               disabled={busyId === `cn-pay-${doc.id}`}
                               onClick={() => void onRecordSalesCreditRefund(doc)}
                             >
-                              退款
+                              {t('sales.creditNote.refund')}
                             </Button>
                           </>
                         ) : null}

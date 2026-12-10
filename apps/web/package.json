@@ -13,6 +13,7 @@
   "dependencies": {
     "@silky/common": "workspace:*",
     "@silky/contracts": "workspace:*",
+    "@silky/i18n": "workspace:*",
     "@silky/ui": "workspace:*",
     "cn": "^0.5.2",
     "next": "^15.5.9",

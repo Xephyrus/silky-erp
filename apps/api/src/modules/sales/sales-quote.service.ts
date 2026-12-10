@@ -62,7 +62,10 @@ export class SalesQuoteService {
 
     if (query.status) {
       if (!Object.values(SalesQuoteStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({
+          message: 'sales.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('sq.status = :status', { status: query.status });
     }
@@ -81,7 +84,10 @@ export class SalesQuoteService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('sq.createdAt >= :from', { from });
     }
@@ -89,7 +95,10 @@ export class SalesQuoteService {
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('sq.createdAt <= :to', { to });
     }
@@ -114,7 +123,7 @@ export class SalesQuoteService {
   async getSalesQuote(tenantId: string, quoteId: string): Promise<SalesQuoteDto> {
     const quote = await this.salesQuotes.findOne({ where: { id: quoteId, tenantId } });
     if (!quote) {
-      throw new NotFoundException('Sales quote not found');
+      throw new NotFoundException('sales.quote.notFound');
     }
     return this.toSalesQuoteDto(quote);
   }
@@ -127,7 +136,7 @@ export class SalesQuoteService {
       where: { id: input.customerId, tenantId },
     });
     if (!customer) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
     for (const line of input.lines ?? []) {
       await this.inventoryService.assertItem(tenantId, line.itemId, {
@@ -138,7 +147,7 @@ export class SalesQuoteService {
       tenantId,
       input.customerId,
       input.lines ?? [],
-      'Sales quote',
+      'quote',
     );
 
     return this.dataSource.transaction(async (manager) => {
@@ -189,7 +198,7 @@ export class SalesQuoteService {
       input.validUntil === undefined &&
       input.lines === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
       const quotes = manager.getRepository(SalesQuoteEntity);
@@ -197,10 +206,13 @@ export class SalesQuoteService {
 
       const quote = await quotes.findOne({ where: { id: quoteId, tenantId } });
       if (!quote) {
-        throw new NotFoundException('Sales quote not found');
+        throw new NotFoundException('sales.quote.notFound');
       }
       if (quote.status !== SalesQuoteStatus.DRAFT) {
-        throw new BadRequestException(`Cannot update quote in status ${quote.status}`);
+        throw new BadRequestException({
+          message: 'sales.quote.cannotUpdateStatus',
+          args: { status: quote.status },
+        });
       }
 
       if (input.customerId !== undefined) {
@@ -208,7 +220,7 @@ export class SalesQuoteService {
           where: { id: input.customerId, tenantId },
         });
         if (!customer) {
-          throw new NotFoundException('Customer not found');
+          throw new NotFoundException('sales.customer.notFound');
         }
         quote.customerId = input.customerId;
       }
@@ -231,7 +243,7 @@ export class SalesQuoteService {
           tenantId,
           quote.customerId,
           input.lines,
-          'Sales quote',
+          'quote',
         );
         await linesRepo.delete({ salesQuoteId: quote.id, tenantId });
         await linesRepo.save(
@@ -260,10 +272,13 @@ export class SalesQuoteService {
       const lines = manager.getRepository(SalesQuoteLineEntity);
       const quote = await quotes.findOne({ where: { id: quoteId, tenantId } });
       if (!quote) {
-        throw new NotFoundException('Sales quote not found');
+        throw new NotFoundException('sales.quote.notFound');
       }
       if (quote.status !== SalesQuoteStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete quote in status ${quote.status}`);
+        throw new BadRequestException({
+          message: 'sales.quote.cannotDeleteStatus',
+          args: { status: quote.status },
+        });
       }
       await lines.delete({ salesQuoteId: quote.id, tenantId });
       await quotes.remove(quote);
@@ -273,10 +288,13 @@ export class SalesQuoteService {
   async sendSalesQuote(tenantId: string, quoteId: string): Promise<SalesQuoteDto> {
     const quote = await this.salesQuotes.findOne({ where: { id: quoteId, tenantId } });
     if (!quote) {
-      throw new NotFoundException('Sales quote not found');
+      throw new NotFoundException('sales.quote.notFound');
     }
     if (quote.status !== SalesQuoteStatus.DRAFT) {
-      throw new BadRequestException(`Cannot send quote in status ${quote.status}`);
+      throw new BadRequestException({
+        message: 'sales.quote.cannotSendStatus',
+        args: { status: quote.status },
+      });
     }
     quote.status = SalesQuoteStatus.SENT;
     quote.sentAt = new Date();
@@ -287,10 +305,13 @@ export class SalesQuoteService {
   async acceptSalesQuote(tenantId: string, quoteId: string): Promise<SalesQuoteDto> {
     const quote = await this.salesQuotes.findOne({ where: { id: quoteId, tenantId } });
     if (!quote) {
-      throw new NotFoundException('Sales quote not found');
+      throw new NotFoundException('sales.quote.notFound');
     }
     if (quote.status !== SalesQuoteStatus.SENT) {
-      throw new BadRequestException(`Cannot accept quote in status ${quote.status}`);
+      throw new BadRequestException({
+        message: 'sales.quote.cannotAcceptStatus',
+        args: { status: quote.status },
+      });
     }
     quote.status = SalesQuoteStatus.ACCEPTED;
     quote.acceptedAt = new Date();
@@ -301,10 +322,13 @@ export class SalesQuoteService {
   async rejectSalesQuote(tenantId: string, quoteId: string): Promise<SalesQuoteDto> {
     const quote = await this.salesQuotes.findOne({ where: { id: quoteId, tenantId } });
     if (!quote) {
-      throw new NotFoundException('Sales quote not found');
+      throw new NotFoundException('sales.quote.notFound');
     }
     if (quote.status !== SalesQuoteStatus.SENT) {
-      throw new BadRequestException(`Cannot reject quote in status ${quote.status}`);
+      throw new BadRequestException({
+        message: 'sales.quote.cannotRejectStatus',
+        args: { status: quote.status },
+      });
     }
     quote.status = SalesQuoteStatus.REJECTED;
     await this.salesQuotes.save(quote);
@@ -314,13 +338,16 @@ export class SalesQuoteService {
   async cancelSalesQuote(tenantId: string, quoteId: string): Promise<SalesQuoteDto> {
     const quote = await this.salesQuotes.findOne({ where: { id: quoteId, tenantId } });
     if (!quote) {
-      throw new NotFoundException('Sales quote not found');
+      throw new NotFoundException('sales.quote.notFound');
     }
     if (
       quote.status !== SalesQuoteStatus.DRAFT &&
       quote.status !== SalesQuoteStatus.SENT
     ) {
-      throw new BadRequestException(`Cannot cancel quote in status ${quote.status}`);
+      throw new BadRequestException({
+        message: 'sales.quote.cannotCancelStatus',
+        args: { status: quote.status },
+      });
     }
     quote.status = SalesQuoteStatus.CANCELLED;
     await this.salesQuotes.save(quote);
@@ -339,22 +366,23 @@ export class SalesQuoteService {
 
       const quote = await quotes.findOne({ where: { id: quoteId, tenantId } });
       if (!quote) {
-        throw new NotFoundException('Sales quote not found');
+        throw new NotFoundException('sales.quote.notFound');
       }
       if (quote.status !== SalesQuoteStatus.ACCEPTED) {
-        throw new BadRequestException(
-          `Cannot convert quote in status ${quote.status}; must be ACCEPTED`,
-        );
+        throw new BadRequestException({
+          message: 'sales.quote.cannotConvertStatus',
+          args: { status: quote.status },
+        });
       }
       if (quote.salesOrderId) {
-        throw new BadRequestException('Sales quote already converted to a sales order');
+        throw new BadRequestException('sales.quote.alreadyConverted');
       }
 
       const lines = await quoteLines.find({
         where: { salesQuoteId: quote.id, tenantId },
       });
       if (!lines.length) {
-        throw new BadRequestException('Sales quote has no lines');
+        throw new BadRequestException('sales.quote.hasNoLines');
       }
       for (const line of lines) {
         await this.inventoryService.assertItem(tenantId, line.itemId, {
@@ -404,7 +432,10 @@ export class SalesQuoteService {
     }
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException(`Invalid datetime: ${value}`);
+      throw new BadRequestException({
+        message: 'sales.quote.invalidDatetime',
+        args: { value },
+      });
     }
     return date;
   }
@@ -451,7 +482,10 @@ export class SalesQuoteService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({
+        message: 'sales.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }

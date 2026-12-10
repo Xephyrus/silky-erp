@@ -30,26 +30,19 @@ import { PageContentLoading, TableSkeleton } from '../../components/page-loading
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import {
-  ApiError,
   bomApi,
   inventoryApi,
   mrpApi,
   purchaseApi,
   workOrderApi,
 } from '../../lib/api';
-
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要制造相关权限）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 type BomLineDraft = { componentItemId: string; quantity: string };
 
 export function ManufacturingPanel() {
+  const t = useT();
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [boms, setBoms] = useState<BomDto[]>([]);
@@ -144,11 +137,11 @@ export function ManufacturingPanel() {
       setVendors(nextVendors);
       setHasLoaded(true);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refresh();
@@ -204,32 +197,33 @@ export function ManufacturingPanel() {
       };
       if (editingBomId) {
         await bomApi.update(editingBomId, body);
-        setMessage('BOM 已更新');
+        setMessage(t('manufacturing.bom.updated'));
       } else {
         await bomApi.create(body);
-        setMessage('BOM 已创建');
+        setMessage(t('manufacturing.bom.created'));
       }
       resetBomForm();
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
   }
 
   async function onDeleteBom(row: BomDto) {
-    if (!window.confirm(`确认删除 BOM ${row.code}？`)) return;
+    if (!window.confirm(t('manufacturing.bom.confirmDelete', { code: row.code })))
+      return;
     setBusyId(`bom-del-${row.id}`);
     setError(null);
     setMessage(null);
     try {
       await bomApi.delete(row.id);
-      setMessage(`BOM ${row.code} 已删除`);
+      setMessage(t('manufacturing.bom.deleted', { code: row.code }));
       if (editingBomId === row.id) resetBomForm();
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -247,13 +241,13 @@ export function ManufacturingPanel() {
         plannedQuantity: Number(woPlannedQty),
         notes: woNotes.trim() || undefined,
       });
-      setMessage(`工单 ${created.number} 已创建`);
+      setMessage(t('manufacturing.workOrder.created', { number: created.number }));
       setWoBomId('');
       setWoPlannedQty('1');
       setWoNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -272,10 +266,13 @@ export function ManufacturingPanel() {
       });
       setMrpLines(result.lines);
       setMessage(
-        `MRP 已运行：${result.lines.length} 个叶子件，净需求 ${result.lines.filter((l) => l.netQuantity > 1e-9).length} 行`,
+        t('manufacturing.mrp.ranManual', {
+          lines: result.lines.length,
+          net: result.lines.filter((l) => l.netQuantity > 1e-9).length,
+        }),
       );
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -283,7 +280,7 @@ export function ManufacturingPanel() {
 
   async function onCreateMrpPo() {
     if (!mrpVendorId) {
-      setError('请选择供应商');
+      setError(t('inventory.reorder.vendorRequired'));
       return;
     }
     const lines = mrpNetLines.map((line) => ({
@@ -292,7 +289,7 @@ export function ManufacturingPanel() {
       unitPrice: Number(mrpUnitPrice) || 0,
     }));
     if (lines.length === 0) {
-      setError('没有净需求可采购');
+      setError(t('manufacturing.mrp.noNet'));
       return;
     }
     setBusyId('mrp-po');
@@ -304,12 +301,19 @@ export function ManufacturingPanel() {
         lines,
       });
       const skipped = result.skippedMakePartItemIds?.length
-        ? `（已跳过 ${result.skippedMakePartItemIds.length} 个自制件）`
+        ? t('manufacturing.mrp.skippedMake', {
+            n: result.skippedMakePartItemIds.length,
+          })
         : '';
-      setMessage(`已创建 DRAFT 采购单 ${result.purchaseOrder.number}${skipped}`);
+      setMessage(
+        t('manufacturing.mrp.draftPoCreated', {
+          number: result.purchaseOrder.number,
+          skipped,
+        }),
+      );
       setMrpLines([]);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -318,7 +322,7 @@ export function ManufacturingPanel() {
   async function onRunDemandMrp(event: SubmitEvent) {
     event.preventDefault();
     if (!demandIncludeWo && !demandIncludeSo) {
-      setError('请至少勾选工单或销售单来源');
+      setError(t('manufacturing.mrp.selectSource'));
       return;
     }
     setBusyId('demand-mrp-run');
@@ -339,10 +343,15 @@ export function ManufacturingPanel() {
         (line) => line.netQuantity > 1e-9 && !line.hasActiveBom,
       ).length;
       setMessage(
-        `需求 MRP：WO ${result.workOrderCount} / SO ${result.salesOrderCount}，${result.lines.length} 行毛需求，可外购净需求 ${buyable} 行`,
+        t('manufacturing.mrp.ranDemand', {
+          wo: result.workOrderCount,
+          so: result.salesOrderCount,
+          lines: result.lines.length,
+          buyable,
+        }),
       );
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -350,7 +359,7 @@ export function ManufacturingPanel() {
 
   async function onCreateDemandMrpPo() {
     if (!demandVendorId) {
-      setError('请选择供应商');
+      setError(t('inventory.reorder.vendorRequired'));
       return;
     }
     const lines = demandBuyLines.map((line) => ({
@@ -359,7 +368,7 @@ export function ManufacturingPanel() {
       unitPrice: Number(demandUnitPrice) || 0,
     }));
     if (lines.length === 0) {
-      setError('没有可外购净需求（自制中间件请开子工单）');
+      setError(t('manufacturing.mrp.noBuyableNet'));
       return;
     }
     setBusyId('demand-mrp-po');
@@ -370,11 +379,15 @@ export function ManufacturingPanel() {
         vendorId: demandVendorId,
         lines,
       });
-      setMessage(`已创建 DRAFT 采购单 ${result.purchaseOrder.number}`);
+      setMessage(
+        t('manufacturing.mrp.demandDraftPoCreated', {
+          number: result.purchaseOrder.number,
+        }),
+      );
       setDemandLines([]);
       setDemandMeta(null);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -391,9 +404,11 @@ export function ManufacturingPanel() {
     try {
       if (action === 'submit') {
         const updated = await workOrderApi.submit(id);
-        setMessage(`${updated.number} 已提交审批`);
+        setMessage(
+          t('inventory.transfer.submitted', { number: updated.number }),
+        );
       } else if (action === 'issue') {
-        if (!wo) throw new Error('缺少工单');
+        if (!wo) throw new Error(t('manufacturing.workOrder.missing'));
         const lines = wo.lines
           .map((line) => ({
             workOrderLineId: line.id,
@@ -401,35 +416,41 @@ export function ManufacturingPanel() {
           }))
           .filter((line) => line.quantity > 0);
         if (lines.length === 0) {
-          throw new Error('没有可领料数量');
+          throw new Error(t('manufacturing.workOrder.noIssuable'));
         }
         const updated = await workOrderApi.issue(id, { lines });
-        setMessage(`${updated.number} 已领料`);
+        setMessage(t('manufacturing.workOrder.issued', { number: updated.number }));
       } else if (action === 'complete') {
         const raw = completeQtyById[id] ?? '';
         const quantity = Number(raw);
         if (!Number.isFinite(quantity) || quantity <= 0) {
-          throw new Error('请填写正数完工数量');
+          throw new Error(t('manufacturing.workOrder.completeQtyRequired'));
         }
         const updated = await workOrderApi.complete(id, { quantity });
-        setMessage(`${updated.number} 已完工 ${quantity}`);
+        setMessage(
+          t('manufacturing.workOrder.completed', {
+            number: updated.number,
+            quantity,
+          }),
+        );
         setCompleteQtyById((prev) => {
           const next = { ...prev };
           delete next[id];
           return next;
         });
       } else if (action === 'cancel') {
-        if (!window.confirm('确认取消该工单？')) return;
+        if (!window.confirm(t('manufacturing.workOrder.confirmCancel'))) return;
         const updated = await workOrderApi.cancel(id);
-        setMessage(`${updated.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: updated.number }));
       } else {
-        if (!window.confirm('确认删除草稿工单？')) return;
+        if (!window.confirm(t('manufacturing.workOrder.confirmDeleteDraft')))
+          return;
         await workOrderApi.delete(id);
-        setMessage('草稿工单已删除');
+        setMessage(t('manufacturing.workOrder.draftDeleted'));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -440,13 +461,15 @@ export function ManufacturingPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>制造</h1>
-            <p className="lede">
-              多层 BOM（叶子压平或中间件停靠）、工单与简易 MRP（Phase-lite）。
-            </p>
+            <h1>{t('manufacturing.pageTitle')}</h1>
+            <p className="lede">{t('manufacturing.pageLedeShort')}</p>
           </div>
         </div>
-        <StatusBanner error={error} message={message} loading="加载制造…" />
+        <StatusBanner
+          error={error}
+          message={message}
+          loading={t('manufacturing.loading')}
+        />
         <PageContentLoading />
       </div>
     );
@@ -456,32 +479,28 @@ export function ManufacturingPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>制造</h1>
-          <p className="lede">
-            多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE
-            停在有活动 BOM 的中间件（需先子工单完工入库）；简易 MRP
-            净需求可生成 DRAFT PO。不做工艺路线、中间件库存净算、倒冲与在制总账。
-          </p>
+          <h1>{t('manufacturing.pageTitle')}</h1>
+          <p className="lede">{t('manufacturing.pageLede')}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
-          刷新
+          {t('common.refresh')}
         </Button>
       </div>
 
       <StatusBanner
         message={message}
         error={error}
-        loading={loading ? '加载制造…' : null}
+        loading={loading ? t('manufacturing.loading') : null}
       />
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>BOM</h2>
+          <h2>{t('manufacturing.bom.title')}</h2>
         </div>
 
         <form className="form-grid mb-4" onSubmit={onSubmitBom}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input
               className="field"
               value={bomCode}
@@ -490,7 +509,7 @@ export function ManufacturingPanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input
               className="field"
               value={bomName}
@@ -499,14 +518,16 @@ export function ManufacturingPanel() {
             />
           </label>
           <label>
-            成品
+            {t('manufacturing.finished')}
             <NativeSelect
               className="w-full"
               value={bomItemId}
               onChange={(e) => setBomItemId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择成品</NativeSelectOption>
+              <NativeSelectOption value="">
+                {t('manufacturing.bom.selectFinished')}
+              </NativeSelectOption>
               {items.map((item) => (
                 <NativeSelectOption key={item.id} value={item.id}>
                   {item.sku} · {item.name}
@@ -515,7 +536,7 @@ export function ManufacturingPanel() {
             </NativeSelect>
           </label>
           <label>
-            产出数量
+            {t('manufacturing.bom.outputQty')}
             <Input
               className="field"
               type="number"
@@ -532,10 +553,12 @@ export function ManufacturingPanel() {
               checked={bomActive}
               onCheckedChange={(checked) => setBomActive(checked === true)}
             />
-            <FieldLabel htmlFor="bom-active">设为该成品的活动 BOM</FieldLabel>
+            <FieldLabel htmlFor="bom-active">
+              {t('manufacturing.bom.setActive')}
+            </FieldLabel>
           </Field>
           <label>
-            展开方式
+            {t('manufacturing.bom.explosionMode')}
             <NativeSelect
               className="w-full"
               value={bomExplosionMode}
@@ -544,10 +567,10 @@ export function ManufacturingPanel() {
               }
             >
               <NativeSelectOption value={BomExplosionMode.LEAF}>
-                LEAF · 压平到叶子件
+                {t('manufacturing.bom.mode.leaf')}
               </NativeSelectOption>
               <NativeSelectOption value={BomExplosionMode.STOP_AT_MAKE}>
-                STOP_AT_MAKE · 停在中间件库存
+                {t('manufacturing.bom.mode.stopAtMake')}
               </NativeSelectOption>
             </NativeSelect>
           </label>
@@ -555,7 +578,7 @@ export function ManufacturingPanel() {
           <div className="col-span-full space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">
-                组件行（可选已有活动 BOM 的物料作中间件）
+                {t('manufacturing.bom.linesHint')}
               </h3>
               <Button
                 type="button"
@@ -567,13 +590,13 @@ export function ManufacturingPanel() {
                   ])
                 }
               >
-                加行
+                {t('manufacturing.bom.addLine')}
               </Button>
             </div>
             {bomLines.map((line, index) => (
               <div key={index} className="form-grid">
                 <label>
-                  组件
+                  {t('manufacturing.component')}
                   <NativeSelect
                     className="w-full"
                     value={line.componentItemId}
@@ -588,19 +611,23 @@ export function ManufacturingPanel() {
                     }
                     required
                   >
-                    <NativeSelectOption value="">选择组件</NativeSelectOption>
+                    <NativeSelectOption value="">
+                      {t('manufacturing.bom.selectComponent')}
+                    </NativeSelectOption>
                     {items
                       .filter((item) => item.id !== bomItemId)
                       .map((item) => (
                         <NativeSelectOption key={item.id} value={item.id}>
                           {item.sku} · {item.name}
-                          {itemsWithActiveBom.has(item.id) ? '（有 BOM）' : ''}
+                          {itemsWithActiveBom.has(item.id)
+                            ? t('manufacturing.bom.hasBomSuffix')
+                            : ''}
                         </NativeSelectOption>
                       ))}
                   </NativeSelect>
                 </label>
                 <label>
-                  用量
+                  {t('manufacturing.bom.qty')}
                   <Input
                     className="field"
                     type="number"
@@ -626,7 +653,7 @@ export function ManufacturingPanel() {
                       setBomLines((prev) => prev.filter((_, i) => i !== index))
                     }
                   >
-                    删行
+                    {t('manufacturing.bom.removeLine')}
                   </Button>
                 </div>
               </div>
@@ -641,11 +668,13 @@ export function ManufacturingPanel() {
                 (editingBomId != null && busyId === `bom-edit-${editingBomId}`)
               }
             >
-              {editingBomId ? '保存 BOM' : '新建 BOM'}
+              {editingBomId
+                ? t('manufacturing.bom.save')
+                : t('manufacturing.bom.create')}
             </Button>
             {editingBomId ? (
               <Button type="button" variant="secondary" onClick={resetBomForm}>
-                取消编辑
+                {t('manufacturing.bom.cancelEdit')}
               </Button>
             ) : null}
           </div>
@@ -654,19 +683,19 @@ export function ManufacturingPanel() {
         {loading && !boms.length ? (
           <TableSkeleton />
         ) : boms.length === 0 ? (
-          <p className="status-msg">暂无 BOM</p>
+          <p className="status-msg">{t('manufacturing.bom.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead>成品</TableHead>
-                <TableHead className="num">产出</TableHead>
-                <TableHead>展开</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>组件</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('manufacturing.finished')}</TableHead>
+                <TableHead className="num">{t('manufacturing.bom.col.output')}</TableHead>
+                <TableHead>{t('manufacturing.bom.col.explosion')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('manufacturing.component')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -694,9 +723,9 @@ export function ManufacturingPanel() {
                     {row.lines
                       .map(
                         (line) =>
-                          `${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId}×${line.quantity}`,
+                          `${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId}x${line.quantity}`,
                       )
-                      .join('，')}
+                      .join(', ')}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-2">
@@ -706,7 +735,7 @@ export function ManufacturingPanel() {
                         disabled={busyId != null}
                         onClick={() => startEditBom(row)}
                       >
-                        编辑
+                        {t('common.edit')}
                       </Button>
                       <Button
                         type="button"
@@ -714,7 +743,7 @@ export function ManufacturingPanel() {
                         disabled={busyId === `bom-del-${row.id}`}
                         onClick={() => void onDeleteBom(row)}
                       >
-                        删除
+                        {t('common.delete')}
                       </Button>
                     </div>
                   </TableCell>
@@ -727,23 +756,21 @@ export function ManufacturingPanel() {
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>简易 MRP</h2>
+          <h2>{t('manufacturing.mrp.title')}</h2>
         </div>
-        <p className="status-msg mb-3">
-          手工：按活动 BOM 展开毛需求；或按仓汇总开放工单剩余领料 / 开放销售单未发量（有
-          BOM 则展开）。均扣减仓内可用与在途 PO（不含 DRAFT）。有活动 BOM
-          的自制件生成采购单时会跳过。
-        </p>
+        <p className="status-msg mb-3">{t('manufacturing.mrp.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onRunMrp}>
           <label>
-            活动 BOM
+            {t('manufacturing.mrp.activeBom')}
             <NativeSelect
               className="w-full"
               value={mrpBomId}
               onChange={(e) => setMrpBomId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择活动 BOM</NativeSelectOption>
+              <NativeSelectOption value="">
+                {t('manufacturing.mrp.selectActiveBom')}
+              </NativeSelectOption>
               {activeBoms.map((bom) => (
                 <NativeSelectOption key={bom.id} value={bom.id}>
                   {bom.code} · {itemMap.get(bom.itemId)?.sku ?? bom.itemId}
@@ -752,14 +779,16 @@ export function ManufacturingPanel() {
             </NativeSelect>
           </label>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect
               className="w-full"
               value={mrpWarehouseId}
               onChange={(e) => setMrpWarehouseId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择仓库</NativeSelectOption>
+              <NativeSelectOption value="">
+                {t('inventory.validation.selectWarehouse')}
+              </NativeSelectOption>
               {fulfillmentWarehouses.map((wh) => (
                 <NativeSelectOption key={wh.id} value={wh.id}>
                   {wh.code} · {wh.name}
@@ -768,7 +797,7 @@ export function ManufacturingPanel() {
             </NativeSelect>
           </label>
           <label>
-            需求数量
+            {t('manufacturing.mrp.demandQty')}
             <Input
               className="field"
               type="number"
@@ -781,7 +810,7 @@ export function ManufacturingPanel() {
           </label>
           <div className="form-actions col-span-full">
             <Button type="submit" disabled={busyId === 'mrp-run'}>
-              手工运行 MRP
+              {t('manufacturing.mrp.runManual')}
             </Button>
           </div>
         </form>
@@ -791,11 +820,11 @@ export function ManufacturingPanel() {
             <Table className="table mb-4">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">毛需求</TableHead>
-                  <TableHead className="num">可用</TableHead>
-                  <TableHead className="num">在途 PO</TableHead>
-                  <TableHead className="num">净需求</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.gross')}</TableHead>
+                  <TableHead className="num">{t('inventory.available')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.openPo')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.net')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -816,13 +845,15 @@ export function ManufacturingPanel() {
             </Table>
             <div className="form-grid">
               <label>
-                供应商
+                {t('inventory.vendor')}
                 <NativeSelect
                   className="w-full"
                   value={mrpVendorId}
                   onChange={(e) => setMrpVendorId(e.target.value)}
                 >
-                  <NativeSelectOption value="">选择供应商</NativeSelectOption>
+                  <NativeSelectOption value="">
+                    {t('manufacturing.mrp.selectVendor')}
+                  </NativeSelectOption>
                   {vendors.map((vendor) => (
                     <NativeSelectOption key={vendor.id} value={vendor.id}>
                       {vendor.code} · {vendor.name}
@@ -831,7 +862,7 @@ export function ManufacturingPanel() {
                 </NativeSelect>
               </label>
               <label>
-                统一单价
+                {t('manufacturing.mrp.unitPrice')}
                 <Input
                   className="field"
                   type="number"
@@ -847,24 +878,30 @@ export function ManufacturingPanel() {
                   disabled={busyId === 'mrp-po' || mrpNetLines.length === 0}
                   onClick={() => void onCreateMrpPo()}
                 >
-                  生成 DRAFT PO（{mrpNetLines.length} 行净需求）
+                  {t('manufacturing.mrp.createDraftPo', {
+                    n: mrpNetLines.length,
+                  })}
                 </Button>
               </div>
             </div>
           </>
         ) : null}
 
-        <h3 className="mb-2 mt-6 text-sm font-medium">按仓需求驱动</h3>
+        <h3 className="mb-2 mt-6 text-sm font-medium">
+          {t('manufacturing.mrp.demandDrivenTitle')}
+        </h3>
         <form className="form-grid mb-4" onSubmit={onRunDemandMrp}>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect
               className="w-full"
               value={demandWarehouseId}
               onChange={(e) => setDemandWarehouseId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择仓库</NativeSelectOption>
+              <NativeSelectOption value="">
+                {t('inventory.validation.selectWarehouse')}
+              </NativeSelectOption>
               {fulfillmentWarehouses.map((wh) => (
                 <NativeSelectOption key={wh.id} value={wh.id}>
                   {wh.code} · {wh.name}
@@ -879,7 +916,7 @@ export function ManufacturingPanel() {
               onCheckedChange={(checked) => setDemandIncludeWo(checked === true)}
             />
             <FieldLabel htmlFor="demand-include-wo">
-              开放工单（RELEASED / IN_PROGRESS）
+              {t('manufacturing.mrp.includeOpenWo')}
             </FieldLabel>
           </Field>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
@@ -889,12 +926,12 @@ export function ManufacturingPanel() {
               onCheckedChange={(checked) => setDemandIncludeSo(checked === true)}
             />
             <FieldLabel htmlFor="demand-include-so">
-              开放销售单（CONFIRMED / 部分出货）
+              {t('manufacturing.mrp.includeOpenSo')}
             </FieldLabel>
           </Field>
           <div className="form-actions col-span-full">
             <Button type="submit" disabled={busyId === 'demand-mrp-run'}>
-              运行需求 MRP
+              {t('manufacturing.mrp.runDemand')}
             </Button>
           </div>
         </form>
@@ -903,19 +940,21 @@ export function ManufacturingPanel() {
           <>
             {demandMeta ? (
               <p className="status-msg mb-2">
-                来源：工单 {demandMeta.workOrderCount} · 销售单{' '}
-                {demandMeta.salesOrderCount}（WO+SO 毛需求直接相加，无钉扎）
+                {t('manufacturing.mrp.demandSourceMeta', {
+                  wo: demandMeta.workOrderCount,
+                  so: demandMeta.salesOrderCount,
+                })}
               </p>
             ) : null}
             <Table className="table mb-4">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead>类型</TableHead>
-                  <TableHead className="num">毛需求</TableHead>
-                  <TableHead className="num">可用</TableHead>
-                  <TableHead className="num">在途 PO</TableHead>
-                  <TableHead className="num">净需求</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead>{t('common.type')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.gross')}</TableHead>
+                  <TableHead className="num">{t('inventory.available')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.openPo')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.net')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -925,7 +964,9 @@ export function ManufacturingPanel() {
                       {line.sku} · {line.name}
                     </TableCell>
                     <TableCell>
-                      {line.hasActiveBom ? '自制' : '外购'}
+                      {line.hasActiveBom
+                        ? t('manufacturing.mrp.make')
+                        : t('manufacturing.mrp.buy')}
                     </TableCell>
                     <TableCell className="num">{line.grossQuantity}</TableCell>
                     <TableCell className="num">{line.availableQuantity}</TableCell>
@@ -939,13 +980,15 @@ export function ManufacturingPanel() {
             </Table>
             <div className="form-grid">
               <label>
-                供应商
+                {t('inventory.vendor')}
                 <NativeSelect
                   className="w-full"
                   value={demandVendorId}
                   onChange={(e) => setDemandVendorId(e.target.value)}
                 >
-                  <NativeSelectOption value="">选择供应商</NativeSelectOption>
+                  <NativeSelectOption value="">
+                    {t('manufacturing.mrp.selectVendor')}
+                  </NativeSelectOption>
                   {vendors.map((vendor) => (
                     <NativeSelectOption key={vendor.id} value={vendor.id}>
                       {vendor.code} · {vendor.name}
@@ -954,7 +997,7 @@ export function ManufacturingPanel() {
                 </NativeSelect>
               </label>
               <label>
-                统一单价
+                {t('manufacturing.mrp.unitPrice')}
                 <Input
                   className="field"
                   type="number"
@@ -972,7 +1015,9 @@ export function ManufacturingPanel() {
                   }
                   onClick={() => void onCreateDemandMrpPo()}
                 >
-                  生成 DRAFT PO（{demandBuyLines.length} 行可外购）
+                  {t('manufacturing.mrp.createDemandDraftPo', {
+                    n: demandBuyLines.length,
+                  })}
                 </Button>
               </div>
             </div>
@@ -982,19 +1027,21 @@ export function ManufacturingPanel() {
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>工单</h2>
+          <h2>{t('manufacturing.workOrder.title')}</h2>
         </div>
 
         <form className="form-grid mb-4" onSubmit={onSubmitWorkOrder}>
           <label>
-            BOM
+            {t('manufacturing.bom.title')}
             <NativeSelect
               className="w-full"
               value={woBomId}
               onChange={(e) => setWoBomId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择活动 BOM</NativeSelectOption>
+              <NativeSelectOption value="">
+                {t('manufacturing.mrp.selectActiveBom')}
+              </NativeSelectOption>
               {activeBoms.map((bom) => (
                 <NativeSelectOption key={bom.id} value={bom.id}>
                   {bom.code} · {itemMap.get(bom.itemId)?.sku ?? bom.itemId}
@@ -1003,14 +1050,16 @@ export function ManufacturingPanel() {
             </NativeSelect>
           </label>
           <label>
-            仓库
+            {t('inventory.warehouse')}
             <NativeSelect
               className="w-full"
               value={woWarehouseId}
               onChange={(e) => setWoWarehouseId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择仓库</NativeSelectOption>
+              <NativeSelectOption value="">
+                {t('inventory.validation.selectWarehouse')}
+              </NativeSelectOption>
               {fulfillmentWarehouses.map((wh) => (
                 <NativeSelectOption key={wh.id} value={wh.id}>
                   {wh.code} · {wh.name}
@@ -1019,7 +1068,7 @@ export function ManufacturingPanel() {
             </NativeSelect>
           </label>
           <label>
-            计划产量
+            {t('manufacturing.workOrder.plannedQty')}
             <Input
               className="field"
               type="number"
@@ -1031,7 +1080,7 @@ export function ManufacturingPanel() {
             />
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input
               className="field"
               value={woNotes}
@@ -1040,7 +1089,7 @@ export function ManufacturingPanel() {
           </label>
           <div className="form-actions col-span-full">
             <Button type="submit" disabled={busyId === 'create-wo'}>
-              新建工单
+              {t('manufacturing.workOrder.create')}
             </Button>
           </div>
         </form>
@@ -1048,19 +1097,23 @@ export function ManufacturingPanel() {
         {loading && !workOrders.length ? (
           <TableSkeleton />
         ) : workOrders.length === 0 ? (
-          <p className="status-msg">暂无工单</p>
+          <p className="status-msg">{t('manufacturing.workOrder.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>成品</TableHead>
-                <TableHead>仓库</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">计划</TableHead>
-                <TableHead className="num">完工</TableHead>
-                <TableHead>组件领料</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('manufacturing.finished')}</TableHead>
+                <TableHead>{t('inventory.warehouse')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.workOrder.col.planned')}
+                </TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.workOrder.col.completed')}
+                </TableHead>
+                <TableHead>{t('manufacturing.workOrder.col.issue')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1092,7 +1145,7 @@ export function ManufacturingPanel() {
                           (line) =>
                             `${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId} ${line.issuedQuantity}/${line.requiredQuantity}`,
                         )
-                        .join('；')}
+                        .join('; ')}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col gap-2">
@@ -1105,7 +1158,7 @@ export function ManufacturingPanel() {
                                 disabled={busyId === `submit-${wo.id}`}
                                 onClick={() => void runWoAction(wo.id, 'submit')}
                               >
-                                提交审批
+                                {t('inventory.transfer.submitApproval')}
                               </Button>
                               <Button
                                 type="button"
@@ -1113,7 +1166,7 @@ export function ManufacturingPanel() {
                                 disabled={busyId === `cancel-${wo.id}`}
                                 onClick={() => void runWoAction(wo.id, 'cancel')}
                               >
-                                取消
+                                {t('common.cancel')}
                               </Button>
                               <Button
                                 type="button"
@@ -1121,7 +1174,7 @@ export function ManufacturingPanel() {
                                 disabled={busyId === `delete-${wo.id}`}
                                 onClick={() => void runWoAction(wo.id, 'delete')}
                               >
-                                删除
+                                {t('common.delete')}
                               </Button>
                             </>
                           ) : null}
@@ -1133,7 +1186,7 @@ export function ManufacturingPanel() {
                               disabled={busyId === `cancel-${wo.id}`}
                               onClick={() => void runWoAction(wo.id, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                           ) : null}
                           {canIssue ? (
@@ -1143,7 +1196,7 @@ export function ManufacturingPanel() {
                               disabled={busyId === `issue-${wo.id}`}
                               onClick={() => void runWoAction(wo.id, 'issue', wo)}
                             >
-                              领剩余料
+                              {t('manufacturing.workOrder.issueRemaining')}
                             </Button>
                           ) : null}
                         </div>
@@ -1154,7 +1207,7 @@ export function ManufacturingPanel() {
                               type="number"
                               min="0.0001"
                               step="any"
-                              placeholder={`≤${remaining}`}
+                              placeholder={`<=${remaining}`}
                               value={completeQtyById[wo.id] ?? ''}
                               onChange={(e) =>
                                 setCompleteQtyById((prev) => ({
@@ -1168,7 +1221,7 @@ export function ManufacturingPanel() {
                               disabled={busyId === `complete-${wo.id}`}
                               onClick={() => void runWoAction(wo.id, 'complete')}
                             >
-                              完工
+                              {t('manufacturing.workOrder.complete')}
                             </Button>
                           </div>
                         ) : null}

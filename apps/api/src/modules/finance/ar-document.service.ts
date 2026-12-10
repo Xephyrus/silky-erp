@@ -86,7 +86,7 @@ export class ArDocumentService {
 
     if (query.status) {
       if (!Object.values(SalesInvoiceStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('inv.status = :status', { status: query.status });
     }
@@ -107,14 +107,14 @@ export class ArDocumentService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
       }
       qb.andWhere('inv.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
       }
       qb.andWhere('inv.createdAt <= :to', { to });
     }
@@ -139,7 +139,7 @@ export class ArDocumentService {
   async getSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
     const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Sales invoice not found');
+      throw new NotFoundException('sales.invoice.notFound');
     }
     return this.toSalesInvoiceDto(row);
   }
@@ -155,7 +155,7 @@ export class ArDocumentService {
 
       const order = await findOneForUpdate(manager, orders, { id: input.salesOrderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Sales order not found');
+        throw new NotFoundException('sales.order.notFound');
       }
       this.assertSalesOrderBillable(order);
 
@@ -171,7 +171,7 @@ export class ArDocumentService {
       });
       if (existingDraft) {
         throw new BadRequestException(
-          'Sales order already has a draft sales invoice; issue or cancel it first',
+          'sales.invoice.draftAlreadyExists',
         );
       }
 
@@ -187,7 +187,7 @@ export class ArDocumentService {
       const totalAmount = computeUninvoicedAmount(shippedAmount, invoicedAmount);
       if (totalAmount <= 0) {
         throw new BadRequestException(
-          'Sales order has no un-invoiced shipped amount to invoice',
+          'sales.invoice.noUninvoicedAmount',
         );
       }
 
@@ -230,14 +230,14 @@ export class ArDocumentService {
     input: UpdateSalesInvoiceRequest,
   ): Promise<SalesInvoiceDto> {
     if (input.notes === undefined && input.taxRateId === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.salesInvoices.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Sales invoice not found');
+      throw new NotFoundException('sales.invoice.notFound');
     }
     if (row.status !== SalesInvoiceStatus.DRAFT) {
-      throw new BadRequestException(`Cannot update invoice in status ${row.status}`);
+      throw new BadRequestException({ message: 'sales.invoice.cannotUpdateStatus', args: { status: row.status } });
     }
     if (input.notes !== undefined) {
       row.notes = normalizeNotes(input.notes);
@@ -261,10 +261,10 @@ export class ArDocumentService {
       const payments = manager.getRepository(SalesPaymentEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales invoice not found');
+        throw new NotFoundException('sales.invoice.notFound');
       }
       if (row.status !== SalesInvoiceStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.invoice.cannotDeleteStatus', args: { status: row.status } });
       }
       await payments.delete({ salesInvoiceId: row.id, tenantId });
       await invoices.remove(row);
@@ -279,15 +279,15 @@ export class ArDocumentService {
 
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales invoice not found');
+        throw new NotFoundException('sales.invoice.notFound');
       }
       if (row.status !== SalesInvoiceStatus.DRAFT) {
-        throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.invoice.cannotIssueStatus', args: { status: row.status } });
       }
 
       const order = await findOneForUpdate(manager, orders, { id: row.salesOrderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Sales order not found');
+        throw new NotFoundException('sales.order.notFound');
       }
       this.assertSalesOrderBillable(order);
 
@@ -304,7 +304,7 @@ export class ArDocumentService {
       const totalAmount = computeUninvoicedAmount(shippedAmount, invoicedAmount);
       if (totalAmount <= 0) {
         throw new BadRequestException(
-          'Sales order has no un-invoiced shipped amount to issue',
+          'sales.invoice.noUninvoicedAmountToIssue',
         );
       }
 
@@ -344,16 +344,16 @@ export class ArDocumentService {
       const invoices = manager.getRepository(SalesInvoiceEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales invoice not found');
+        throw new NotFoundException('sales.invoice.notFound');
       }
       if (
         row.status !== SalesInvoiceStatus.DRAFT &&
         row.status !== SalesInvoiceStatus.ISSUED
       ) {
-        throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.invoice.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.paidAmount) > 0) {
-        throw new BadRequestException('Cannot cancel invoice with payments');
+        throw new BadRequestException('sales.invoice.cannotCancelWithPayments');
       }
       if (row.status === SalesInvoiceStatus.ISSUED) {
         await this.glService.assertCancelAllowed(
@@ -375,7 +375,7 @@ export class ArDocumentService {
     input: RecordSalesPaymentRequest,
   ): Promise<SalesInvoiceDto> {
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
-      throw new BadRequestException('Payment amount must be positive');
+      throw new BadRequestException('sales.invoice.paymentAmountMustBePositive');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -384,22 +384,20 @@ export class ArDocumentService {
 
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales invoice not found');
+        throw new NotFoundException('sales.invoice.notFound');
       }
       if (
         row.status !== SalesInvoiceStatus.ISSUED &&
         row.status !== SalesInvoiceStatus.PARTIALLY_PAID
       ) {
-        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.invoice.cannotRecordPaymentStatus', args: { status: row.status } });
       }
 
       const total = Number(row.totalAmount);
       const paid = Number(row.paidAmount);
       const nextPaid = paid + input.amount;
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException(
-          `Payment ${input.amount} exceeds open balance ${total - paid}`,
-        );
+        throw new BadRequestException({ message: 'sales.invoice.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
       }
 
       const payment = await payments.save(
@@ -445,7 +443,7 @@ export class ArDocumentService {
 
     if (query.status) {
       if (!Object.values(SalesCreditNoteStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('cn.status = :status', { status: query.status });
     }
@@ -466,14 +464,14 @@ export class ArDocumentService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
       }
       qb.andWhere('cn.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
       }
       qb.andWhere('cn.createdAt <= :to', { to });
     }
@@ -498,7 +496,7 @@ export class ArDocumentService {
   async getSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
     const row = await this.salesCreditNotes.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Sales credit note not found');
+      throw new NotFoundException('sales.creditNote.notFound');
     }
     return this.toSalesCreditNoteDto(row);
   }
@@ -518,7 +516,7 @@ export class ArDocumentService {
         tenantId,
       });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       this.assertSalesReturnCreditable(doc);
 
@@ -529,7 +527,7 @@ export class ArDocumentService {
       });
       if (existing) {
         throw new BadRequestException(
-          'Sales return already has an active sales credit note',
+          'sales.creditNote.activeAlreadyExists',
         );
       }
 
@@ -538,7 +536,7 @@ export class ArDocumentService {
       });
       const totalAmount = this.sumSalesReturnReceivedAmount(lines);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Sales return has no received amount to credit');
+        throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
 
       let salesInvoiceId: string | null = null;
@@ -589,14 +587,14 @@ export class ArDocumentService {
     input: UpdateSalesCreditNoteRequest,
   ): Promise<SalesCreditNoteDto> {
     if (input.notes === undefined && input.taxRateId === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.salesCreditNotes.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Sales credit note not found');
+      throw new NotFoundException('sales.creditNote.notFound');
     }
     if (row.status !== SalesCreditNoteStatus.DRAFT) {
-      throw new BadRequestException(`Cannot update credit note in status ${row.status}`);
+      throw new BadRequestException({ message: 'sales.creditNote.cannotUpdateStatus', args: { status: row.status } });
     }
     if (input.notes !== undefined) {
       row.notes = normalizeNotes(input.notes);
@@ -620,10 +618,10 @@ export class ArDocumentService {
       const payments = manager.getRepository(SalesCreditNotePaymentEntity);
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales credit note not found');
+        throw new NotFoundException('sales.creditNote.notFound');
       }
       if (row.status !== SalesCreditNoteStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete credit note in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.creditNote.cannotDeleteStatus', args: { status: row.status } });
       }
       await payments.delete({ salesCreditNoteId: row.id, tenantId });
       await notes.remove(row);
@@ -638,10 +636,10 @@ export class ArDocumentService {
 
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales credit note not found');
+        throw new NotFoundException('sales.creditNote.notFound');
       }
       if (row.status !== SalesCreditNoteStatus.DRAFT) {
-        throw new BadRequestException(`Cannot issue credit note in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.creditNote.cannotIssueStatus', args: { status: row.status } });
       }
 
       const doc = await findOneForUpdate(manager, returns, {
@@ -649,7 +647,7 @@ export class ArDocumentService {
         tenantId,
       });
       if (!doc) {
-        throw new NotFoundException('Sales return not found');
+        throw new NotFoundException('sales.return.notFound');
       }
       this.assertSalesReturnCreditable(doc);
 
@@ -658,7 +656,7 @@ export class ArDocumentService {
       });
       const totalAmount = this.sumSalesReturnReceivedAmount(lines);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Sales return has no received amount to credit');
+        throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
 
       row.totalAmount = String(totalAmount);
@@ -696,16 +694,16 @@ export class ArDocumentService {
       const notes = manager.getRepository(SalesCreditNoteEntity);
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales credit note not found');
+        throw new NotFoundException('sales.creditNote.notFound');
       }
       if (
         row.status !== SalesCreditNoteStatus.DRAFT &&
         row.status !== SalesCreditNoteStatus.ISSUED
       ) {
-        throw new BadRequestException(`Cannot cancel credit note in status ${row.status}`);
+        throw new BadRequestException({ message: 'sales.creditNote.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.paidAmount) > 0) {
-        throw new BadRequestException('Cannot cancel credit note with payments');
+        throw new BadRequestException('sales.creditNote.cannotCancelWithPayments');
       }
       if (row.status === SalesCreditNoteStatus.ISSUED) {
         await this.glService.assertCancelAllowed(
@@ -727,7 +725,7 @@ export class ArDocumentService {
     input: RecordSalesCreditNotePaymentRequest,
   ): Promise<SalesCreditNoteDto> {
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
-      throw new BadRequestException('Payment amount must be positive');
+      throw new BadRequestException('sales.creditNote.paymentAmountMustBePositive');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -736,22 +734,23 @@ export class ArDocumentService {
 
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Sales credit note not found');
+        throw new NotFoundException('sales.creditNote.notFound');
       }
       if (
         row.status !== SalesCreditNoteStatus.ISSUED &&
         row.status !== SalesCreditNoteStatus.PARTIALLY_PAID
       ) {
-        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+        throw new BadRequestException({
+          message: 'sales.creditNote.cannotRecordPaymentStatus',
+          args: { status: row.status },
+        });
       }
 
       const total = Number(row.totalAmount);
       const paid = Number(row.paidAmount);
       const nextPaid = paid + input.amount;
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException(
-          `Payment ${input.amount} exceeds open balance ${total - paid}`,
-        );
+        throw new BadRequestException({ message: 'sales.creditNote.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
       }
 
       const payment = await payments.save(
@@ -786,9 +785,7 @@ export class ArDocumentService {
       order.status !== SalesOrderStatus.PARTIALLY_SHIPPED &&
       order.status !== SalesOrderStatus.SHIPPED
     ) {
-      throw new BadRequestException(
-        `Sales order must be partially shipped or shipped (status ${order.status})`,
-      );
+      throw new BadRequestException({ message: 'sales.invoice.orderMustBeShipped', args: { status: order.status } });
     }
   }
 
@@ -848,9 +845,7 @@ export class ArDocumentService {
       doc.status !== SalesReturnStatus.PARTIALLY_RECEIVED &&
       doc.status !== SalesReturnStatus.RECEIVED
     ) {
-      throw new BadRequestException(
-        `Sales return must be partially received or received (status ${doc.status})`,
-      );
+      throw new BadRequestException({ message: 'sales.creditNote.returnMustBeReceived', args: { status: doc.status } });
     }
   }
 
@@ -894,7 +889,7 @@ export class ArDocumentService {
       return null;
     }
     if (trimmed.length > 500) {
-      throw new BadRequestException('Notes must be at most 500 characters');
+      throw new BadRequestException('common.notesMaxLength');
     }
     return trimmed;
   }

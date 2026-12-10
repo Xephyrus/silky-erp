@@ -1,6 +1,12 @@
 # Silky ERP
 
-![CI](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/Xephyrus/silky-erp/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-UNLICENSED-lightgrey)](#license)
+![Node.js](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)
+![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=next.js&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
 
 > [中文](./README.md) · English
 
@@ -8,13 +14,22 @@ Multi-tenant ERP inspired by [Ever Gauzy](https://github.com/ever-co/ever-gauzy)
 
 Phase 1 modules: **organization / RBAC**, **approvals** (trading/leave/OT multi-step approval with optional amount thresholds and roles), **HR lite** (employee base salary + manual attendance + leave/OT via shared approval + natural-year leave balances + simple monthly payroll with GL accrual on post then full-run payout clearing 2211→1001), **inventory**, **manufacturing lite** (multi-level BOM LEAF/STOP_AT_MAKE + work-order issue/complete + manual/demand-driven MRP→DRAFT PO), **purchase**, **sales**, **lite AR/AP** (create on sales/purchase panels; finance console for aging) plus a **GL/tax prototype** (COA + journals + tax rates), with a home **ops dashboard**.
 
-## Stack
+## Stack & versions
 
-- pnpm workspaces
-- NestJS API (`apps/api`)
-- Next.js + React (`apps/web`)
-- TypeORM + Neon PostgreSQL / SQLite
-- Shared packages under `@silky/*`
+| Layer | Technology | Version |
+| --- | --- | --- |
+| Runtime | Node.js | 24.x |
+| Package manager | pnpm workspaces | 12.23.0 |
+| API | NestJS | 11.x |
+| ORM | TypeORM | 0.3.31 |
+| Database | PostgreSQL / SQLite (sql.js) | 18 / 1.17.x |
+| Web | Next.js | 15.x |
+| UI | React + Tailwind CSS | 19.x / 4.x |
+| Language | TypeScript | 5.8.x |
+| Validation | class-validator / class-transformer | 0.14.x / 0.5.x |
+| Auth | Passport + JWT | 0.7.x / 4.x |
+| i18n | `@silky/i18n` (zh-CN / en-US) | workspace |
+| Reverse proxy | nginx | 1.30.8-alpine |
 
 ## Docs
 
@@ -50,6 +65,18 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DB?sslm
 ```
 
 Never commit `.env` or paste credentials into chat/docs.
+
+### Local PostgreSQL (optional)
+
+Besides SQLite / Neon, you can use a local PostgreSQL instance:
+
+```env
+DB_TYPE=postgres
+DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/silky_erp
+DB_SSL=false
+```
+
+Create the database first (for example `CREATE DATABASE silky_erp;`). Non-production uses TypeORM `synchronize` to create the schema and seed data; production should run `pnpm migration:run` first. Local PostgreSQL does not enable the Neon keepalive and does not emit the pooler warning.
 
 ## Develop
 
@@ -162,6 +189,10 @@ docker compose --env-file .env.docker up --build
 Reverse proxy is pinned to **`nginx:1.30.8-alpine`** (CVE-2026-132779+). Details: [docs/DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md).
 
 CI: `.github/workflows/ci.yml` (typecheck, npmjs audit, web build, Docker image builds + nginx version assert).
+
+## License
+
+This repository is marked **`UNLICENSED`** in `package.json` and has no `LICENSE` file; it is private and not licensed for redistribution or commercial use. If you plan to open-source it, choose a license first (for example Apache-2.0), add the `LICENSE` file, then update this badge.
 
 ## Security notes
 

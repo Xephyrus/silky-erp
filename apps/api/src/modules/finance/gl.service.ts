@@ -130,10 +130,10 @@ export class GlService {
       : this.taxRates;
     const rate = await rates.findOne({ where: { id: taxRateId, tenantId } });
     if (!rate) {
-      throw new BadRequestException('Tax rate not found');
+      throw new BadRequestException('finance.tax.notFound');
     }
     if (!rate.isActive) {
-      throw new BadRequestException('Tax rate is inactive');
+      throw new BadRequestException('finance.tax.inactive');
     }
     const split = this.splitInclusiveTax(totalAmount, Number(rate.rate));
     return { taxRateId: rate.id, ...split };
@@ -178,7 +178,7 @@ export class GlService {
       : this.accounts;
     const row = await repo.findOne({ where: { tenantId, code } });
     if (!row) {
-      throw new BadRequestException(`GL account ${code} not found`);
+      throw new BadRequestException({ message: 'finance.coa.notFoundByCode', args: { code } });
     }
     return row;
   }
@@ -211,7 +211,7 @@ export class GlService {
   ): Promise<void> {
     if (await this.hasPostedJournal(tenantId, sourceType, sourceId, manager)) {
       throw new BadRequestException(
-        'Cannot cancel document with posted GL journal',
+        'finance.journal.cannotCancelDocumentWithPosted',
       );
     }
   }
@@ -485,7 +485,7 @@ export class GlService {
   ): Promise<void> {
     const gross = round4(Number(run.grossPay));
     if (!(gross > 0)) {
-      throw new BadRequestException('Payroll gross pay must be positive to post GL');
+      throw new BadRequestException('finance.gl.payrollGrossMustBePositive');
     }
     const expense = await this.requireAccountByCode(tenantId, '6602', manager);
     const payable = await this.requireAccountByCode(tenantId, '2211', manager);
@@ -523,7 +523,7 @@ export class GlService {
     const gross = round4(Number(run.grossPay));
     if (!(gross > 0)) {
       throw new BadRequestException(
-        'Payroll gross pay must be positive to post payout GL',
+        'finance.gl.payrollPayoutGrossMustBePositive',
       );
     }
     const payable = await this.requireAccountByCode(tenantId, '2211', manager);
@@ -651,7 +651,7 @@ export class GlService {
       const repo = manager.getRepository(TaxRateEntity);
       const dup = await repo.findOne({ where: { tenantId, code } });
       if (dup) {
-        throw new BadRequestException(`Tax rate code ${code} already exists`);
+        throw new BadRequestException({ message: 'finance.tax.codeExists', args: { code: code } });
       }
       const isDefault = Boolean(input.isDefault);
       if (isDefault) {
@@ -685,19 +685,19 @@ export class GlService {
       input.isDefault === undefined &&
       input.isActive === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const savedDto = await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(TaxRateEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Tax rate not found');
+        throw new NotFoundException('finance.tax.notFound');
       }
       if (input.code !== undefined) {
         const code = this.requireCode(input.code);
         const dup = await repo.findOne({ where: { tenantId, code } });
         if (dup && dup.id !== row.id) {
-          throw new BadRequestException(`Tax rate code ${code} already exists`);
+          throw new BadRequestException({ message: 'finance.tax.codeExists', args: { code: code } });
         }
         row.code = code;
       }
@@ -725,7 +725,7 @@ export class GlService {
   async deleteTaxRate(tenantId: string, id: string): Promise<void> {
     const row = await this.taxRates.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Tax rate not found');
+      throw new NotFoundException('finance.tax.notFound');
     }
     await this.taxRates.remove(row);
     this.referenceCache.deletePrefix(`tax-rates:${tenantId}`);
@@ -754,7 +754,7 @@ export class GlService {
     const type = this.requireAccountType(input.type);
     const dup = await this.accounts.findOne({ where: { tenantId, code } });
     if (dup) {
-      throw new BadRequestException(`Account code ${code} already exists`);
+      throw new BadRequestException({ message: 'finance.coa.codeExists', args: { code: code } });
     }
     const saved = await this.accounts.save(
       this.accounts.create({
@@ -781,20 +781,20 @@ export class GlService {
       input.type === undefined &&
       input.isPostable === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.accounts.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('GL account not found');
+      throw new NotFoundException('finance.coa.notFound');
     }
     if (row.isSystem && (input.code !== undefined || input.type !== undefined)) {
-      throw new BadRequestException('Cannot change code/type of system account');
+      throw new BadRequestException('finance.coa.cannotChangeSystemCodeType');
     }
     if (input.code !== undefined) {
       const code = this.requireCode(input.code);
       const dup = await this.accounts.findOne({ where: { tenantId, code } });
       if (dup && dup.id !== row.id) {
-        throw new BadRequestException(`Account code ${code} already exists`);
+        throw new BadRequestException({ message: 'finance.coa.codeExists', args: { code: code } });
       }
       row.code = code;
     }
@@ -819,7 +819,7 @@ export class GlService {
           .getOne();
         if (postedUsage) {
           throw new BadRequestException(
-            'Cannot change type of account used in posted journals',
+            'finance.coa.cannotChangeTypeWhenPosted',
           );
         }
       }
@@ -836,16 +836,16 @@ export class GlService {
   async deleteAccount(tenantId: string, id: string): Promise<void> {
     const row = await this.accounts.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('GL account not found');
+      throw new NotFoundException('finance.coa.notFound');
     }
     if (row.isSystem) {
-      throw new BadRequestException('Cannot delete system account');
+      throw new BadRequestException('finance.coa.cannotDeleteSystem');
     }
     const used = await this.journalLines.findOne({
       where: { tenantId, accountId: row.id },
     });
     if (used) {
-      throw new BadRequestException('Account is used on journal lines');
+      throw new BadRequestException('finance.coa.usedOnJournalLines');
     }
     await this.accounts.remove(row);
     this.referenceCache.deletePrefix(`gl-accounts:${tenantId}`);
@@ -867,7 +867,7 @@ export class GlService {
       .where('j.tenantId = :tenantId', { tenantId });
     if (query.status) {
       if (!Object.values(GlJournalStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('j.status = :status', { status: query.status });
     }
@@ -910,7 +910,7 @@ export class GlService {
   async getJournal(tenantId: string, id: string): Promise<GlJournalDto> {
     const row = await this.journals.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('GL journal not found');
+      throw new NotFoundException('finance.journal.notFound');
     }
     return this.toJournalDto(row);
   }
@@ -970,17 +970,17 @@ export class GlService {
       input.lines === undefined &&
       input.entryDate === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
       const journals = manager.getRepository(GlJournalEntity);
       const linesRepo = manager.getRepository(GlJournalLineEntity);
       const row = await findOneForUpdate(manager, journals, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('GL journal not found');
+        throw new NotFoundException('finance.journal.notFound');
       }
       if (row.status !== GlJournalStatus.DRAFT) {
-        throw new BadRequestException('Only DRAFT journals can be updated');
+        throw new BadRequestException('finance.journal.onlyDraftCanUpdate');
       }
       if (input.entryDate !== undefined) {
         row.entryDate = requireIsoDate(input.entryDate, 'entryDate');
@@ -1017,10 +1017,10 @@ export class GlService {
       const linesRepo = manager.getRepository(GlJournalLineEntity);
       const row = await findOneForUpdate(manager, journals, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('GL journal not found');
+        throw new NotFoundException('finance.journal.notFound');
       }
       if (row.status !== GlJournalStatus.DRAFT) {
-        throw new BadRequestException('Only DRAFT journals can be deleted');
+        throw new BadRequestException('finance.journal.onlyDraftCanDelete');
       }
       await linesRepo.delete({ journalId: row.id, tenantId });
       await journals.remove(row);
@@ -1033,10 +1033,10 @@ export class GlService {
       const linesRepo = manager.getRepository(GlJournalLineEntity);
       const row = await findOneForUpdate(manager, journals, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('GL journal not found');
+        throw new NotFoundException('finance.journal.notFound');
       }
       if (row.status !== GlJournalStatus.DRAFT) {
-        throw new BadRequestException(`Cannot post journal in status ${row.status}`);
+        throw new BadRequestException({ message: 'finance.journal.cannotPostStatus', args: { status: row.status } });
       }
       const lines = await linesRepo.find({
         where: { journalId: row.id, tenantId },
@@ -1070,19 +1070,19 @@ export class GlService {
       const linesRepo = manager.getRepository(GlJournalLineEntity);
       const row = await findOneForUpdate(manager, journals, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('GL journal not found');
+        throw new NotFoundException('finance.journal.notFound');
       }
       if (row.status !== GlJournalStatus.POSTED) {
-        throw new BadRequestException('Only POSTED journals can be reversed');
+        throw new BadRequestException('finance.journal.onlyPostedCanReverse');
       }
       if (row.reversesJournalId) {
-        throw new BadRequestException('Cannot reverse a reversing journal');
+        throw new BadRequestException('finance.journal.cannotReverseReversing');
       }
       const already = await journals.findOne({
         where: { tenantId, reversesJournalId: row.id },
       });
       if (already) {
-        throw new BadRequestException('Journal has already been reversed');
+        throw new BadRequestException('finance.journal.alreadyReversed');
       }
 
       const entryDate = input.entryDate
@@ -1095,7 +1095,7 @@ export class GlService {
         order: { createdAt: 'ASC' },
       });
       if (lines.length === 0) {
-        throw new BadRequestException('Journal has no lines to reverse');
+        throw new BadRequestException('finance.journal.noLinesToReverse');
       }
 
       const reversing = await journals.save(
@@ -1111,7 +1111,7 @@ export class GlService {
           postedAt: new Date(),
         }),
       );
-      await linesRepo.save(
+      const reversingLines = await linesRepo.save(
         lines.map((line) =>
           linesRepo.create({
             tenantId,
@@ -1123,7 +1123,7 @@ export class GlService {
           }),
         ),
       );
-      return this.toJournalDto(reversing);
+      return this.toJournalDto(reversing, reversingLines);
     });
   }
 
@@ -1137,9 +1137,7 @@ export class GlService {
   ): Promise<GlJournalDto> {
     const year = Number(input.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
-      throw new BadRequestException(
-        'year must be an integer between 2000 and 2100',
-      );
+      throw new BadRequestException('finance.yearEnd.yearRange');
     }
     return this.postPlCloseToRetained(
       tenantId,
@@ -1164,12 +1162,10 @@ export class GlService {
     const year = Number(input.year);
     const month = Number(input.month);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
-      throw new BadRequestException(
-        'year must be an integer between 2000 and 2100',
-      );
+      throw new BadRequestException('finance.yearEnd.yearRange');
     }
     if (!Number.isInteger(month) || month < 1 || month > 12) {
-      throw new BadRequestException('month must be an integer between 1 and 12');
+      throw new BadRequestException('finance.monthEnd.monthRange');
     }
     const mm = String(month).padStart(2, '0');
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -1246,7 +1242,7 @@ export class GlService {
       }
 
       if (lines.length === 0) {
-        throw new BadRequestException('Nothing to close');
+        throw new BadRequestException('finance.plClose.nothingToClose');
       }
       if (retainedDebit > 1e-9) {
         lines.push({ accountId: retained.id, debit: retainedDebit });
@@ -1276,7 +1272,7 @@ export class GlService {
           },
         });
         if (!raced) {
-          throw new BadRequestException('P&L close failed');
+          throw new BadRequestException('finance.plClose.failed');
         }
         const racedLines = await manager
           .getRepository(GlJournalLineEntity)
@@ -1304,7 +1300,7 @@ export class GlService {
     const from = requireIsoDate(query.from, 'from');
     const to = requireIsoDate(query.to, 'to');
     if (from > to) {
-      throw new BadRequestException('from must be on or before to');
+      throw new BadRequestException('finance.cashFlow.fromOnOrBeforeTo');
     }
 
     await this.ensureDefaultAccounts(tenantId);
@@ -1416,7 +1412,7 @@ export class GlService {
           }
           const parsed = new Date(raw);
           if (Number.isNaN(parsed.getTime())) {
-            throw new BadRequestException('Invalid asOf datetime');
+            throw new BadRequestException('finance.balances.invalidAsOf');
           }
           return toIsoDateOnly(parsed);
         })()
@@ -1494,8 +1490,29 @@ export class GlService {
     try {
       return normalizeJournalLineInputs(lines);
     } catch (err) {
-      throw new BadRequestException(err instanceof Error ? err.message : String(err));
+      this.rethrowUtilError(err);
     }
+  }
+
+  private rethrowUtilError(err: unknown): never {
+    if (err instanceof Error) {
+      try {
+        const parsed = JSON.parse(err.message) as {
+          message?: string;
+          args?: Record<string, string | number>;
+        };
+        if (parsed && typeof parsed.message === 'string') {
+          throw new BadRequestException({
+            message: parsed.message,
+            args: parsed.args,
+          });
+        }
+      } catch (inner) {
+        if (inner instanceof BadRequestException) throw inner;
+      }
+      throw new BadRequestException(err.message);
+    }
+    throw new BadRequestException(String(err));
   }
 
   private assertBalanced(
@@ -1504,7 +1521,7 @@ export class GlService {
     try {
       assertJournalBalanced(lines);
     } catch (err) {
-      throw new BadRequestException(err instanceof Error ? err.message : String(err));
+      this.rethrowUtilError(err);
     }
   }
 
@@ -1521,12 +1538,10 @@ export class GlService {
         where: { id: line.accountId, tenantId },
       });
       if (!account) {
-        throw new BadRequestException(`Account ${line.accountId} not found`);
+        throw new BadRequestException({ message: 'finance.coa.notFoundById', args: { accountId: line.accountId } });
       }
       if (!account.isPostable) {
-        throw new BadRequestException(
-          `Account ${account.code} is not postable`,
-        );
+        throw new BadRequestException({ message: 'finance.coa.notPostable', args: { code: account.code } });
       }
     }
   }
@@ -1534,7 +1549,7 @@ export class GlService {
   private requireCode(value: string): string {
     const code = String(value || '').trim();
     if (!code || code.length > 32) {
-      throw new BadRequestException('Code is required (max 32 chars)');
+      throw new BadRequestException('finance.codeRequired');
     }
     return code;
   }
@@ -1542,21 +1557,21 @@ export class GlService {
   private requireName(value: string): string {
     const name = String(value || '').trim();
     if (!name || name.length > 200) {
-      throw new BadRequestException('Name is required (max 200 chars)');
+      throw new BadRequestException('finance.nameRequired');
     }
     return name;
   }
 
   private requireRate(value: number): number {
     if (!Number.isFinite(value) || value < 0 || value > 1) {
-      throw new BadRequestException('Rate must be between 0 and 1');
+      throw new BadRequestException('finance.tax.rateRange');
     }
     return round6(value);
   }
 
   private requireAccountType(value: GlAccountType): GlAccountType {
     if (!Object.values(GlAccountType).includes(value)) {
-      throw new BadRequestException(`Invalid account type: ${value}`);
+      throw new BadRequestException({ message: 'finance.coa.invalidType', args: { type: value } });
     }
     return value;
   }
@@ -1565,7 +1580,7 @@ export class GlService {
     try {
       return normalizeMemo(value);
     } catch (err) {
-      throw new BadRequestException(err instanceof Error ? err.message : String(err));
+      this.rethrowUtilError(err);
     }
   }
 

@@ -19,6 +19,7 @@ Authoritative docs (Chinese default; English as sibling `*_EN.md`): `ARCHITECTUR
 | Phase 1 modules | Organization/RBAC, inventory, manufacturing lite (`manufacturing`: multi-level BOM + work-order issue/complete + manual/demand-driven MRP), purchase, sales, lite AR/AP + GL deepen (`finance`: periods soft-close + month-end/year-end P&L/bank recon bidirectional partial + CSV file/paste/journal entryDate+reverse), HR deepen lite (`hr`: base salary + attendance + leave/OT + natural-year leave balances + simple payroll) |
 | Multi-tenant | Shared schema + `tenantId`; tenant from JWT — never trust bare `x-tenant-id` |
 | Database | Neon PostgreSQL (`DB_TYPE=postgres`) + sql.js SQLite for local fast boot |
+| i18n | `@silky/i18n` (zh-CN/en); API `Accept-Language` defaults to Chinese; Web `silky.locale`; migrate domain copy by module |
 
 ---
 
@@ -69,9 +70,10 @@ Entity decorators read `DB_TYPE` at import time (`dateTimeType()`). `main.ts` mu
 ### Neon / Postgres latency tuning (pool / warm-up / cache)
 
 - Use the Neon `-pooler` host in `DATABASE_URL`; a direct cross-region connection amplifies TLS and handshake cost.
+- Local PostgreSQL: `DB_TYPE=postgres`, `DB_SSL=false`, `DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/silky_erp`. Development creates the schema via `synchronize`; production should run `pnpm migration:run` (migrations live in `packages/database/src/migrations`). Local databases do not emit the Neon pooler warning or enable the default keepalive.
 - The node-postgres pool is configured in `packages/database/src/data-source.ts`: `DB_POOL_MAX`, `DB_CONNECT_TIMEOUT_MS` (20s default), and TCP keepalive. No client-side query timeout is set, so very slow cross-region queries are not aborted prematurely by the client.
 - `UserEntity.roles` / `RoleEntity.permissions` are **no longer `eager: true`**: TypeORM 0.3.31 can hang when an eager relation is also passed explicitly in `relations`. Every read must specify relations explicitly (login/refresh use `['roles','roles.permissions']`; the user list needs only `['roles']`).
-- `DatabaseWarmupService` runs one `SELECT 1` during application bootstrap. In development Postgres it then pings every 4 minutes by default, which mitigates Neon free-plan scale-to-zero (the setting itself cannot be changed on that plan). The keepalive consumes Neon compute quota: set `DB_KEEPALIVE_MINUTES=0` to disable it, or a positive value to override the interval. Production defaults to off.
+- `DatabaseWarmupService` runs one `SELECT 1` during application bootstrap. Development **Neon** targets ping every 4 minutes by default, which mitigates Neon free-plan scale-to-zero (the setting itself cannot be changed on that plan); local PostgreSQL does not enable the default keepalive. The keepalive consumes Neon compute quota: set `DB_KEEPALIVE_MINUTES=0` to disable it, or a positive value to override the interval. Production defaults to off.
 - High-frequency reference lists on the sales/purchase/finance/organization panels (items, warehouses, customers, vendors, price lists, tax rates, GL accounts, roles, permissions, users, organizations) use the in-process TTL cache in `apps/api/src/common/ttl-cache.ts` (`CACHE_TTL_MS=300000`, 5 minutes, by default). Writes invalidate by tenant prefix, and concurrent misses are coalesced into one query. Boot warms permissions/roles/users/organizations so the first organization-page visit does not pay the 100+ permission relation query.
 - The web client (`apps/web/src/lib/api.ts`) dedupes GETs for 2 seconds: React StrictMode double effects and multiple panels reading `/users` or `/organizations` on the same page issue one network request. Any successful write clears the GET cache, so the panels' follow-up `refresh()` still sees fresh data.
 - This cache is per process: with multiple API replicas, use Redis / `@nestjs/cache-manager` or accept up to one TTL of staleness per replica.

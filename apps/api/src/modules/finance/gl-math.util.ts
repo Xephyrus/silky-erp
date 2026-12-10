@@ -37,7 +37,7 @@ export function normalizeMemo(value: string | null | undefined): string | null {
   const trimmed = String(value).trim();
   if (!trimmed) return null;
   if (trimmed.length > 500) {
-    throw new Error('Memo must be at most 500 characters');
+    throw new Error('finance.journal.memoMaxLength');
   }
   return trimmed;
 }
@@ -46,21 +46,24 @@ export function normalizeJournalLines(
   lines: JournalLineDraft[],
 ): NormalizedJournalLine[] {
   if (!Array.isArray(lines) || lines.length < 2) {
-    throw new Error('Journal requires at least two lines');
+    throw new Error('finance.journal.requiresAtLeastTwoLines');
   }
   return lines.map((line, index) => {
     const accountId = String(line.accountId || '').trim();
     if (!accountId) {
-      throw new Error(`Line ${index + 1}: accountId is required`);
+      throw new Error(JSON.stringify({ message: 'finance.journal.lineAccountIdRequired', args: { line: index + 1 } }));
     }
     const debit = round4(Number(line.debit) || 0);
     const credit = round4(Number(line.credit) || 0);
     if (debit < 0 || credit < 0) {
-      throw new Error(`Line ${index + 1}: amounts must be >= 0`);
+      throw new Error(JSON.stringify({ message: 'finance.journal.lineAmountsNonNegative', args: { line: index + 1 } }));
     }
     if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0)) {
       throw new Error(
-        `Line ${index + 1}: exactly one of debit/credit must be non-zero`,
+        JSON.stringify({
+          message: 'finance.journal.lineExactlyOneAmount',
+          args: { line: index + 1 },
+        }),
       );
     }
     return {
@@ -79,7 +82,10 @@ export function assertJournalBalanced(
   const credit = round4(lines.reduce((sum, line) => sum + line.credit, 0));
   if (Math.abs(debit - credit) > 1e-9) {
     throw new Error(
-      `Journal lines must balance (debit ${debit} != credit ${credit})`,
+      JSON.stringify({
+        message: 'finance.journal.linesMustBalance',
+        args: { debit, credit },
+      }),
     );
   }
 }

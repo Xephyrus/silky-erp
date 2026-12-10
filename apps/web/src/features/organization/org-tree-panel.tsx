@@ -22,26 +22,11 @@ import {
   TableRow,
 } from '@silky/ui';
 import type { OrganizationDto, OrganizationType } from '@silky/contracts';
-import { ApiError, organizationApi } from '../../lib/api';
+import { organizationApi } from '../../lib/api';
 import { TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
-
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
-
-function typeLabel(type: OrganizationType): string {
-  return type === 'DEPARTMENT' ? '部门' : '组织';
-}
-
-function orgOptionLabel(org: OrganizationDto): string {
-  return `${org.code} · ${org.name} · ${typeLabel(org.type)}`;
-}
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 const ROOT_PARENT_VALUE = '__root__';
 
@@ -76,6 +61,7 @@ function sortOrgTree(rows: OrganizationDto[]): Array<OrganizationDto & { depth: 
 }
 
 export function OrgTreePanel() {
+  const t = useT();
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -94,6 +80,17 @@ export function OrgTreePanel() {
   const [editType, setEditType] = useState<OrganizationType>('ORGANIZATION');
   const [editParentId, setEditParentId] = useState('');
 
+  const typeLabel = useCallback(
+    (orgType: OrganizationType) =>
+      orgType === 'DEPARTMENT' ? t('org.typeDepartment') : t('org.typeOrganization'),
+    [t],
+  );
+
+  const orgOptionLabel = useCallback(
+    (org: OrganizationDto) => `${org.code} · ${org.name} · ${typeLabel(org.type)}`,
+    [typeLabel],
+  );
+
   const orgById = useMemo(() => new Map(orgs.map((o) => [o.id, o])), [orgs]);
   const sorted = useMemo(() => sortOrgTree(orgs), [orgs]);
 
@@ -103,12 +100,12 @@ export function OrgTreePanel() {
     try {
       setOrgs(await organizationApi.listOrganizations());
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refresh();
@@ -127,7 +124,7 @@ export function OrgTreePanel() {
   async function onCreate(e: SubmitEvent) {
     e.preventDefault();
     if (type === 'DEPARTMENT' && !parentId) {
-      setError('部门必须选择父级');
+      setError(t('org.departmentNeedsParent'));
       return;
     }
     setBusy(true);
@@ -144,10 +141,12 @@ export function OrgTreePanel() {
       setName('');
       setType('ORGANIZATION');
       setParentId('');
-      setMessage(type === 'DEPARTMENT' ? '部门已创建' : '组织已创建');
+      setMessage(
+        type === 'DEPARTMENT' ? t('org.createdDepartment') : t('org.createdOrganization'),
+      );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -157,7 +156,7 @@ export function OrgTreePanel() {
     e.preventDefault();
     if (!editingId) return;
     if (editType === 'DEPARTMENT' && !editParentId) {
-      setError('部门必须选择父级');
+      setError(t('org.departmentNeedsParent'));
       return;
     }
     setBusy(true);
@@ -171,10 +170,10 @@ export function OrgTreePanel() {
         parentId: editParentId || null,
       });
       setEditingId(null);
-      setMessage('节点已更新');
+      setMessage(t('org.nodeUpdated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -183,7 +182,7 @@ export function OrgTreePanel() {
   async function onDelete(org: OrganizationDto) {
     const label = typeLabel(org.type);
     const ok = window.confirm(
-      `确认删除${label} ${org.code}？有子节点或已挂用户时会被拒绝。`,
+      t('org.confirmDelete', { type: label, code: org.code }),
     );
     if (!ok) return;
     setBusy(true);
@@ -192,10 +191,10 @@ export function OrgTreePanel() {
     try {
       await organizationApi.deleteOrganization(org.id);
       if (editingId === org.id) setEditingId(null);
-      setMessage(`${label}已删除`);
+      setMessage(t('org.deleted', { type: label }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusy(false);
     }
@@ -211,10 +210,8 @@ export function OrgTreePanel() {
 
   return (
     <section className="panel">
-      <h2>组织树</h2>
-      <p className="lede">
-        组织与部门共用一棵树；部门必须挂在父节点下。删除前需无子节点且无用户挂靠。
-      </p>
+      <h2>{t('org.treeTitle')}</h2>
+      <p className="lede">{t('org.treeLede')}</p>
       <StatusBanner error={error} message={message} loading={loading} />
 
       {loading && !hasLoaded && sorted.length === 0 ? (
@@ -223,12 +220,12 @@ export function OrgTreePanel() {
         <Table className={loading ? 'table table-busy' : 'table'}>
           <TableHeader>
             <TableRow>
-              <TableHead>code</TableHead>
-              <TableHead>名称</TableHead>
-              <TableHead>类型</TableHead>
-              <TableHead>父级</TableHead>
+              <TableHead>{t('common.code')}</TableHead>
+              <TableHead>{t('common.name')}</TableHead>
+              <TableHead>{t('common.type')}</TableHead>
+              <TableHead>{t('org.parent')}</TableHead>
               <TableHead>id</TableHead>
-              <TableHead>操作</TableHead>
+              <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -248,7 +245,9 @@ export function OrgTreePanel() {
                       {typeLabel(org.type)}
                     </Badge>
                   </TableCell>
-                  <TableCell className="mono">{parent ? parent.code : '根'}</TableCell>
+                  <TableCell className="mono">
+                    {parent ? parent.code : t('common.root')}
+                  </TableCell>
                   <TableCell className="mono">{org.id.slice(0, 8)}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1.5">
@@ -258,7 +257,7 @@ export function OrgTreePanel() {
                         disabled={busy}
                         onClick={() => startEdit(org)}
                       >
-                        编辑
+                        {t('common.edit')}
                       </Button>
                       <Button
                         type="button"
@@ -266,7 +265,7 @@ export function OrgTreePanel() {
                         disabled={busy}
                         onClick={() => void onDelete(org)}
                       >
-                        删除
+                        {t('common.delete')}
                       </Button>
                     </div>
                   </TableCell>
@@ -276,7 +275,7 @@ export function OrgTreePanel() {
             {sorted.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-center text-muted-foreground">
-                  暂无组织
+                  {t('org.empty')}
                 </TableCell>
               </TableRow>
             ) : null}
@@ -287,11 +286,12 @@ export function OrgTreePanel() {
       {editingId ? (
         <form onSubmit={(e) => void onUpdate(e)}>
           <h3>
-            编辑节点 — <span className="mono">{orgById.get(editingId)?.code ?? editingId}</span>
+            {t('org.editNode')} —{' '}
+            <span className="mono">{orgById.get(editingId)?.code ?? editingId}</span>
           </h3>
           <FieldGroup className="mt-4">
             <Field>
-              <FieldLabel htmlFor="edit-org-type">类型</FieldLabel>
+              <FieldLabel htmlFor="edit-org-type">{t('common.type')}</FieldLabel>
               <Select
                 value={editType}
                 onValueChange={(value) => {
@@ -303,14 +303,14 @@ export function OrgTreePanel() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="ORGANIZATION">组织</SelectItem>
-                    <SelectItem value="DEPARTMENT">部门</SelectItem>
+                    <SelectItem value="ORGANIZATION">{t('org.typeOrganization')}</SelectItem>
+                    <SelectItem value="DEPARTMENT">{t('org.typeDepartment')}</SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="edit-org-code">code</FieldLabel>
+              <FieldLabel htmlFor="edit-org-code">{t('common.code')}</FieldLabel>
               <Input
                 id="edit-org-code"
                 name="editCode"
@@ -322,7 +322,7 @@ export function OrgTreePanel() {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="edit-org-name">名称</FieldLabel>
+              <FieldLabel htmlFor="edit-org-name">{t('common.name')}</FieldLabel>
               <Input
                 id="edit-org-name"
                 name="editName"
@@ -334,7 +334,7 @@ export function OrgTreePanel() {
             </Field>
             <Field>
               <FieldLabel htmlFor="edit-org-parent">
-                {editParentRequired ? '父级（必填）' : '父级（空=根）'}
+                {editParentRequired ? t('org.parentRequired') : t('org.parentOptionalRoot')}
               </FieldLabel>
               <Select
                 value={editParentId || (editParentRequired ? null : ROOT_PARENT_VALUE)}
@@ -345,12 +345,16 @@ export function OrgTreePanel() {
                 }
               >
                 <SelectTrigger id="edit-org-parent" className="w-full">
-                  <SelectValue placeholder={editParentRequired ? '请选择父级' : '根'} />
+                  <SelectValue
+                    placeholder={
+                      editParentRequired ? t('org.selectParent') : t('common.root')
+                    }
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
                     {!editParentRequired ? (
-                      <SelectItem value={ROOT_PARENT_VALUE}>根</SelectItem>
+                      <SelectItem value={ROOT_PARENT_VALUE}>{t('common.root')}</SelectItem>
                     ) : null}
                     {orgs
                       .filter((org) => org.id !== editingId)
@@ -366,20 +370,20 @@ export function OrgTreePanel() {
           </FieldGroup>
           <div className="form-actions mt-4">
             <Button type="submit" disabled={busy || !canSave}>
-              {busy ? '保存中…' : '保存'}
+              {busy ? t('common.saving') : t('common.save')}
             </Button>
             <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
           </div>
         </form>
       ) : null}
 
       <form onSubmit={(e) => void onCreate(e)} className="mt-4">
-        <h3>新建节点</h3>
+        <h3>{t('org.newNode')}</h3>
         <FieldGroup className="mt-4">
           <Field>
-            <FieldLabel htmlFor="new-org-type">类型</FieldLabel>
+            <FieldLabel htmlFor="new-org-type">{t('common.type')}</FieldLabel>
             <Select
               value={type}
               onValueChange={(value) => {
@@ -396,14 +400,14 @@ export function OrgTreePanel() {
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="ORGANIZATION">组织</SelectItem>
-                  <SelectItem value="DEPARTMENT">部门</SelectItem>
+                  <SelectItem value="ORGANIZATION">{t('org.typeOrganization')}</SelectItem>
+                  <SelectItem value="DEPARTMENT">{t('org.typeDepartment')}</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>
           </Field>
           <Field>
-            <FieldLabel htmlFor="new-org-code">code</FieldLabel>
+            <FieldLabel htmlFor="new-org-code">{t('common.code')}</FieldLabel>
             <Input
               id="new-org-code"
               name="code"
@@ -416,7 +420,7 @@ export function OrgTreePanel() {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="new-org-name">名称</FieldLabel>
+            <FieldLabel htmlFor="new-org-name">{t('common.name')}</FieldLabel>
             <Input
               id="new-org-name"
               name="name"
@@ -424,12 +428,16 @@ export function OrgTreePanel() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              placeholder={type === 'DEPARTMENT' ? '销售部' : '华东仓'}
+              placeholder={
+                type === 'DEPARTMENT'
+                  ? t('org.namePlaceholderDept')
+                  : t('org.namePlaceholderOrg')
+              }
             />
           </Field>
           <Field>
             <FieldLabel htmlFor="new-org-parent">
-              {createParentRequired ? '父级（必填）' : '父级（空=根）'}
+              {createParentRequired ? t('org.parentRequired') : t('org.parentOptionalRoot')}
             </FieldLabel>
             <Select
               value={parentId || (createParentRequired ? null : ROOT_PARENT_VALUE)}
@@ -438,12 +446,16 @@ export function OrgTreePanel() {
               }
             >
               <SelectTrigger id="new-org-parent" className="w-full">
-                <SelectValue placeholder={createParentRequired ? '请选择父级' : '根'} />
+                <SelectValue
+                  placeholder={
+                    createParentRequired ? t('org.selectParent') : t('common.root')
+                  }
+                />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
                   {!createParentRequired ? (
-                    <SelectItem value={ROOT_PARENT_VALUE}>根</SelectItem>
+                    <SelectItem value={ROOT_PARENT_VALUE}>{t('common.root')}</SelectItem>
                   ) : null}
                   {orgs.map((org) => (
                     <SelectItem key={org.id} value={org.id}>
@@ -457,7 +469,11 @@ export function OrgTreePanel() {
         </FieldGroup>
         <div className="form-actions mt-4">
           <Button type="submit" disabled={busy || !canCreate}>
-            {busy ? '创建中…' : type === 'DEPARTMENT' ? '创建部门' : '创建组织'}
+            {busy
+              ? t('common.creating')
+              : type === 'DEPARTMENT'
+                ? t('org.createDepartment')
+                : t('org.createOrganization')}
           </Button>
         </div>
       </form>

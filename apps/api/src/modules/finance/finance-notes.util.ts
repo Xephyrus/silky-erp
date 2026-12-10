@@ -9,7 +9,7 @@ export function normalizeNotes(value?: string | null): string | null {
     return null;
   }
   if (trimmed.length > 500) {
-    throw new BadRequestException('Notes must be at most 500 characters');
+    throw new BadRequestException('common.notesMaxLength');
   }
   return trimmed;
 }

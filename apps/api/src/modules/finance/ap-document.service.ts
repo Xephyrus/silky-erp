@@ -75,7 +75,7 @@ export class ApDocumentService {
 
     if (query.status) {
       if (!Object.values(PurchaseInvoiceStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('inv.status = :status', { status: query.status });
     }
@@ -96,14 +96,14 @@ export class ApDocumentService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
       }
       qb.andWhere('inv.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
       }
       qb.andWhere('inv.createdAt <= :to', { to });
     }
@@ -128,7 +128,7 @@ export class ApDocumentService {
   async getPurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
     const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Purchase invoice not found');
+      throw new NotFoundException('purchase.invoice.notFound');
     }
     return this.toPurchaseInvoiceDto(row);
   }
@@ -144,7 +144,7 @@ export class ApDocumentService {
 
       const order = await findOneForUpdate(manager, orders, { id: input.purchaseOrderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       this.assertPurchaseOrderBillable(order);
 
@@ -155,7 +155,7 @@ export class ApDocumentService {
         });
       if (existing) {
         throw new BadRequestException(
-          'Purchase order already has an active purchase invoice',
+          'purchase.invoice.activeAlreadyExists',
         );
       }
 
@@ -164,7 +164,7 @@ export class ApDocumentService {
       });
       const totalAmount = this.sumPurchaseReceivedAmount(lines);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Purchase order has no received amount to invoice');
+        throw new BadRequestException('purchase.invoice.noReceivedAmount');
       }
 
       const tax = await this.glService.resolveTaxSplit(
@@ -201,14 +201,14 @@ export class ApDocumentService {
     input: UpdatePurchaseInvoiceRequest,
   ): Promise<PurchaseInvoiceDto> {
     if (input.notes === undefined && input.taxRateId === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Purchase invoice not found');
+      throw new NotFoundException('purchase.invoice.notFound');
     }
     if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-      throw new BadRequestException(`Cannot update invoice in status ${row.status}`);
+      throw new BadRequestException({ message: 'purchase.invoice.cannotUpdateStatus', args: { status: row.status } });
     }
     if (input.notes !== undefined) {
       row.notes = normalizeNotes(input.notes);
@@ -232,10 +232,10 @@ export class ApDocumentService {
       const payments = manager.getRepository(PurchasePaymentEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase invoice not found');
+        throw new NotFoundException('purchase.invoice.notFound');
       }
       if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete invoice in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.invoice.cannotDeleteStatus', args: { status: row.status } });
       }
       await payments.delete({ purchaseInvoiceId: row.id, tenantId });
       await invoices.remove(row);
@@ -250,15 +250,15 @@ export class ApDocumentService {
 
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase invoice not found');
+        throw new NotFoundException('purchase.invoice.notFound');
       }
       if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-        throw new BadRequestException(`Cannot issue invoice in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.invoice.cannotIssueStatus', args: { status: row.status } });
       }
 
       const order = await findOneForUpdate(manager, orders, { id: row.purchaseOrderId, tenantId });
       if (!order) {
-        throw new NotFoundException('Purchase order not found');
+        throw new NotFoundException('purchase.order.notFound');
       }
       this.assertPurchaseOrderBillable(order);
 
@@ -267,7 +267,7 @@ export class ApDocumentService {
       });
       const totalAmount = this.sumPurchaseReceivedAmount(lines);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Purchase order has no received amount to invoice');
+        throw new BadRequestException('purchase.invoice.noReceivedAmount');
       }
 
       row.totalAmount = String(totalAmount);
@@ -308,16 +308,16 @@ export class ApDocumentService {
       const invoices = manager.getRepository(PurchaseInvoiceEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase invoice not found');
+        throw new NotFoundException('purchase.invoice.notFound');
       }
       if (
         row.status !== PurchaseInvoiceStatus.DRAFT &&
         row.status !== PurchaseInvoiceStatus.ISSUED
       ) {
-        throw new BadRequestException(`Cannot cancel invoice in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.invoice.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.paidAmount) > 0) {
-        throw new BadRequestException('Cannot cancel invoice with payments');
+        throw new BadRequestException('purchase.invoice.cannotCancelWithPayments');
       }
       if (row.status === PurchaseInvoiceStatus.ISSUED) {
         await this.glService.assertCancelAllowed(
@@ -339,7 +339,7 @@ export class ApDocumentService {
     input: RecordPurchasePaymentRequest,
   ): Promise<PurchaseInvoiceDto> {
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
-      throw new BadRequestException('Payment amount must be positive');
+      throw new BadRequestException('purchase.invoice.paymentAmountMustBePositive');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -348,22 +348,20 @@ export class ApDocumentService {
 
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase invoice not found');
+        throw new NotFoundException('purchase.invoice.notFound');
       }
       if (
         row.status !== PurchaseInvoiceStatus.ISSUED &&
         row.status !== PurchaseInvoiceStatus.PARTIALLY_PAID
       ) {
-        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.invoice.cannotRecordPaymentStatus', args: { status: row.status } });
       }
 
       const total = Number(row.totalAmount);
       const paid = Number(row.paidAmount);
       const nextPaid = paid + input.amount;
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException(
-          `Payment ${input.amount} exceeds open balance ${total - paid}`,
-        );
+        throw new BadRequestException({ message: 'purchase.invoice.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
       }
 
       const payment = await payments.save(
@@ -409,7 +407,7 @@ export class ApDocumentService {
 
     if (query.status) {
       if (!Object.values(PurchaseDebitNoteStatus).includes(query.status)) {
-        throw new BadRequestException(`Invalid status: ${query.status}`);
+        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
       }
       qb.andWhere('dn.status = :status', { status: query.status });
     }
@@ -430,14 +428,14 @@ export class ApDocumentService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException(`Invalid from datetime: ${query.from}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
       }
       qb.andWhere('dn.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException(`Invalid to datetime: ${query.to}`);
+        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
       }
       qb.andWhere('dn.createdAt <= :to', { to });
     }
@@ -465,7 +463,7 @@ export class ApDocumentService {
   ): Promise<PurchaseDebitNoteDto> {
     const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Purchase debit note not found');
+      throw new NotFoundException('purchase.debitNote.notFound');
     }
     return this.toPurchaseDebitNoteDto(row);
   }
@@ -485,7 +483,7 @@ export class ApDocumentService {
         tenantId,
       });
       if (!doc) {
-        throw new NotFoundException('Purchase return not found');
+        throw new NotFoundException('purchase.return.notFound');
       }
       this.assertPurchaseReturnDebitable(doc);
 
@@ -496,7 +494,7 @@ export class ApDocumentService {
       });
       if (existing) {
         throw new BadRequestException(
-          'Purchase return already has an active purchase debit note',
+          'purchase.debitNote.activeAlreadyExists',
         );
       }
 
@@ -505,7 +503,7 @@ export class ApDocumentService {
       });
       const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Purchase return has no returned amount to debit');
+        throw new BadRequestException('purchase.debitNote.noReturnedAmount');
       }
 
       let purchaseInvoiceId: string | null = null;
@@ -556,14 +554,14 @@ export class ApDocumentService {
     input: UpdatePurchaseDebitNoteRequest,
   ): Promise<PurchaseDebitNoteDto> {
     if (input.notes === undefined && input.taxRateId === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
     if (!row) {
-      throw new NotFoundException('Purchase debit note not found');
+      throw new NotFoundException('purchase.debitNote.notFound');
     }
     if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
-      throw new BadRequestException(`Cannot update debit note in status ${row.status}`);
+      throw new BadRequestException({ message: 'purchase.debitNote.cannotUpdateStatus', args: { status: row.status } });
     }
     if (input.notes !== undefined) {
       row.notes = normalizeNotes(input.notes);
@@ -587,10 +585,10 @@ export class ApDocumentService {
       const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase debit note not found');
+        throw new NotFoundException('purchase.debitNote.notFound');
       }
       if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
-        throw new BadRequestException(`Cannot delete debit note in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.debitNote.cannotDeleteStatus', args: { status: row.status } });
       }
       await payments.delete({ purchaseDebitNoteId: row.id, tenantId });
       await notes.remove(row);
@@ -608,10 +606,10 @@ export class ApDocumentService {
 
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase debit note not found');
+        throw new NotFoundException('purchase.debitNote.notFound');
       }
       if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
-        throw new BadRequestException(`Cannot issue debit note in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.debitNote.cannotIssueStatus', args: { status: row.status } });
       }
 
       const doc = await findOneForUpdate(manager, returns, {
@@ -619,7 +617,7 @@ export class ApDocumentService {
         tenantId,
       });
       if (!doc) {
-        throw new NotFoundException('Purchase return not found');
+        throw new NotFoundException('purchase.return.notFound');
       }
       this.assertPurchaseReturnDebitable(doc);
 
@@ -628,7 +626,7 @@ export class ApDocumentService {
       });
       const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
       if (totalAmount <= 0) {
-        throw new BadRequestException('Purchase return has no returned amount to debit');
+        throw new BadRequestException('purchase.debitNote.noReturnedAmount');
       }
 
       row.totalAmount = String(totalAmount);
@@ -669,16 +667,16 @@ export class ApDocumentService {
       const notes = manager.getRepository(PurchaseDebitNoteEntity);
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase debit note not found');
+        throw new NotFoundException('purchase.debitNote.notFound');
       }
       if (
         row.status !== PurchaseDebitNoteStatus.DRAFT &&
         row.status !== PurchaseDebitNoteStatus.ISSUED
       ) {
-        throw new BadRequestException(`Cannot cancel debit note in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.debitNote.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.paidAmount) > 0) {
-        throw new BadRequestException('Cannot cancel debit note with payments');
+        throw new BadRequestException('purchase.debitNote.cannotCancelWithPayments');
       }
       if (row.status === PurchaseDebitNoteStatus.ISSUED) {
         await this.glService.assertCancelAllowed(
@@ -700,7 +698,7 @@ export class ApDocumentService {
     input: RecordPurchaseDebitNotePaymentRequest,
   ): Promise<PurchaseDebitNoteDto> {
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
-      throw new BadRequestException('Payment amount must be positive');
+      throw new BadRequestException('purchase.debitNote.paymentAmountMustBePositive');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -709,22 +707,20 @@ export class ApDocumentService {
 
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
       if (!row) {
-        throw new NotFoundException('Purchase debit note not found');
+        throw new NotFoundException('purchase.debitNote.notFound');
       }
       if (
         row.status !== PurchaseDebitNoteStatus.ISSUED &&
         row.status !== PurchaseDebitNoteStatus.PARTIALLY_PAID
       ) {
-        throw new BadRequestException(`Cannot record payment in status ${row.status}`);
+        throw new BadRequestException({ message: 'purchase.debitNote.cannotRecordPaymentStatus', args: { status: row.status } });
       }
 
       const total = Number(row.totalAmount);
       const paid = Number(row.paidAmount);
       const nextPaid = paid + input.amount;
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException(
-          `Payment ${input.amount} exceeds open balance ${total - paid}`,
-        );
+        throw new BadRequestException({ message: 'purchase.debitNote.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
       }
 
       const payment = await payments.save(
@@ -759,9 +755,7 @@ export class ApDocumentService {
       order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED &&
       order.status !== PurchaseOrderStatus.RECEIVED
     ) {
-      throw new BadRequestException(
-        `Purchase order must be partially received or received (status ${order.status})`,
-      );
+      throw new BadRequestException({ message: 'purchase.invoice.orderMustBeReceived', args: { status: order.status } });
     }
   }
 
@@ -777,9 +771,7 @@ export class ApDocumentService {
       doc.status !== PurchaseReturnStatus.PARTIALLY_RETURNED &&
       doc.status !== PurchaseReturnStatus.RETURNED
     ) {
-      throw new BadRequestException(
-        `Purchase return must be partially returned or returned (status ${doc.status})`,
-      );
+      throw new BadRequestException({ message: 'purchase.debitNote.returnMustBeReturned', args: { status: doc.status } });
     }
   }
 
@@ -823,7 +815,7 @@ export class ApDocumentService {
       return null;
     }
     if (trimmed.length > 500) {
-      throw new BadRequestException('Notes must be at most 500 characters');
+      throw new BadRequestException('common.notesMaxLength');
     }
     return trimmed;
   }

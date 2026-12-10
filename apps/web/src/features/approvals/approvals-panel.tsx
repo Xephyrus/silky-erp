@@ -8,6 +8,7 @@ import type {
   ApprovalRequestDto,
   RoleDto,
 } from '@silky/contracts';
+import type { MessageKey } from '@silky/i18n';
 import {
   Button,
   Field,
@@ -25,17 +26,19 @@ import {
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
-import { ApiError, approvalApi, fetchMe, rbacApi } from '../../lib/api';
+import { approvalApi, fetchMe, rbacApi } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
-const DOC_TYPE_LABELS: Record<ApprovalDocumentType, string> = {
-  [ApprovalDocumentType.PURCHASE_ORDER]: '采购单',
-  [ApprovalDocumentType.SALES_ORDER]: '销售单',
-  [ApprovalDocumentType.STOCK_TRANSFER]: '库存调拨',
-  [ApprovalDocumentType.PURCHASE_RETURN]: '采购退货',
-  [ApprovalDocumentType.SALES_RETURN]: '销售退货',
-  [ApprovalDocumentType.WORK_ORDER]: '工单',
-  [ApprovalDocumentType.LEAVE_REQUEST]: '请假',
-  [ApprovalDocumentType.OVERTIME_REQUEST]: '加班',
+const DOC_TYPE_KEYS: Record<ApprovalDocumentType, MessageKey> = {
+  [ApprovalDocumentType.PURCHASE_ORDER]: 'approval.doc.PURCHASE_ORDER',
+  [ApprovalDocumentType.SALES_ORDER]: 'approval.doc.SALES_ORDER',
+  [ApprovalDocumentType.STOCK_TRANSFER]: 'approval.doc.STOCK_TRANSFER',
+  [ApprovalDocumentType.PURCHASE_RETURN]: 'approval.doc.PURCHASE_RETURN',
+  [ApprovalDocumentType.SALES_RETURN]: 'approval.doc.SALES_RETURN',
+  [ApprovalDocumentType.WORK_ORDER]: 'approval.doc.WORK_ORDER',
+  [ApprovalDocumentType.LEAVE_REQUEST]: 'approval.doc.LEAVE_REQUEST',
+  [ApprovalDocumentType.OVERTIME_REQUEST]: 'approval.doc.OVERTIME_REQUEST',
 };
 
 const STATUS_FILTERS: Array<ApprovalRequestStatus | ''> = [
@@ -46,20 +49,18 @@ const STATUS_FILTERS: Array<ApprovalRequestStatus | ''> = [
   ApprovalRequestStatus.CANCELLED,
 ];
 
+const STATUS_KEYS: Record<ApprovalRequestStatus, MessageKey> = {
+  [ApprovalRequestStatus.PENDING]: 'approval.status.PENDING',
+  [ApprovalRequestStatus.APPROVED]: 'approval.status.APPROVED',
+  [ApprovalRequestStatus.REJECTED]: 'approval.status.REJECTED',
+  [ApprovalRequestStatus.CANCELLED]: 'approval.status.CANCELLED',
+};
+
 type DraftStep = {
   stepOrder: number;
   amountMin: string;
   approverRoleId: string;
 };
-
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要 approval_request 权限）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
 
 function formatAmount(value: string | null | undefined): string {
   if (value == null || value === '') return '—';
@@ -81,6 +82,7 @@ function toDraftSteps(flow: ApprovalFlowDto | null): DraftStep[] {
 }
 
 export function ApprovalsPanel() {
+  const t = useT();
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<ApprovalRequestDto[]>([]);
   const [statusFilter, setStatusFilter] = useState<ApprovalRequestStatus | ''>(
@@ -99,11 +101,16 @@ export function ApprovalsPanel() {
   const [draftSteps, setDraftSteps] = useState<DraftStep[]>([
     { stepOrder: 1, amountMin: '', approverRoleId: '' },
   ]);
-  const [flowName, setFlowName] = useState('默认审批流');
+  const [flowName, setFlowName] = useState('');
   const [flowActive, setFlowActive] = useState(true);
   const [flowBusy, setFlowBusy] = useState(false);
 
   const roleCodeById = useMemo(() => new Map(roles.map((r) => [r.id, r.code])), [roles]);
+
+  const docLabel = useCallback(
+    (type: ApprovalDocumentType) => t(DOC_TYPE_KEYS[type]),
+    [t],
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -123,26 +130,29 @@ export function ApprovalsPanel() {
       setMyRoles(me.roles ?? []);
       setRoles(roleRows);
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, typeFilter]);
+  }, [statusFilter, typeFilter, t]);
 
-  const loadFlow = useCallback(async (documentType: ApprovalDocumentType) => {
-    setFlowBusy(true);
-    setError(null);
-    try {
-      const flow = await approvalApi.getFlow(documentType);
-      setFlowName(flow?.name ?? '默认审批流');
-      setFlowActive(flow?.isActive ?? true);
-      setDraftSteps(toDraftSteps(flow));
-    } catch (err) {
-      setError(errMessage(err));
-    } finally {
-      setFlowBusy(false);
-    }
-  }, []);
+  const loadFlow = useCallback(
+    async (documentType: ApprovalDocumentType) => {
+      setFlowBusy(true);
+      setError(null);
+      try {
+        const flow = await approvalApi.getFlow(documentType);
+        setFlowName(flow?.name ?? t('approval.defaultFlowName'));
+        setFlowActive(flow?.isActive ?? true);
+        setDraftSteps(toDraftSteps(flow));
+      } catch (err) {
+        setError(formatPanelError(err, t));
+      } finally {
+        setFlowBusy(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     void refresh();
@@ -159,7 +169,10 @@ export function ApprovalsPanel() {
     return myRoles.includes(code);
   }
 
-  async function runAction(row: ApprovalRequestDto, action: 'approve' | 'reject' | 'cancel') {
+  async function runAction(
+    row: ApprovalRequestDto,
+    action: 'approve' | 'reject' | 'cancel',
+  ) {
     setBusyId(`${action}-${row.id}`);
     setError(null);
     setMessage(null);
@@ -169,27 +182,33 @@ export function ApprovalsPanel() {
         const updated = await approvalApi.approve(row.id, {
           decisionNote: note,
         });
-        const more =
+        setMessage(
           updated.stepOrder < updated.stepCount
-            ? `（步骤 ${updated.stepOrder}/${updated.stepCount}，单据仍待下级）`
-            : '（单据已激活）';
-        setMessage(`${updated.number} 已批准${more}`);
+            ? t('approval.approvedWithNext', {
+                number: updated.number,
+                step: updated.stepOrder,
+                count: updated.stepCount,
+              })
+            : t('approval.approvedFinal', { number: updated.number }),
+        );
       } else if (action === 'reject') {
         const updated = await approvalApi.reject(row.id, {
           decisionNote: note,
         });
-        setMessage(`${updated.number} 已拒绝（单据回草稿）`);
+        setMessage(t('approval.rejected', { number: updated.number }));
       } else {
-        if (!window.confirm(`确认取消审批单 ${row.number}？`)) return;
+        if (!window.confirm(t('approval.confirmCancel', { number: row.number }))) {
+          return;
+        }
         const updated = await approvalApi.cancel(row.id, {
           decisionNote: note,
         });
-        setMessage(`${updated.number} 已取消`);
+        setMessage(t('approval.cancelled', { number: updated.number }));
       }
       setDecisionNote('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -206,14 +225,19 @@ export function ApprovalsPanel() {
         approverRoleId: step.approverRoleId.trim() || null,
       }));
       const saved = await approvalApi.upsertFlow(configType, {
-        name: flowName.trim() || '默认审批流',
+        name: flowName.trim() || t('approval.defaultFlowName'),
         isActive: flowActive,
         steps,
       });
       setDraftSteps(toDraftSteps(saved));
-      setMessage(`${DOC_TYPE_LABELS[configType]} 审批流已保存（${saved.steps.length} 步）`);
+      setMessage(
+        t('approval.flowSaved', {
+          type: docLabel(configType),
+          count: saved.steps.length,
+        }),
+      );
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setFlowBusy(false);
     }
@@ -226,53 +250,55 @@ export function ApprovalsPanel() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">审批</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          交易单据与请假/加班统一审批：可按金额阈值与角色配置步骤（请假/加班无金额）；末步批准后激活单据并扣假期额度。
-        </p>
+        <h1 className="text-xl font-semibold tracking-tight">{t('approval.pageTitle')}</h1>
+        <p className="text-muted-foreground mt-1 text-sm">{t('approval.pageLede')}</p>
       </div>
 
       <StatusBanner error={error} message={message} />
 
       <div className="flex flex-wrap items-end gap-3">
         <Field className="w-40">
-          <FieldLabel>状态</FieldLabel>
+          <FieldLabel>{t('common.status')}</FieldLabel>
           <NativeSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter((e.target.value || '') as ApprovalRequestStatus | '')}
+            onChange={(e) =>
+              setStatusFilter((e.target.value || '') as ApprovalRequestStatus | '')
+            }
           >
             {STATUS_FILTERS.map((status) => (
               <NativeSelectOption key={status || 'all'} value={status}>
-                {status || '全部'}
+                {status ? t(STATUS_KEYS[status]) : t('common.all')}
               </NativeSelectOption>
             ))}
           </NativeSelect>
         </Field>
         <Field className="w-44">
-          <FieldLabel>单据类型</FieldLabel>
+          <FieldLabel>{t('approval.documentType')}</FieldLabel>
           <NativeSelect
             value={typeFilter}
-            onChange={(e) => setTypeFilter((e.target.value || '') as ApprovalDocumentType | '')}
+            onChange={(e) =>
+              setTypeFilter((e.target.value || '') as ApprovalDocumentType | '')
+            }
           >
-            <NativeSelectOption value="">全部</NativeSelectOption>
+            <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
             {Object.values(ApprovalDocumentType).map((type) => (
               <NativeSelectOption key={type} value={type}>
-                {DOC_TYPE_LABELS[type]}
+                {docLabel(type)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
         </Field>
         <Field className="min-w-48 flex-1">
-          <FieldLabel>审批备注（可选）</FieldLabel>
+          <FieldLabel>{t('approval.decisionNote')}</FieldLabel>
           <Input
             value={decisionNote}
             onChange={(e) => setDecisionNote(e.target.value)}
-            placeholder="批准/拒绝时写入 decisionNote"
+            placeholder={t('approval.decisionNotePlaceholder')}
             maxLength={500}
           />
         </Field>
         <Button type="button" variant="secondary" disabled={loading} onClick={() => void refresh()}>
-          刷新
+          {t('common.refresh')}
         </Button>
       </div>
 
@@ -281,37 +307,46 @@ export function ApprovalsPanel() {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>单号</TableHead>
-            <TableHead>类型</TableHead>
-            <TableHead>步骤</TableHead>
-            <TableHead>金额</TableHead>
-            <TableHead>状态</TableHead>
-            <TableHead>提交时间</TableHead>
-            <TableHead>备注</TableHead>
-            <TableHead>操作</TableHead>
+            <TableHead>{t('approval.number')}</TableHead>
+            <TableHead>{t('common.type')}</TableHead>
+            <TableHead>{t('approval.step')}</TableHead>
+            <TableHead>{t('approval.amount')}</TableHead>
+            <TableHead>{t('common.status')}</TableHead>
+            <TableHead>{t('approval.submittedAt')}</TableHead>
+            <TableHead>{t('approval.note')}</TableHead>
+            <TableHead>{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? (
             <TableRow>
               <TableCell colSpan={8} className="text-muted-foreground">
-                暂无审批单
+                {t('approval.empty')}
               </TableCell>
             </TableRow>
           ) : (
             rows.map((row) => {
               const pending = row.status === ApprovalRequestStatus.PENDING;
               const allowed = canApprove(row);
-              const roleCode = row.approverRoleId ? roleCodeById.get(row.approverRoleId) : null;
+              const roleCode = row.approverRoleId
+                ? roleCodeById.get(row.approverRoleId)
+                : null;
+              const roleLabel = roleCode ?? row.approverRoleId ?? '—';
               return (
                 <TableRow key={row.id}>
                   <TableCell className="mono">{row.number}</TableCell>
-                  <TableCell>{DOC_TYPE_LABELS[row.documentType] ?? row.documentType}</TableCell>
+                  <TableCell>
+                    {DOC_TYPE_KEYS[row.documentType]
+                      ? docLabel(row.documentType)
+                      : row.documentType}
+                  </TableCell>
                   <TableCell className="mono text-xs">
                     {row.stepOrder}/{row.stepCount}
                     {roleCode ? ` · ${roleCode}` : ''}
                   </TableCell>
-                  <TableCell className="mono text-xs">{formatAmount(row.documentAmount)}</TableCell>
+                  <TableCell className="mono text-xs">
+                    {formatAmount(row.documentAmount)}
+                  </TableCell>
                   <TableCell>
                     <StatusBadge status={row.status} />
                   </TableCell>
@@ -327,10 +362,14 @@ export function ApprovalsPanel() {
                         <Button
                           type="button"
                           disabled={busyId === `approve-${row.id}` || !allowed}
-                          title={allowed ? undefined : `需要角色 ${roleCode ?? row.approverRoleId}`}
+                          title={
+                            allowed
+                              ? undefined
+                              : t('approval.requiresRoleTitle', { role: roleLabel })
+                          }
                           onClick={() => void runAction(row, 'approve')}
                         >
-                          批准
+                          {t('approval.approve')}
                         </Button>
                         <Button
                           type="button"
@@ -338,7 +377,7 @@ export function ApprovalsPanel() {
                           disabled={busyId === `reject-${row.id}`}
                           onClick={() => void runAction(row, 'reject')}
                         >
-                          拒绝
+                          {t('approval.reject')}
                         </Button>
                         <Button
                           type="button"
@@ -346,11 +385,11 @@ export function ApprovalsPanel() {
                           disabled={busyId === `cancel-${row.id}`}
                           onClick={() => void runAction(row, 'cancel')}
                         >
-                          取消
+                          {t('common.cancel')}
                         </Button>
                         {!allowed ? (
                           <span className="text-muted-foreground text-xs">
-                            需角色 {roleCode ?? '—'}
+                            {t('approval.requiresRole', { role: roleLabel })}
                           </span>
                         ) : null}
                       </div>
@@ -367,38 +406,39 @@ export function ApprovalsPanel() {
 
       <section className="flex flex-col gap-3 border-t pt-6">
         <div>
-          <h2 className="text-lg font-medium tracking-tight">审批流配置</h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            按单据类型配置有序步骤；金额下限为空表示始终适用；审批角色为空表示任意有
-            approval_request:update 的用户可批。需要 manage 权限保存。
-          </p>
+          <h2 className="text-lg font-medium tracking-tight">{t('approval.flowTitle')}</h2>
+          <p className="text-muted-foreground mt-1 text-sm">{t('approval.flowLede')}</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <Field className="w-44">
-            <FieldLabel>配置类型</FieldLabel>
+            <FieldLabel>{t('approval.configType')}</FieldLabel>
             <NativeSelect
               value={configType}
               onChange={(e) => setConfigType(e.target.value as ApprovalDocumentType)}
             >
               {Object.values(ApprovalDocumentType).map((type) => (
                 <NativeSelectOption key={type} value={type}>
-                  {DOC_TYPE_LABELS[type]}
+                  {docLabel(type)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </Field>
           <Field className="min-w-40 flex-1">
-            <FieldLabel>流名称</FieldLabel>
-            <Input value={flowName} onChange={(e) => setFlowName(e.target.value)} maxLength={120} />
+            <FieldLabel>{t('approval.flowName')}</FieldLabel>
+            <Input
+              value={flowName}
+              onChange={(e) => setFlowName(e.target.value)}
+              maxLength={120}
+            />
           </Field>
           <Field className="w-36">
-            <FieldLabel>启用</FieldLabel>
+            <FieldLabel>{t('approval.enabled')}</FieldLabel>
             <NativeSelect
               value={flowActive ? 'true' : 'false'}
               onChange={(e) => setFlowActive(e.target.value === 'true')}
             >
-              <NativeSelectOption value="true">是</NativeSelectOption>
-              <NativeSelectOption value="false">否</NativeSelectOption>
+              <NativeSelectOption value="true">{t('common.yes')}</NativeSelectOption>
+              <NativeSelectOption value="false">{t('common.no')}</NativeSelectOption>
             </NativeSelect>
           </Field>
           <Button
@@ -416,23 +456,23 @@ export function ApprovalsPanel() {
               ])
             }
           >
-            加步骤
+            {t('approval.addStep')}
           </Button>
           <Button
             type="button"
             disabled={flowBusy || draftSteps.length === 0}
             onClick={() => void saveFlow()}
           >
-            保存流
+            {t('approval.saveFlow')}
           </Button>
         </div>
 
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>顺序</TableHead>
-              <TableHead>金额下限</TableHead>
-              <TableHead>审批角色</TableHead>
+              <TableHead>{t('approval.stepOrder')}</TableHead>
+              <TableHead>{t('approval.amountMin')}</TableHead>
+              <TableHead>{t('approval.approverRole')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -457,11 +497,13 @@ export function ApprovalsPanel() {
                   <Input
                     className="w-32"
                     value={step.amountMin}
-                    placeholder="空=始终"
+                    placeholder={t('approval.amountMinPlaceholder')}
                     onChange={(e) => {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
-                        prev.map((row, i) => (i === index ? { ...row, amountMin: value } : row)),
+                        prev.map((row, i) =>
+                          i === index ? { ...row, amountMin: value } : row,
+                        ),
                       );
                     }}
                   />
@@ -478,7 +520,7 @@ export function ApprovalsPanel() {
                       );
                     }}
                   >
-                    <NativeSelectOption value="">任意可更新者</NativeSelectOption>
+                    <NativeSelectOption value="">{t('approval.anyUpdater')}</NativeSelectOption>
                     {roles.map((role) => (
                       <NativeSelectOption key={role.id} value={role.id}>
                         {role.code}
@@ -491,9 +533,11 @@ export function ApprovalsPanel() {
                     type="button"
                     variant="ghost"
                     disabled={draftSteps.length <= 1}
-                    onClick={() => setDraftSteps((prev) => prev.filter((_, i) => i !== index))}
+                    onClick={() =>
+                      setDraftSteps((prev) => prev.filter((_, i) => i !== index))
+                    }
                   >
-                    删除
+                    {t('common.delete')}
                   </Button>
                 </TableCell>
               </TableRow>

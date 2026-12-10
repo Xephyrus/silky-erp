@@ -82,8 +82,12 @@ describe('bom-explode.util', () => {
       { itemId: 'a', lines: [{ componentItemId: 'b', quantity: 1 }] },
       { itemId: 'b', lines: [{ componentItemId: 'a', quantity: 1 }] },
     ]);
-    expect(() => assertAcyclicBomGraph(cyclic)).toThrow(/cycle/i);
-    expect(() => explodeBomToLeaves(cyclic, 'a', 1)).toThrow(/cycle/i);
+    expect(() => assertAcyclicBomGraph(cyclic)).toThrow(
+      'manufacturing.bom.cycle',
+    );
+    expect(() => explodeBomToLeaves(cyclic, 'a', 1)).toThrow(
+      'manufacturing.bom.cycle',
+    );
   });
 
   it('rejects explode past max depth', () => {
@@ -103,12 +107,14 @@ describe('bom-explode.util', () => {
       });
     }
     const graph = graphOf(nodes);
-    expect(() => explodeBomToLeaves(graph, 'n0', 1)).toThrow(/max depth/i);
+    expect(() => explodeBomToLeaves(graph, 'n0', 1)).toThrow(
+      'manufacturing.bom.maxDepth',
+    );
   });
 
   it('rejects root without active BOM', () => {
     expect(() => explodeBomToLeaves(new Map(), 'fg', 1)).toThrow(
-      /no active BOM/i,
+      'manufacturing.bom.rootNoActive',
     );
   });
 

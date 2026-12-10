@@ -90,7 +90,7 @@ export class InventoryMasterService {
   async getItem(tenantId: string, itemId: string): Promise<ItemDto> {
     const row = await this.items.findOne({ where: { id: itemId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('inventory.item.notFound');
     }
     return this.toItemDto(row);
   }
@@ -124,7 +124,7 @@ export class InventoryMasterService {
   ): Promise<ItemDto> {
     const row = await this.items.findOne({ where: { id: itemId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('inventory.item.notFound');
     }
     if (
       input.sku === undefined &&
@@ -135,7 +135,7 @@ export class InventoryMasterService {
       input.reorderPoint === undefined &&
       input.isActive === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.sku !== undefined) {
       const sku = input.sku.trim();
@@ -189,12 +189,12 @@ export class InventoryMasterService {
   async deleteItem(tenantId: string, itemId: string): Promise<void> {
     const row = await this.items.findOne({ where: { id: itemId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('inventory.item.notFound');
     }
 
     const levels = await this.stockLevels.find({ where: { tenantId, itemId } });
     if (levels.some((level) => Number(level.quantity) > 0)) {
-      throw new BadRequestException('Cannot delete item with positive stock');
+      throw new BadRequestException('inventory.item.cannotDeleteWithStock');
     }
 
     const openPoStatuses = [
@@ -211,7 +211,7 @@ export class InventoryMasterService {
       .andWhere('po.status IN (:...statuses)', { statuses: openPoStatuses })
       .getCount();
     if (openPoLines > 0) {
-      throw new BadRequestException('Cannot delete item referenced by open purchase orders');
+      throw new BadRequestException('inventory.item.cannotDeleteOpenPo');
     }
 
     const openSoStatuses = [
@@ -228,14 +228,14 @@ export class InventoryMasterService {
       .andWhere('so.status IN (:...statuses)', { statuses: openSoStatuses })
       .getCount();
     if (openSoLines > 0) {
-      throw new BadRequestException('Cannot delete item referenced by open sales orders');
+      throw new BadRequestException('inventory.item.cannotDeleteOpenSo');
     }
 
     const activeBomAsFg = await this.dataSource.getRepository(BomEntity).count({
       where: { tenantId, itemId, isActive: true },
     });
     if (activeBomAsFg > 0) {
-      throw new BadRequestException('Cannot delete item used as finished good on an active BOM');
+      throw new BadRequestException('inventory.item.cannotDeleteActiveBomFg');
     }
     const activeBomAsComponent = await this.dataSource
       .getRepository(BomLineEntity)
@@ -246,7 +246,7 @@ export class InventoryMasterService {
       .andWhere('bom.isActive = :active', { active: true })
       .getCount();
     if (activeBomAsComponent > 0) {
-      throw new BadRequestException('Cannot delete item used as component on an active BOM');
+      throw new BadRequestException('inventory.item.cannotDeleteActiveBomComponent');
     }
 
     const openWoStatuses = [
@@ -258,7 +258,7 @@ export class InventoryMasterService {
       where: { tenantId, itemId, status: In(openWoStatuses) },
     });
     if (openWoAsFg > 0) {
-      throw new BadRequestException('Cannot delete item referenced by open work orders');
+      throw new BadRequestException('inventory.item.cannotDeleteOpenWo');
     }
     const openWoAsComponent = await this.dataSource
       .getRepository(WorkOrderLineEntity)
@@ -269,9 +269,7 @@ export class InventoryMasterService {
       .andWhere('wo.status IN (:...statuses)', { statuses: openWoStatuses })
       .getCount();
     if (openWoAsComponent > 0) {
-      throw new BadRequestException(
-        'Cannot delete item referenced by open work order components',
-      );
+      throw new BadRequestException('inventory.item.cannotDeleteOpenWoComponent');
     }
 
     await this.items.softRemove(row);
@@ -284,10 +282,10 @@ export class InventoryMasterService {
       withDeleted: true,
     });
     if (!row) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('inventory.item.notFound');
     }
     if (!row.deletedAt) {
-      throw new BadRequestException('Item is not deleted');
+      throw new BadRequestException('inventory.item.notDeleted');
     }
     await this.items.recover(row);
     this.referenceCache.deletePrefix(`items:${tenantId}:`);
@@ -317,7 +315,7 @@ export class InventoryMasterService {
   async getWarehouse(tenantId: string, warehouseId: string): Promise<WarehouseDto> {
     const row = await this.warehouses.findOne({ where: { id: warehouseId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Warehouse not found');
+      throw new NotFoundException('inventory.warehouse.notFound');
     }
     return this.toWarehouseDto(row);
   }
@@ -328,9 +326,7 @@ export class InventoryMasterService {
   ): Promise<WarehouseDto> {
     const code = input.code.trim();
     if (code.toUpperCase() === TRANSIT_WAREHOUSE_CODE) {
-      throw new BadRequestException(
-        'IN_TRANSIT is a reserved system warehouse code',
-      );
+      throw new BadRequestException('inventory.warehouse.reservedTransitCode');
     }
     await this.assertUniqueWarehouseCode(tenantId, code);
     const saved = await this.dataSource.transaction(async (manager) => {
@@ -380,7 +376,7 @@ export class InventoryMasterService {
     await this.assertWarehouse(tenantId, warehouseId);
     const code = input.code.trim();
     if (!code) {
-      throw new BadRequestException('Bin code is required');
+      throw new BadRequestException('inventory.bin.codeRequired');
     }
     await this.assertUniqueBinCode(tenantId, warehouseId, code);
     const entity = this.warehouseBins.create({
@@ -403,18 +399,18 @@ export class InventoryMasterService {
       where: { id: binId, warehouseId, tenantId },
     });
     if (!row) {
-      throw new NotFoundException('Warehouse bin not found');
+      throw new NotFoundException('inventory.bin.notFound');
     }
     if (input.code === undefined && input.name === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.code !== undefined) {
       const code = input.code.trim();
       if (!code) {
-        throw new BadRequestException('Bin code is required');
+        throw new BadRequestException('inventory.bin.codeRequired');
       }
       if (row.isDefault && code !== DEFAULT_BIN_CODE) {
-        throw new BadRequestException('Cannot rename DEFAULT bin code');
+        throw new BadRequestException('inventory.bin.cannotRenameDefault');
       }
       await this.assertUniqueBinCode(tenantId, warehouseId, code, binId);
       row.code = code;
@@ -434,16 +430,16 @@ export class InventoryMasterService {
       where: { id: binId, warehouseId, tenantId },
     });
     if (!row) {
-      throw new NotFoundException('Warehouse bin not found');
+      throw new NotFoundException('inventory.bin.notFound');
     }
     if (row.isDefault) {
-      throw new BadRequestException('Cannot delete the DEFAULT bin');
+      throw new BadRequestException('inventory.bin.cannotDeleteDefault');
     }
     const levels = await this.stockLevels.find({
       where: { tenantId, warehouseId, binId },
     });
     if (levels.some((level) => Number(level.quantity) > 0 || Number(level.reservedQuantity) > 0)) {
-      throw new BadRequestException('Cannot delete bin with stock or reservations');
+      throw new BadRequestException('inventory.bin.cannotDeleteWithStock');
     }
     await this.warehouseBins.softRemove(row);
   }
@@ -472,7 +468,7 @@ export class InventoryMasterService {
   async getLot(tenantId: string, lotId: string): Promise<LotDto> {
     const row = await this.lots.findOne({ where: { id: lotId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Lot not found');
+      throw new NotFoundException('inventory.lot.notFound');
     }
     return this.toLotDto(row);
   }
@@ -481,7 +477,7 @@ export class InventoryMasterService {
     await this.assertItem(tenantId, input.itemId);
     const code = this.normalizeLotCode(input.code);
     if (!code) {
-      throw new BadRequestException('Lot code is required');
+      throw new BadRequestException('inventory.lot.codeRequired');
     }
     await this.assertUniqueLotCode(tenantId, input.itemId, code);
     const entity = this.lots.create({
@@ -502,7 +498,7 @@ export class InventoryMasterService {
   ): Promise<LotDto> {
     const row = await this.lots.findOne({ where: { id: lotId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Lot not found');
+      throw new NotFoundException('inventory.lot.notFound');
     }
     if (
       input.code === undefined &&
@@ -510,12 +506,12 @@ export class InventoryMasterService {
       input.status === undefined &&
       input.notes === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.code !== undefined) {
       const code = this.normalizeLotCode(input.code);
       if (!code) {
-        throw new BadRequestException('Lot code is required');
+        throw new BadRequestException('inventory.lot.codeRequired');
       }
       await this.assertUniqueLotCode(tenantId, row.itemId, code, lotId);
       row.code = code;
@@ -535,7 +531,7 @@ export class InventoryMasterService {
   async deleteLot(tenantId: string, lotId: string): Promise<void> {
     const row = await this.lots.findOne({ where: { id: lotId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Lot not found');
+      throw new NotFoundException('inventory.lot.notFound');
     }
     const levels = await this.stockLevels.find({
       where: { tenantId, itemId: row.itemId, lotCode: row.code },
@@ -545,7 +541,7 @@ export class InventoryMasterService {
         (level) => Number(level.quantity) > 0 || Number(level.reservedQuantity) > 0,
       )
     ) {
-      throw new BadRequestException('Cannot delete lot with stock or reservations');
+      throw new BadRequestException('inventory.lot.cannotDeleteWithStock');
     }
     await this.lots.softRemove(row);
   }
@@ -556,10 +552,10 @@ export class InventoryMasterService {
       withDeleted: true,
     });
     if (!row) {
-      throw new NotFoundException('Lot not found');
+      throw new NotFoundException('inventory.lot.notFound');
     }
     if (!row.deletedAt) {
-      throw new BadRequestException('Lot is not deleted');
+      throw new BadRequestException('inventory.lot.notDeleted');
     }
     await this.assertUniqueLotCode(tenantId, row.itemId, row.code, lotId);
     await this.lots.recover(row);
@@ -632,20 +628,18 @@ export class InventoryMasterService {
   ): Promise<WarehouseDto> {
     const row = await this.warehouses.findOne({ where: { id: warehouseId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Warehouse not found');
+      throw new NotFoundException('inventory.warehouse.notFound');
     }
     if (row.isTransit) {
-      throw new BadRequestException('Cannot update the system in-transit warehouse');
+      throw new BadRequestException('inventory.warehouse.cannotUpdateTransit');
     }
     if (input.code === undefined && input.name === undefined) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.code !== undefined) {
       const code = input.code.trim();
       if (code.toUpperCase() === TRANSIT_WAREHOUSE_CODE) {
-        throw new BadRequestException(
-          'IN_TRANSIT is a reserved system warehouse code',
-        );
+        throw new BadRequestException('inventory.warehouse.reservedTransitCode');
       }
       await this.assertUniqueWarehouseCode(tenantId, code, warehouseId);
       row.code = code;
@@ -661,15 +655,15 @@ export class InventoryMasterService {
   async deleteWarehouse(tenantId: string, warehouseId: string): Promise<void> {
     const row = await this.warehouses.findOne({ where: { id: warehouseId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Warehouse not found');
+      throw new NotFoundException('inventory.warehouse.notFound');
     }
     if (row.isTransit) {
-      throw new BadRequestException('Cannot delete the system in-transit warehouse');
+      throw new BadRequestException('inventory.warehouse.cannotDeleteTransit');
     }
 
     const levels = await this.stockLevels.find({ where: { tenantId, warehouseId } });
     if (levels.some((level) => Number(level.quantity) > 0)) {
-      throw new BadRequestException('Cannot delete warehouse with positive stock');
+      throw new BadRequestException('inventory.warehouse.cannotDeleteWithStock');
     }
 
     await this.warehouses.softRemove(row);
@@ -682,10 +676,10 @@ export class InventoryMasterService {
       withDeleted: true,
     });
     if (!row) {
-      throw new NotFoundException('Warehouse not found');
+      throw new NotFoundException('inventory.warehouse.notFound');
     }
     if (!row.deletedAt) {
-      throw new BadRequestException('Warehouse is not deleted');
+      throw new BadRequestException('inventory.warehouse.notDeleted');
     }
     await this.warehouses.recover(row);
     this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
@@ -697,7 +691,7 @@ export class InventoryMasterService {
       where: { id: warehouseId, tenantId },
     });
     if (!warehouse) {
-      throw new NotFoundException('Warehouse not found');
+      throw new NotFoundException('inventory.warehouse.notFound');
     }
     return warehouse;
   }
@@ -708,9 +702,7 @@ export class InventoryMasterService {
   ): Promise<WarehouseEntity> {
     const warehouse = await this.assertWarehouse(tenantId, warehouseId);
     if (warehouse.isTransit) {
-      throw new BadRequestException(
-        'In-transit warehouse cannot be used for fulfillment',
-      );
+      throw new BadRequestException('inventory.warehouse.transitCannotFulfill');
     }
     return warehouse;
   }
@@ -787,7 +779,7 @@ export class InventoryMasterService {
       where: { id: binId, warehouseId, tenantId },
     });
     if (!bin) {
-      throw new NotFoundException('Warehouse bin not found');
+      throw new NotFoundException('inventory.bin.notFound');
     }
     return bin;
   }
@@ -822,7 +814,7 @@ export class InventoryMasterService {
     if (lotCode == null) return '';
     const trimmed = lotCode.trim();
     if (trimmed.length > 64) {
-      throw new BadRequestException('lotCode must be at most 64 characters');
+      throw new BadRequestException('inventory.lot.codeTooLong');
     }
     return trimmed;
   }
@@ -834,10 +826,10 @@ export class InventoryMasterService {
   ): Promise<ItemEntity> {
     const item = await this.items.findOne({ where: { id: itemId, tenantId } });
     if (!item) {
-      throw new NotFoundException('Item not found');
+      throw new NotFoundException('inventory.item.notFound');
     }
     if (options?.requireActive && !item.isActive) {
-      throw new BadRequestException(`Item ${item.sku} is inactive`);
+      throw new BadRequestException({ message: 'inventory.item.inactive', args: { sku: item.sku } });
     }
     return item;
   }
@@ -855,8 +847,8 @@ export class InventoryMasterService {
     if (existing && existing.id !== excludeId) {
       throw new BadRequestException(
         existing.deletedAt
-          ? 'Lot code already used by a deleted lot; restore or pick another code'
-          : 'Lot code already exists for this item',
+          ? 'inventory.lot.codeUsedByDeleted'
+          : 'inventory.lot.codeExists',
       );
     }
   }
@@ -866,7 +858,7 @@ export class InventoryMasterService {
       return LotStatus.ACTIVE;
     }
     if (!Object.values(LotStatus).includes(status)) {
-      throw new BadRequestException('Invalid lot status');
+      throw new BadRequestException('inventory.lot.invalidStatus');
     }
     return status;
   }
@@ -880,11 +872,11 @@ export class InventoryMasterService {
       return null;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      throw new BadRequestException('expiryDate must be YYYY-MM-DD');
+      throw new BadRequestException('inventory.lot.expiryDateFormat');
     }
     const parsed = new Date(`${trimmed}T00:00:00.000Z`);
     if (Number.isNaN(parsed.getTime())) {
-      throw new BadRequestException('expiryDate is invalid');
+      throw new BadRequestException('inventory.lot.expiryDateInvalid');
     }
     return trimmed;
   }
@@ -914,7 +906,7 @@ export class InventoryMasterService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Bin code already exists: ${code}`);
+      throw new BadRequestException({ message: 'inventory.bin.codeExists', args: { code } });
     }
   }
 
@@ -930,7 +922,7 @@ export class InventoryMasterService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Item SKU already exists: ${sku}`);
+      throw new BadRequestException({ message: 'inventory.item.skuExists', args: { sku } });
     }
   }
 
@@ -946,7 +938,7 @@ export class InventoryMasterService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Warehouse code already exists: ${code}`);
+      throw new BadRequestException({ message: 'inventory.warehouse.codeExists', args: { code } });
     }
   }
 
@@ -962,7 +954,7 @@ export class InventoryMasterService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({ message: 'inventory.validation.textTooLong', args: { maxLen } });
     }
     return trimmed;
   }
@@ -979,7 +971,7 @@ export class InventoryMasterService {
         return null;
       }
       if (!Number.isFinite(value) || value < 0) {
-        throw new BadRequestException(`${label} must be a non-negative number`);
+        throw new BadRequestException({ message: 'inventory.validation.nonNegativeNumber', args: { label } });
       }
       return String(value);
     };
@@ -991,9 +983,7 @@ export class InventoryMasterService {
       reorderPoint != null &&
       Number(reorderPoint) + 1e-9 < Number(safetyStock)
     ) {
-      throw new BadRequestException(
-        'reorderPoint must be >= safetyStock when both are set',
-      );
+      throw new BadRequestException('inventory.item.reorderPointBelowSafetyStock');
     }
     return { safetyStock, reorderPoint };
   }

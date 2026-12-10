@@ -34,7 +34,6 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
-  ApiError,
   inventoryApi,
   purchaseApi,
   purchaseDebitNoteApi,
@@ -44,6 +43,8 @@ import {
   salesApi,
   taxRateApi,
 } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
 
 const PO_STATUSES = [
   'DRAFT',
@@ -60,15 +61,6 @@ type DraftLine = {
   unitPrice: string;
 };
 
-function errMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return '未登录或会话已失效，请重新登录';
-    if (err.status === 403) return '权限不足（需要更高角色）';
-    return err.message;
-  }
-  return err instanceof Error ? err.message : '操作失败';
-}
-
 function newDraftLine(itemId: string): DraftLine {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -79,6 +71,7 @@ function newDraftLine(itemId: string): DraftLine {
 }
 
 export function PurchasePanel() {
+  const t = useT();
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
@@ -254,7 +247,7 @@ export function PurchasePanel() {
       );
       setInvPoId((value) => value || firstBillable?.id || '');
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setOrdersLoading(false);
     }
@@ -333,7 +326,7 @@ export function PurchasePanel() {
           value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
       );
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       hasLoadedRef.current = true;
       setLoading(false);
@@ -487,10 +480,10 @@ export function PurchasePanel() {
       setVendorContactPhone('');
       setVendorContactEmail('');
       setVendorAddress('');
-      setMessage('供应商已创建');
+      setMessage(t('purchase.vendors.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -509,10 +502,10 @@ export function PurchasePanel() {
         address: editVendorAddress.trim() || null,
       });
       setEditingVendorId(null);
-      setMessage('供应商已更新');
+      setMessage(t('purchase.vendors.updated'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -521,15 +514,15 @@ export function PurchasePanel() {
     setMessage(null);
     try {
       await purchaseApi.restoreVendor(vendor.id);
-      setMessage('供应商已恢复');
+      setMessage(t('purchase.vendors.restored'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
   async function onDeleteVendor(vendor: VendorDto) {
-    if (!window.confirm(`确认删除供应商 ${vendor.code}？有未结采购单时会被拒绝。`)) {
+    if (!window.confirm(t('purchase.vendors.confirmDelete', { code: vendor.code }))) {
       return;
     }
     setError(null);
@@ -537,10 +530,10 @@ export function PurchasePanel() {
     try {
       await purchaseApi.deleteVendor(vendor.id);
       if (editingVendorId === vendor.id) setEditingVendorId(null);
-      setMessage('供应商已删除');
+      setMessage(t('purchase.vendors.deleted'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -558,7 +551,7 @@ export function PurchasePanel() {
       !Number.isFinite(unitPrice) ||
       unitPrice < 0
     ) {
-      setError('请选择供应商、物料并填写正数数量与非负单价');
+      setError(t('purchase.rfq.validation'));
       return;
     }
     setBusyId('create-rfq');
@@ -568,11 +561,11 @@ export function PurchasePanel() {
         notes: rfqNotes.trim() || undefined,
         lines: [{ itemId: rfqItemId, quantity: qty, unitPrice }],
       });
-      setMessage(`询价单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('purchase.rfq.created', { number: created.number }));
       setRfqNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -587,30 +580,33 @@ export function PurchasePanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await purchaseRfqApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'send') {
         await purchaseRfqApi.send(doc.id);
-        setMessage(`${doc.number} 已发送`);
+        setMessage(t('purchase.rfq.sent', { number: doc.number }));
       } else if (action === 'accept') {
         await purchaseRfqApi.accept(doc.id);
-        setMessage(`${doc.number} 已接受`);
+        setMessage(t('purchase.rfq.accepted', { number: doc.number }));
       } else if (action === 'reject') {
         await purchaseRfqApi.reject(doc.id);
-        setMessage(`${doc.number} 已拒绝`);
+        setMessage(t('purchase.rfq.rejected', { number: doc.number }));
       } else if (action === 'cancel') {
         await purchaseRfqApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       } else {
         const result = await purchaseRfqApi.convert(doc.id);
         setMessage(
-          `${doc.number} 已转采购单 ${result.purchaseOrder.number}（DRAFT，价格已带入）`,
+          t('purchase.rfq.converted', {
+            number: doc.number,
+            poNumber: result.purchaseOrder.number,
+          }),
         );
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -626,7 +622,7 @@ export function PurchasePanel() {
       unitPrice: Number(line.unitPrice),
     }));
     if (lines.length === 0 || lines.some((line) => !line.itemId || !(line.quantity > 0))) {
-      setError('请至少填写一行有效物料与正数数量');
+      setError(t('purchase.po.linesInvalid'));
       return;
     }
     try {
@@ -636,10 +632,10 @@ export function PurchasePanel() {
       });
       const defaultItemId = activeItems[0]?.id ?? items[0]?.id ?? '';
       setDraftLines([newDraftLine(defaultItemId)]);
-      setMessage('采购单已创建（DRAFT）');
+      setMessage(t('purchase.po.created'));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     }
   }
 
@@ -647,20 +643,20 @@ export function PurchasePanel() {
     setError(null);
     setMessage(null);
     if (action === 'delete') {
-      const ok = window.confirm(`确认删除草稿 ${order.number}？`);
+      const ok = window.confirm(t('inventory.confirmDeleteDraft', { number: order.number }));
       if (!ok) return;
     }
     setBusyId(order.id);
     try {
       if (action === 'submit') {
         await purchaseApi.submitOrder(order.id);
-        setMessage(`${order.number} 已提交审批`);
+        setMessage(t('purchase.po.submitted', { number: order.number }));
       } else if (action === 'cancel') {
         await purchaseApi.cancelOrder(order.id);
-        setMessage(`${order.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: order.number }));
       } else {
         await purchaseApi.deleteOrder(order.id);
-        setMessage(`${order.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: order.number }));
       }
       if (editingOrderId === order.id) {
         setEditingOrderId(null);
@@ -668,7 +664,7 @@ export function PurchasePanel() {
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -683,7 +679,7 @@ export function PurchasePanel() {
       unitPrice: Number(line.unitPrice),
     }));
     if (lines.length === 0 || lines.some((line) => !line.itemId || !(line.quantity > 0))) {
-      setError('请至少填写一行有效物料与正数数量');
+      setError(t('purchase.po.linesInvalid'));
       return;
     }
     setBusyId(editingOrderId);
@@ -696,10 +692,10 @@ export function PurchasePanel() {
       });
       setEditingOrderId(null);
       setEditLines([]);
-      setMessage(`${updated.number} 草稿已更新`);
+      setMessage(t('purchase.po.draftUpdated', { number: updated.number }));
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -719,11 +715,11 @@ export function PurchasePanel() {
       .filter((line) => line.quantity > 0);
 
     if (lines.length === 0) {
-      setError('请至少填写一行大于 0 的收货数量');
+      setError(t('purchase.receive.qtyRequired'));
       return;
     }
     if (!receiveWarehouseId) {
-      setError('请选择收货仓库');
+      setError(t('purchase.receive.warehouseRequired'));
       return;
     }
 
@@ -741,12 +737,12 @@ export function PurchasePanel() {
       setReceiveQtys({});
       setMessage(
         updated.status === 'PARTIALLY_RECEIVED'
-          ? `${order.number} 部分收货`
-          : `${order.number} 已收货`,
+          ? t('purchase.receive.partial', { number: order.number })
+          : t('purchase.receive.done', { number: order.number }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -766,11 +762,11 @@ export function PurchasePanel() {
       .filter((line) => line.quantity > 0);
 
     if (lines.length === 0) {
-      setError('请至少填写一行大于 0 的冲回数量');
+      setError(t('purchase.unreceive.qtyRequired'));
       return;
     }
     if (!receiveWarehouseId) {
-      setError('请选择冲回仓库');
+      setError(t('purchase.unreceive.warehouseRequired'));
       return;
     }
 
@@ -786,12 +782,12 @@ export function PurchasePanel() {
       setUnreceiveQtys({});
       setMessage(
         updated.status === 'SUBMITTED'
-          ? `${order.number} 已全部冲回收货`
-          : `${order.number} 已冲回部分收货`,
+          ? t('purchase.unreceive.full', { number: order.number })
+          : t('purchase.unreceive.partial', { number: order.number }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -806,7 +802,7 @@ export function PurchasePanel() {
     setError(null);
     setMessage(null);
     if (!invPoId) {
-      setError('请选择已收货采购单');
+      setError(t('purchase.invoice.poRequired'));
       return;
     }
     setBusyId('create-pinv');
@@ -817,12 +813,17 @@ export function PurchasePanel() {
         taxRateId: invTaxRateId || undefined,
       });
       setMessage(
-        `采购账单 ${created.number} 已创建（DRAFT；净额 ${created.netAmount} / 税额 ${created.taxAmount} / 含税 ${created.totalAmount}）`,
+        t('purchase.invoice.created', {
+          number: created.number,
+          net: created.netAmount,
+          tax: created.taxAmount,
+          gross: created.totalAmount,
+        }),
       );
       setInvNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -837,19 +838,19 @@ export function PurchasePanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await purchaseInvoiceApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'issue') {
         const issued = await purchaseInvoiceApi.issue(doc.id);
-        setMessage(`${issued.number} 已开票，金额 ${issued.totalAmount}`);
+        setMessage(t('purchase.invoice.issued', { number: issued.number, amount: issued.totalAmount }));
       } else {
         await purchaseInvoiceApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -860,14 +861,20 @@ export function PurchasePanel() {
     setMessage(null);
     const amount = Number(payAmounts[doc.id] ?? '');
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('请填写正数付款金额');
+      setError(t('purchase.invoice.payAmountInvalid'));
       return;
     }
     setBusyId(`pay-${doc.id}`);
     try {
       const updated = await purchaseInvoiceApi.recordPayment(doc.id, { amount });
       setMessage(
-        `${updated.number} 已付款 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+        t('purchase.invoice.paid', {
+          number: updated.number,
+          amount,
+          paid: updated.paidAmount,
+          total: updated.totalAmount,
+          status: updated.status,
+        }),
       );
       setPayAmounts((prev) => {
         const next = { ...prev };
@@ -876,7 +883,7 @@ export function PurchasePanel() {
       });
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -887,7 +894,7 @@ export function PurchasePanel() {
     setError(null);
     setMessage(null);
     if (!dnReturnId) {
-      setError('请选择已过账采购退货单');
+      setError(t('purchase.debitNote.returnRequired'));
       return;
     }
     setBusyId('create-dn');
@@ -896,11 +903,11 @@ export function PurchasePanel() {
         purchaseReturnId: dnReturnId,
         notes: dnNotes.trim() || undefined,
       });
-      setMessage(`借项通知 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('purchase.debitNote.created', { number: created.number }));
       setDnNotes('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -915,19 +922,19 @@ export function PurchasePanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await purchaseDebitNoteApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'issue') {
         const issued = await purchaseDebitNoteApi.issue(doc.id);
-        setMessage(`${issued.number} 已签发，金额 ${issued.totalAmount}`);
+        setMessage(t('purchase.debitNote.issued', { number: issued.number, amount: issued.totalAmount }));
       } else {
         await purchaseDebitNoteApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -938,14 +945,20 @@ export function PurchasePanel() {
     setMessage(null);
     const amount = Number(dnRefundAmounts[doc.id] ?? '');
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('请填写正数冲账金额');
+      setError(t('purchase.debitNote.refundAmountInvalid'));
       return;
     }
     setBusyId(`dn-pay-${doc.id}`);
     try {
       const updated = await purchaseDebitNoteApi.recordPayment(doc.id, { amount });
       setMessage(
-        `${updated.number} 已冲账 ${amount}，累计 ${updated.paidAmount}/${updated.totalAmount}（${updated.status}）`,
+        t('purchase.debitNote.refunded', {
+          number: updated.number,
+          amount,
+          paid: updated.paidAmount,
+          total: updated.totalAmount,
+          status: updated.status,
+        }),
       );
       setDnRefundAmounts((prev) => {
         const next = { ...prev };
@@ -954,7 +967,7 @@ export function PurchasePanel() {
       });
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -966,7 +979,7 @@ export function PurchasePanel() {
     setMessage(null);
     const qty = Number(prQty);
     if (!prVendorId || !prItemId || !Number.isFinite(qty) || qty <= 0) {
-      setError('请选择供应商、物料并填写正数退货数量');
+      setError(t('purchase.return.validation'));
       return;
     }
     setBusyId('create-pr');
@@ -988,12 +1001,12 @@ export function PurchasePanel() {
           },
         ],
       });
-      setMessage(`退货单 ${created.number} 已创建（DRAFT）`);
+      setMessage(t('purchase.return.created', { number: created.number }));
       setPrQty('1');
       setPrReason('');
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1008,19 +1021,19 @@ export function PurchasePanel() {
     setMessage(null);
     try {
       if (action === 'delete') {
-        if (!window.confirm(`确认删除草稿 ${doc.number}？`)) return;
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await purchaseReturnApi.delete(doc.id);
-        setMessage(`${doc.number} 已删除`);
+        setMessage(t('inventory.docDeleted', { number: doc.number }));
       } else if (action === 'submit') {
         await purchaseReturnApi.submit(doc.id);
-        setMessage(`${doc.number} 已提交审批`);
+        setMessage(t('purchase.return.submitted', { number: doc.number }));
       } else {
         await purchaseReturnApi.cancel(doc.id);
-        setMessage(`${doc.number} 已取消`);
+        setMessage(t('inventory.docCancelled', { number: doc.number }));
       }
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1048,11 +1061,11 @@ export function PurchasePanel() {
       }))
       .filter((line) => line.quantity > 0);
     if (lines.length === 0) {
-      setError('请至少填写一行大于 0 的退货数量');
+      setError(t('purchase.return.qtyRequired'));
       return;
     }
     if (!receiveWarehouseId) {
-      setError('请选择仓库');
+      setError(t('purchase.return.warehouseRequired'));
       return;
     }
     setBusyId(doc.id);
@@ -1067,12 +1080,12 @@ export function PurchasePanel() {
       setPostQtys({});
       setMessage(
         updated.status === 'PARTIALLY_RETURNED'
-          ? `${doc.number} 部分退货出库`
-          : `${doc.number} 已退货出库`,
+          ? t('purchase.return.partialPosted', { number: doc.number })
+          : t('purchase.return.posted', { number: doc.number }),
       );
       await refresh();
     } catch (err) {
-      setError(errMessage(err));
+      setError(formatPanelError(err, t));
     } finally {
       setBusyId(null);
     }
@@ -1083,14 +1096,13 @@ export function PurchasePanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>采购</h1>
+            <h1>{t('purchase.pageTitle')}</h1>
             <p className="lede">
-              多行草稿采购单可编辑明细；提交审批通过后可按行数量部分收货入库。由销售缺料生成的 PO
-              会显示关联销售单号。退货单独立记账，不改采购单已收数量。
+              {t('purchase.pageLede')}
             </p>
           </div>
         </div>
-        <StatusBanner error={error} message={message} loading="加载采购…" />
+        <StatusBanner error={error} message={message} loading={t('purchase.loading')} />
         <PageContentLoading />
       </div>
     );
@@ -1100,22 +1112,21 @@ export function PurchasePanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>采购</h1>
+          <h1>{t('purchase.pageTitle')}</h1>
           <p className="lede">
-            多行草稿采购单可编辑明细；提交审批通过后可按行数量部分收货入库。由销售缺料生成的 PO
-            会显示关联销售单号。退货单独立记账，不改采购单已收数量。
+            {t('purchase.pageLede')}
           </p>
         </div>
       </div>
       <StatusBanner
         error={error}
         message={message}
-        loading={loading || ordersLoading ? '刷新中…' : null}
+        loading={loading || ordersLoading ? t('common.refreshing') : null}
       />
 
       <div className="panel">
         <div className="panel-toolbar">
-          <h2>供应商</h2>
+          <h2>{t('purchase.vendors.title')}</h2>
           <Field orientation="horizontal" className="w-auto items-center gap-2">
             <Checkbox
               id="show-deleted-vendors"
@@ -1123,18 +1134,18 @@ export function PurchasePanel() {
               checked={showDeletedVendors}
               onCheckedChange={(checked) => setShowDeletedVendors(checked === true)}
             />
-            <FieldLabel htmlFor="show-deleted-vendors">显示已删除</FieldLabel>
+            <FieldLabel htmlFor="show-deleted-vendors">{t('common.showDeleted')}</FieldLabel>
           </Field>
         </div>
         <Table className="table">
           <TableHeader>
             <TableRow>
-              <TableHead>编码</TableHead>
-              <TableHead>名称</TableHead>
-              <TableHead>联系人</TableHead>
-              <TableHead>电话</TableHead>
-              <TableHead>地址</TableHead>
-              <TableHead>操作</TableHead>
+              <TableHead>{t('common.encoding')}</TableHead>
+              <TableHead>{t('common.name')}</TableHead>
+              <TableHead>{t('common.contactName')}</TableHead>
+              <TableHead>{t('common.phone')}</TableHead>
+              <TableHead>{t('common.address')}</TableHead>
+              <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1148,15 +1159,15 @@ export function PurchasePanel() {
                 <TableCell className="flex flex-wrap gap-2">
                   {showDeletedVendors ? (
                     <Button variant="secondary" onClick={() => void onRestoreVendor(vendor)}>
-                      恢复
+                      {t('common.restore')}
                     </Button>
                   ) : (
                     <>
                       <Button variant="secondary" onClick={() => startEditVendor(vendor)}>
-                        编辑
+                        {t('common.edit')}
                       </Button>
                       <Button variant="ghost" onClick={() => void onDeleteVendor(vendor)}>
-                        删除
+                        {t('common.delete')}
                       </Button>
                     </>
                   )}
@@ -1169,7 +1180,7 @@ export function PurchasePanel() {
           <>
         <form className="form-grid mt-4"  onSubmit={onCreateVendor}>
           <label>
-            编码
+            {t('common.encoding')}
             <Input name="vendorCode"
               className="field"
               value={vendorCode}
@@ -1178,7 +1189,7 @@ export function PurchasePanel() {
             />
           </label>
           <label>
-            名称
+            {t('common.name')}
             <Input name="vendorName"
               className="field"
               value={vendorName}
@@ -1187,49 +1198,49 @@ export function PurchasePanel() {
             />
           </label>
           <label>
-            联系人
+            {t('common.contactName')}
             <Input name="vendorContactName"
               className="field"
               value={vendorContactName}
               onChange={(e) => setVendorContactName(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            电话
+            {t('common.phone')}
             <Input name="vendorContactPhone"
               className="field"
               value={vendorContactPhone}
               onChange={(e) => setVendorContactPhone(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            邮箱
+            {t('common.email')}
             <Input name="vendorContactEmail"
               className="field"
               value={vendorContactEmail}
               onChange={(e) => setVendorContactEmail(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <label>
-            地址
+            {t('common.address')}
             <Input name="vendorAddress"
               className="field"
               value={vendorAddress}
               onChange={(e) => setVendorAddress(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
-            <Button type="submit">新建供应商</Button>
+            <Button type="submit">{t('purchase.vendors.create')}</Button>
           </div>
         </form>
         {editingVendorId ? (
           <form className="form-grid mt-4"  onSubmit={onUpdateVendor}>
             <label>
-              编码
+              {t('common.encoding')}
               <Input name="editVendorCode"
                 className="field"
                 value={editVendorCode}
@@ -1238,7 +1249,7 @@ export function PurchasePanel() {
               />
             </label>
             <label>
-              名称
+              {t('common.name')}
               <Input name="editVendorName"
                 className="field"
                 value={editVendorName}
@@ -1247,45 +1258,45 @@ export function PurchasePanel() {
               />
             </label>
             <label>
-              联系人
+              {t('common.contactName')}
               <Input name="editVendorContactName"
                 className="field"
                 value={editVendorContactName}
                 onChange={(e) => setEditVendorContactName(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              电话
+              {t('common.phone')}
               <Input name="editVendorContactPhone"
                 className="field"
                 value={editVendorContactPhone}
                 onChange={(e) => setEditVendorContactPhone(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              邮箱
+              {t('common.email')}
               <Input name="editVendorContactEmail"
                 className="field"
                 value={editVendorContactEmail}
                 onChange={(e) => setEditVendorContactEmail(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <label>
-              地址
+              {t('common.address')}
               <Input name="editVendorAddress"
                 className="field"
                 value={editVendorAddress}
                 onChange={(e) => setEditVendorAddress(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
               />
             </label>
             <div className="form-actions">
-              <Button type="submit">保存供应商</Button>
+              <Button type="submit">{t('purchase.vendors.save')}</Button>
               <Button type="button" variant="ghost" onClick={() => setEditingVendorId(null)}>
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1295,13 +1306,13 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2>采购询价单</h2>
+        <h2>{t('purchase.rfq.title')}</h2>
         <p className="status-msg mt-0">
-          DRAFT → 发送 → 接受后可转为 DRAFT 采购单（行价原样带入，不自动提交/收货）。
+          {t('purchase.rfq.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseRfq}>
           <label>
-            供应商
+            {t('inventory.vendor')}
             <NativeSelect name="rfqVendorId"
               className="w-full"
               value={rfqVendorId}
@@ -1316,7 +1327,7 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="rfqItemId"
               className="w-full"
               value={rfqItemId}
@@ -1331,7 +1342,7 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            数量
+            {t('inventory.quantity')}
             <Input name="rfqQty"
               className="field"
               value={rfqQty}
@@ -1340,7 +1351,7 @@ export function PurchasePanel() {
             />
           </label>
           <label>
-            单价
+            {t('common.unitPrice')}
             <Input name="rfqUnitPrice"
               className="field"
               value={rfqUnitPrice}
@@ -1349,33 +1360,33 @@ export function PurchasePanel() {
             />
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input name="rfqNotes"
               className="field"
               value={rfqNotes}
               onChange={(e) => setRfqNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-rfq'}>
-              新建询价
+              {t('purchase.rfq.create')}
             </Button>
           </div>
         </form>
 
         {rfqs.length === 0 ? (
-          <p className="status-msg">暂无询价单</p>
+          <p className="status-msg">{t('purchase.rfq.empty')}</p>
         ) : (
           <Table className="table mb-6">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>供应商</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>采购单</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('inventory.vendor')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('purchase.po.title')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1410,14 +1421,14 @@ export function PurchasePanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseRfqAction(doc, 'send')}
                             >
-                              发送
+                              {t('purchase.rfq.send')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseRfqAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -1427,21 +1438,21 @@ export function PurchasePanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseRfqAction(doc, 'accept')}
                             >
-                              接受
+                              {t('purchase.rfq.accept')}
                             </Button>
                             <Button
                               variant="secondary"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseRfqAction(doc, 'reject')}
                             >
-                              拒绝
+                              {t('purchase.rfq.reject')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseRfqAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                           </>
                         ) : null}
@@ -1450,7 +1461,7 @@ export function PurchasePanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runPurchaseRfqAction(doc, 'convert')}
                           >
-                            转采购单
+                            {t('purchase.rfq.convert')}
                           </Button>
                         ) : null}
                       </div>
@@ -1464,10 +1475,10 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2>新建采购单</h2>
+        <h2>{t('purchase.po.createTitle')}</h2>
         <form onSubmit={(e) => void onCreateOrder(e)}>
           <label>
-            供应商
+            {t('inventory.vendor')}
             <NativeSelect name="poVendorId"
               className="w-full"
               value={poVendorId}
@@ -1484,10 +1495,10 @@ export function PurchasePanel() {
           <Table className="table mt-3" >
             <TableHeader>
               <TableRow>
-                <TableHead>物料</TableHead>
-                <TableHead>数量</TableHead>
-                <TableHead>单价</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.item')}</TableHead>
+                <TableHead>{t('inventory.quantity')}</TableHead>
+                <TableHead>{t('common.unitPrice')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1530,7 +1541,7 @@ export function PurchasePanel() {
                       disabled={draftLines.length <= 1}
                       onClick={() => removeDraftLine(line.key)}
                     >
-                      删除行
+                      {t('purchase.lines.remove')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -1539,19 +1550,19 @@ export function PurchasePanel() {
           </Table>
           <div className="form-actions">
             <Button type="button" variant="secondary" onClick={addDraftLine}>
-              添加行
+              {t('purchase.lines.add')}
             </Button>
-            <Button type="submit">创建草稿</Button>
+            <Button type="submit">{t('purchase.po.createDraft')}</Button>
           </div>
         </form>
       </div>
 
       <div className="panel">
         <div className="panel-toolbar items-end">
-          <h2>采购单</h2>
+          <h2>{t('purchase.po.title')}</h2>
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-40">
-              单号
+              {t('inventory.docNumber')}
               <Input name="orderNumber"
                 className="field"
                 value={orderNumber}
@@ -1559,11 +1570,11 @@ export function PurchasePanel() {
                   setOrderPage(1);
                   setOrderNumber(e.target.value);
                 }}
-                placeholder="模糊匹配"
+                placeholder={t('common.fuzzyMatch')}
               />
             </label>
             <label className="min-w-40">
-              供应商
+              {t('inventory.vendor')}
               <NativeSelect name="filterVendorId"
                 className="w-full"
                 value={filterVendorId}
@@ -1572,7 +1583,7 @@ export function PurchasePanel() {
                   setFilterVendorId(e.target.value);
                 }}
               >
-                <NativeSelectOption value="">全部</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
                 {vendors.map((vendor) => (
                   <NativeSelectOption key={vendor.id} value={vendor.id}>
                     {vendor.code} · {vendor.name}
@@ -1581,7 +1592,7 @@ export function PurchasePanel() {
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              状态
+              {t('common.status')}
               <NativeSelect name="orderStatus"
                 className="w-full"
                 value={orderStatus}
@@ -1590,7 +1601,7 @@ export function PurchasePanel() {
                   setOrderStatus(e.target.value);
                 }}
               >
-                <NativeSelectOption value="">全部</NativeSelectOption>
+                <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
                 {PO_STATUSES.map((status) => (
                   <NativeSelectOption key={status} value={status}>
                     {status}
@@ -1599,7 +1610,7 @@ export function PurchasePanel() {
               </NativeSelect>
             </label>
             <label className="min-w-36">
-              从
+              {t('common.from')}
               <Input name="filterFrom"
                 className="field"
                 type="date"
@@ -1611,7 +1622,7 @@ export function PurchasePanel() {
               />
             </label>
             <label className="min-w-36">
-              到
+              {t('common.to')}
               <Input name="filterTo"
                 className="field"
                 type="date"
@@ -1623,7 +1634,7 @@ export function PurchasePanel() {
               />
             </label>
             <label className="min-w-55">
-              收货仓库
+              {t('purchase.receive.warehouse')}
               <NativeSelect name="receiveWarehouseId"
                 className="w-full"
                 value={receiveWarehouseId}
@@ -1640,7 +1651,7 @@ export function PurchasePanel() {
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              库位
+              {t('inventory.bin')}
               <NativeSelect name="receiveBinId"
                 className="w-full"
                 value={receiveBinId}
@@ -1650,18 +1661,18 @@ export function PurchasePanel() {
                 {receiveBins.map((bin) => (
                   <NativeSelectOption key={bin.id} value={bin.id}>
                     {bin.code}
-                    {bin.isDefault ? ' · 默认' : ''}
+                    {bin.isDefault ? t('inventory.bins.defaultSuffix') : ''}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
             <label className="min-w-40">
-              批次
+              {t('inventory.lot')}
               <Input name="receiveLotCode"
                 className="field"
                 value={receiveLotCode}
                 onChange={(e) => setReceiveLotCode(e.target.value)}
-                placeholder="可选"
+                placeholder={t('common.optional')}
                 maxLength={64}
               />
             </label>
@@ -1670,17 +1681,17 @@ export function PurchasePanel() {
         {loading && !hasLoaded && orders.length === 0 ? (
           <TableSkeleton />
         ) : orders.length === 0 ? (
-          <p className="status-msg">暂无采购单</p>
+          <p className="status-msg">{t('purchase.po.empty')}</p>
         ) : (
           <Table className={loading ? 'table table-busy' : 'table'}>
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>供应商</TableHead>
-                <TableHead>关联 SO</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('inventory.vendor')}</TableHead>
+                <TableHead>{t('purchase.po.linkedSo')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1720,7 +1731,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id}
                             onClick={() => startEditOrder(order)}
                           >
-                            编辑
+                            {t('common.edit')}
                           </Button>
                         ) : null}
                         {canEdit ? (
@@ -1729,7 +1740,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id}
                             onClick={() => void runOrderAction(order, 'delete')}
                           >
-                            删除
+                            {t('common.delete')}
                           </Button>
                         ) : null}
                         {canSubmit ? (
@@ -1738,7 +1749,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id}
                             onClick={() => void runOrderAction(order, 'submit')}
                           >
-                            提交审批
+                            {t('purchase.po.submitApproval')}
                           </Button>
                         ) : null}
                         {canReceive ? (
@@ -1746,7 +1757,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id || !receiveWarehouseId}
                             onClick={() => startReceive(order)}
                           >
-                            收货
+                            {t('purchase.receive.action')}
                           </Button>
                         ) : null}
                         {canUnreceive ? (
@@ -1755,7 +1766,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id || !receiveWarehouseId}
                             onClick={() => startUnreceive(order)}
                           >
-                            冲回
+                            {t('purchase.unreceive.action')}
                           </Button>
                         ) : null}
                         {canCancel ? (
@@ -1764,7 +1775,7 @@ export function PurchasePanel() {
                             disabled={busyId === order.id}
                             onClick={() => void runOrderAction(order, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                       </div>
@@ -1778,7 +1789,11 @@ export function PurchasePanel() {
         {orderMeta ? (
           <div className="form-actions form-actions mt-3 items-center" >
             <span className="status-msg">
-              第 {orderMeta.page}/{orderMeta.totalPages} 页 · 共 {orderMeta.total} 单
+              {t('purchase.po.pageStatus', {
+                page: orderMeta.page,
+                totalPages: orderMeta.totalPages,
+                total: orderMeta.total,
+              })}
             </span>
             <Button
               type="button"
@@ -1786,7 +1801,7 @@ export function PurchasePanel() {
               disabled={orderPage <= 1 || loading || ordersLoading}
               onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
             >
-              上一页
+              {t('common.prevPage')}
             </Button>
             <Button
               type="button"
@@ -1794,18 +1809,18 @@ export function PurchasePanel() {
               disabled={orderPage >= orderMeta.totalPages || loading || ordersLoading}
               onClick={() => setOrderPage((p) => p + 1)}
             >
-              下一页
+              {t('common.nextPage')}
             </Button>
           </div>
         ) : null}
 
         {editingOrder ? (
           <form onSubmit={(e) => void onUpdateOrder(e)} className="mt-4">
-            <h3>
-              编辑草稿 — <span className="mono">{editingOrder.number}</span>
+            <h3 className="mono">
+              {t('purchase.po.editDraftTitle', { number: editingOrder.number })}
             </h3>
             <label>
-              供应商
+              {t('inventory.vendor')}
               <NativeSelect name="editVendorId"
                 className="w-full"
                 value={editVendorId}
@@ -1822,10 +1837,10 @@ export function PurchasePanel() {
             <Table className="table mt-3" >
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead>数量</TableHead>
-                  <TableHead>单价</TableHead>
-                  <TableHead>操作</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead>{t('inventory.quantity')}</TableHead>
+                  <TableHead>{t('common.unitPrice')}</TableHead>
+                  <TableHead>{t('common.actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1868,7 +1883,7 @@ export function PurchasePanel() {
                         disabled={editLines.length <= 1}
                         onClick={() => removeEditLine(line.key)}
                       >
-                        删除行
+                        {t('purchase.lines.remove')}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -1877,10 +1892,10 @@ export function PurchasePanel() {
             </Table>
             <div className="form-actions">
               <Button type="button" variant="secondary" onClick={addEditLine}>
-                添加行
+                {t('purchase.lines.add')}
               </Button>
               <Button type="submit" disabled={busyId === editingOrder.id}>
-                {busyId === editingOrder.id ? '保存中…' : '保存草稿'}
+                {busyId === editingOrder.id ? t('common.saving') : t('purchase.po.saveDraft')}
               </Button>
               <Button
                 type="button"
@@ -1891,7 +1906,7 @@ export function PurchasePanel() {
                   setEditLines([]);
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1899,19 +1914,19 @@ export function PurchasePanel() {
 
         {receivingOrder ? (
           <form onSubmit={(e) => void onConfirmReceive(e)} className="mt-4">
-            <h3>
-              部分收货 — <span className="mono">{receivingOrder.number}</span>
+            <h3 className="mono">
+              {t('purchase.receive.title', { number: receivingOrder.number })}
             </h3>
             <p className="status-msg mt-0" >
-              本次数量默认剩余量；填 0 表示本轮不收该行。
+              {t('purchase.receive.hint')}
             </p>
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">已收/订购</TableHead>
-                  <TableHead className="num">剩余</TableHead>
-                  <TableHead>本次收货</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('purchase.receive.receivedOrdered')}</TableHead>
+                  <TableHead className="num">{t('purchase.receive.remaining')}</TableHead>
+                  <TableHead>{t('purchase.receive.thisQty')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1950,7 +1965,7 @@ export function PurchasePanel() {
             </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === receivingOrder.id}>
-                {busyId === receivingOrder.id ? '收货中…' : '确认收货'}
+                {busyId === receivingOrder.id ? t('purchase.receive.busy') : t('purchase.receive.confirm')}
               </Button>
               <Button
                 type="button"
@@ -1961,7 +1976,7 @@ export function PurchasePanel() {
                   setReceiveQtys({});
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -1969,18 +1984,18 @@ export function PurchasePanel() {
 
         {unreceivingOrder ? (
           <form onSubmit={(e) => void onConfirmUnreceive(e)} className="mt-4">
-            <h3>
-              冲回收货 — <span className="mono">{unreceivingOrder.number}</span>
+            <h3 className="mono">
+              {t('purchase.unreceive.title', { number: unreceivingOrder.number })}
             </h3>
             <p className="status-msg mt-0">
-              本次数量默认已收量；填 0 表示本轮不冲回该行。冲回仓库须有足够库存。
+              {t('purchase.unreceive.hint')}
             </p>
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">已收/订购</TableHead>
-                  <TableHead>本次冲回</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('purchase.receive.receivedOrdered')}</TableHead>
+                  <TableHead>{t('purchase.unreceive.thisQty')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2017,7 +2032,7 @@ export function PurchasePanel() {
             </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === unreceivingOrder.id}>
-                {busyId === unreceivingOrder.id ? '冲回中…' : '确认冲回'}
+                {busyId === unreceivingOrder.id ? t('purchase.unreceive.busy') : t('purchase.unreceive.confirm')}
               </Button>
               <Button
                 type="button"
@@ -2028,7 +2043,7 @@ export function PurchasePanel() {
                   setUnreceiveQtys({});
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -2036,20 +2051,20 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2>应付账单</h2>
+        <h2>{t('purchase.invoice.title')}</h2>
         <p className="status-msg mt-0">
-          仅已收货/部分收货采购单可开账；金额 = Σ(已收货数量 × 单价) 为含税合计；可选税率，签发时拆净额/税额并过账。同一 PO 至多一张未取消账单。已签发并过账后不可取消（有付款亦不可取消）。
+          {t('purchase.invoice.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseInvoice}>
           <label>
-            采购单
+            {t('purchase.po.title')}
             <NativeSelect name="invPoId"
               className="w-full"
               value={invPoId}
               onChange={(e) => setInvPoId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择采购单</NativeSelectOption>
+              <NativeSelectOption value="">{t('purchase.invoice.selectPo')}</NativeSelectOption>
               {billablePos.map((order) => (
                 <NativeSelectOption key={order.id} value={order.id}>
                   {order.number} · {order.status}
@@ -2058,55 +2073,55 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            税率
+            {t('purchase.invoice.taxRate')}
             <NativeSelect
               name="invTaxRateId"
               className="w-full"
               value={invTaxRateId}
               onChange={(e) => setInvTaxRateId(e.target.value)}
             >
-              <NativeSelectOption value="">无税率（税额 0）</NativeSelectOption>
+              <NativeSelectOption value="">{t('purchase.invoice.noTax')}</NativeSelectOption>
               {taxRates
                 .filter((rate) => rate.isActive)
                 .map((rate) => (
                   <NativeSelectOption key={rate.id} value={rate.id}>
                     {rate.code} · {(Number(rate.rate) * 100).toFixed(2)}%
-                    {rate.isDefault ? '（默认）' : ''}
+                    {rate.isDefault ? t('common.defaultParen') : ''}
                   </NativeSelectOption>
                 ))}
             </NativeSelect>
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input name="invNotes"
               className="field"
               value={invNotes}
               onChange={(e) => setInvNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-pinv'}>
-              新建账单草稿
+              {t('purchase.invoice.createDraft')}
             </Button>
           </div>
         </form>
 
         {invoices.length === 0 ? (
-          <p className="status-msg">暂无采购账单</p>
+          <p className="status-msg">{t('purchase.invoice.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>供应商</TableHead>
-                <TableHead>采购单</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">净额</TableHead>
-                <TableHead className="num">税额</TableHead>
-                <TableHead className="num">含税</TableHead>
-                <TableHead className="num">已付</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('inventory.vendor')}</TableHead>
+                <TableHead>{t('purchase.po.title')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('purchase.invoice.colNet')}</TableHead>
+                <TableHead className="num">{t('purchase.invoice.colTax')}</TableHead>
+                <TableHead className="num">{t('purchase.invoice.colGross')}</TableHead>
+                <TableHead className="num">{t('purchase.invoice.colPaid')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2138,21 +2153,21 @@ export function PurchasePanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseInvoiceAction(doc, 'issue')}
                             >
-                              开票
+                              {t('purchase.invoice.issue')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                             <Button
                               variant="ghost"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseInvoiceAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -2167,13 +2182,13 @@ export function PurchasePanel() {
                                   [doc.id]: e.target.value,
                                 }))
                               }
-                              placeholder="付款"
+                              placeholder={t('purchase.invoice.payPlaceholder')}
                             />
                             <Button
                               disabled={busyId === `pay-${doc.id}`}
                               onClick={() => void onRecordPurchasePayment(doc)}
                             >
-                              付款
+                              {t('purchase.invoice.pay')}
                             </Button>
                           </>
                         ) : null}
@@ -2188,13 +2203,13 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2>采购退货单</h2>
+        <h2>{t('purchase.return.title')}</h2>
         <p className="status-msg mt-0">
-          可独立创建或关联已收货采购单；过账出库，不影响源单 receivedQuantity。
+          {t('purchase.return.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreateReturn}>
           <label>
-            供应商
+            {t('inventory.vendor')}
             <NativeSelect name="prVendorId"
               className="w-full"
               value={prVendorId}
@@ -2209,7 +2224,7 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            关联采购单（可选）
+            {t('purchase.return.sourcePo')}
             <NativeSelect name="prSourcePoId"
               className="w-full"
               value={prSourcePoId}
@@ -2227,7 +2242,7 @@ export function PurchasePanel() {
                 }
               }}
             >
-              <NativeSelectOption value="">不关联</NativeSelectOption>
+              <NativeSelectOption value="">{t('purchase.return.noLink')}</NativeSelectOption>
               {receivablePos.map((order) => (
                 <NativeSelectOption key={order.id} value={order.id}>
                   {order.number} · {order.status}
@@ -2236,7 +2251,7 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            物料
+            {t('inventory.item')}
             <NativeSelect name="prItemId"
               className="w-full"
               value={prItemId}
@@ -2251,7 +2266,7 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            数量
+            {t('inventory.quantity')}
             <Input name="prQty"
               className="field"
               value={prQty}
@@ -2260,32 +2275,32 @@ export function PurchasePanel() {
             />
           </label>
           <label>
-            原因
+            {t('inventory.reason')}
             <Input name="prReason"
               className="field"
               value={prReason}
               onChange={(e) => setPrReason(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-pr'}>
-              新建退货单
+              {t('purchase.return.create')}
             </Button>
           </div>
         </form>
 
         {returns.length === 0 ? (
-          <p className="status-msg">暂无退货单{returnMeta ? `（共 ${returnMeta.total}）` : ''}</p>
+          <p className="status-msg">{returnMeta ? t('purchase.return.emptyWithTotal', { total: returnMeta.total }) : t('purchase.return.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>供应商</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>行摘要</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('inventory.vendor')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('inventory.lineSummary')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2321,7 +2336,7 @@ export function PurchasePanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runReturnAction(doc, 'submit')}
                           >
-                            提交审批
+                            {t('purchase.po.submitApproval')}
                           </Button>
                         ) : null}
                         {canPost ? (
@@ -2329,7 +2344,7 @@ export function PurchasePanel() {
                             disabled={busyId === doc.id}
                             onClick={() => startPostReturn(doc)}
                           >
-                            退货出库
+                            {t('purchase.return.post')}
                           </Button>
                         ) : null}
                         {canCancel ? (
@@ -2338,7 +2353,7 @@ export function PurchasePanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runReturnAction(doc, 'cancel')}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         ) : null}
                         {canSubmit ? (
@@ -2347,7 +2362,7 @@ export function PurchasePanel() {
                             disabled={busyId === doc.id}
                             onClick={() => void runReturnAction(doc, 'delete')}
                           >
-                            删除
+                            {t('common.delete')}
                           </Button>
                         ) : null}
                       </div>
@@ -2362,10 +2377,12 @@ export function PurchasePanel() {
         {postingReturnId ? (
           <form className="mt-4" onSubmit={onConfirmPostReturn}>
             <h3 className="mb-2 text-sm font-medium">
-              退货出库 · {returns.find((row) => row.id === postingReturnId)?.number}
+              {t('purchase.return.postTitle', {
+                number: returns.find((row) => row.id === postingReturnId)?.number ?? '',
+              })}
             </h3>
             <label className="mb-3 block max-w-55">
-              仓库
+              {t('inventory.warehouse')}
               <NativeSelect name="receiveWarehouseId-2"
                 className="w-full"
                 value={receiveWarehouseId}
@@ -2384,9 +2401,9 @@ export function PurchasePanel() {
             <Table className="table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>物料</TableHead>
-                  <TableHead className="num">已退/应退</TableHead>
-                  <TableHead className="num">本次</TableHead>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('purchase.return.returnedExpected')}</TableHead>
+                  <TableHead className="num">{t('purchase.return.thisQty')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2414,7 +2431,7 @@ export function PurchasePanel() {
             </Table>
             <div className="form-actions">
               <Button type="submit" disabled={busyId === postingReturnId}>
-                确认出库
+                {t('purchase.return.confirmPost')}
               </Button>
               <Button
                 type="button"
@@ -2424,7 +2441,7 @@ export function PurchasePanel() {
                   setPostQtys({});
                 }}
               >
-                取消
+                {t('common.cancel')}
               </Button>
             </div>
           </form>
@@ -2432,20 +2449,20 @@ export function PurchasePanel() {
       </div>
 
       <div className="panel">
-        <h2>借项通知</h2>
+        <h2>{t('purchase.debitNote.title')}</h2>
         <p className="status-msg mt-0">
-          已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。已签发并过账后不可取消。
+          {t('purchase.debitNote.lede')}
         </p>
         <form className="form-grid mb-4" onSubmit={onCreatePurchaseDebitNote}>
           <label>
-            采购退货单
+            {t('purchase.return.title')}
             <NativeSelect name="dnReturnId"
               className="w-full"
               value={dnReturnId}
               onChange={(e) => setDnReturnId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">选择退货单</NativeSelectOption>
+              <NativeSelectOption value="">{t('purchase.debitNote.selectReturn')}</NativeSelectOption>
               {debitableReturns.map((doc) => (
                 <NativeSelectOption key={doc.id} value={doc.id}>
                   {doc.number} · {doc.status}
@@ -2454,34 +2471,34 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
-            备注
+            {t('common.notes')}
             <Input name="dnNotes"
               className="field"
               value={dnNotes}
               onChange={(e) => setDnNotes(e.target.value)}
-              placeholder="可选"
+              placeholder={t('common.optional')}
             />
           </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-dn'}>
-              新建借项草稿
+              {t('purchase.debitNote.createDraft')}
             </Button>
           </div>
         </form>
 
         {debitNotes.length === 0 ? (
-          <p className="status-msg">暂无借项通知</p>
+          <p className="status-msg">{t('purchase.debitNote.empty')}</p>
         ) : (
           <Table className="table">
             <TableHeader>
               <TableRow>
-                <TableHead>单号</TableHead>
-                <TableHead>供应商</TableHead>
-                <TableHead>退货单</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="num">金额</TableHead>
-                <TableHead className="num">已冲</TableHead>
-                <TableHead>操作</TableHead>
+                <TableHead>{t('inventory.docNumber')}</TableHead>
+                <TableHead>{t('inventory.vendor')}</TableHead>
+                <TableHead>{t('purchase.return.shortLabel')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead className="num">{t('purchase.debitNote.colAmount')}</TableHead>
+                <TableHead className="num">{t('purchase.debitNote.colRefunded')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2514,21 +2531,21 @@ export function PurchasePanel() {
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseDebitNoteAction(doc, 'issue')}
                             >
-                              签发
+                              {t('purchase.debitNote.issue')}
                             </Button>
                             <Button
                               variant="destructive"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
                             >
-                              取消
+                              {t('common.cancel')}
                             </Button>
                             <Button
                               variant="ghost"
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseDebitNoteAction(doc, 'delete')}
                             >
-                              删除
+                              {t('common.delete')}
                             </Button>
                           </>
                         ) : null}
@@ -2543,13 +2560,13 @@ export function PurchasePanel() {
                                   [doc.id]: e.target.value,
                                 }))
                               }
-                              placeholder="冲账"
+                              placeholder={t('purchase.debitNote.refundPlaceholder')}
                             />
                             <Button
                               disabled={busyId === `dn-pay-${doc.id}`}
                               onClick={() => void onRecordPurchaseDebitRefund(doc)}
                             >
-                              冲账
+                              {t('purchase.debitNote.refund')}
                             </Button>
                           </>
                         ) : null}

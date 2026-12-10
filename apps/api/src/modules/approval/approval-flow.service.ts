@@ -67,22 +67,24 @@ export class ApprovalFlowService {
     this.assertDocumentType(documentType);
     const stepsInput = Array.isArray(input.steps) ? input.steps : [];
     if (stepsInput.length === 0) {
-      throw new BadRequestException('At least one approval step is required');
+      throw new BadRequestException('approval.stepsRequired');
     }
     const normalized = stepsInput.map((step, index) => {
       const stepOrder = Number(step.stepOrder);
       if (!Number.isInteger(stepOrder) || stepOrder < 1) {
-        throw new BadRequestException(
-          `steps[${index}].stepOrder must be a positive integer`,
-        );
+        throw new BadRequestException({
+          message: 'approval.stepOrderInvalid',
+          args: { index },
+        });
       }
       let amountMin: string | null = null;
       if (step.amountMin != null && step.amountMin !== '') {
         const n = Number(step.amountMin);
         if (!Number.isFinite(n) || n < 0) {
-          throw new BadRequestException(
-            `steps[${index}].amountMin must be a non-negative number`,
-          );
+          throw new BadRequestException({
+            message: 'approval.amountMinInvalid',
+            args: { index },
+          });
         }
         amountMin = n.toFixed(4);
       }
@@ -91,7 +93,7 @@ export class ApprovalFlowService {
     });
     const orders = new Set(normalized.map((s) => s.stepOrder));
     if (orders.size !== normalized.length) {
-      throw new BadRequestException('stepOrder values must be unique');
+      throw new BadRequestException('approval.stepOrderUnique');
     }
     for (const step of normalized) {
       if (step.approverRoleId) {
@@ -99,9 +101,10 @@ export class ApprovalFlowService {
           where: { id: step.approverRoleId, tenantId },
         });
         if (!role) {
-          throw new BadRequestException(
-            `approverRoleId not found: ${step.approverRoleId}`,
-          );
+          throw new BadRequestException({
+            message: 'approval.approverRoleNotFound',
+            args: { roleId: step.approverRoleId },
+          });
         }
       }
     }
@@ -130,9 +133,10 @@ export class ApprovalFlowService {
       }
       const pending = await pendingQb.getOne();
       if (pending) {
-        throw new BadRequestException(
-          `Cannot change approval flow while ${documentType} requests are pending`,
-        );
+        throw new BadRequestException({
+          message: 'approval.cannotChangeFlowWhilePending',
+          args: { documentType },
+        });
       }
 
       const name =
@@ -205,7 +209,10 @@ export class ApprovalFlowService {
         documentType as ApprovalDocumentType,
       )
     ) {
-      throw new BadRequestException(`Invalid documentType: ${documentType}`);
+      throw new BadRequestException({
+        message: 'approval.invalidDocumentType',
+        args: { documentType },
+      });
     }
   }
 }

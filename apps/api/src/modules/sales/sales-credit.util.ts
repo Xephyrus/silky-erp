@@ -31,6 +31,22 @@ export function formatCreditLimitExceededMessage(input: {
   openAr: number;
   openSo: number;
   orderTotal: number;
-}): string {
-  return `Credit limit exceeded: open AR ${input.openAr} + open SO ${input.openSo} + order ${input.orderTotal} > limit ${input.creditLimit}`;
+}): {
+  message: 'sales.order.creditLimitExceeded';
+  args: {
+    openAr: number;
+    openSo: number;
+    orderTotal: number;
+    creditLimit: number;
+  };
+} {
+  return {
+    message: 'sales.order.creditLimitExceeded',
+    args: {
+      openAr: input.openAr,
+      openSo: input.openSo,
+      orderTotal: input.orderTotal,
+      creditLimit: input.creditLimit,
+    },
+  };
 }

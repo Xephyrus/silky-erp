@@ -23,10 +23,13 @@ import { BrandMark } from '../../components/brand-mark';
 import { PageLoading } from '../../components/page-loading';
 import { ThemeToggle } from '../../components/theme-toggle';
 import { useAuth } from '../../features/auth/auth-provider';
+import { LocaleSwitcher } from '../../features/i18n/locale-switcher';
+import { useT } from '../../features/i18n/locale-provider';
 
 export default function LoginPage() {
   const { session, ready, login } = useAuth();
   const router = useRouter();
+  const t = useT();
   const [email, setEmail] = useState('admin@silky.local');
   const [password, setPassword] = useState('admin123456');
   const [tenantSlug, setTenantSlug] = useState('demo');
@@ -52,7 +55,7 @@ export default function LoginPage() {
           ? err.message
           : err instanceof Error
             ? err.message
-            : '登录失败';
+            : t('auth.login.failed');
       setError(message);
     } finally {
       setSubmitting(false);
@@ -60,12 +63,22 @@ export default function LoginPage() {
   }
 
   if (!ready || session) {
-    return <PageLoading className="min-h-screen" label={session ? '正在进入工作台' : '正在恢复会话'} />;
+    return (
+      <PageLoading
+        className="min-h-screen"
+        label={
+          session
+            ? t('auth.login.enteringConsole')
+            : t('auth.login.restoringSession')
+        }
+      />
+    );
   }
 
   return (
     <div className="relative grid min-h-screen place-items-center p-6">
-      <div className="absolute right-6 top-6">
+      <div className="absolute right-6 top-6 flex items-center gap-2">
+        <LocaleSwitcher />
         <ThemeToggle />
       </div>
       <div className="grid w-full max-w-md gap-6">
@@ -75,19 +88,21 @@ export default function LoginPage() {
             <div className="text-foreground text-2xl font-semibold tracking-tight">
               Silky ERP
             </div>
-            <p className="text-muted-foreground mt-1 text-sm">登录运营工作台</p>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {t('auth.login.tagline')}
+            </p>
           </div>
         </div>
         <Card className="w-full shadow-sm">
           <CardHeader className="sr-only">
-            <CardTitle>登录</CardTitle>
-            <CardDescription>使用租户账号进入工作台</CardDescription>
+            <CardTitle>{t('auth.login.title')}</CardTitle>
+            <CardDescription>{t('auth.login.description')}</CardDescription>
           </CardHeader>
           <form onSubmit={onSubmit}>
             <CardContent className="pt-6">
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="tenant">租户 slug</FieldLabel>
+                  <FieldLabel htmlFor="tenant">{t('auth.login.tenant')}</FieldLabel>
                   <Input
                     id="tenant"
                     value={tenantSlug}
@@ -96,7 +111,7 @@ export default function LoginPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="email">邮箱</FieldLabel>
+                  <FieldLabel htmlFor="email">{t('auth.login.email')}</FieldLabel>
                   <Input
                     id="email"
                     type="email"
@@ -107,7 +122,9 @@ export default function LoginPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="password">密码</FieldLabel>
+                  <FieldLabel htmlFor="password">
+                    {t('auth.login.password')}
+                  </FieldLabel>
                   <Input
                     id="password"
                     type="password"
@@ -127,10 +144,12 @@ export default function LoginPage() {
             <CardFooter className="flex flex-col items-stretch gap-3">
               <Button type="submit" disabled={submitting}>
                 {submitting ? <Spinner data-icon="inline-start" /> : null}
-                {submitting ? '连接服务并登录中…' : '登录'}
+                {submitting
+                  ? t('auth.login.submitting')
+                  : t('auth.login.submit')}
               </Button>
               <p className="text-muted-foreground text-center text-xs leading-relaxed">
-                演示：admin@silky.local / admin123456（全权限）；viewer@silky.local 只读
+                {t('auth.login.demoHint')}
               </p>
             </CardFooter>
           </form>

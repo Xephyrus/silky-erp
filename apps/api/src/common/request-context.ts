@@ -20,7 +20,7 @@ export class RequestContext {
   static current(): RequestActor {
     const actor = storage.getStore();
     if (!actor) {
-      throw new UnauthorizedException('Authentication context is missing');
+      throw new UnauthorizedException('errors.authContextMissing');
     }
     return actor;
   }

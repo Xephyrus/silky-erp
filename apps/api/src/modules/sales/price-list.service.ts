@@ -24,11 +24,17 @@ import { InventoryService } from '../inventory/inventory.service.js';
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'common.fieldRequired',
+      args: { field },
+    });
   }
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new BadRequestException(`${field} is required`);
+    throw new BadRequestException({
+      message: 'common.fieldRequired',
+      args: { field },
+    });
   }
   return trimmed;
 }
@@ -61,7 +67,7 @@ export class PriceListService {
   async getPriceList(tenantId: string, priceListId: string): Promise<PriceListDto> {
     const row = await this.priceLists.findOne({ where: { id: priceListId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Price list not found');
+      throw new NotFoundException('sales.priceList.notFound');
     }
     return this.toPriceListDto(row);
   }
@@ -121,7 +127,7 @@ export class PriceListService {
       input.isActive === undefined &&
       input.lines === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.lines !== undefined) {
       await this.assertPriceListLines(tenantId, input.lines);
@@ -135,7 +141,7 @@ export class PriceListService {
         tenantId,
       });
       if (!row) {
-        throw new NotFoundException('Price list not found');
+        throw new NotFoundException('sales.priceList.notFound');
       }
       if (input.code !== undefined) {
         const code = requireTrimmed(input.code, 'code');
@@ -175,14 +181,14 @@ export class PriceListService {
   async deletePriceList(tenantId: string, priceListId: string): Promise<void> {
     const row = await this.priceLists.findOne({ where: { id: priceListId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Price list not found');
+      throw new NotFoundException('sales.priceList.notFound');
     }
     const bound = await this.customers.count({
       where: { tenantId, priceListId },
       withDeleted: true,
     });
     if (bound > 0) {
-      throw new BadRequestException('Cannot delete price list bound to customers');
+      throw new BadRequestException('sales.priceList.cannotDeleteBoundToCustomers');
     }
     await this.priceListLines.delete({ tenantId, priceListId });
     await this.priceLists.softRemove(row);
@@ -197,7 +203,7 @@ export class PriceListService {
       where: { id: input.customerId, tenantId },
     });
     if (!customer) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
     await this.inventoryService.assertItem(tenantId, input.itemId);
 
@@ -245,16 +251,16 @@ export class PriceListService {
     tenantId: string,
     customerId: string,
     lines: Array<{ itemId: string; quantity: number; unitPrice?: number }>,
-    label: string,
+    docKind: 'quote' | 'order',
   ): Promise<Array<{ itemId: string; quantity: number; unitPrice: number }>> {
     if (!lines?.length) {
-      throw new BadRequestException(`${label} requires at least one line`);
+      throw new BadRequestException(`sales.${docKind}.requiresAtLeastOneLine`);
     }
     const resolved: Array<{ itemId: string; quantity: number; unitPrice: number }> =
       [];
     for (const line of lines) {
       if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
-        throw new BadRequestException(`${label} line quantity must be positive`);
+        throw new BadRequestException(`sales.${docKind}.lineQtyMustBePositive`);
       }
       let unitPrice = line.unitPrice;
       if (unitPrice === undefined) {
@@ -263,14 +269,15 @@ export class PriceListService {
           itemId: line.itemId,
         });
         if (hit.unitPrice == null) {
-          throw new BadRequestException(
-            `No price for item ${line.itemId}; provide unitPrice or configure a price list`,
-          );
+          throw new BadRequestException({
+            message: 'sales.pricedLines.noPriceForItem',
+            args: { itemId: line.itemId },
+          });
         }
         unitPrice = hit.unitPrice;
       }
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new BadRequestException(`${label} line unit price must be >= 0`);
+        throw new BadRequestException(`sales.${docKind}.lineUnitPriceNonNegative`);
       }
       resolved.push({ itemId: line.itemId, quantity: line.quantity, unitPrice });
     }
@@ -284,7 +291,7 @@ export class PriceListService {
     const tenants = manager.getRepository(TenantEntity);
     const tenant = await findOneForUpdate(manager, tenants, { id: tenantId });
     if (!tenant) {
-      throw new NotFoundException('Tenant not found');
+      throw new NotFoundException('common.tenantNotFound');
     }
   }
 
@@ -329,7 +336,10 @@ export class PriceListService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Price list code already exists: ${code}`);
+      throw new BadRequestException({
+        message: 'sales.priceList.codeExists',
+        args: { code },
+      });
     }
   }
 
@@ -363,11 +373,14 @@ export class PriceListService {
     const seen = new Set<string>();
     for (const line of lines) {
       if (seen.has(line.itemId)) {
-        throw new BadRequestException(`Duplicate price list item: ${line.itemId}`);
+        throw new BadRequestException({
+          message: 'sales.priceList.duplicateItem',
+          args: { itemId: line.itemId },
+        });
       }
       seen.add(line.itemId);
       if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0) {
-        throw new BadRequestException('Price list unit price must be >= 0');
+        throw new BadRequestException('sales.priceList.unitPriceNonNegative');
       }
       await this.inventoryService.assertItem(tenantId, line.itemId, {
         requireActive: true,

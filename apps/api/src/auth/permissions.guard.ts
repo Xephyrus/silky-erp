@@ -48,13 +48,13 @@ export class PermissionsGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<{ user?: RequestActor }>();
     const actor = request.user;
     if (!actor) {
-      throw new UnauthorizedException('Authentication context is missing');
+      throw new UnauthorizedException('errors.authContextMissing');
     }
 
     const missing = required.filter((code) => !hasPermission(actor.permissions, code));
     if (missing.length > 0) {
       throw new ForbiddenException({
-        message: 'Insufficient permissions',
+        message: 'errors.forbidden',
         missing,
       });
     }

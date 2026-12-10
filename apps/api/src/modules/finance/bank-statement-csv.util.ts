@@ -59,18 +59,18 @@ export function splitCsvRow(row: string): string[] {
  */
 export function parseBankStatementCsv(csv: string): ParsedBankStatementCsvLine[] {
   if (typeof csv !== 'string') {
-    throw new BankStatementCsvError('csv must be a string');
+    throw new BankStatementCsvError('finance.bank.csvMustBeString');
   }
   const text = csv.replace(/^\uFEFF/, '').trim();
   if (!text) {
-    throw new BankStatementCsvError('csv is empty');
+    throw new BankStatementCsvError('finance.bank.csvEmpty');
   }
   const rows = text
     .split(/\r?\n/)
     .map((row) => row.trim())
     .filter((row) => row.length > 0);
   if (rows.length < 2) {
-    throw new BankStatementCsvError('csv must include a header and at least one data row');
+    throw new BankStatementCsvError('finance.bank.csvNeedsHeaderAndRow');
   }
 
   const header = splitCsvRow(rows[0]!).map((cell) => cell.toLowerCase());
@@ -81,7 +81,7 @@ export function parseBankStatementCsv(csv: string): ParsedBankStatementCsvLine[]
     header[2] !== 'memo'
   ) {
     throw new BankStatementCsvError(
-      'csv header must be txnDate,amount,memo',
+      'finance.bank.csvHeaderInvalid',
     );
   }
 
@@ -90,15 +90,15 @@ export function parseBankStatementCsv(csv: string): ParsedBankStatementCsvLine[]
     const cells = splitCsvRow(rows[i]!);
     const label = `row ${i + 1}`;
     if (cells.length < 2) {
-      throw new BankStatementCsvError(`${label}: expected txnDate,amount[,memo]`);
+      throw new BankStatementCsvError(JSON.stringify({ message: 'finance.bank.csvRowExpectedColumns', args: { label } }));
     }
     const txnDate = (cells[0] ?? '').trim();
     if (!ISO_DATE.test(txnDate)) {
-      throw new BankStatementCsvError(`${label}: txnDate must be YYYY-MM-DD`);
+      throw new BankStatementCsvError(JSON.stringify({ message: 'finance.bank.csvRowTxnDateInvalid', args: { label } }));
     }
     const amount = round4(Number((cells[1] ?? '').trim()));
     if (!Number.isFinite(amount) || Math.abs(amount) < 1e-9) {
-      throw new BankStatementCsvError(`${label}: amount must be a non-zero finite number`);
+      throw new BankStatementCsvError(JSON.stringify({ message: 'finance.bank.csvRowAmountInvalid', args: { label } }));
     }
     const memoRaw = (cells[2] ?? '').trim();
     lines.push({

@@ -19,7 +19,10 @@ export interface BomGraphNode {
 export type ActiveBomGraph = Map<string, BomGraphNode>;
 
 export class BomExplodeError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    public readonly args?: Record<string, string | number>,
+  ) {
     super(message);
     this.name = 'BomExplodeError';
   }
@@ -42,9 +45,9 @@ export function requireBomExplosionMode(
   ) {
     return value as BomExplosionMode;
   }
-  throw new BomExplodeError(
-    `${field} must be LEAF or STOP_AT_MAKE`,
-  );
+  throw new BomExplodeError('manufacturing.bom.explosionModeInvalid', {
+    field,
+  });
 }
 
 /** Adjacency: finished item → component item ids. */
@@ -70,7 +73,7 @@ export function assertAcyclicBomGraph(graph: ActiveBomGraph): void {
   const dfs = (itemId: string): void => {
     if (visited.has(itemId)) return;
     if (visiting.has(itemId)) {
-      throw new BomExplodeError('BOM hierarchy contains a cycle');
+      throw new BomExplodeError('manufacturing.bom.cycle');
     }
     visiting.add(itemId);
     for (const child of adj.get(itemId) ?? []) {
@@ -114,10 +117,10 @@ export function explodeBomToLeaves(
   mode: BomExplosionMode = BomExplosionMode.LEAF,
 ): ExplodedLeaf[] {
   if (!(demandQuantity > 0) || !Number.isFinite(demandQuantity)) {
-    throw new BomExplodeError('demandQuantity must be a positive number');
+    throw new BomExplodeError('manufacturing.bom.demandPositive');
   }
   if (!graph.has(rootItemId)) {
-    throw new BomExplodeError('Root item has no active BOM');
+    throw new BomExplodeError('manufacturing.bom.rootNoActive');
   }
 
   const totals = new Map<string, number>();
@@ -125,31 +128,28 @@ export function explodeBomToLeaves(
 
   const visit = (itemId: string, qty: number, depth: number): void => {
     if (depth > MAX_BOM_DEPTH) {
-      throw new BomExplodeError(
-        `BOM explode exceeded max depth ${MAX_BOM_DEPTH}`,
-      );
+      throw new BomExplodeError('manufacturing.bom.maxDepth', {
+        depth: MAX_BOM_DEPTH,
+      });
     }
     if (path.has(itemId)) {
-      throw new BomExplodeError('BOM hierarchy contains a cycle');
+      throw new BomExplodeError('manufacturing.bom.cycle');
     }
     const node = graph.get(itemId);
     if (!node) {
       totals.set(itemId, roundBomQty((totals.get(itemId) ?? 0) + qty));
       return;
     }
-    if (
-      depth > 0 &&
-      mode === BomExplosionMode.STOP_AT_MAKE
-    ) {
+    if (depth > 0 && mode === BomExplosionMode.STOP_AT_MAKE) {
       totals.set(itemId, roundBomQty((totals.get(itemId) ?? 0) + qty));
       return;
     }
     if (!node.lines.length) {
-      throw new BomExplodeError('BOM has no component lines');
+      throw new BomExplodeError('manufacturing.bom.noComponentLines');
     }
     const outputQty = Number(node.outputQuantity);
     if (!(outputQty > 0)) {
-      throw new BomExplodeError('BOM outputQuantity must be positive');
+      throw new BomExplodeError('manufacturing.bom.outputPositive');
     }
     path.add(itemId);
     for (const line of node.lines) {

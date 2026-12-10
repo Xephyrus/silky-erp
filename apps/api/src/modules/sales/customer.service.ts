@@ -55,7 +55,7 @@ export class CustomerService {
   async getCustomer(tenantId: string, customerId: string): Promise<CustomerDto> {
     const row = await this.customers.findOne({ where: { id: customerId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
     return this.toCustomerDto(row);
   }
@@ -93,7 +93,7 @@ export class CustomerService {
   ): Promise<CustomerDto> {
     const row = await this.customers.findOne({ where: { id: customerId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
     if (
       input.code === undefined &&
@@ -105,7 +105,7 @@ export class CustomerService {
       input.priceListId === undefined &&
       input.creditLimit === undefined
     ) {
-      throw new BadRequestException('At least one field is required');
+      throw new BadRequestException('common.atLeastOneField');
     }
     if (input.code !== undefined) {
       const code = input.code.trim();
@@ -144,7 +144,7 @@ export class CustomerService {
   async deleteCustomer(tenantId: string, customerId: string): Promise<void> {
     const row = await this.customers.findOne({ where: { id: customerId, tenantId } });
     if (!row) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
 
     const openStatuses = [
@@ -159,7 +159,7 @@ export class CustomerService {
       .andWhere('so.status IN (:...statuses)', { statuses: openStatuses })
       .getCount();
     if (openOrders > 0) {
-      throw new BadRequestException('Cannot delete customer with open sales orders');
+      throw new BadRequestException('sales.customer.cannotDeleteWithOpenOrders');
     }
 
     await this.customers.softRemove(row);
@@ -172,10 +172,10 @@ export class CustomerService {
       withDeleted: true,
     });
     if (!row) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('sales.customer.notFound');
     }
     if (!row.deletedAt) {
-      throw new BadRequestException('Customer is not deleted');
+      throw new BadRequestException('sales.customer.notDeleted');
     }
     await this.customers.recover(row);
     this.referenceCache.deletePrefix(`customers:${tenantId}:`);
@@ -194,7 +194,10 @@ export class CustomerService {
       withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException(`Customer code already exists: ${code}`);
+      throw new BadRequestException({
+        message: 'sales.customer.codeExists',
+        args: { code },
+      });
     }
   }
 
@@ -210,7 +213,10 @@ export class CustomerService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException(`Text must be at most ${maxLen} characters`);
+      throw new BadRequestException({
+        message: 'sales.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }
@@ -257,7 +263,7 @@ export class CustomerService {
       return null;
     }
     if (!Number.isFinite(value) || value < 0) {
-      throw new BadRequestException('creditLimit must be >= 0');
+      throw new BadRequestException('sales.customer.creditLimitNonNegative');
     }
     return String(value);
   }
@@ -273,10 +279,10 @@ export class CustomerService {
       where: { id: priceListId, tenantId },
     });
     if (!list) {
-      throw new NotFoundException('Price list not found');
+      throw new NotFoundException('sales.priceList.notFound');
     }
     if (!list.isActive) {
-      throw new BadRequestException('Price list is inactive');
+      throw new BadRequestException('sales.priceList.inactive');
     }
     return list.id;
   }

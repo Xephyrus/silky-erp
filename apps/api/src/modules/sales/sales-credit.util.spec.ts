@@ -45,6 +45,14 @@ describe('sales-credit.util', () => {
         openSo: 39,
         orderTotal: 19.5,
       }),
-    ).toMatch(/open SO 39/i);
+    ).toEqual({
+      message: 'sales.order.creditLimitExceeded',
+      args: {
+        openAr: 0,
+        openSo: 39,
+        orderTotal: 19.5,
+        creditLimit: 40,
+      },
+    });
   });
 });
