@@ -73,6 +73,7 @@ import { AuthModule } from './auth/auth.module.js';
 - 本地 PostgreSQL：`DB_TYPE=postgres`、`DB_SSL=false`、`DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/silky_erp`。开发环境由 `synchronize` 建表；生产环境用 `pnpm migration:run`（迁移文件在 `packages/database/src/migrations`）。本地库不会触发 Neon pooler 警告或默认保活。
 - 业务日期按 `BUSINESS_TIMEZONE`（默认 `Asia/Shanghai`）计算，影响自动凭证、收付款、薪资出款等由 `new Date()` 推导的 `entryDate`。
 - 主数据唯一索引由 `1733800000000-MasterDataUniqueIndexes` 建立（用户 email、物料 SKU、客户/供应商/仓库/组织/角色/价目表 code、权限 resource+action）；迁移前会检查重复行并拒绝执行，需先人工清理。
+- 核心父子表外键由 `1733900000000-CoreForeignKeys` 建立（用户/员工/库位/库存水位/订单行/总账分录/收付款/薪资行/退货/调拨/盘点行），迁移前检查孤儿数据；主数据删除仍以应用层软删和引用检查为主。
 - node-postgres 池统一在 `packages/database/src/data-source.ts` 配置：`DB_POOL_MAX`、`DB_CONNECT_TIMEOUT_MS`（默认 20s）以及 TCP keepalive。不设客户端 query timeout，避免极慢的跨境查询被客户端提前中断。
 - `UserEntity.roles` / `RoleEntity.permissions` **不再使用 `eager: true`**：TypeORM 0.3.31 在 eager 关系上再显式传 `relations` 会卡死查询。所有读取必须按需显式写 `relations`（登录/刷新用 `['roles','roles.permissions']`，用户列表只用 `['roles']`）。
 - `DatabaseWarmupService` 在应用启动时执行一次 `SELECT 1` 预热连接。开发环境的 Neon 默认每 4 分钟 ping 一次，用于缓解 Neon 免费计划无法关闭 scale-to-zero 的问题；本地 PostgreSQL 不启用默认保活。该保活会消耗 Neon 计算额度，可用 `DB_KEEPALIVE_MINUTES=0` 关闭，或设置正数自定义间隔。生产环境默认不开启。
