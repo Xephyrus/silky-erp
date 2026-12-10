@@ -40,6 +40,7 @@ import type {
 } from '@silky/contracts';
 import type { MessageKey } from '@silky/i18n';
 import {
+  apiGetAllPages,
   attendanceApi,
   employeeApi,
   leaveBalanceApi,
@@ -161,6 +162,9 @@ export function HrPanel() {
   const [policyDays, setPolicyDays] = useState('10');
   const [balanceEmployeeId, setBalanceEmployeeId] = useState('');
   const [balanceYear, setBalanceYear] = useState(String(new Date().getFullYear()));
+  const [balanceYearDraft, setBalanceYearDraft] = useState(
+    String(new Date().getFullYear()),
+  );
 
   const [otEmployeeId, setOtEmployeeId] = useState('');
   const [otWorkDate, setOtWorkDate] = useState(() => todayIsoDate());
@@ -198,10 +202,10 @@ export function HrPanel() {
         nextLiveEmployees,
         nextEmployees,
         pagedAttendance,
-        pagedLeave,
+        nextLeave,
         nextPolicies,
-        pagedOt,
-        pagedPayroll,
+        nextOt,
+        nextPayroll,
       ] = await Promise.all([
         organizationApi.listOrganizations(),
         usersApi.listUsers(),
@@ -216,20 +220,20 @@ export function HrPanel() {
           from: attFrom || undefined,
           to: attTo || undefined,
         }),
-        leaveRequestApi.list({ page: 1, pageSize: 30 }),
+        apiGetAllPages((page) => leaveRequestApi.list({ page, pageSize: 100 })),
         leavePolicyApi.list(),
-        overtimeRequestApi.list({ page: 1, pageSize: 30 }),
-        payrollRunApi.list({ page: 1, pageSize: 20 }),
+        apiGetAllPages((page) => overtimeRequestApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => payrollRunApi.list({ page, pageSize: 100 })),
       ]);
       setOrgs(nextOrgs);
       setUsers(nextUsers);
       setLiveEmployees(nextLiveEmployees);
       setEmployees(showDeletedEmployees ? (nextEmployees ?? []) : nextLiveEmployees);
       setRecords(pagedAttendance.items);
-      setLeaveRequests(pagedLeave.items);
+      setLeaveRequests(nextLeave);
       setLeavePolicies(nextPolicies);
-      setOvertimeRequests(pagedOt.items);
-      setPayrollRuns(pagedPayroll.items);
+      setOvertimeRequests(nextOt);
+      setPayrollRuns(nextPayroll);
       setEmpOrgId((value) => value || nextOrgs[0]?.id || '');
       const firstActive =
         nextLiveEmployees.find((row) => row.status === EmployeeStatus.ACTIVE)?.id ||
@@ -239,20 +243,9 @@ export function HrPanel() {
       setBalanceEmployeeId((value) => value || firstActive);
       setOtEmployeeId((value) => value || firstActive);
       setSelectedPayrollId((value) => {
-        if (value && pagedPayroll.items.some((row) => row.id === value)) return value;
-        return pagedPayroll.items[0]?.id ?? null;
+        if (value && nextPayroll.some((row) => row.id === value)) return value;
+        return nextPayroll[0]?.id ?? null;
       });
-      const balanceEmp = balanceEmployeeId || firstActive;
-      const yearNum = Number(balanceYear) || new Date().getFullYear();
-      if (balanceEmp) {
-        const nextBalances = await leaveBalanceApi.list({
-          employeeId: balanceEmp,
-          year: yearNum,
-        });
-        setLeaveBalances(nextBalances);
-      } else {
-        setLeaveBalances([]);
-      }
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -263,15 +256,38 @@ export function HrPanel() {
     attFilterEmployeeId,
     attFrom,
     attTo,
-    balanceEmployeeId,
-    balanceYear,
     showDeletedEmployees,
     t,
   ]);
 
+  const refreshBalances = useCallback(async () => {
+    const emp =
+      balanceEmployeeId ||
+      employees.find((row) => row.status === EmployeeStatus.ACTIVE)?.id ||
+      '';
+    if (!emp) {
+      setLeaveBalances([]);
+      return;
+    }
+    const yearNum = Number(balanceYear) || new Date().getFullYear();
+    try {
+      const nextBalances = await leaveBalanceApi.list({
+        employeeId: emp,
+        year: yearNum,
+      });
+      setLeaveBalances(nextBalances);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    }
+  }, [balanceEmployeeId, balanceYear, employees, t]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    void refreshBalances();
+  }, [refreshBalances]);
 
   function resetEmployeeForm() {
     setEditingEmployeeId(null);
@@ -1222,8 +1238,19 @@ export function HrPanel() {
               type="number"
               min="2000"
               step="1"
-              value={balanceYear}
-              onChange={(e) => setBalanceYear(e.target.value)}
+              value={balanceYearDraft}
+              onChange={(e) => setBalanceYearDraft(e.target.value)}
+              onBlur={() => {
+                const year = Number(balanceYearDraft);
+                if (Number.isInteger(year) && year >= 2000 && year <= 2100) {
+                  setBalanceYear(String(year));
+                } else {
+                  setBalanceYearDraft(balanceYear);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
             />
           </label>
           <div className="form-actions">

@@ -38,6 +38,7 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
+  apiGetAllPages,
   inventoryApi,
   purchaseApi,
   salesApi,
@@ -286,10 +287,10 @@ export function SalesPanel() {
         nextPriceLists,
         nextTaxRates,
         pagedOrders,
-        pagedReturns,
-        pagedQuotes,
-        pagedInvoices,
-        pagedCreditNotes,
+        nextReturns,
+        nextQuotes,
+        nextInvoices,
+        nextCreditNotes,
       ] = await Promise.all([
         salesApi.listCustomers({ deletedOnly: showDeletedCustomers || undefined }),
         inventoryApi.listItems(),
@@ -298,10 +299,10 @@ export function SalesPanel() {
         salesApi.listPriceLists(),
         taxRateApi.list(),
         fetchOrders(),
-        salesReturnApi.list({ page: 1, pageSize: 20 }),
-        salesQuoteApi.list({ page: 1, pageSize: 20 }),
-        salesInvoiceApi.list({ page: 1, pageSize: 20 }),
-        salesCreditNoteApi.list({ page: 1, pageSize: 20 }),
+        apiGetAllPages((page) => salesReturnApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => salesQuoteApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => salesInvoiceApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => salesCreditNoteApi.list({ page, pageSize: 100 })),
       ]);
       setCustomers(nextCustomers);
       setItems(nextItems);
@@ -320,17 +321,17 @@ export function SalesPanel() {
       setEditPlItemId((value) => value || nextItems.find((item) => item.isActive)?.id || '');
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
-      setReturns(pagedReturns.items);
-      setQuotes(pagedQuotes.items);
-      setInvoices(pagedInvoices.items);
-      setCreditNotes(pagedCreditNotes.items);
+      setReturns(nextReturns);
+      setQuotes(nextQuotes);
+      setInvoices(nextInvoices);
+      setCreditNotes(nextCreditNotes);
       setSoCustomerId((value) => value || nextCustomers[0]?.id || '');
       setSrCustomerId((value) => value || nextCustomers[0]?.id || '');
       setQtCustomerId((value) => value || nextCustomers[0]?.id || '');
       const firstBillable = pagedOrders.items.find(
         (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
       );
-      const firstCreditable = pagedReturns.items.find(
+      const firstCreditable = nextReturns.find(
         (doc) => doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED',
       );
       setInvSoId((value) => value || firstBillable?.id || '');

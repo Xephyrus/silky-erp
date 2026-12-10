@@ -11,6 +11,7 @@ import type {
   ListAccountingPeriodsQuery,
 } from '@silky/contracts';
 import { AccountingPeriodEntity } from '@silky/database';
+import { businessIsoDate } from '../../common/business-date.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,12 +38,12 @@ export function toIsoDateOnly(value: Date | string = new Date()): string {
     if (Number.isNaN(parsed.getTime())) {
       throw new BadRequestException('finance.period.invalidDate');
     }
-    return parsed.toISOString().slice(0, 10);
+    return businessIsoDate(parsed);
   }
   if (Number.isNaN(value.getTime())) {
     throw new BadRequestException('finance.period.invalidDate');
   }
-  return value.toISOString().slice(0, 10);
+  return businessIsoDate(value);
 }
 
 export function requireIsoDate(value: unknown, field = 'date'): string {

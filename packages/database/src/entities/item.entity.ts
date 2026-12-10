@@ -1,7 +1,8 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'items' })
+@Index('UQ_items_tenant_sku', ['tenantId', 'sku'], { unique: true })
 export class ItemEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   sku!: string;

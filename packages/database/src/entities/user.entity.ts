@@ -1,8 +1,9 @@
-import { Column, Entity, JoinTable, ManyToMany } from 'typeorm';
+import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { RoleEntity } from './role.entity.js';
 
 @Entity({ name: 'users' })
+@Index('UQ_users_tenant_email', ['tenantId', 'email'], { unique: true })
 export class UserEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 320 })
   email!: string;

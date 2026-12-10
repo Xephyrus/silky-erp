@@ -143,7 +143,9 @@ export function FinancePanel() {
   const [acctName, setAcctName] = useState('');
   const [acctType, setAcctType] = useState<GlAccountType>(GlAccountType.ASSET);
 
-  const [periodYear, setPeriodYear] = useState(new Date().getUTCFullYear());
+  const currentYear = new Date().getFullYear();
+  const [periodYear, setPeriodYear] = useState(currentYear);
+  const [periodYearDraft, setPeriodYearDraft] = useState(String(currentYear));
   const [monthEndYear, setMonthEndYear] = useState(new Date().getUTCFullYear());
   const [monthEndMonth, setMonthEndMonth] = useState(
     new Date().getUTCMonth() + 1,
@@ -276,7 +278,7 @@ export function FinancePanel() {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [periodYear, bankGlAccountId, stmtBankAccountId, selectedStatementId]);
+  }, [periodYear]);
 
   useEffect(() => {
     void refresh();
@@ -1152,8 +1154,19 @@ export function FinancePanel() {
             <Input
               className="field"
               type="number"
-              value={periodYear}
-              onChange={(e) => setPeriodYear(Number(e.target.value))}
+              value={periodYearDraft}
+              onChange={(e) => setPeriodYearDraft(e.target.value)}
+              onBlur={() => {
+                const year = Number(periodYearDraft);
+                if (Number.isInteger(year) && year >= 2000 && year <= 2100) {
+                  setPeriodYear(year);
+                } else {
+                  setPeriodYearDraft(String(periodYear));
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
             />
           </label>
           <div className="form-actions">

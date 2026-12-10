@@ -37,6 +37,8 @@ const envSchema = z
     JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
     CORS_ORIGIN: z.string().default('http://localhost:3000'),
     WEB_URL: z.string().default('http://localhost:3000'),
+    /** IANA timezone used for business-date calculations (journals/payroll). */
+    BUSINESS_TIMEZONE: z.string().default('Asia/Shanghai'),
     /**
      * Seed demo tenant + admin/viewer. Defaults on in non-production, off in
      * production. Never commit real passwords; demo password is local-only.
@@ -71,6 +73,17 @@ const envSchema = z
         code: 'custom',
         path: ['DATABASE_URL'],
         message: 'DATABASE_URL is required when DB_TYPE=postgres',
+      });
+    }
+    try {
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: value.BUSINESS_TIMEZONE,
+      }).format(new Date());
+    } catch {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BUSINESS_TIMEZONE'],
+        message: 'BUSINESS_TIMEZONE must be a valid IANA time zone',
       });
     }
     const email = value.BOOTSTRAP_ADMIN_EMAIL.trim();

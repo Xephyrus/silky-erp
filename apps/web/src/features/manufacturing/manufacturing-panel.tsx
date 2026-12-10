@@ -30,6 +30,7 @@ import { PageContentLoading, TableSkeleton } from '../../components/page-loading
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import {
+  apiGetAllPages,
   bomApi,
   inventoryApi,
   mrpApi,
@@ -122,18 +123,20 @@ export function ManufacturingPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, nextBoms, pagedWo, nextVendors] =
+      const [nextItems, nextWarehouses, nextBoms, nextWorkOrders, nextVendors] =
         await Promise.all([
           inventoryApi.listItems(),
           inventoryApi.listWarehouses(),
           bomApi.list(),
-          workOrderApi.list({ pageSize: 100 }),
+          apiGetAllPages((page) =>
+            workOrderApi.list({ page, pageSize: 100 }),
+          ),
           purchaseApi.listVendors(),
         ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
       setBoms(nextBoms);
-      setWorkOrders(pagedWo.items);
+      setWorkOrders(nextWorkOrders);
       setVendors(nextVendors);
       setHasLoaded(true);
     } catch (err) {

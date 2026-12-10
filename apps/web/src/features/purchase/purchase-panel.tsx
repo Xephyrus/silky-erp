@@ -34,6 +34,7 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
+  apiGetAllPages,
   inventoryApi,
   purchaseApi,
   purchaseDebitNoteApi,
@@ -263,20 +264,20 @@ export function PurchasePanel() {
         nextWarehouses,
         nextTaxRates,
         { pagedOrders, nextSoNumbers },
-        pagedRfqs,
-        pagedReturns,
-        pagedInvoices,
-        pagedDebitNotes,
+        nextRfqs,
+        nextReturns,
+        nextInvoices,
+        nextDebitNotes,
       ] = await Promise.all([
         purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
         inventoryApi.listItems(),
         inventoryApi.listWarehouses(),
         taxRateApi.list(),
         fetchOrders(),
-        purchaseRfqApi.list({ page: 1, pageSize: 20 }),
-        purchaseReturnApi.list({ page: 1, pageSize: 20 }),
-        purchaseInvoiceApi.list({ page: 1, pageSize: 20 }),
-        purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
+        apiGetAllPages((page) => purchaseRfqApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => purchaseReturnApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => purchaseInvoiceApi.list({ page, pageSize: 100 })),
+        apiGetAllPages((page) => purchaseDebitNoteApi.list({ page, pageSize: 100 })),
       ]);
 
       setVendors(nextVendors);
@@ -292,17 +293,22 @@ export function PurchasePanel() {
       );
       setOrders(pagedOrders.items);
       setOrderMeta(pagedOrders.meta);
-      setRfqs(pagedRfqs.items);
-      setReturns(pagedReturns.items);
-      setReturnMeta(pagedReturns.meta);
-      setInvoices(pagedInvoices.items);
-      setDebitNotes(pagedDebitNotes.items);
+      setRfqs(nextRfqs);
+      setReturns(nextReturns);
+      setReturnMeta({
+        page: 1,
+        pageSize: nextReturns.length || 1,
+        total: nextReturns.length,
+        totalPages: 1,
+      });
+      setInvoices(nextInvoices);
+      setDebitNotes(nextDebitNotes);
       setSalesOrderNumberById(nextSoNumbers);
 
       const firstBillable = pagedOrders.items.find(
         (order) => order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED',
       );
-      const firstDebitable = pagedReturns.items.find(
+      const firstDebitable = nextReturns.find(
         (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
       );
       setPoVendorId((value) => value || nextVendors[0]?.id || '');

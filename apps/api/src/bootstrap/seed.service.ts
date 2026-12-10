@@ -56,11 +56,12 @@ export class SeedService implements OnModuleInit {
       return;
     }
 
-    const email = env.BOOTSTRAP_ADMIN_EMAIL?.trim() ?? '';
+    const email = env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() ?? '';
     const password = env.BOOTSTRAP_ADMIN_PASSWORD?.trim() ?? '';
     if (email && password) {
-      const slug =
-        env.BOOTSTRAP_TENANT_SLUG?.trim() || DEFAULT_BOOTSTRAP_TENANT_SLUG;
+      const slug = (
+        env.BOOTSTRAP_TENANT_SLUG?.trim() || DEFAULT_BOOTSTRAP_TENANT_SLUG
+      ).toLowerCase();
       await this.ensureBootstrapAdmin(slug, email, password, permissionRows);
       return;
     }

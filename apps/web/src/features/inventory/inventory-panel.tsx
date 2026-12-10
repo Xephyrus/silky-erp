@@ -42,6 +42,7 @@ import type {
 } from '@silky/contracts';
 import { LotStatus } from '@silky/common';
 import {
+  apiGetAllPages,
   inventoryApi,
   purchaseApi,
   stocktakeApi,
@@ -363,8 +364,10 @@ export function InventoryPanel() {
 
   const loadStocktakes = useCallback(async () => {
     try {
-      const paged = await stocktakeApi.list({ page: 1, pageSize: 20 });
-      setStocktakes(paged.items);
+      const next = await apiGetAllPages((page) =>
+        stocktakeApi.list({ page, pageSize: 100 }),
+      );
+      setStocktakes(next);
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -374,8 +377,10 @@ export function InventoryPanel() {
 
   const loadTransferOrders = useCallback(async () => {
     try {
-      const paged = await stockTransferOrderApi.list({ page: 1, pageSize: 20 });
-      setTransferOrders(paged.items);
+      const next = await apiGetAllPages((page) =>
+        stockTransferOrderApi.list({ page, pageSize: 100 }),
+      );
+      setTransferOrders(next);
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
