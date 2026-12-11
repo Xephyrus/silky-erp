@@ -19,6 +19,10 @@ export class SalesOrderEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 32 })
   status!: SalesOrderStatus;
 
+  /** Monotonic seq for sales_order_ship / sales_order_unship sourceId. */
+  @Column({ name: 'gl_event_seq', type: 'int', default: 0 })
+  glEventSeq!: number;
+
   @Column({ name: 'ordered_at', type: dateTimeType(), nullable: true })
   orderedAt!: Date | null;
 }

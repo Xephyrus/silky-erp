@@ -1,9 +1,21 @@
+import { PurchaseOrderStatus } from '@silky/common';
+
 /** Money / qty rounding used by WIP GL lite. */
 export function roundWipAmount(n: number): number {
   return Math.round(n * 10000) / 10000;
 }
 
-/** Issue line amount = qty × last PO unit price (0 when missing/non-positive). */
+/**
+ * PO statuses whose unit price may capitalize WIP materials.
+ * Draft / pending-approval prices are excluded; missing firm price → 0 (skip GL).
+ */
+export const WIP_MATERIAL_PO_STATUSES: PurchaseOrderStatus[] = [
+  PurchaseOrderStatus.SUBMITTED,
+  PurchaseOrderStatus.PARTIALLY_RECEIVED,
+  PurchaseOrderStatus.RECEIVED,
+];
+
+/** Issue line amount = qty × last firm PO unit price (0 when missing/non-positive). */
 export function issueLineAmount(quantity: number, unitPrice: number): number {
   const qty = Number(quantity);
   const price = Number(unitPrice);
@@ -48,8 +60,9 @@ export interface PurchasePriceRow {
 }
 
 /**
- * Pick latest non-cancelled PO unit price per item (by PO createdAt DESC).
- * Returns 0 for items with no positive price.
+ * Pick latest firm PO unit price per item (by PO createdAt DESC).
+ * Caller should only pass rows from WIP_MATERIAL_PO_STATUSES.
+ * Items with no positive price are omitted (issue treats as 0).
  */
 export function pickLatestPurchaseUnitPrices(
   rows: PurchasePriceRow[],

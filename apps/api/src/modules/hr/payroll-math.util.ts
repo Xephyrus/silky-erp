@@ -67,6 +67,32 @@ export function isEmployedInMonth(input: {
 }
 
 /**
+ * Payroll line eligibility: date overlap plus status guard.
+ * INACTIVE without terminationDate is never paid (dirty/legacy rows).
+ * Mid-month leavers with a terminationDate still prorate.
+ */
+export function isPayrollEligible(input: {
+  status: string;
+  hireDate: string | null;
+  terminationDate: string | null;
+  monthStart: string;
+  monthEnd: string;
+}): boolean {
+  if (
+    input.status === 'INACTIVE' &&
+    (input.terminationDate == null || input.terminationDate === '')
+  ) {
+    return false;
+  }
+  return isEmployedInMonth({
+    hireDate: input.hireDate,
+    terminationDate: input.terminationDate,
+    monthStart: input.monthStart,
+    monthEnd: input.monthEnd,
+  });
+}
+
+/**
  * Calendar-day proration of monthly base for partial employment in the month.
  * OT / unpaid leave still use full monthly base via dailyRate().
  */

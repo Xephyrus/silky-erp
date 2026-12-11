@@ -40,7 +40,7 @@ import { GlService } from '../finance/gl.service.js';
 import { round4 } from './hr-date.util.js';
 import {
   grossPay,
-  isEmployedInMonth,
+  isPayrollEligible,
   overtimePay,
   prorateBaseSalaryForMonth,
   unpaidLeaveDeduction,
@@ -322,7 +322,8 @@ export class PayrollService {
       if (row.baseSalary == null || Number(row.baseSalary) <= 0) {
         return false;
       }
-      return isEmployedInMonth({
+      return isPayrollEligible({
+        status: row.status,
         hireDate: row.hireDate ?? null,
         terminationDate: row.terminationDate ?? null,
         monthStart,

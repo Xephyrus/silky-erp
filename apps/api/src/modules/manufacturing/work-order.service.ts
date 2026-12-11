@@ -10,7 +10,6 @@ import {
   BomExplosionMode,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
-  PurchaseOrderStatus,
   SalesOrderStatus,
   StockMovementType,
   WorkOrderOperationStatus,
@@ -29,10 +28,12 @@ import type {
 } from '@silky/contracts';
 import {
   BomEntity,
+  ItemEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
+  StockLevelEntity,
   WorkCenterEntity,
   WorkOrderEntity,
   WorkOrderLineEntity,
@@ -43,6 +44,7 @@ import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { GlService } from '../finance/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
 import { BomService } from './bom.service.js';
 import {
   BomExplodeError,
@@ -50,13 +52,18 @@ import {
 } from './bom-explode.util.js';
 import { backflushIssueQuantity } from './backflush.util.js';
 import { RoutingService } from './routing.service.js';
-import { plannedOperationMinutes } from './routing-time.util.js';
+import {
+  countPendingOperations,
+  laborCostAmount,
+  plannedOperationMinutes,
+} from './routing-time.util.js';
 import {
   issueLineAmount,
   nextGlEventSourceId,
   pickLatestPurchaseUnitPrices,
   releaseWipAmount,
   roundWipAmount,
+  WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 import { workOrderFgRemaining } from './wo-so-peg.util.js';
 
@@ -203,15 +210,19 @@ export class WorkOrderService {
     }
     await this.inventoryService.assertItem(tenantId, bom.itemId);
     const notes = this.normalizeNotes(input.notes);
-    const peg = await this.resolveSalesPeg(tenantId, {
-      salesOrderId: input.salesOrderId,
-      salesOrderLineId: input.salesOrderLineId,
-      warehouseId,
-      finishedItemId: bom.itemId,
-      plannedQuantity,
-    });
 
     return this.dataSource.transaction(async (manager) => {
+      const peg = await this.resolveSalesPeg(
+        tenantId,
+        {
+          salesOrderId: input.salesOrderId,
+          salesOrderLineId: input.salesOrderLineId,
+          warehouseId,
+          finishedItemId: bom.itemId,
+          plannedQuantity,
+        },
+        manager,
+      );
       const leafLines = await this.explodeLeafRequirements(
         tenantId,
         bom.itemId,
@@ -423,7 +434,7 @@ export class WorkOrderService {
   }
 
   /**
-   * Mark a snapshot routing step DONE. Soft tracking only — does not gate FG complete.
+   * Mark a snapshot routing step DONE (posts standard labor). FG complete requires all ops DONE.
    */
   async completeWorkOrderOperation(
     tenantId: string,
@@ -458,15 +469,45 @@ export class WorkOrderService {
         throw new NotFoundException('manufacturing.workOrder.operationNotFound');
       }
       if (op.status === WorkOrderOperationStatus.DONE) {
-        return this.toWorkOrderDto(row, undefined, undefined, workOrderOps);
+        return this.toWorkOrderDto(row);
       }
       op.status = WorkOrderOperationStatus.DONE;
       await workOrderOps.save(op);
+
+      const plannedMinutes = plannedOperationMinutes({
+        setupMinutes: Number(op.setupMinutes),
+        runMinutesPerUnit: Number(op.runMinutesPerUnit),
+        plannedQuantity: Number(row.plannedQuantity),
+      });
+      const laborAmount = laborCostAmount({
+        plannedMinutes,
+        laborRatePerHour: Number(op.laborRatePerHour ?? 0),
+      });
+      if (laborAmount > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        const sourceId = nextGlEventSourceId(row.id, nextSeq);
+        await this.glService.postWorkOrderLabor(
+          tenantId,
+          {
+            workOrderId: row.id,
+            number: row.number,
+            sourceId,
+            amount: laborAmount,
+            operationName: op.name,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = String(
+          roundWipAmount(Number(row.wipAmount ?? 0) + laborAmount),
+        );
+      }
+
       if (row.status === WorkOrderStatus.RELEASED) {
         row.status = WorkOrderStatus.IN_PROGRESS;
-        await workOrders.save(row);
       }
-      return this.toWorkOrderDto(row, undefined, undefined, workOrderOps);
+      await workOrders.save(row);
+      return this.toWorkOrderDto(row);
     });
   }
 
@@ -652,6 +693,7 @@ export class WorkOrderService {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
       const row = await findOneForUpdate(manager, workOrders, {
         id: workOrderId,
         tenantId,
@@ -677,6 +719,17 @@ export class WorkOrderService {
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
+      const ops = await workOrderOps.find({
+        where: { workOrderId: row.id, tenantId },
+        select: ['status'],
+      });
+      const pendingOps = countPendingOperations(ops);
+      if (pendingOps > 0) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.operationsPending',
+          args: { pending: pendingOps },
+        });
+      }
 
       if (backflush) {
         const backflushQtys: Array<{ itemId: string; quantity: number }> = [];
@@ -739,11 +792,20 @@ export class WorkOrderService {
         manager,
       });
 
-      await this.postCompleteWipGl(tenantId, row, {
+      const released = await this.postCompleteWipGl(tenantId, row, {
         plannedQuantity: planned,
         completedBefore: completed,
         completeQty: qty,
       }, manager);
+      if (released > 0) {
+        await this.applyManufactureUnitCost(
+          tenantId,
+          row.itemId,
+          qty,
+          released,
+          manager,
+        );
+      }
 
       row.completedQuantity = String(completedAfter);
       row.status =
@@ -846,6 +908,8 @@ export class WorkOrderService {
 
   /**
    * Resolve optional SO line peg. Both ids required together; clears when both empty.
+   * When manager is provided, locks the sales order line before re-checking open qty
+   * (Postgres pessimistic write; sqlite falls back to plain find).
    */
   private async resolveSalesPeg(
     tenantId: string,
@@ -882,9 +946,9 @@ export class WorkOrderService {
       ? manager.getRepository(WorkOrderEntity)
       : this.workOrders;
 
-    const order = await orders.findOne({
-      where: { id: salesOrderId, tenantId },
-    });
+    const order = manager
+      ? await findOneForUpdate(manager, orders, { id: salesOrderId, tenantId })
+      : await orders.findOne({ where: { id: salesOrderId, tenantId } });
     if (!order) {
       throw new NotFoundException('manufacturing.workOrder.salesOrderNotFound');
     }
@@ -902,9 +966,15 @@ export class WorkOrderService {
       );
     }
 
-    const line = await lines.findOne({
-      where: { id: salesOrderLineId, tenantId, salesOrderId },
-    });
+    const line = manager
+      ? await findOneForUpdate(manager, lines, {
+          id: salesOrderLineId,
+          tenantId,
+          salesOrderId,
+        })
+      : await lines.findOne({
+          where: { id: salesOrderLineId, tenantId, salesOrderId },
+        });
     if (!line) {
       throw new NotFoundException(
         'manufacturing.workOrder.salesOrderLineNotFound',
@@ -996,6 +1066,7 @@ export class WorkOrderService {
           name: step.name,
           setupMinutes: String(step.setupMinutes),
           runMinutesPerUnit: String(step.runMinutesPerUnit),
+          laborRatePerHour: String(Number(center?.laborRatePerHour ?? 0)),
           status: WorkOrderOperationStatus.PENDING,
         });
       }),
@@ -1003,7 +1074,8 @@ export class WorkOrderService {
   }
 
   /**
-   * Capitalize issued materials: Dr 1403 / Cr 6401 at last PO unit price.
+   * Capitalize issued materials: Dr 1403 / Cr 6401 at last firm PO unit price.
+   * Missing/non-positive price → 0 for that qty (skip material WIP GL).
    * Mutates row.wipAmount / row.glEventSeq when amount > 0.
    */
   private async postIssueWipGl(
@@ -1048,6 +1120,7 @@ export class WorkOrderService {
   /**
    * Transfer WIP into FG: Dr 1405 / Cr 1403.
    * Mutates row.wipAmount / row.glEventSeq when release > 0.
+   * @returns released amount (0 when skipped).
    */
   private async postCompleteWipGl(
     tenantId: string,
@@ -1058,14 +1131,14 @@ export class WorkOrderService {
       completeQty: number;
     },
     manager: EntityManager,
-  ): Promise<void> {
+  ): Promise<number> {
     const release = releaseWipAmount({
       wipAmount: Number(row.wipAmount ?? 0),
       plannedQuantity: input.plannedQuantity,
       completedBefore: input.completedBefore,
       completeQty: input.completeQty,
     });
-    if (!(release > 0)) return;
+    if (!(release > 0)) return 0;
 
     const nextSeq = Number(row.glEventSeq ?? 0) + 1;
     const sourceId = nextGlEventSourceId(row.id, nextSeq);
@@ -1083,9 +1156,44 @@ export class WorkOrderService {
     row.wipAmount = String(
       roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)),
     );
+    return release;
   }
 
-  /** Latest non-cancelled PO unit price per item (by PO createdAt DESC). */
+  /**
+   * Blend FG inventory unit cost after manufacture receipt (for ship COGS).
+   * priorQty = on-hand after inbound − completeQty.
+   */
+  private async applyManufactureUnitCost(
+    tenantId: string,
+    itemId: string,
+    completeQty: number,
+    releaseAmount: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!(completeQty > 0) || !(releaseAmount > 0)) return;
+    const items = manager.getRepository(ItemEntity);
+    const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
+    if (!item) return;
+    const levels = await manager.getRepository(StockLevelEntity).find({
+      where: { tenantId, itemId },
+      select: ['quantity'],
+    });
+    const onHandAfter = roundUnitCost(
+      levels.reduce((sum, row) => sum + Number(row.quantity), 0),
+    );
+    const priorQty = roundUnitCost(Math.max(0, onHandAfter - completeQty));
+    item.unitCost = String(
+      blendUnitCost({
+        priorQty,
+        priorUnitCost: Number(item.unitCost ?? 0),
+        addQty: completeQty,
+        addAmount: releaseAmount,
+      }),
+    );
+    await items.save(item);
+  }
+
+  /** Latest firm PO unit price per item (SUBMITTED / partial / received). */
   private async resolveLastPurchaseUnitPrices(
     tenantId: string,
     itemIds: string[],
@@ -1108,8 +1216,8 @@ export class WorkOrderService {
       .addSelect('po.createdAt', 'poCreatedAt')
       .where('line.tenantId = :tenantId', { tenantId })
       .andWhere('line.itemId IN (:...itemIds)', { itemIds: unique })
-      .andWhere('po.status != :cancelled', {
-        cancelled: PurchaseOrderStatus.CANCELLED,
+      .andWhere('po.status IN (:...firmStatuses)', {
+        firmStatuses: WIP_MATERIAL_PO_STATUSES,
       })
       .getRawMany<{
         itemId: string;
@@ -1179,6 +1287,12 @@ export class WorkOrderService {
   ): WorkOrderOperationDto {
     const setupMinutes = Number(op.setupMinutes);
     const runMinutesPerUnit = Number(op.runMinutesPerUnit);
+    const laborRatePerHour = Number(op.laborRatePerHour ?? 0);
+    const plannedMinutes = plannedOperationMinutes({
+      setupMinutes,
+      runMinutesPerUnit,
+      plannedQuantity,
+    });
     return {
       id: op.id,
       sequence: op.sequence,
@@ -1187,10 +1301,11 @@ export class WorkOrderService {
       name: op.name,
       setupMinutes,
       runMinutesPerUnit,
-      plannedMinutes: plannedOperationMinutes({
-        setupMinutes,
-        runMinutesPerUnit,
-        plannedQuantity,
+      laborRatePerHour,
+      plannedMinutes,
+      laborAmount: laborCostAmount({
+        plannedMinutes,
+        laborRatePerHour,
       }),
       status: op.status,
     };

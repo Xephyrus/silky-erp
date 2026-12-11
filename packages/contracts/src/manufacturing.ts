@@ -65,8 +65,12 @@ export interface WorkOrderOperationDto {
   name: string;
   setupMinutes: number;
   runMinutesPerUnit: number;
+  /** Snapshot of work-center labor rate at WO create/update. */
+  laborRatePerHour: number;
   /** Planned minutes for this WO qty: setup + run × plannedQuantity. */
   plannedMinutes: number;
+  /** Standard labor amount: (plannedMinutes/60) × laborRatePerHour. */
+  laborAmount: number;
   status: WorkOrderOperationStatus;
 }
 
@@ -94,12 +98,15 @@ export interface WorkCenterDto extends TenantScoped {
   code: string;
   name: string;
   isActive: boolean;
+  /** Standard labor rate (currency / hour); 0 skips labor GL on op report. */
+  laborRatePerHour: number;
 }
 
 export interface CreateWorkCenterRequest {
   code: string;
   name: string;
   isActive?: boolean;
+  laborRatePerHour?: number;
 }
 
 /** At least one field required. */
@@ -107,6 +114,7 @@ export interface UpdateWorkCenterRequest {
   code?: string;
   name?: string;
   isActive?: boolean;
+  laborRatePerHour?: number;
 }
 
 export interface RoutingOperationDto {

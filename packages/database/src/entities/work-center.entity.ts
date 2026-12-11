@@ -12,4 +12,14 @@ export class WorkCenterEntity extends TenantBaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
+
+  /** Standard labor rate used when WO operations are reported (currency / hour). */
+  @Column({
+    name: 'labor_rate_per_hour',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  laborRatePerHour!: string;
 }

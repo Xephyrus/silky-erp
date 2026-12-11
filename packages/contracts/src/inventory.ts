@@ -14,6 +14,8 @@ export interface ItemDto extends TenantScoped {
   category: string | null;
   safetyStock: number | null;
   reorderPoint: number | null;
+  /** Inventory unit cost used for ship-time COGS. */
+  unitCost: number;
   isActive: boolean;
 }
 

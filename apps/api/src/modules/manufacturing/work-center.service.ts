@@ -30,6 +30,20 @@ function requireTrimmed(value: unknown, field: string): string {
   return trimmed;
 }
 
+function requireNonNegativeRate(value: unknown, field: string): number {
+  if (value === undefined || value === null || value === '') {
+    return 0;
+  }
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new BadRequestException({
+      message: 'manufacturing.workCenter.rateNonNegative',
+      args: { field },
+    });
+  }
+  return Math.round(n * 10000) / 10000;
+}
+
 @Injectable()
 export class WorkCenterService {
   constructor(
@@ -58,6 +72,10 @@ export class WorkCenterService {
     const name = requireTrimmed(input.name, 'name');
     const isActive =
       input.isActive === undefined ? true : Boolean(input.isActive);
+    const laborRatePerHour = requireNonNegativeRate(
+      input.laborRatePerHour,
+      'laborRatePerHour',
+    );
     try {
       const saved = await this.workCenters.save(
         this.workCenters.create({
@@ -65,6 +83,7 @@ export class WorkCenterService {
           code,
           name,
           isActive,
+          laborRatePerHour: String(laborRatePerHour),
         }),
       );
       return this.toDto(saved);
@@ -84,7 +103,8 @@ export class WorkCenterService {
     if (
       input.code === undefined &&
       input.name === undefined &&
-      input.isActive === undefined
+      input.isActive === undefined &&
+      input.laborRatePerHour === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -97,6 +117,11 @@ export class WorkCenterService {
     }
     if (input.isActive !== undefined) {
       row.isActive = Boolean(input.isActive);
+    }
+    if (input.laborRatePerHour !== undefined) {
+      row.laborRatePerHour = String(
+        requireNonNegativeRate(input.laborRatePerHour, 'laborRatePerHour'),
+      );
     }
     try {
       const saved = await this.workCenters.save(row);
@@ -132,6 +157,7 @@ export class WorkCenterService {
       code: row.code,
       name: row.name,
       isActive: row.isActive,
+      laborRatePerHour: Number(row.laborRatePerHour ?? 0),
     };
   }
 }

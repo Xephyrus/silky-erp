@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { PurchaseOrderStatus } from '@silky/common';
 import {
   issueLineAmount,
   nextGlEventSourceId,
   pickLatestPurchaseUnitPrices,
   releaseWipAmount,
+  WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 
 describe('wo-cost.util', () => {
@@ -15,6 +17,14 @@ describe('wo-cost.util', () => {
     expect(issueLineAmount(10, 0)).toBe(0);
     expect(issueLineAmount(10, -1)).toBe(0);
     expect(issueLineAmount(0, 5)).toBe(0);
+  });
+
+  it('WIP_MATERIAL_PO_STATUSES are firm inbound only', () => {
+    expect(WIP_MATERIAL_PO_STATUSES).toEqual([
+      PurchaseOrderStatus.SUBMITTED,
+      PurchaseOrderStatus.PARTIALLY_RECEIVED,
+      PurchaseOrderStatus.RECEIVED,
+    ]);
   });
 
   it('pickLatestPurchaseUnitPrices takes newest PO per item', () => {

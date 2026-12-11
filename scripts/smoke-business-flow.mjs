@@ -218,6 +218,20 @@ async function submitAndApproveWorkOrder(token, workOrderId) {
   return req(`/work-orders/${workOrderId}`, { token });
 }
 
+/** Report every PENDING routing snapshot so FG complete is allowed. */
+async function completeAllWorkOrderOperations(token, workOrderId) {
+  const wo = await req(`/work-orders/${workOrderId}`, { token });
+  let latest = wo;
+  for (const op of wo.operations ?? []) {
+    if (op.status !== 'PENDING') continue;
+    latest = await req(
+      `/work-orders/${workOrderId}/operations/${op.id}/complete`,
+      { method: 'POST', token },
+    );
+  }
+  return latest;
+}
+
 /** Inclusive total → tax/net at 4dp (matches GlService.splitInclusiveTax). */
 function splitInclusiveTax(totalAmount, rate) {
   const total = Math.round(Number(totalAmount) * 10000) / 10000;
@@ -5120,12 +5134,17 @@ try {
       code: `WC-${stamp}`,
       name: 'Smoke Work Center',
       isActive: true,
+      laborRatePerHour: 60,
     },
   });
   results.push({
     step: 'create-work-center',
-    ok: workCenter.code === `WC-${stamp}` && workCenter.isActive === true,
+    ok:
+      workCenter.code === `WC-${stamp}` &&
+      workCenter.isActive === true &&
+      Number(workCenter.laborRatePerHour) === 60,
     id: workCenter?.id,
+    laborRatePerHour: workCenter?.laborRatePerHour,
   });
 
   const routing = await req('/routings', {
@@ -5186,12 +5205,15 @@ try {
       Number(workOrder.lines?.[0]?.issuedQuantity) === 0 &&
       (workOrder.operations?.length ?? 0) === 2 &&
       Number(woOp0?.plannedMinutes) === 15 &&
+      Number(woOp0?.laborAmount) === 15 &&
+      Number(woOp0?.laborRatePerHour) === 60 &&
       woOp0?.status === 'PENDING',
     id: workOrder?.id,
     status: workOrder?.status,
     requiredQuantity: workOrder?.lines?.[0]?.requiredQuantity,
     opCount: workOrder?.operations?.length,
     plannedMinutes: woOp0?.plannedMinutes,
+    laborAmount: woOp0?.laborAmount,
   });
 
   const releasedWo = await submitAndApproveWorkOrder(token, workOrder.id);
@@ -5204,6 +5226,7 @@ try {
   const releasedOp =
     (releasedWo.operations ?? []).find((op) => op.sequence === 10) ??
     (workOrder.operations ?? []).find((op) => op.sequence === 10);
+  const expectedLaborAmount = 15; // 15 min × 60/hour
   const afterOpComplete = await req(
     `/work-orders/${workOrder.id}/operations/${releasedOp.id}/complete`,
     { method: 'POST', token },
@@ -5216,9 +5239,49 @@ try {
     ok:
       afterOpComplete.status === 'IN_PROGRESS' &&
       doneOp?.status === 'DONE' &&
-      Number(doneOp?.plannedMinutes) === 15,
+      Number(doneOp?.plannedMinutes) === 15 &&
+      Math.abs(Number(doneOp?.laborAmount) - expectedLaborAmount) < 0.0001 &&
+      Math.abs(Number(afterOpComplete.wipAmount) - expectedLaborAmount) <
+        0.0001,
     status: afterOpComplete?.status,
     opStatus: doneOp?.status,
+    wipAmount: afterOpComplete?.wipAmount,
+  });
+
+  const laborSourceId = `${workOrder.id}#1`;
+  const laborJournals = await reqPaged(
+    `/gl/journals?sourceType=work_order_labor&sourceId=${encodeURIComponent(laborSourceId)}`,
+    { token },
+  );
+  const laborJournal = laborJournals.items.find(
+    (row) =>
+      row.sourceType === 'work_order_labor' && row.sourceId === laborSourceId,
+  );
+  const laborAccounts = await req('/gl/accounts', { token });
+  const laborWipAccount = (
+    Array.isArray(laborAccounts) ? laborAccounts : []
+  ).find((row) => row.code === '1403');
+  const wagesPayableAccount = (
+    Array.isArray(laborAccounts) ? laborAccounts : []
+  ).find((row) => row.code === '2211');
+  const hasLaborWipDebit = (laborJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === laborWipAccount?.id &&
+      Math.abs(Number(line.debit) - expectedLaborAmount) < 0.0001,
+  );
+  const hasWagesCredit = (laborJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === wagesPayableAccount?.id &&
+      Math.abs(Number(line.credit) - expectedLaborAmount) < 0.0001,
+  );
+  results.push({
+    step: 'gl-journal-after-work-order-labor',
+    ok:
+      Boolean(laborJournal) &&
+      laborJournal.status === 'POSTED' &&
+      hasLaborWipDebit &&
+      hasWagesCredit,
+    sourceId: laborJournal?.sourceId,
   });
 
   let overIssueBlocked = false;
@@ -5269,6 +5332,7 @@ try {
     },
   });
   await submitAndApproveWorkOrder(token, backflushWo.id);
+  await completeAllWorkOrderOperations(token, backflushWo.id);
   const levelsBeforeBackflush = await req(
     `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
@@ -5317,12 +5381,13 @@ try {
     },
   });
   const expectedWipIssueAmount = 25; // 10 × 2.5
+  const expectedWipAfterIssue = expectedLaborAmount + expectedWipIssueAmount; // labor + materials
   results.push({
     step: 'issue-work-order',
     ok:
       issuedWo.status === 'IN_PROGRESS' &&
       Number(issuedWo.lines?.[0]?.issuedQuantity) === 10 &&
-      Math.abs(Number(issuedWo.wipAmount) - expectedWipIssueAmount) < 0.0001,
+      Math.abs(Number(issuedWo.wipAmount) - expectedWipAfterIssue) < 0.0001,
     status: issuedWo?.status,
     issuedQuantity: issuedWo?.lines?.[0]?.issuedQuantity,
     wipAmount: issuedWo?.wipAmount,
@@ -5338,7 +5403,7 @@ try {
   const fgAccount = (Array.isArray(wipAccounts) ? wipAccounts : []).find(
     (row) => row.code === '1405',
   );
-  const issueSourceId = `${workOrder.id}#1`;
+  const issueSourceId = `${workOrder.id}#2`;
   const issueJournals = await reqPaged(
     `/gl/journals?sourceType=work_order_issue&sourceId=${encodeURIComponent(issueSourceId)}`,
     { token },
@@ -5384,6 +5449,38 @@ try {
     ok: cancelIssuedBlocked,
   });
 
+  let completePendingOpsBlocked = false;
+  try {
+    await req(`/work-orders/${workOrder.id}/complete`, {
+      method: 'POST',
+      token,
+      body: { quantity: 5 },
+    });
+  } catch (error) {
+    completePendingOpsBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'work-order-complete-pending-ops-blocked',
+    ok: completePendingOpsBlocked,
+  });
+
+  // Op20: setup 0 + run 3×5 = 15 min × 60/hour = 15
+  const expectedLaborOp20 = 15;
+  const afterAllOps = await completeAllWorkOrderOperations(token, workOrder.id);
+  const expectedWipBeforeComplete =
+    expectedWipAfterIssue + expectedLaborOp20;
+  results.push({
+    step: 'work-order-all-operations-done',
+    ok:
+      (afterAllOps.operations ?? []).every((op) => op.status === 'DONE') &&
+      Math.abs(Number(afterAllOps.wipAmount) - expectedWipBeforeComplete) <
+        0.0001,
+    wipAmount: afterAllOps?.wipAmount,
+    pendingOps: (afterAllOps.operations ?? []).filter(
+      (op) => op.status === 'PENDING',
+    ).length,
+  });
+
   const completedWo = await req(`/work-orders/${workOrder.id}/complete`, {
     method: 'POST',
     token,
@@ -5400,7 +5497,8 @@ try {
     wipAmount: completedWo?.wipAmount,
   });
 
-  const completeSourceId = `${workOrder.id}#2`;
+  // labor#1 + issue#2 + labor#3 + complete#4
+  const completeSourceId = `${workOrder.id}#4`;
   const completeJournals = await reqPaged(
     `/gl/journals?sourceType=work_order_complete&sourceId=${encodeURIComponent(completeSourceId)}`,
     { token },
@@ -5413,12 +5511,12 @@ try {
   const hasFgDebit = (completeJournal?.lines ?? []).some(
     (line) =>
       line.accountId === fgAccount?.id &&
-      Math.abs(Number(line.debit) - expectedWipIssueAmount) < 0.0001,
+      Math.abs(Number(line.debit) - expectedWipBeforeComplete) < 0.0001,
   );
   const hasWipCredit = (completeJournal?.lines ?? []).some(
     (line) =>
       line.accountId === wipAccount?.id &&
-      Math.abs(Number(line.credit) - expectedWipIssueAmount) < 0.0001,
+      Math.abs(Number(line.credit) - expectedWipBeforeComplete) < 0.0001,
   );
   results.push({
     step: 'gl-journal-after-work-order-complete',
@@ -5447,6 +5545,118 @@ try {
     componentAfter: componentQtyAfter,
     fgBefore: fgQtyBefore,
     fgAfter: fgQtyAfter,
+  });
+
+  // Ship-time COGS: FG unitCost blended from WO complete (labor 15+15 + materials 25) / 5 = 11.
+  const expectedFgUnitCost = expectedWipBeforeComplete / 5;
+  const fgItemAfterMfg = await req(`/items/${fgItem.id}`, { token });
+  results.push({
+    step: 'fg-unit-cost-after-wo-complete',
+    ok:
+      Math.abs(Number(fgItemAfterMfg.unitCost) - expectedFgUnitCost) < 0.0001,
+    unitCost: fgItemAfterMfg?.unitCost,
+    expected: expectedFgUnitCost,
+  });
+
+  const cogsShipQty = 2;
+  const expectedShipCogs = expectedFgUnitCost * cogsShipQty;
+  const cogsSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      warehouseId: warehouse.id,
+      lines: [
+        { itemId: fgItem.id, quantity: cogsShipQty, unitPrice: 20 },
+      ],
+    },
+  });
+  await submitAndApproveSalesOrder(token, cogsSo.id, warehouse.id);
+  const cogsShipped = await req(`/sales-orders/${cogsSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  results.push({
+    step: 'ship-fg-so-for-cogs',
+    ok: cogsShipped.status === 'SHIPPED',
+    status: cogsShipped?.status,
+  });
+
+  const shipCogsSourceId = `${cogsSo.id}#1`;
+  const shipCogsJournals = await reqPaged(
+    `/gl/journals?sourceType=sales_order_ship&sourceId=${encodeURIComponent(shipCogsSourceId)}`,
+    { token },
+  );
+  const shipCogsJournal = shipCogsJournals.items.find(
+    (row) =>
+      row.sourceType === 'sales_order_ship' &&
+      row.sourceId === shipCogsSourceId,
+  );
+  const cogsAccounts = await req('/gl/accounts', { token });
+  const cogsExpenseAccount = (
+    Array.isArray(cogsAccounts) ? cogsAccounts : []
+  ).find((row) => row.code === '6402');
+  const cogsFgAccount = (Array.isArray(cogsAccounts) ? cogsAccounts : []).find(
+    (row) => row.code === '1405',
+  );
+  const hasCogsDebit = (shipCogsJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === cogsExpenseAccount?.id &&
+      Math.abs(Number(line.debit) - expectedShipCogs) < 0.0001,
+  );
+  const hasFgCredit = (shipCogsJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === cogsFgAccount?.id &&
+      Math.abs(Number(line.credit) - expectedShipCogs) < 0.0001,
+  );
+  results.push({
+    step: 'gl-journal-after-sales-ship-cogs',
+    ok:
+      Boolean(cogsExpenseAccount) &&
+      Boolean(shipCogsJournal) &&
+      shipCogsJournal.status === 'POSTED' &&
+      hasCogsDebit &&
+      hasFgCredit,
+    sourceId: shipCogsJournal?.sourceId,
+    expected: expectedShipCogs,
+  });
+
+  const cogsUnshipped = await req(`/sales-orders/${cogsSo.id}/unship`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const unshipCogsSourceId = `${cogsSo.id}#2`;
+  const unshipCogsJournals = await reqPaged(
+    `/gl/journals?sourceType=sales_order_unship&sourceId=${encodeURIComponent(unshipCogsSourceId)}`,
+    { token },
+  );
+  const unshipCogsJournal = unshipCogsJournals.items.find(
+    (row) =>
+      row.sourceType === 'sales_order_unship' &&
+      row.sourceId === unshipCogsSourceId,
+  );
+  const hasUnshipFgDebit = (unshipCogsJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === cogsFgAccount?.id &&
+      Math.abs(Number(line.debit) - expectedShipCogs) < 0.0001,
+  );
+  const hasUnshipCogsCredit = (unshipCogsJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === cogsExpenseAccount?.id &&
+      Math.abs(Number(line.credit) - expectedShipCogs) < 0.0001,
+  );
+  results.push({
+    step: 'gl-journal-after-sales-unship-cogs',
+    ok:
+      cogsUnshipped.status === 'CONFIRMED' &&
+      Boolean(unshipCogsJournal) &&
+      unshipCogsJournal.status === 'POSTED' &&
+      hasUnshipFgDebit &&
+      hasUnshipCogsCredit,
+    status: cogsUnshipped?.status,
+    sourceId: unshipCogsJournal?.sourceId,
   });
 
   const cancelableWo = await req('/work-orders', {

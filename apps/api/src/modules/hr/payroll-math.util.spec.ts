@@ -5,6 +5,7 @@ import {
   hourlyRate,
   inclusiveCalendarDays,
   isEmployedInMonth,
+  isPayrollEligible,
   overtimePay,
   prorateBaseSalaryForMonth,
   unpaidLeaveDeduction,
@@ -64,6 +65,36 @@ describe('payroll-math', () => {
       isEmployedInMonth({
         hireDate: null,
         terminationDate: '2024-01-10',
+        monthStart: '2024-01-01',
+        monthEnd: '2024-01-31',
+      }),
+    ).toBe(true);
+  });
+
+  it('excludes INACTIVE employees without terminationDate from payroll', () => {
+    expect(
+      isPayrollEligible({
+        status: 'INACTIVE',
+        hireDate: '2023-01-01',
+        terminationDate: null,
+        monthStart: '2024-01-01',
+        monthEnd: '2024-01-31',
+      }),
+    ).toBe(false);
+    expect(
+      isPayrollEligible({
+        status: 'INACTIVE',
+        hireDate: '2023-01-01',
+        terminationDate: '2024-01-10',
+        monthStart: '2024-01-01',
+        monthEnd: '2024-01-31',
+      }),
+    ).toBe(true);
+    expect(
+      isPayrollEligible({
+        status: 'ACTIVE',
+        hireDate: '2023-01-01',
+        terminationDate: null,
         monthStart: '2024-01-01',
         monthEnd: '2024-01-31',
       }),

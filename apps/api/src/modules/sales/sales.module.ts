@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CustomerEntity,
+  ItemEntity,
   PriceListEntity,
   PriceListLineEntity,
   SalesInvoiceEntity,
@@ -32,6 +33,7 @@ import { SalesService } from './sales.service.js';
     forwardRef(() => ApprovalModule),
     TypeOrmModule.forFeature([
       CustomerEntity,
+      ItemEntity,
       PriceListEntity,
       PriceListLineEntity,
       SalesInvoiceEntity,

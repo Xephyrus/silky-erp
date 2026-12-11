@@ -998,6 +998,7 @@ export class InventoryMasterService {
       category: row.category ?? null,
       safetyStock: row.safetyStock == null ? null : Number(row.safetyStock),
       reorderPoint: row.reorderPoint == null ? null : Number(row.reorderPoint),
+      unitCost: Number(row.unitCost ?? 0),
       isActive: row.isActive,
     };
   }
@@ -1148,18 +1149,11 @@ export class InventoryMasterService {
     const lineRepo = this.dataSource.getRepository(PurchaseOrderLineEntity);
     const openOrders = await poRepo.find({
       where: warehouseId
-        ? [
-            {
-              tenantId,
-              warehouseId,
-              status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
-            },
-            {
-              tenantId,
-              warehouseId: IsNull(),
-              status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
-            },
-          ]
+        ? {
+            tenantId,
+            warehouseId,
+            status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+          }
         : {
             tenantId,
             status: In(OPEN_PURCHASE_SUPPLY_STATUSES),

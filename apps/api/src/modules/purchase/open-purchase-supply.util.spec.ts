@@ -16,9 +16,9 @@ describe('open-purchase-supply', () => {
     ]);
   });
 
-  it('counts null/unassigned POs for a planning warehouse', () => {
-    expect(purchaseOrderCountsForWarehouse(null, 'wh-a')).toBe(true);
-    expect(purchaseOrderCountsForWarehouse('', 'wh-a')).toBe(true);
+  it('excludes null/unassigned POs from a planning warehouse', () => {
+    expect(purchaseOrderCountsForWarehouse(null, 'wh-a')).toBe(false);
+    expect(purchaseOrderCountsForWarehouse('', 'wh-a')).toBe(false);
     expect(purchaseOrderCountsForWarehouse('wh-a', 'wh-a')).toBe(true);
     expect(purchaseOrderCountsForWarehouse('wh-b', 'wh-a')).toBe(false);
   });

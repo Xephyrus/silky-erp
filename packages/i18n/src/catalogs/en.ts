@@ -895,7 +895,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.pageLedeShort':
     'Multi-level BOM, routing, work orders (incl. WIP GL), and lite MRP.',
   'manufacturing.pageLede':
-    'Multi-level BOM: default leaf flatten for issue; optional STOP_AT_MAKE stops on intermediates with an active BOM (complete child WOs first). Complete can backflush component shortfall. Lite MRP net can create DRAFT POs (LEAF explode level-nets intermediates). Issue/complete posts WIP (1403) and finished goods (1405) at last PO unit price. Work centers + routing steps snapshot onto WOs (reportable; does not gate FG complete).',
+    'Multi-level BOM: default leaf flatten for issue; optional STOP_AT_MAKE stops on intermediates with an active BOM (complete child WOs first). Complete can backflush component shortfall. Lite MRP net can create DRAFT POs (LEAF explode level-nets intermediates; warehouse open PO counts that WH only). Issue/complete posts WIP (1403) and finished goods (1405) at last firm PO unit price. Work centers + routing steps snapshot onto WOs; reporting posts standard labor Dr 1403/Cr 2211; FG complete requires all operations DONE.',
   'manufacturing.loading': 'Loading manufacturing…',
   'manufacturing.finished': 'Finished good',
   'manufacturing.component': 'Component',
@@ -927,7 +927,7 @@ export const en: Record<MessageKey, string> = {
 
   'manufacturing.mrp.title': 'Lite MRP',
   'manufacturing.mrp.lede':
-    'Manual: explode gross from active BOM; or warehouse demand from open WO remaining issue / open SO unshipped (explode when BOM exists). LEAF explode level-nets intermediates against available, open PO, and firm WO unfinished FG before cascading leaves; leaf rows then net available + open PO (includes DRAFT / pending approval / submitted / partially received; this warehouse or unassigned). Make-parts with an active BOM are skipped when creating POs.',
+    'Manual: explode gross from active BOM; or warehouse demand from open WO remaining issue / open SO unshipped (explode when BOM exists). LEAF explode level-nets intermediates against available, open PO, and firm WO unfinished FG before cascading leaves; leaf rows then net available + open PO (includes DRAFT / pending approval / submitted / partially received; this warehouse only, not unassigned). Make-parts with an active BOM are skipped when creating POs.',
   'manufacturing.mrp.activeBom': 'Active BOM',
   'manufacturing.mrp.selectActiveBom': 'Select active BOM',
   'manufacturing.mrp.demandQty': 'Demand qty',
@@ -978,19 +978,25 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.col.ops': 'Operations',
   'manufacturing.workOrder.completeOp': 'Complete step',
   'manufacturing.workOrder.operationDone': 'WO {number} operation marked done',
+  'manufacturing.workOrder.opsMustFinish':
+    '{pending} operation(s) still pending — cannot complete FG',
+  'manufacturing.workOrder.operationsPending':
+    '{pending} operation(s) still pending — cannot complete FG',
 
   'manufacturing.workCenter.title': 'Work centers',
   'manufacturing.workCenter.create': 'Create work center',
   'manufacturing.workCenter.save': 'Save work center',
   'manufacturing.workCenter.empty': 'No work centers yet',
+  'manufacturing.workCenter.laborRate': 'Labor rate / hour',
   'manufacturing.workCenter.created': 'Work center created',
   'manufacturing.workCenter.updated': 'Work center updated',
   'manufacturing.workCenter.confirmDelete': 'Delete work center {code}?',
   'manufacturing.workCenter.deleted': 'Work center {code} deleted',
+  'manufacturing.workCenter.rateNonNegative': '{field} must be ≥ 0',
 
   'manufacturing.routing.title': 'Routings',
   'manufacturing.routing.lede':
-    'Ordered operations and standard times per finished good; at most one active routing per FG. Snapshotted onto WOs for soft reporting (does not gate FG complete).',
+    'Ordered operations and standard times per finished good; at most one active routing per FG. Snapshotted onto WOs; FG complete is blocked until all operations are DONE.',
   'manufacturing.routing.setActive': 'Set as active routing for this finished good',
   'manufacturing.routing.opsHint':
     'Operations (sequence, work center, name, setup/run minutes)',

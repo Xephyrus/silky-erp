@@ -832,7 +832,7 @@ export const zhCN = {
   'manufacturing.pageLedeShort':
     '多层 BOM、工艺路线、工单（含在制总账）、简易 MRP（Phase-lite）。',
   'manufacturing.pageLede':
-    '多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE 停在有活动 BOM 的中间件（需先子工单完工入库）；完工可倒冲补领组件缺口；简易 MRP 净需求可生成 DRAFT PO（LEAF 展开时按中间件库存/在途/开放工单分层净算）；领料/完工按最近采购价过账在制品（1403）与产成品（1405）；工作中心 + 工艺路线工序快照到工单（可报工，不拦完工）。',
+    '多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE 停在有活动 BOM 的中间件（需先子工单完工入库）；完工可倒冲补领组件缺口；简易 MRP 净需求可生成 DRAFT PO（LEAF 展开时按中间件库存/在途/开放工单分层净算；按仓在途 PO 仅计本仓）；领料/完工按最近已确认采购价过账在制品（1403）与产成品（1405）；工作中心 + 工艺路线工序快照到工单（报工按标准工时×时薪 Dr 1403/Cr 2211；有工序时须全部 DONE 才可成品完工）。',
   'manufacturing.loading': '加载制造…',
   'manufacturing.finished': '成品',
   'manufacturing.component': '组件',
@@ -863,7 +863,7 @@ export const zhCN = {
 
   'manufacturing.mrp.title': '简易 MRP',
   'manufacturing.mrp.lede':
-    '手工：按活动 BOM 展开毛需求；或按仓汇总开放工单剩余领料 / 开放销售单未发量（有 BOM 则展开）。LEAF 展开时中间件先扣仓可用、在途 PO 与开放工单未完工量再下压叶子；叶子行再扣仓内可用与在途 PO（含 DRAFT / 待审 / 已提交 / 部分收货；本仓或未锁仓）。有活动 BOM 的自制件生成采购单时会跳过。',
+    '手工：按活动 BOM 展开毛需求；或按仓汇总开放工单剩余领料 / 开放销售单未发量（有 BOM 则展开）。LEAF 展开时中间件先扣仓可用、在途 PO 与开放工单未完工量再下压叶子；叶子行再扣仓内可用与在途 PO（含 DRAFT / 待审 / 已提交 / 部分收货；仅本仓，不含未锁仓）。有活动 BOM 的自制件生成采购单时会跳过。',
   'manufacturing.mrp.activeBom': '活动 BOM',
   'manufacturing.mrp.selectActiveBom': '选择活动 BOM',
   'manufacturing.mrp.demandQty': '需求数量',
@@ -909,19 +909,25 @@ export const zhCN = {
   'manufacturing.workOrder.col.ops': '工序',
   'manufacturing.workOrder.completeOp': '报工完成',
   'manufacturing.workOrder.operationDone': '工单 {number} 工序已报工',
+  'manufacturing.workOrder.opsMustFinish':
+    '尚有 {pending} 道工序未报工，无法完工',
+  'manufacturing.workOrder.operationsPending':
+    '尚有 {pending} 道工序未报工，无法成品完工',
 
   'manufacturing.workCenter.title': '工作中心',
   'manufacturing.workCenter.create': '新建工作中心',
   'manufacturing.workCenter.save': '保存工作中心',
   'manufacturing.workCenter.empty': '暂无工作中心',
+  'manufacturing.workCenter.laborRate': '时薪',
   'manufacturing.workCenter.created': '工作中心已创建',
   'manufacturing.workCenter.updated': '工作中心已更新',
   'manufacturing.workCenter.confirmDelete': '确认删除工作中心 {code}？',
   'manufacturing.workCenter.deleted': '工作中心 {code} 已删除',
+  'manufacturing.workCenter.rateNonNegative': '{field} 不能为负',
 
   'manufacturing.routing.title': '工艺路线',
   'manufacturing.routing.lede':
-    '按成品维护工序顺序与标准工时；同成品至多一份活动路线。创建工单时快照到工序行，可报工完成（不拦截成品完工）。',
+    '按成品维护工序顺序与标准工时；同成品至多一份活动路线。创建工单时快照到工序行；报工完成后才允许成品完工。',
   'manufacturing.routing.setActive': '设为该成品的活动工艺路线',
   'manufacturing.routing.opsHint': '工序（序号、工作中心、名称、准备/单件分钟）',
   'manufacturing.routing.seq': '序号',

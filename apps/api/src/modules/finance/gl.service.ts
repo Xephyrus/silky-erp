@@ -78,6 +78,9 @@ const GL_BUSINESS_JOURNAL_SOURCES = new Set([
   'payroll_run_payout',
   'work_order_issue',
   'work_order_complete',
+  'work_order_labor',
+  'sales_order_ship',
+  'sales_order_unship',
 ]);
 
 const SYSTEM_ACCOUNTS: Array<{
@@ -95,6 +98,7 @@ const SYSTEM_ACCOUNTS: Array<{
   { code: '3103', name: '未分配利润', type: GlAccountType.EQUITY },
   { code: '6001', name: '主营业务收入', type: GlAccountType.REVENUE },
   { code: '6401', name: '采购/费用', type: GlAccountType.EXPENSE },
+  { code: '6402', name: '主营业务成本', type: GlAccountType.EXPENSE },
   { code: '6602', name: '管理费用-职工薪酬', type: GlAccountType.EXPENSE },
   { code: '2211', name: '应付职工薪酬', type: GlAccountType.LIABILITY },
 ];
@@ -703,6 +707,121 @@ export class GlService {
         lines: [
           { accountId: fg.id, debit: amount },
           { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Capitalize standard labor into WIP on operation report: Dr 1403 / Cr 2211.
+   * Skips when amount <= 0. sourceId must be unique per labor event.
+   */
+  async postWorkOrderLabor(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      operationName?: string;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Number(input.amount));
+    if (!(amount > 0)) {
+      return;
+    }
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const wages = await this.requireAccountByCode(tenantId, '2211', manager);
+    const opLabel = input.operationName?.trim()
+      ? ` (${input.operationName.trim()})`
+      : '';
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_labor',
+        sourceId: input.sourceId,
+        memo: `WO labor ${input.number}${opLabel}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: wip.id, debit: amount },
+          { accountId: wages.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Recognize COGS on sales ship: Dr 6402 / Cr 1405.
+   * Skips when amount <= 0. sourceId must be unique per ship event.
+   */
+  async postSalesOrderShip(
+    tenantId: string,
+    input: {
+      salesOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Number(input.amount));
+    if (!(amount > 0)) {
+      return;
+    }
+    const cogs = await this.requireAccountByCode(tenantId, '6402', manager);
+    const fg = await this.requireAccountByCode(tenantId, '1405', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_order_ship',
+        sourceId: input.sourceId,
+        memo: `SO ship COGS ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: cogs.id, debit: amount },
+          { accountId: fg.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Reverse COGS on sales unship: Dr 1405 / Cr 6402.
+   * Skips when amount <= 0. sourceId must be unique per unship event.
+   */
+  async postSalesOrderUnship(
+    tenantId: string,
+    input: {
+      salesOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Number(input.amount));
+    if (!(amount > 0)) {
+      return;
+    }
+    const fg = await this.requireAccountByCode(tenantId, '1405', manager);
+    const cogs = await this.requireAccountByCode(tenantId, '6402', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_order_unship',
+        sourceId: input.sourceId,
+        memo: `SO unship COGS ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: fg.id, debit: amount },
+          { accountId: cogs.id, credit: amount },
         ],
       },
       manager,

@@ -40,6 +40,16 @@ export class WorkOrderOperationEntity extends TenantBaseEntity {
   })
   runMinutesPerUnit!: string;
 
+  /** Snapshot of work-center labor rate at WO create/update. */
+  @Column({
+    name: 'labor_rate_per_hour',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  laborRatePerHour!: string;
+
   @Column({ type: 'varchar', length: 32, default: 'PENDING' })
   status!: WorkOrderOperationStatus;
 }

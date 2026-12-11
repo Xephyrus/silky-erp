@@ -89,7 +89,7 @@ flowchart TB
 | `approval` | 通用审批：`ApprovalRequest` + 按单据类型可配多步流（可选金额阈值 `amountMin`、审批角色）；同单据仅一条 PENDING；末步批准才执行激活副作用；挂接 PO/SO/调拨/采退/销退/工单/请假/加班 |
 | `finance` | 简易应收/应付：销售发票与收款、采购账单与付款；退货贷项/借项与退款冲账；AR/AP 账龄汇总（按签发日；贷/借项 open 为负计入净额）；Phase-lite 总账/税务（COA + 复式凭证 + 税率；签发/收付自动过账；`entryDate`/冲销；按月会计期间软关账；月结/年结损益至 3103；直接法现金流量表雏形；银行账户+对账单双向部分勾对+CSV；财务台科目/凭证/余额/期间/月结/年结/现金流/银行；开票仍在采销面板） |
 | `hr` | Phase-lite 人事：员工主档（挂组织、可选关联用户、`baseSalary` 月薪、软删/恢复）+ 手工考勤日记录 + 请假/加班统一 `ApprovalRequest`（DRAFT→SUBMITTED+PENDING→APPROVED；拒绝/取消待审回 DRAFT；已批 CANCEL）+ 自然年假期额度（政策/员工覆盖；末步批准扣减、cancel 退回；UNPAID 不走额度）+ 按月简易薪资（底薪+加班1.5×−无薪假；`post` 计提 Dr 6602/Cr 2211→POSTED；`payout` 整单清应付 Dr 2211/Cr 1001→PAID）；不做打卡机、社保代扣与按员工银行明细 |
-| `manufacturing` | Phase-lite 制造：多层 BOM（组件可挂中间件活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）+ 工作中心/工艺路线（成品活动路线工序快照到工单，可报工，不拦完工）+ 工单（DRAFT→提交审批→下达→领料出库→完工入库；完工可选 `backflush` 按比例自动补领组件缺口；领料/完工按最近采购价过账 WIP `1403` / 产成品 `1405`）+ MRP（手工成品需求；或按仓开放 WO/SO 需求驱动净需求→DRAFT PO，自制件跳过外购；LEAF 展开时按中间件可用/在途 PO/开放 WO 未完工量分层净算后再下压）；库存经 `InventoryService` |
+| `manufacturing` | Phase-lite 制造：多层 BOM（组件可挂中间件活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）+ 工作中心/工艺路线（成品活动路线工序快照到工单；报工 DONE；有工序时须全部 DONE 才可成品完工）+ 工单（DRAFT→提交审批→下达→领料出库→完工入库；完工可选 `backflush` 按比例自动补领组件缺口；领料/完工按最近已确认采购价过账 WIP `1403` / 产成品 `1405`）+ MRP（手工成品需求；或按仓开放 WO/SO 需求驱动净需求→DRAFT PO，自制件跳过外购；LEAF 展开时按中间件可用/在途 PO/开放 WO 未完工量分层净算后再下压）；库存经 `InventoryService` |
 | `dashboard` | 运营看板汇总：开放采销计数、补货建议数、AR/AP 未结合计（只读） |
 
 四大交易域采用 **门面 + 子服务**：Controller / 跨模块 DI 只注入 `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService`；业务落在同模块子服务（如 `StockEngineService`、`SalesOrderService`、`ArDocumentService`、`PurchaseOrderService`）。`manufacturing` 同模式（`ManufacturingService` → `BomService` / `WorkOrderService` / `MrpService`）。`hr` 同模式（`HrService` → `HrEmployeeService` / `LeaveRequestService` / `OvertimeRequestService` / `PayrollService`）。`finance` 另并列 `GlService` / `AccountingPeriodService` / `BankReconService`（Controller 直注）。
@@ -103,13 +103,13 @@ flowchart TB
 - 水位唯一键：`tenantId + itemId + warehouseId + binId + lotCode`（`lotCode` 空串表示无批次）。非空批次有独立 Lot 主档（`(tenantId, itemId, code)`）；入库 ensure 主档；**`CLOSED` 批次不可再参与出入库 / FIFO / 预留**。入库缺省 DEFAULT 库位；出库未指定切片时按 `createdAt` FIFO 跨库位/批次扣减（跳过 CLOSED）；预留同样 FIFO 分摊到切片。
 - 正式调拨单：`DRAFT→PENDING_APPROVAL→ISSUED→PARTIALLY_RECEIVED|RECEIVED`；批准时源仓 FIFO 出库并入系统在途仓 `IN_TRANSIT`（同批次），接收时从在途出库入目标仓 DEFAULT；DRAFT/待审不预留；在途仓不可作 SO/PO 履约仓；`POST /stock-transfers` 仍为即时封装（事务内经在途）。
 - 交易审批：PO/SO/调拨/采退/销退/工单 `DRAFT→PENDING_APPROVAL`（创建 `ApprovalRequest`，可按流多步）；提交快照金额；步骤按 `amountMin` 过滤；末步批准后进入可履约态（PO/采退 `SUBMITTED`，SO/销退 `CONFIRMED`+副作用，调拨 `ISSUED`，工单 `RELEASED`）；拒绝/取消待审回 `DRAFT`。请假/加班：域状态仍 `SUBMITTED` 并挂 `ApprovalRequest`（无金额阈值；可选角色步骤）；末步批准才 `APPROVED` 并扣假期额度；拒绝/取消待审回 `DRAFT`；已批准 cancel 仍在人事域（额度退回+薪资锁月）。不做会签/或签、按用户矩阵、财务凭证/发票审批。
-- 补货建议：活跃物料设了 `reorderPoint` 且 `available + 在途 PO 未收量` 低于再订货点时列出建议；默认全仓 ATP（排除在途仓）+ `DRAFT`/`PENDING_APPROVAL`/`SUBMITTED`/`PARTIALLY_RECEIVED` 未收量（可选单仓时含该仓锁仓或未锁仓 PO）；`suggestedQuantity = reorderPoint - projectedAvailable`；Web 可勾选生成 DRAFT PO。
-- 销售批准确认按仓预留（切片上 `reserved_quantity` FIFO）；可用 = 在手 − 预留；出货先释放预留再出库（可指定库位+批次，否则 FIFO）。
+- 补货建议：活跃物料设了 `reorderPoint` 且 `available + 在途 PO 未收量` 低于再订货点时列出建议；默认全仓 ATP（排除在途仓）+ `DRAFT`/`PENDING_APPROVAL`/`SUBMITTED`/`PARTIALLY_RECEIVED` 未收量（含未锁仓）；可选单仓时仅计锁定到该仓的 PO；`suggestedQuantity = reorderPoint - projectedAvailable`；Web 可勾选生成 DRAFT PO。
+- 销售批准确认按仓预留（切片上 `reserved_quantity` FIFO）；可用 = 在手 − 预留；出货先释放预留再出库（可指定库位+批次，否则 FIFO）；出货按物料 `unitCost` 结转 `Dr 6402 / Cr 1405`（`sales_order_ship`），冲回出货反向（`sales_order_unship`；`unitCost`≤0 则跳过）。
 - 采购/销售支持按行部分收发；冲回按行减已收/已发数量并反向记账；独立退货单不改源单已收/已发数量。
 - 销售报价可转为 DRAFT SO；采购询价可转为 DRAFT PO；DRAFT SO 可按仓 ATP 缺料生成关联 DRAFT PO（一 SO 多 PO，收货后再确认）；销售发票按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；贷项/借项一退货至多一张未取消单据；收付款与退款冲账均不动库存、不改写原发票金额。
 - 读多写少的参考列表使用进程内 TTL 缓存（写操作按租户失效）；认证、用户、角色列表使用投影查询，`/auth/me` 直接返回 JWT 声明；Web 端 GET 短缓存去重，采购/销售列表分页只请求当前页。Neon 使用 `-pooler` 主机并在启动时预热连接。
 - 权限变更后需 refresh / 重新登录才会反映到 JWT（本阶段无即时重签）。
-- 制造：活动 BOM 同一成品至多一份（激活时锁成品行）；BOM 可多层（写时环检）；`explosionMode`=`LEAF`（默认：工单/MRP 压平到无活动 BOM 的叶子）或 `STOP_AT_MAKE`（停在有活动 BOM 的中间件，通常先子工单完工入库再由父工单领料）；工作中心 + 工艺路线（同成品至多一份活动路线；创建/改 DRAFT 工单时快照工序，可报工 `DONE`，不拦成品完工）；领料 `OUTBOUND` / 完工 `INBOUND`，`referenceType=work_order`；完工要求已领量覆盖 `required * completed/planned`；领料按最近非取消 PO 单价资本化 `Dr 1403 / Cr 6401`（`sourceType=work_order_issue`），完工按在制余额比例结转 `Dr 1405 / Cr 1403`（`work_order_complete`；倒冲先领后结）；MRP 手工按成品数量展开，或按仓汇总开放 WO 剩余领料 + 开放 SO 未发（有 BOM 则展开；两源同时开时先扣钉扎 WO 覆盖其销售行，再以未钉扎同仓同成品 WO 未完工量 `planned−completed` 覆盖剩余 SO 再展开，避免组件双算）；LEAF 展开时中间件先扣仓可用+在途 PO+开放 WO 未完工 FG 再下压叶子；STOP_AT_MAKE 停靠行仍在最终净算扣可用/PO；再按仓可用+在途 PO（含 DRAFT/PENDING_APPROVAL/SUBMITTED/PARTIALLY_RECEIVED；本仓或未锁仓）净算并可建 DRAFT PO（写入规划仓；有活动 BOM 的行跳过外购）；工单可钉扎销售行（`salesOrderId`+`salesOrderLineId`）；无领料/无完工时可取消 DRAFT/RELEASED（含待审经取消审批回 DRAFT）。
+- 制造：活动 BOM 同一成品至多一份（激活时锁成品行）；BOM 可多层（写时环检）；`explosionMode`=`LEAF`（默认：工单/MRP 压平到无活动 BOM 的叶子）或 `STOP_AT_MAKE`（停在有活动 BOM 的中间件，通常先子工单完工入库再由父工单领料）；工作中心（含标准时薪）+ 工艺路线（同成品至多一份活动路线；创建/改 DRAFT 工单时快照工序与时薪，报工 `DONE` 时按标准工时资本化 `Dr 1403 / Cr 2211`（`work_order_labor`）；有工序时须全部 `DONE` 才可成品完工）；领料 `OUTBOUND` / 完工 `INBOUND`，`referenceType=work_order`；完工要求已领量覆盖 `required * completed/planned`；领料按最近已确认 PO（`SUBMITTED`/`PARTIALLY_RECEIVED`/`RECEIVED`）单价资本化 `Dr 1403 / Cr 6401`（`sourceType=work_order_issue`；无正价则该量材料 WIP 为 0）；完工按在制余额比例结转 `Dr 1405 / Cr 1403`（`work_order_complete`；倒冲先领后结）并按入库量加权更新成品 `unitCost` 供出货 COGS；MRP 手工按成品数量展开，或按仓汇总开放 WO 剩余领料 + 开放 SO 未发（有 BOM 则展开；两源同时开时先扣钉扎 WO 覆盖其销售行，再以未钉扎同仓同成品 WO 未完工量 `planned−completed` 覆盖剩余 SO 再展开，避免组件双算）；LEAF 展开时中间件先扣仓可用+在途 PO+开放 WO 未完工 FG 再下压叶子；STOP_AT_MAKE 停靠行仍在最终净算扣可用/PO；再按仓可用+在途 PO（含 DRAFT/PENDING_APPROVAL/SUBMITTED/PARTIALLY_RECEIVED；仅本仓，不含未锁仓）净算并可建 DRAFT PO（写入规划仓；有活动 BOM 的行跳过外购）；工单可钉扎销售行（`salesOrderId`+`salesOrderLineId`）；无领料/无完工时可取消 DRAFT/RELEASED（含待审经取消审批回 DRAFT）。
 - 财务加深：会计期间按月 `OPEN|CLOSED`（关账拦该月 `entryDate` 过账，可重开；关账不出损益凭证）；手录/自动凭证均有 `entryDate`，余额按 `entryDate ≤ asOf`；已过账可冲销（借贷对调新 POSTED，不可二次冲销）；独立月结/年结将 REVENUE/EXPENSE 结转 `3103`（`month_end_pl_close`/`year_end_pl_close`，幂等；月结不自动软关账）；直接法现金流按 1001 对方科目粗分经营/投资/筹资；银行账户挂 GL 科目；对账单支持 CSV（`txnDate,amount,memo`）追加导入（财务台可选文件）；勾对可双向部分金额（银行拆余量 + 凭证分录可跨多笔流水消耗），全部勾对后完成对账。
 
 ## 请求链路
@@ -150,7 +150,7 @@ flowchart TB
 - 完整 Gauzy 功能对等
 - MikroORM 双 ORM 层
 - 每租户独立 schema 或独立库
-- 制造加深：人工/工时成本入账、发货结转 COGS、工序拦完工/产能计划
+- 制造加深：产能计划、与薪资运行联动的实作工时
 - 财务加深：间接法现金流、多币种、对账冲销/多格式导入、凭证/发票多级审批、自定义现金流分类主档、本年利润科目拆分
 - 人事加深：打卡机对接、按月计提/跨年结转、多级审批人矩阵、社保公积金、部分出款/银行账户主档挑选、科目映射 UI、计件/提成
 - 审批加深：会签/或签、按用户审批矩阵、财务凭证/发票审批

@@ -703,8 +703,8 @@ export class MrpService {
 
   /**
    * Open PO remaining qty for a planning warehouse: DRAFT / PENDING_APPROVAL /
-   * SUBMITTED / PARTIALLY_RECEIVED. Counts POs locked to this warehouse or still
-   * unassigned (null warehouseId). Other warehouses' locked POs are excluded.
+   * SUBMITTED / PARTIALLY_RECEIVED. Counts only POs locked to this warehouse
+   * (unassigned POs are excluded to avoid multi-warehouse double-count).
    */
   private async sumOpenPurchaseByItem(
     tenantId: string,
@@ -714,18 +714,11 @@ export class MrpService {
     const map = new Map<string, number>();
     if (itemIds.length === 0) return map;
     const openOrders = await this.purchaseOrders.find({
-      where: [
-        {
-          tenantId,
-          warehouseId,
-          status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
-        },
-        {
-          tenantId,
-          warehouseId: IsNull(),
-          status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
-        },
-      ],
+      where: {
+        tenantId,
+        warehouseId,
+        status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+      },
       select: ['id'],
     });
     if (openOrders.length === 0) return map;

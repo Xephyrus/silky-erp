@@ -9,9 +9,10 @@ export const OPEN_PURCHASE_SUPPLY_STATUSES: PurchaseOrderStatus[] = [
 ];
 
 /**
- * Whether a PO's warehouse stamps counts toward a planning warehouse.
- * Unassigned (null) open POs count for any planning warehouse; other locked
- * warehouses do not.
+ * Whether a PO's warehouse stamp counts toward a planning warehouse.
+ * Unassigned (null/empty) POs are excluded from warehouse-scoped planning
+ * (avoids double-counting across warehouses); they still count when planning
+ * warehouse is omitted (tenant-wide reorder).
  */
 export function purchaseOrderCountsForWarehouse(
   orderWarehouseId: string | null | undefined,
@@ -21,7 +22,7 @@ export function purchaseOrderCountsForWarehouse(
     return true;
   }
   if (orderWarehouseId == null || orderWarehouseId === '') {
-    return true;
+    return false;
   }
   return orderWarehouseId === planningWarehouseId;
 }

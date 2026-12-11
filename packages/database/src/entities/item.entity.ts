@@ -22,6 +22,18 @@ export class ItemEntity extends TenantBaseEntity {
   @Column({ name: 'reorder_point', type: 'decimal', precision: 18, scale: 4, nullable: true })
   reorderPoint!: string | null;
 
+  /**
+   * Inventory unit cost for ship-time COGS (weighted avg updated on WO complete).
+   */
+  @Column({
+    name: 'unit_cost',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  unitCost!: string;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
 }

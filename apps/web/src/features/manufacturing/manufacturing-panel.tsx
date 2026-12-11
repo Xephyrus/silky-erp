@@ -94,6 +94,7 @@ export function ManufacturingPanel() {
   const [wcCode, setWcCode] = useState('');
   const [wcName, setWcName] = useState('');
   const [wcActive, setWcActive] = useState(true);
+  const [wcLaborRate, setWcLaborRate] = useState('0');
   const [editingWcId, setEditingWcId] = useState<string | null>(null);
 
   const [rtCode, setRtCode] = useState('');
@@ -349,6 +350,7 @@ export function ManufacturingPanel() {
     setWcCode('');
     setWcName('');
     setWcActive(true);
+    setWcLaborRate('0');
     setEditingWcId(null);
   }
 
@@ -357,6 +359,7 @@ export function ManufacturingPanel() {
     setWcCode(row.code);
     setWcName(row.name);
     setWcActive(row.isActive);
+    setWcLaborRate(String(row.laborRatePerHour ?? 0));
   }
 
   async function onSubmitWorkCenter(event: SubmitEvent) {
@@ -369,6 +372,7 @@ export function ManufacturingPanel() {
         code: wcCode.trim(),
         name: wcName.trim(),
         isActive: wcActive,
+        laborRatePerHour: Number(wcLaborRate) || 0,
       };
       if (editingWcId) {
         await workCenterApi.update(editingWcId, body);
@@ -1077,6 +1081,16 @@ export function ManufacturingPanel() {
             <FieldLabel>{t('common.name')}</FieldLabel>
             <Input value={wcName} onChange={(e) => setWcName(e.target.value)} required />
           </Field>
+          <Field>
+            <FieldLabel>{t('manufacturing.workCenter.laborRate')}</FieldLabel>
+            <Input
+              type="number"
+              min={0}
+              step="0.0001"
+              value={wcLaborRate}
+              onChange={(e) => setWcLaborRate(e.target.value)}
+            />
+          </Field>
           <label className="flex items-center gap-2">
             <Checkbox
               checked={wcActive}
@@ -1105,6 +1119,9 @@ export function ManufacturingPanel() {
               <TableRow>
                 <TableHead>{t('common.encoding')}</TableHead>
                 <TableHead>{t('common.name')}</TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.workCenter.laborRate')}
+                </TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
@@ -1114,6 +1131,9 @@ export function ManufacturingPanel() {
                 <TableRow key={row.id}>
                   <TableCell>{row.code}</TableCell>
                   <TableCell>{row.name}</TableCell>
+                  <TableCell className="num">
+                    {Number(row.laborRatePerHour ?? 0)}
+                  </TableCell>
                   <TableCell>
                     {row.isActive ? t('common.active') : t('common.inactive')}
                   </TableCell>
@@ -1771,6 +1791,9 @@ export function ManufacturingPanel() {
                   wo.status === WorkOrderStatus.RELEASED ||
                   wo.status === WorkOrderStatus.IN_PROGRESS;
                 const canComplete = canIssue;
+                const pendingOps = (wo.operations ?? []).filter(
+                  (op) => op.status === WorkOrderOperationStatus.PENDING,
+                ).length;
                 const remaining = Math.round(
                   (wo.plannedQuantity - wo.completedQuantity) * 10000,
                 ) / 10000;
@@ -1817,7 +1840,7 @@ export function ManufacturingPanel() {
                             >
                               <span>
                                 {op.sequence}:{op.name}@{op.workCenterCode}{' '}
-                                {op.plannedMinutes}m [{op.status}]
+                                {op.plannedMinutes}m / {op.laborAmount} [{op.status}]
                               </span>
                               {canIssue &&
                               op.status === WorkOrderOperationStatus.PENDING ? (
@@ -1892,6 +1915,13 @@ export function ManufacturingPanel() {
                         </div>
                         {canComplete && remaining > 0 ? (
                           <div className="flex flex-col gap-2">
+                            {pendingOps > 0 ? (
+                              <span className="text-muted-foreground text-sm">
+                                {t('manufacturing.workOrder.opsMustFinish', {
+                                  pending: pendingOps,
+                                })}
+                              </span>
+                            ) : null}
                             <div className="flex flex-wrap items-center gap-2">
                               <Input
                                 className="field w-28"
@@ -1900,6 +1930,7 @@ export function ManufacturingPanel() {
                                 step="any"
                                 placeholder={`<=${remaining}`}
                                 value={completeQtyById[wo.id] ?? ''}
+                                disabled={pendingOps > 0}
                                 onChange={(e) =>
                                   setCompleteQtyById((prev) => ({
                                     ...prev,
@@ -1909,7 +1940,10 @@ export function ManufacturingPanel() {
                               />
                               <Button
                                 type="button"
-                                disabled={busyId === `complete-${wo.id}`}
+                                disabled={
+                                  pendingOps > 0 ||
+                                  busyId === `complete-${wo.id}`
+                                }
                                 onClick={() =>
                                   void runWoAction(wo.id, 'complete')
                                 }
@@ -1924,6 +1958,7 @@ export function ManufacturingPanel() {
                               <Checkbox
                                 id={`wo-backflush-${wo.id}`}
                                 checked={backflushById[wo.id] === true}
+                                disabled={pendingOps > 0}
                                 onCheckedChange={(checked) =>
                                   setBackflushById((prev) => ({
                                     ...prev,
