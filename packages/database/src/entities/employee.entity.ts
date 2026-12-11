@@ -35,6 +35,10 @@ export class EmployeeEntity extends TenantBaseEntity {
   @Column({ name: 'hire_date', type: 'varchar', length: 10, nullable: true })
   hireDate!: string | null;
 
+  /** ISO date (YYYY-MM-DD) or null. Last day employed when set. */
+  @Column({ name: 'termination_date', type: 'varchar', length: 10, nullable: true })
+  terminationDate!: string | null;
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   phone!: string | null;
 

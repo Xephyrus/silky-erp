@@ -352,6 +352,7 @@ export const en: Record<MessageKey, string> = {
   'hr.departmentParen': '(department)',
   'hr.linkedUser': 'Linked user',
   'hr.hireDate': 'Hire date',
+  'hr.terminationDate': 'Termination date',
   'hr.baseSalary': 'Base salary',
   'hr.baseSalaryPlaceholder': 'Empty = excluded from payroll',
   'hr.saveEmployee': 'Save employee',
@@ -892,9 +893,9 @@ export const en: Record<MessageKey, string> = {
 
   'manufacturing.pageTitle': 'Manufacturing',
   'manufacturing.pageLedeShort':
-    'Multi-level BOM (leaf flatten or stop-at-make), work orders, and lite MRP.',
+    'Multi-level BOM, routing, work orders (incl. WIP GL), and lite MRP.',
   'manufacturing.pageLede':
-    'Multi-level BOM: default leaf flatten for issue; optional STOP_AT_MAKE stops on intermediates with an active BOM (complete child WOs first). Lite MRP net can create DRAFT POs. No routing, intermediate netting, backflush, or WIP GL.',
+    'Multi-level BOM: default leaf flatten for issue; optional STOP_AT_MAKE stops on intermediates with an active BOM (complete child WOs first). Complete can backflush component shortfall. Lite MRP net can create DRAFT POs (LEAF explode level-nets intermediates). Issue/complete posts WIP (1403) and finished goods (1405) at last PO unit price. Work centers + routing steps snapshot onto WOs (reportable; does not gate FG complete).',
   'manufacturing.loading': 'Loading manufacturing…',
   'manufacturing.finished': 'Finished good',
   'manufacturing.component': 'Component',
@@ -926,13 +927,13 @@ export const en: Record<MessageKey, string> = {
 
   'manufacturing.mrp.title': 'Lite MRP',
   'manufacturing.mrp.lede':
-    'Manual: explode gross from active BOM; or warehouse demand from open WO remaining issue / open SO unshipped (explode when BOM exists). Nets available + open PO (excludes DRAFT). Make-parts with an active BOM are skipped when creating POs.',
+    'Manual: explode gross from active BOM; or warehouse demand from open WO remaining issue / open SO unshipped (explode when BOM exists). LEAF explode level-nets intermediates against available, open PO, and firm WO unfinished FG before cascading leaves; leaf rows then net available + open PO (includes DRAFT / pending approval / submitted / partially received; this warehouse or unassigned). Make-parts with an active BOM are skipped when creating POs.',
   'manufacturing.mrp.activeBom': 'Active BOM',
   'manufacturing.mrp.selectActiveBom': 'Select active BOM',
   'manufacturing.mrp.demandQty': 'Demand qty',
   'manufacturing.mrp.runManual': 'Run manual MRP',
   'manufacturing.mrp.gross': 'Gross',
-  'manufacturing.mrp.openPo': 'Open PO',
+  'manufacturing.mrp.openPo': 'Open PO (incl. draft)',
   'manufacturing.mrp.net': 'Net',
   'manufacturing.mrp.selectVendor': 'Select vendor',
   'manufacturing.mrp.unitPrice': 'Unit price',
@@ -967,11 +968,49 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.plannedQty': 'Planned qty',
   'manufacturing.workOrder.create': 'Create work order',
   'manufacturing.workOrder.empty': 'No work orders yet',
+  'manufacturing.workOrder.pegSoLine': 'Peg sales line (optional)',
+  'manufacturing.workOrder.pegNone': 'No peg',
   'manufacturing.workOrder.col.planned': 'Planned',
   'manufacturing.workOrder.col.completed': 'Completed',
+  'manufacturing.workOrder.col.wip': 'WIP amount',
+  'manufacturing.workOrder.col.peg': 'Pegged SO',
   'manufacturing.workOrder.col.issue': 'Component issue',
+  'manufacturing.workOrder.col.ops': 'Operations',
+  'manufacturing.workOrder.completeOp': 'Complete step',
+  'manufacturing.workOrder.operationDone': 'WO {number} operation marked done',
+
+  'manufacturing.workCenter.title': 'Work centers',
+  'manufacturing.workCenter.create': 'Create work center',
+  'manufacturing.workCenter.save': 'Save work center',
+  'manufacturing.workCenter.empty': 'No work centers yet',
+  'manufacturing.workCenter.created': 'Work center created',
+  'manufacturing.workCenter.updated': 'Work center updated',
+  'manufacturing.workCenter.confirmDelete': 'Delete work center {code}?',
+  'manufacturing.workCenter.deleted': 'Work center {code} deleted',
+
+  'manufacturing.routing.title': 'Routings',
+  'manufacturing.routing.lede':
+    'Ordered operations and standard times per finished good; at most one active routing per FG. Snapshotted onto WOs for soft reporting (does not gate FG complete).',
+  'manufacturing.routing.setActive': 'Set as active routing for this finished good',
+  'manufacturing.routing.opsHint':
+    'Operations (sequence, work center, name, setup/run minutes)',
+  'manufacturing.routing.seq': 'Seq',
+  'manufacturing.routing.opName': 'Operation name',
+  'manufacturing.routing.setupMin': 'Setup (min)',
+  'manufacturing.routing.runMin': 'Run/unit (min)',
+  'manufacturing.routing.selectWorkCenter': 'Select work center',
+  'manufacturing.routing.addOp': 'Add operation',
+  'manufacturing.routing.ops': 'Operations',
+  'manufacturing.routing.create': 'Create routing',
+  'manufacturing.routing.save': 'Save routing',
+  'manufacturing.routing.empty': 'No routings yet',
+  'manufacturing.routing.created': 'Routing created',
+  'manufacturing.routing.updated': 'Routing updated',
+  'manufacturing.routing.confirmDelete': 'Delete routing {code}?',
+  'manufacturing.routing.deleted': 'Routing {code} deleted',
   'manufacturing.workOrder.issueRemaining': 'Issue remaining',
   'manufacturing.workOrder.complete': 'Complete',
+  'manufacturing.workOrder.backflush': 'Backflush (auto-issue shortfall)',
   'manufacturing.workOrder.created': 'Work order {number} created',
   'manufacturing.workOrder.missing': 'Work order missing',
   'manufacturing.workOrder.noIssuable': 'Nothing left to issue',
@@ -1004,6 +1043,25 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.bom.outputPositive': 'BOM outputQuantity must be positive',
   'manufacturing.bom.explodeEmpty': 'BOM explode produced no components',
   'manufacturing.bom.notActive': 'BOM is not active',
+
+  'manufacturing.workCenter.fieldRequired': '{field} is required',
+  'manufacturing.workCenter.codeTaken': 'Work center code already exists',
+  'manufacturing.workCenter.notFound': 'Work center not found',
+  'manufacturing.routing.fieldRequired': '{field} is required',
+  'manufacturing.routing.minutesNonNegative':
+    '{field} must be zero or positive',
+  'manufacturing.routing.notFound': 'Routing not found',
+  'manufacturing.routing.codeTaken': 'Routing code already exists',
+  'manufacturing.routing.operationsRequired':
+    'At least one routing operation is required',
+  'manufacturing.routing.sequenceInvalid':
+    '{label}.sequence must be an integer ≥ 1',
+  'manufacturing.routing.sequenceDuplicate':
+    'Duplicate operation sequence {sequence}',
+  'manufacturing.routing.workCenterNotFound':
+    'Work center not found: {workCenterId}',
+  'manufacturing.routing.workCenterInactive':
+    'Work center is inactive: {workCenterId}',
 
   'manufacturing.workOrder.positiveNumber':
     '{field} must be a positive number',
@@ -1038,6 +1096,10 @@ export const en: Record<MessageKey, string> = {
     'Issue quantity {qty} exceeds remaining {remaining} for line {workOrderLineId}',
   'manufacturing.workOrder.cannotCompleteStatus':
     'Cannot complete work order in status {status}',
+  'manufacturing.workOrder.cannotCompleteOpStatus':
+    'Cannot report operations for work order in status {status}',
+  'manufacturing.workOrder.operationNotFound':
+    'Work order operation not found',
   'manufacturing.workOrder.completeExceedsPlanned':
     'Complete quantity {qty} exceeds remaining planned {remaining}',
   'manufacturing.workOrder.insufficientIssued':
@@ -1049,6 +1111,20 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.cannotCancelIssued':
     'Cannot cancel work order with issued quantity',
   'manufacturing.workOrder.notesMax': 'notes must be at most 200 characters',
+  'manufacturing.workOrder.pegBothRequired':
+    'Pegging requires both sales order and sales line',
+  'manufacturing.workOrder.salesOrderNotFound': 'Sales order not found',
+  'manufacturing.workOrder.salesOrderNotFirm':
+    'Only confirmed / partially shipped sales orders can be pegged (status {status})',
+  'manufacturing.workOrder.salesOrderWarehouseMismatch':
+    'Sales order warehouse must match the work order warehouse',
+  'manufacturing.workOrder.salesOrderLineNotFound': 'Sales order line not found',
+  'manufacturing.workOrder.pegItemMismatch':
+    'Sales line item must match the BOM finished good',
+  'manufacturing.workOrder.salesOrderLineNoOpen':
+    'Sales line has no open quantity to peg',
+  'manufacturing.workOrder.pegExceedsOpen':
+    'Planned qty {planned} exceeds peggable open {available}',
 
   'manufacturing.mrp.positiveNumber': '{field} must be a positive number',
   'manufacturing.mrp.warehouseIdRequired': 'warehouseId is required',

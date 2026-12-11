@@ -7,31 +7,43 @@ import {
   LotEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
+  RoutingEntity,
+  RoutingOperationEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
   StockLevelEntity,
+  WorkCenterEntity,
   WorkOrderEntity,
   WorkOrderLineEntity,
+  WorkOrderOperationEntity,
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
+import { FinanceModule } from '../finance/finance.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { PurchaseModule } from '../purchase/purchase.module.js';
 import { BomService } from './bom.service.js';
 import { ManufacturingController } from './manufacturing.controller.js';
 import { ManufacturingService } from './manufacturing.service.js';
 import { MrpService } from './mrp.service.js';
+import { RoutingService } from './routing.service.js';
+import { WorkCenterService } from './work-center.service.js';
 import { WorkOrderService } from './work-order.service.js';
 
 @Module({
   imports: [
     InventoryModule,
     PurchaseModule,
+    FinanceModule,
     forwardRef(() => ApprovalModule),
     TypeOrmModule.forFeature([
       BomEntity,
       BomLineEntity,
       WorkOrderEntity,
       WorkOrderLineEntity,
+      WorkOrderOperationEntity,
+      WorkCenterEntity,
+      RoutingEntity,
+      RoutingOperationEntity,
       ItemEntity,
       StockLevelEntity,
       LotEntity,
@@ -42,7 +54,14 @@ import { WorkOrderService } from './work-order.service.js';
     ]),
   ],
   controllers: [ManufacturingController],
-  providers: [BomService, WorkOrderService, MrpService, ManufacturingService],
+  providers: [
+    BomService,
+    WorkCenterService,
+    RoutingService,
+    WorkOrderService,
+    MrpService,
+    ManufacturingService,
+  ],
   exports: [ManufacturingService],
 })
 export class ManufacturingModule {}

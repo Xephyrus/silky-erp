@@ -12,7 +12,7 @@
 
 借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 架构思路的**全新**多租户 ERP 单体仓库（非 fork，不拷贝其源码）。
 
-Phase 1 模块：**组织 / RBAC**、**审批**（交易单据/请假/加班多步审批，可选金额阈值与角色）、**人事雏形**（员工月薪 + 手工考勤 + 请假/加班统一审批 + 自然年假期额度 + 简易月薪核算）、**库存**、**制造雏形**（多层 BOM LEAF/STOP_AT_MAKE + 工单领料/完工 + 手工/需求驱动 MRP→DRAFT PO）、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄）与 **总账/税务雏形**（COA + 凭证 + 税率），首页为**运营看板**。
+Phase 1 模块：**组织 / RBAC**、**审批**（交易单据/请假/加班多步审批，可选金额阈值与角色）、**人事雏形**（员工月薪 + 手工考勤 + 请假/加班统一审批 + 自然年假期额度 + 简易月薪核算，含离职日按比例）、**库存**、**制造雏形**（多层 BOM LEAF/STOP_AT_MAKE + 工作中心/工艺路线工序快照与报工 + 工单领料/倒冲/完工 + WIP 总账 1403/1405 + 工单钉扎销售行 + 手工/需求驱动 MRP 分层净算→DRAFT PO）、**采购**、**销售**、**简易应收/应付**（开票在采销面板；财务台账龄）与 **总账/税务雏形**（COA + 凭证 + 税率 + 期间软关账/月结年结），首页为**运营看板**。
 
 ## 技术栈与版本
 
@@ -84,7 +84,7 @@ DB_SSL=false
 # API  http://localhost:3333/api/v1  （必须用 SWC，TypeORM 装饰器需要）
 pnpm dev:api
 
-# Web  http://localhost:3000/login → 库存 / 采购 / 销售 / 财务 / 人事 / 组织权限
+# Web  http://localhost:3000/login → 库存 / 制造 / 采购 / 销售 / 财务 / 人事 / 审批 / 组织权限
 pnpm dev:web
 ```
 
@@ -146,7 +146,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；提交审批（选仓）→ 批准时预留 ATP / 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，按源 SO 行累计限制退货量并沿用源行单价，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款）；价目表（客户绑定 / 默认取价）+ 客户信用额度（批准 SO 时事务内校验开放 AR 与未开票订单敞口） |
 | 库存 | 库位（建仓 DEFAULT）+ 批次主档（物料+码，入库 ensure；`CLOSED` 不可再出入库）；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 − 可用 − 在途 PO → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；正式调拨提交审批后发出、经系统在途仓再入目标 DEFAULT；出库可指定切片否则 FIFO；库存流水 |
 | 审批 | 通用 `ApprovalRequest` + 按类型可配多步流（金额阈值/审批角色）；挂接 PO/SO/调拨/采退/销退/工单；侧栏「审批」待办与流配置；末步批准激活单据；拒绝/取消回 DRAFT |
-| 制造（雏形） | 多层 BOM（组件可挂中间件；同成品至多一份活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）；工单 `DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`；MRP（手工成品需求；或按仓开放 WO/SO 需求驱动净需求→DRAFT PO，自制件跳过外购）；无领料/无完工可取消；库存经 `InventoryService`，`referenceType=work_order`；侧栏「制造」面板 |
+| 制造（雏形） | 多层 BOM（组件可挂中间件；同成品至多一份活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）；工作中心 + 工艺路线（成品活动路线工序快照到工单，可报工，不拦完工）；工单 `DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`（可选钉扎销售行；完工可 `backflush` 倒冲；领料/完工按最近采购价过账 WIP `1403` / 产成品 `1405`）；MRP（手工或按仓开放 WO/SO 需求；LEAF 中间件分层净算；在途 PO 含 DRAFT 等作供给→DRAFT PO，自制件跳过外购）；无领料/无完工可取消；库存经 `InventoryService`，`referenceType=work_order`；侧栏「制造」面板 |
 | 财务（简易 + 总账加深） | 销售发票 / 采购账单 / 贷项 / 借项：`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；销售发票可按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；签发/收付自动过账；凭证 `entryDate` + 已过账冲销；按月会计期间软关账（拦过账，可重开，不出损益凭证）；月结/年结 REVENUE/EXPENSE→3103；直接法现金流量表雏形；银行账户 + 对账单双向部分勾对（CSV 文件或粘贴）；财务台 AR/AP 账龄、税率、科目表、凭证/月结/年结/现金流/余额、期间与银行 |
 | 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`baseSalary` 月薪、`ACTIVE/INACTIVE`、软删/恢复；考勤日记录：按人按日唯一，手工录入；自然年假期额度（政策/覆盖；末步批准扣减）；请假/加班接统一 `ApprovalRequest`（DRAFT→SUBMITTED+PENDING→APPROVED；拒绝/取消待审回 DRAFT；请假起止同自然月）；按月薪资运行（底薪+加班1.5×−无薪假；`post` 计提 Dr 6602/Cr 2211→POSTED；`payout` 整单 Dr 2211/Cr 1001→PAID；POSTED/PAID 后该月已批准单不可取消）；侧栏「人事」面板 |
 
@@ -154,7 +154,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 
 - 采购：询价 `POST /purchase-rfqs` → send/accept → convert（DRAFT PO）；或直接创建 PO（DRAFT）→ `POST .../submit` → `POST /approval-requests/:id/approve` → `POST .../receive`（可选 `.../unreceive` 冲回）；退货 submit→approve→`.../return`；账单 `POST /purchase-invoices` → issue → payments；借项 `POST /purchase-debit-notes` → issue → payments
 - 销售：创建（DRAFT）→（缺料时 `POST .../purchase-orders` 生成关联 PO 并收货）→ `POST .../submit` `{ warehouseId }` → approve（预留）→ `POST .../ship`（可选 `.../unship` 冲回）；退货 submit→approve→`.../receive`；发票 `POST /sales-invoices` → issue → payments；贷项 `POST /sales-credit-notes` → issue → payments
-- 制造：BOM `POST /boms` → 工单 `POST /work-orders` → `POST .../submit` → approve → `POST .../issue` → `POST .../complete`（可选 `.../cancel`）；MRP `POST /mrp/net-requirements` 或 `POST /mrp/demand-net-requirements` → `POST /mrp/purchase-orders`
+- 制造：工作中心 `POST /work-centers`；工艺路线 `POST /routings`；BOM `POST /boms` → 工单 `POST /work-orders`（可钉扎 SO 行）→ `POST .../submit` → approve →（可选 `POST .../operations/:opId/complete` 报工）→ `POST .../issue` → `POST .../complete`（可选 `backflush`；可选 `.../cancel`）；MRP `POST /mrp/net-requirements` 或 `POST /mrp/demand-net-requirements` → `POST /mrp/purchase-orders`
 - 审批：`GET /approval-requests` → `POST .../approve|reject|cancel`；`GET/PUT /approval-flows/:documentType`
 - 财务：期间 `POST /accounting-periods/ensure-year` → `close`/`reopen`；凭证 `POST /gl/journals`（含 `entryDate`）→ `post` → `reverse`；月结 `POST /gl/month-end-close`；年结 `POST /gl/year-end-close`；现金流 `GET /gl/cash-flow`；银行 `POST /bank-accounts` → `POST /bank-statements` → `import`（CSV）→ `match`（可选双向部分 `amount`）→ `complete`
 - 人事：员工（含 `baseSalary`）→ 假期政策/余额 → 请假/加班 `submit` → `/approval-requests/:id/approve`（或域薄封装；有额度类型末步扣减）→ `POST /payroll-runs` → `recalculate`/`post`（计提）→ `payout`（Dr 2211/Cr 1001→PAID；POSTED/PAID 拦该月已批准单 cancel）

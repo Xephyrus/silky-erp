@@ -7,6 +7,8 @@ import type {
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
+  CreateRoutingRequest,
+  CreateWorkCenterRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
   MrpDemandNetRequirementsDto,
@@ -14,8 +16,12 @@ import type {
   MrpNetRequirementsDto,
   MrpNetRequirementsRequest,
   PageMeta,
+  RoutingDto,
   UpdateBomRequest,
+  UpdateRoutingRequest,
+  UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
+  WorkCenterDto,
   WorkOrderDto,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
@@ -77,6 +83,130 @@ export class ManufacturingController {
   @RequirePermissions('bom:delete')
   async deleteBom(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
     await this.manufacturingService.deleteBom(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('work-centers')
+  @RequirePermissions('work_center:read')
+  async listWorkCenters(): Promise<ApiSuccess<WorkCenterDto[]>> {
+    return {
+      data: await this.manufacturingService.listWorkCenters(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Get('work-centers/:id')
+  @RequirePermissions('work_center:read')
+  async getWorkCenter(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkCenterDto>> {
+    return {
+      data: await this.manufacturingService.getWorkCenter(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-centers')
+  @RequirePermissions('work_center:create')
+  async createWorkCenter(
+    @Body() body: CreateWorkCenterRequest,
+  ): Promise<ApiSuccess<WorkCenterDto>> {
+    return {
+      data: await this.manufacturingService.createWorkCenter(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('work-centers/:id')
+  @RequirePermissions('work_center:update')
+  async updateWorkCenter(
+    @Param('id') id: string,
+    @Body() body: UpdateWorkCenterRequest,
+  ): Promise<ApiSuccess<WorkCenterDto>> {
+    return {
+      data: await this.manufacturingService.updateWorkCenter(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('work-centers/:id')
+  @RequirePermissions('work_center:delete')
+  async deleteWorkCenter(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteWorkCenter(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('routings')
+  @RequirePermissions('routing:read')
+  async listRoutings(): Promise<ApiSuccess<RoutingDto[]>> {
+    return {
+      data: await this.manufacturingService.listRoutings(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Get('routings/:id')
+  @RequirePermissions('routing:read')
+  async getRouting(@Param('id') id: string): Promise<ApiSuccess<RoutingDto>> {
+    return {
+      data: await this.manufacturingService.getRouting(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('routings')
+  @RequirePermissions('routing:create')
+  async createRouting(
+    @Body() body: CreateRoutingRequest,
+  ): Promise<ApiSuccess<RoutingDto>> {
+    return {
+      data: await this.manufacturingService.createRouting(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('routings/:id')
+  @RequirePermissions('routing:update')
+  async updateRouting(
+    @Param('id') id: string,
+    @Body() body: UpdateRoutingRequest,
+  ): Promise<ApiSuccess<RoutingDto>> {
+    return {
+      data: await this.manufacturingService.updateRouting(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('routings/:id')
+  @RequirePermissions('routing:delete')
+  async deleteRouting(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteRouting(
       RequestContext.currentTenantId(),
       id,
     );
@@ -223,6 +353,21 @@ export class ManufacturingController {
       data: await this.manufacturingService.cancelWorkOrder(
         RequestContext.currentTenantId(),
         id,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/operations/:operationId/complete')
+  @RequirePermissions('work_order:update')
+  async completeWorkOrderOperation(
+    @Param('id') id: string,
+    @Param('operationId') operationId: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.completeWorkOrderOperation(
+        RequestContext.currentTenantId(),
+        id,
+        operationId,
       ),
     };
   }

@@ -7,7 +7,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
   LotStatus,
-  PurchaseOrderStatus,
   SalesOrderStatus,
   WorkOrderStatus,
 } from '@silky/common';
@@ -45,6 +44,10 @@ import {
   WorkOrderLineEntity,
 } from '@silky/database';
 import { createReferenceCache } from '../../common/ttl-cache.js';
+import {
+  OPEN_PURCHASE_SUPPLY_STATUSES,
+  openPurchaseRemaining,
+} from '../purchase/open-purchase-supply.util.js';
 
 const DEFAULT_BIN_CODE = 'DEFAULT';
 const TRANSIT_WAREHOUSE_CODE = 'IN_TRANSIT';
@@ -197,18 +200,15 @@ export class InventoryMasterService {
       throw new BadRequestException('inventory.item.cannotDeleteWithStock');
     }
 
-    const openPoStatuses = [
-      PurchaseOrderStatus.DRAFT,
-      PurchaseOrderStatus.SUBMITTED,
-      PurchaseOrderStatus.PARTIALLY_RECEIVED,
-    ];
     const openPoLines = await this.dataSource
       .getRepository(PurchaseOrderLineEntity)
       .createQueryBuilder('line')
       .innerJoin(PurchaseOrderEntity, 'po', 'po.id = line.purchaseOrderId')
       .where('line.tenantId = :tenantId', { tenantId })
       .andWhere('line.itemId = :itemId', { itemId })
-      .andWhere('po.status IN (:...statuses)', { statuses: openPoStatuses })
+      .andWhere('po.status IN (:...statuses)', {
+        statuses: OPEN_PURCHASE_SUPPLY_STATUSES,
+      })
       .getCount();
     if (openPoLines > 0) {
       throw new BadRequestException('inventory.item.cannotDeleteOpenPo');
@@ -1147,15 +1147,23 @@ export class InventoryMasterService {
     const poRepo = this.dataSource.getRepository(PurchaseOrderEntity);
     const lineRepo = this.dataSource.getRepository(PurchaseOrderLineEntity);
     const openOrders = await poRepo.find({
-      where: {
-        tenantId,
-        status: In([
-          PurchaseOrderStatus.DRAFT,
-          PurchaseOrderStatus.SUBMITTED,
-          PurchaseOrderStatus.PARTIALLY_RECEIVED,
-        ]),
-        ...(warehouseId ? { warehouseId } : {}),
-      },
+      where: warehouseId
+        ? [
+            {
+              tenantId,
+              warehouseId,
+              status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+            },
+            {
+              tenantId,
+              warehouseId: IsNull(),
+              status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+            },
+          ]
+        : {
+            tenantId,
+            status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+          },
       select: ['id'],
     });
     const map = new Map<string, number>();
@@ -1170,8 +1178,8 @@ export class InventoryMasterService {
       select: ['itemId', 'quantity', 'receivedQuantity'],
     });
     for (const line of lines) {
-      const open = Number(line.quantity) - Number(line.receivedQuantity);
-      if (!Number.isFinite(open) || open <= 1e-9) continue;
+      const open = openPurchaseRemaining(line.quantity, line.receivedQuantity);
+      if (open <= 0) continue;
       map.set(line.itemId, (map.get(line.itemId) ?? 0) + open);
     }
     return map;

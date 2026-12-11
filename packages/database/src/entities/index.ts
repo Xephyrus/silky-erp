@@ -38,6 +38,9 @@ export * from './overtime-request.entity.js';
 export * from './payroll-run.entity.js';
 export * from './bom.entity.js';
 export * from './work-order.entity.js';
+export * from './work-center.entity.js';
+export * from './routing.entity.js';
+export * from './work-order-operation.entity.js';
 export * from './approval-request.entity.js';
 export * from './approval-flow.entity.js';
 export * from './refresh-token.entity.js';
@@ -110,6 +113,12 @@ import {
   WorkOrderEntity,
   WorkOrderLineEntity,
 } from './work-order.entity.js';
+import { WorkCenterEntity } from './work-center.entity.js';
+import {
+  RoutingEntity,
+  RoutingOperationEntity,
+} from './routing.entity.js';
+import { WorkOrderOperationEntity } from './work-order-operation.entity.js';
 import { ApprovalRequestEntity } from './approval-request.entity.js';
 import {
   ApprovalFlowEntity,
@@ -178,6 +187,10 @@ export const ALL_ENTITIES = [
   BomLineEntity,
   WorkOrderEntity,
   WorkOrderLineEntity,
+  WorkCenterEntity,
+  RoutingEntity,
+  RoutingOperationEntity,
+  WorkOrderOperationEntity,
   ApprovalRequestEntity,
   ApprovalFlowEntity,
   ApprovalFlowStepEntity,

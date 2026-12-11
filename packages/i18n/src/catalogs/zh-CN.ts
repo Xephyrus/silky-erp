@@ -341,6 +341,7 @@ export const zhCN = {
   'hr.departmentParen': '（部门）',
   'hr.linkedUser': '关联用户',
   'hr.hireDate': '入职日',
+  'hr.terminationDate': '离职日',
   'hr.baseSalary': '月薪',
   'hr.baseSalaryPlaceholder': '空则不参与薪资',
   'hr.saveEmployee': '保存员工',
@@ -829,9 +830,9 @@ export const zhCN = {
 
   'manufacturing.pageTitle': '制造',
   'manufacturing.pageLedeShort':
-    '多层 BOM（叶子压平或中间件停靠）、工单与简易 MRP（Phase-lite）。',
+    '多层 BOM、工艺路线、工单（含在制总账）、简易 MRP（Phase-lite）。',
   'manufacturing.pageLede':
-    '多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE 停在有活动 BOM 的中间件（需先子工单完工入库）；简易 MRP 净需求可生成 DRAFT PO。不做工艺路线、中间件库存净算、倒冲与在制总账。',
+    '多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE 停在有活动 BOM 的中间件（需先子工单完工入库）；完工可倒冲补领组件缺口；简易 MRP 净需求可生成 DRAFT PO（LEAF 展开时按中间件库存/在途/开放工单分层净算）；领料/完工按最近采购价过账在制品（1403）与产成品（1405）；工作中心 + 工艺路线工序快照到工单（可报工，不拦完工）。',
   'manufacturing.loading': '加载制造…',
   'manufacturing.finished': '成品',
   'manufacturing.component': '组件',
@@ -862,13 +863,13 @@ export const zhCN = {
 
   'manufacturing.mrp.title': '简易 MRP',
   'manufacturing.mrp.lede':
-    '手工：按活动 BOM 展开毛需求；或按仓汇总开放工单剩余领料 / 开放销售单未发量（有 BOM 则展开）。均扣减仓内可用与在途 PO（不含 DRAFT）。有活动 BOM 的自制件生成采购单时会跳过。',
+    '手工：按活动 BOM 展开毛需求；或按仓汇总开放工单剩余领料 / 开放销售单未发量（有 BOM 则展开）。LEAF 展开时中间件先扣仓可用、在途 PO 与开放工单未完工量再下压叶子；叶子行再扣仓内可用与在途 PO（含 DRAFT / 待审 / 已提交 / 部分收货；本仓或未锁仓）。有活动 BOM 的自制件生成采购单时会跳过。',
   'manufacturing.mrp.activeBom': '活动 BOM',
   'manufacturing.mrp.selectActiveBom': '选择活动 BOM',
   'manufacturing.mrp.demandQty': '需求数量',
   'manufacturing.mrp.runManual': '手工运行 MRP',
   'manufacturing.mrp.gross': '毛需求',
-  'manufacturing.mrp.openPo': '在途 PO',
+  'manufacturing.mrp.openPo': '在途 PO（含草稿）',
   'manufacturing.mrp.net': '净需求',
   'manufacturing.mrp.selectVendor': '选择供应商',
   'manufacturing.mrp.unitPrice': '统一单价',
@@ -898,11 +899,48 @@ export const zhCN = {
   'manufacturing.workOrder.plannedQty': '计划产量',
   'manufacturing.workOrder.create': '新建工单',
   'manufacturing.workOrder.empty': '暂无工单',
+  'manufacturing.workOrder.pegSoLine': '钉扎销售行（可选）',
+  'manufacturing.workOrder.pegNone': '不钉扎',
   'manufacturing.workOrder.col.planned': '计划',
   'manufacturing.workOrder.col.completed': '完工',
+  'manufacturing.workOrder.col.wip': '在制金额',
+  'manufacturing.workOrder.col.peg': '钉扎 SO',
   'manufacturing.workOrder.col.issue': '组件领料',
+  'manufacturing.workOrder.col.ops': '工序',
+  'manufacturing.workOrder.completeOp': '报工完成',
+  'manufacturing.workOrder.operationDone': '工单 {number} 工序已报工',
+
+  'manufacturing.workCenter.title': '工作中心',
+  'manufacturing.workCenter.create': '新建工作中心',
+  'manufacturing.workCenter.save': '保存工作中心',
+  'manufacturing.workCenter.empty': '暂无工作中心',
+  'manufacturing.workCenter.created': '工作中心已创建',
+  'manufacturing.workCenter.updated': '工作中心已更新',
+  'manufacturing.workCenter.confirmDelete': '确认删除工作中心 {code}？',
+  'manufacturing.workCenter.deleted': '工作中心 {code} 已删除',
+
+  'manufacturing.routing.title': '工艺路线',
+  'manufacturing.routing.lede':
+    '按成品维护工序顺序与标准工时；同成品至多一份活动路线。创建工单时快照到工序行，可报工完成（不拦截成品完工）。',
+  'manufacturing.routing.setActive': '设为该成品的活动工艺路线',
+  'manufacturing.routing.opsHint': '工序（序号、工作中心、名称、准备/单件分钟）',
+  'manufacturing.routing.seq': '序号',
+  'manufacturing.routing.opName': '工序名称',
+  'manufacturing.routing.setupMin': '准备(分)',
+  'manufacturing.routing.runMin': '单件(分)',
+  'manufacturing.routing.selectWorkCenter': '选择工作中心',
+  'manufacturing.routing.addOp': '加工序',
+  'manufacturing.routing.ops': '工序',
+  'manufacturing.routing.create': '新建工艺路线',
+  'manufacturing.routing.save': '保存工艺路线',
+  'manufacturing.routing.empty': '暂无工艺路线',
+  'manufacturing.routing.created': '工艺路线已创建',
+  'manufacturing.routing.updated': '工艺路线已更新',
+  'manufacturing.routing.confirmDelete': '确认删除工艺路线 {code}？',
+  'manufacturing.routing.deleted': '工艺路线 {code} 已删除',
   'manufacturing.workOrder.issueRemaining': '领剩余料',
   'manufacturing.workOrder.complete': '完工',
+  'manufacturing.workOrder.backflush': '倒冲领料（自动补领缺口）',
   'manufacturing.workOrder.created': '工单 {number} 已创建',
   'manufacturing.workOrder.missing': '缺少工单',
   'manufacturing.workOrder.noIssuable': '没有可领料数量',
@@ -931,6 +969,19 @@ export const zhCN = {
   'manufacturing.bom.outputPositive': 'BOM outputQuantity 必须为正数',
   'manufacturing.bom.explodeEmpty': 'BOM 展开未产生组件',
   'manufacturing.bom.notActive': 'BOM 未激活',
+
+  'manufacturing.workCenter.fieldRequired': '{field} 为必填',
+  'manufacturing.workCenter.codeTaken': '工作中心编码已存在',
+  'manufacturing.workCenter.notFound': '工作中心不存在',
+  'manufacturing.routing.fieldRequired': '{field} 为必填',
+  'manufacturing.routing.minutesNonNegative': '{field} 不能为负',
+  'manufacturing.routing.notFound': '工艺路线不存在',
+  'manufacturing.routing.codeTaken': '工艺路线编码已存在',
+  'manufacturing.routing.operationsRequired': '至少需要一道工序',
+  'manufacturing.routing.sequenceInvalid': '{label}.sequence 须为 ≥1 的整数',
+  'manufacturing.routing.sequenceDuplicate': '工序序号重复：{sequence}',
+  'manufacturing.routing.workCenterNotFound': '工作中心不存在：{workCenterId}',
+  'manufacturing.routing.workCenterInactive': '工作中心未启用：{workCenterId}',
 
   'manufacturing.workOrder.positiveNumber': '{field} 必须为正数',
   'manufacturing.workOrder.invalidStatus': '无效的工单状态：{status}',
@@ -961,6 +1012,9 @@ export const zhCN = {
     '领料数量 {qty} 超过行 {workOrderLineId} 剩余 {remaining}',
   'manufacturing.workOrder.cannotCompleteStatus':
     '不能完工状态为 {status} 的工单',
+  'manufacturing.workOrder.cannotCompleteOpStatus':
+    '不能对状态为 {status} 的工单报工',
+  'manufacturing.workOrder.operationNotFound': '工单工序不存在',
   'manufacturing.workOrder.completeExceedsPlanned':
     '完工数量 {qty} 超过剩余计划 {remaining}',
   'manufacturing.workOrder.insufficientIssued':
@@ -972,6 +1026,17 @@ export const zhCN = {
   'manufacturing.workOrder.cannotCancelIssued':
     '已有领料数量时不能取消工单',
   'manufacturing.workOrder.notesMax': 'notes 最多 200 个字符',
+  'manufacturing.workOrder.pegBothRequired': '钉扎须同时提供销售单与销售行',
+  'manufacturing.workOrder.salesOrderNotFound': '销售单不存在',
+  'manufacturing.workOrder.salesOrderNotFirm':
+    '仅已确认/部分出货的销售单可钉扎（当前 {status}）',
+  'manufacturing.workOrder.salesOrderWarehouseMismatch':
+    '销售单履约仓须与工单仓一致',
+  'manufacturing.workOrder.salesOrderLineNotFound': '销售行不存在',
+  'manufacturing.workOrder.pegItemMismatch': '销售行物料须与 BOM 成品一致',
+  'manufacturing.workOrder.salesOrderLineNoOpen': '销售行没有未发数量可钉扎',
+  'manufacturing.workOrder.pegExceedsOpen':
+    '计划产量 {planned} 超过可钉扎余量 {available}',
 
   'manufacturing.mrp.positiveNumber': '{field} 必须为正数',
   'manufacturing.mrp.warehouseIdRequired': 'warehouseId 为必填',

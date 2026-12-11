@@ -28,6 +28,7 @@ import {
   OrganizationEntity,
   UserEntity,
 } from '@silky/database';
+import { businessTodayIsoDate } from '../../common/business-date.js';
 import { requireIsoDate, round4 } from './hr-date.util.js';
 
 @Injectable()
@@ -77,6 +78,13 @@ export class HrEmployeeService {
     );
     const userId = await this.normalizeUserId(tenantId, input.userId);
     const status = this.parseEmployeeStatus(input.status ?? EmployeeStatus.ACTIVE);
+    let terminationDate = this.normalizeOptionalDate(
+      input.terminationDate,
+      'terminationDate',
+    );
+    if (status === EmployeeStatus.INACTIVE && !terminationDate) {
+      terminationDate = businessTodayIsoDate();
+    }
     const saved = await this.employees.save(
       this.employees.create({
         tenantId,
@@ -85,7 +93,8 @@ export class HrEmployeeService {
         organizationId,
         userId,
         status,
-        hireDate: this.normalizeOptionalDate(input.hireDate),
+        hireDate: this.normalizeOptionalDate(input.hireDate, 'hireDate'),
+        terminationDate,
         phone: this.normalizeOptionalText(input.phone, 64),
         email: this.normalizeOptionalText(input.email, 320),
         notes: this.normalizeOptionalText(input.notes, 500),
@@ -108,6 +117,7 @@ export class HrEmployeeService {
       input.userId === undefined &&
       input.status === undefined &&
       input.hireDate === undefined &&
+      input.terminationDate === undefined &&
       input.phone === undefined &&
       input.email === undefined &&
       input.notes === undefined &&
@@ -143,7 +153,21 @@ export class HrEmployeeService {
       row.status = this.parseEmployeeStatus(input.status);
     }
     if (input.hireDate !== undefined) {
-      row.hireDate = this.normalizeOptionalDate(input.hireDate);
+      row.hireDate = this.normalizeOptionalDate(input.hireDate, 'hireDate');
+    }
+    if (input.terminationDate !== undefined) {
+      row.terminationDate = this.normalizeOptionalDate(
+        input.terminationDate,
+        'terminationDate',
+      );
+    }
+    if (
+      input.status !== undefined &&
+      row.status === EmployeeStatus.INACTIVE &&
+      input.terminationDate === undefined &&
+      !row.terminationDate
+    ) {
+      row.terminationDate = businessTodayIsoDate();
     }
     if (input.phone !== undefined) {
       row.phone = this.normalizeOptionalText(input.phone, 64);
@@ -430,6 +454,7 @@ export class HrEmployeeService {
 
   private normalizeOptionalDate(
     value: string | null | undefined,
+    field: string,
   ): string | null {
     if (value == null) {
       return null;
@@ -438,7 +463,7 @@ export class HrEmployeeService {
     if (!trimmed) {
       return null;
     }
-    return requireIsoDate(trimmed, 'hireDate');
+    return requireIsoDate(trimmed, field);
   }
 
   private normalizeBaseSalary(
@@ -492,6 +517,7 @@ export class HrEmployeeService {
       userId: row.userId ?? null,
       status: row.status,
       hireDate: row.hireDate ?? null,
+      terminationDate: row.terminationDate ?? null,
       phone: row.phone ?? null,
       email: row.email ?? null,
       notes: row.notes ?? null,

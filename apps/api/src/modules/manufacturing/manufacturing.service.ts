@@ -4,22 +4,30 @@ import type {
   CompleteWorkOrderRequest,
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
+  CreateRoutingRequest,
+  CreateWorkCenterRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
   ListWorkOrdersQuery,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsRequest,
   UpdateBomRequest,
+  UpdateRoutingRequest,
+  UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
 } from '@silky/contracts';
 import { BomService } from './bom.service.js';
 import { MrpService } from './mrp.service.js';
+import { RoutingService } from './routing.service.js';
+import { WorkCenterService } from './work-center.service.js';
 import { WorkOrderService } from './work-order.service.js';
 
 @Injectable()
 export class ManufacturingService {
   constructor(
     private readonly boms: BomService,
+    private readonly workCenters: WorkCenterService,
+    private readonly routings: RoutingService,
     private readonly workOrders: WorkOrderService,
     private readonly mrp: MrpService,
   ) {}
@@ -38,6 +46,42 @@ export class ManufacturingService {
   }
   deleteBom(tenantId: string, bomId: string) {
     return this.boms.deleteBom(tenantId, bomId);
+  }
+
+  listWorkCenters(tenantId: string) {
+    return this.workCenters.listWorkCenters(tenantId);
+  }
+  getWorkCenter(tenantId: string, id: string) {
+    return this.workCenters.getWorkCenter(tenantId, id);
+  }
+  createWorkCenter(tenantId: string, input: CreateWorkCenterRequest) {
+    return this.workCenters.createWorkCenter(tenantId, input);
+  }
+  updateWorkCenter(
+    tenantId: string,
+    id: string,
+    input: UpdateWorkCenterRequest,
+  ) {
+    return this.workCenters.updateWorkCenter(tenantId, id, input);
+  }
+  deleteWorkCenter(tenantId: string, id: string) {
+    return this.workCenters.deleteWorkCenter(tenantId, id);
+  }
+
+  listRoutings(tenantId: string) {
+    return this.routings.listRoutings(tenantId);
+  }
+  getRouting(tenantId: string, id: string) {
+    return this.routings.getRouting(tenantId, id);
+  }
+  createRouting(tenantId: string, input: CreateRoutingRequest) {
+    return this.routings.createRouting(tenantId, input);
+  }
+  updateRouting(tenantId: string, id: string, input: UpdateRoutingRequest) {
+    return this.routings.updateRouting(tenantId, id, input);
+  }
+  deleteRouting(tenantId: string, id: string) {
+    return this.routings.deleteRouting(tenantId, id);
   }
 
   listWorkOrders(tenantId: string, query: ListWorkOrdersQuery = {}) {
@@ -95,6 +139,17 @@ export class ManufacturingService {
   }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrders.cancelWorkOrder(tenantId, workOrderId);
+  }
+  completeWorkOrderOperation(
+    tenantId: string,
+    workOrderId: string,
+    operationId: string,
+  ) {
+    return this.workOrders.completeWorkOrderOperation(
+      tenantId,
+      workOrderId,
+      operationId,
+    );
   }
 
   mrpNetRequirements(tenantId: string, input: MrpNetRequirementsRequest) {

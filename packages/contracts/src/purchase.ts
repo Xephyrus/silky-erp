@@ -71,6 +71,8 @@ export interface ListPurchaseOrdersQuery {
 
 export interface CreatePurchaseOrderRequest {
   vendorId: string;
+  /** Optional planning/fulfillment warehouse (e.g. MRP). Locked on first receive if unset. */
+  warehouseId?: string | null;
   lines: Array<{
     itemId: string;
     quantity: number;

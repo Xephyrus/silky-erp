@@ -16,7 +16,7 @@
 | 前端 | React + Next.js App Router（`apps/web`） |
 | 后端 | NestJS + TypeORM + CQRS 预留（`apps/api`） |
 | 包管理 | **pnpm** workspaces（`packageManager` 已钉死） |
-| 首期模块 | 组织/RBAC、库存、制造雏形（`manufacturing`：多层 BOM+工单领料/完工+手工/需求驱动 MRP）、采购、销售、简易应收/应付 + 总账加深（`finance`：期间软关账+月结/年结损益/银行对账双向部分勾对+CSV 文件或粘贴/凭证 entryDate+冲销）、人事加深雏形（`hr`：员工月薪+考勤+请假/加班+简易薪资） |
+| 首期模块 | 组织/RBAC、库存、制造雏形（`manufacturing`：多层 BOM+工作中心/工艺路线+工单领料/倒冲/完工+WIP 总账+钉扎+手工/需求驱动 MRP 分层净算）、采购、销售、简易应收/应付 + 总账加深（`finance`：期间软关账+月结/年结损益/银行对账双向部分勾对+CSV 文件或粘贴/凭证 entryDate+冲销）、人事加深雏形（`hr`：员工月薪+离职日按比例+考勤+请假/加班+简易薪资） |
 | 多租户 | 共享 schema + `tenantId`；租户来自 JWT，禁止裸信 `x-tenant-id` |
 | 数据库 | Neon PostgreSQL（`DB_TYPE=postgres`）+ sql.js SQLite 本地快启 |
 | 国际化 | `@silky/i18n`（zh-CN/en）；API `Accept-Language` 默认中文；Web `silky.locale`；领域文案按模块迁 key |
@@ -44,11 +44,11 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 | `InventoryService` | `InventoryMasterService`（主数据 + 补货建议）、`StockEngineService`（水位/流水/调整/预留/冲回）、`StockTransferService`、`StocktakeService` |
 | `SalesService` | `CustomerService`、`PriceListService`、`SalesOrderService`、`SalesQuoteService`、`SalesReturnService` |
 | `PurchaseService` | `VendorService`、`PurchaseOrderService`、`PurchaseRfqService`、`PurchaseReturnService` |
-| `ManufacturingService` | `BomService`、`WorkOrderService`（领料/完工经 `InventoryService.adjustStock`） |
+| `ManufacturingService` | `BomService`、`WorkCenterService`、`RoutingService`、`WorkOrderService`（领料/完工经 `InventoryService.adjustStock` + `GlService` WIP 过账；工序快照/报工）、`MrpService` |
 | `FinanceService` | `ArDocumentService`、`ApDocumentService`、`AgingService`；并列导出 `GlService`、`AccountingPeriodService`、`BankReconService`（Controller 直注） |
 | `HrService` | `HrEmployeeService`（员工+考勤）、`LeaveRequestService`、`OvertimeRequestService`、`PayrollService` |
 
-纯函数抽到同目录 `*.util.ts`（如 `gl-math`、`sales-credit`、`lot-filter`、`finance-notes`、`payroll-math`、`bom-explode`、`leave-balance`、`cash-flow`）。`@silky/api` 用 Vitest 覆盖税拆分、凭证平衡、信用敞口、CLOSED 批次过滤、薪资日/时薪、多层 BOM 展开、假期余额扣减、现金流分类等（`pnpm --filter @silky/api test` 或根目录 `pnpm test`）；端到端仍用 `pnpm smoke:business`。
+纯函数抽到同目录 `*.util.ts`（如 `gl-math`、`sales-credit`、`lot-filter`、`finance-notes`、`payroll-math`、`bom-explode`、`wo-cost`、`leave-balance`、`cash-flow`）。`@silky/api` 用 Vitest 覆盖税拆分、凭证平衡、信用敞口、CLOSED 批次过滤、薪资日/时薪、多层 BOM 展开、WIP 释放金额、假期余额扣减、现金流分类等（`pnpm --filter @silky/api test` 或根目录 `pnpm test`）；端到端仍用 `pnpm smoke:business`。
 
 ### API 是原生 ESM：相对路径要写 `.js` 后缀
 
@@ -147,8 +147,11 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 用户资料 | `PUT /api/v1/users/:id` | 可改 `displayName` / `isActive` / `organizationId` |
 | 物料 | `GET/POST /items`、`GET/PUT/DELETE /items/:id`、`POST /items/:id/restore` | 可含 `category` / `safetyStock` / `reorderPoint`（可空；两者皆设时 reorder ≥ safety）；PUT 还可改 sku/name/unit/isActive；`isActive`≠软删；`DELETE`=`softRemove`；`?deletedOnly=`；sku 含已删仍唯一；有正库存、未结单据、**活动 BOM 或未取消工单引用**则删 400 |
 | BOM | `GET/POST /boms`、`GET/PUT/DELETE /boms/:id` | 成品 + 组件行（可多层：组件可另有活动 BOM；写时环检）；`outputQuantity` 默认 1；`explosionMode`=`LEAF`（默认压平）\|`STOP_AT_MAKE`（停在有活动 BOM 的中间件）；数量舍入后须仍 >0；同成品至多一份 `isActive`（激活时锁成品行）；权限 `bom` |
-| 工单 | `GET/POST /work-orders`、`PUT/DELETE /:id`、`POST .../submit\|release\|issue\|complete\|cancel` | 创建按 BOM `explosionMode` 展开 `required`（LEAF=叶子；STOP_AT_MAKE=中间件停靠，需先子工单完工入库）；`DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`；领料 `OUTBOUND`、完工 `INBOUND`，`referenceType=work_order`；完工须 `issued >= required * completed/planned`；仅 DRAFT/RELEASED 且无领料/无完工可 cancel；权限 `work_order` |
-| MRP | `POST /mrp/net-requirements`、`POST /mrp/demand-net-requirements`、`POST /mrp/purchase-orders` | 手工：成品/BOM+数量+仓 → 按 `explosionMode` 毛需求；需求驱动：按仓汇总开放 WO（`RELEASED`/`IN_PROGRESS` 行剩余 `required−issued`）+ 开放 SO（`CONFIRMED`/`PARTIALLY_SHIPPED` 未发量，有活动 BOM 则展开；两源同时开时同仓同成品用 WO 未完工 `planned−completed` 覆盖冲减 SO 再展开）→ 仓可用 − 在途 PO（不含 DRAFT；按收货锁仓）→ 净需求；建 DRAFT PO（`purchase_order:create`；有活动 BOM 的自制件跳过）；STOP_AT_MAKE 中间件应开子工单而非外购 |
+| 工作中心 | `GET/POST /work-centers`、`GET/PUT/DELETE /:id` | `code` 租户唯一；`isActive`；权限 `work_center` |
+| 工艺路线 | `GET/POST /routings`、`GET/PUT/DELETE /:id` | 挂成品 `itemId`；工序 `sequence`+工作中心+名称+准备/单件分钟；同成品至多一份活动路线（激活时锁成品行）；权限 `routing` |
+| 工单 | `GET/POST /work-orders`、`PUT/DELETE /:id`、`POST .../submit\|release\|issue\|complete\|cancel`；`POST .../operations/:opId/complete` | 创建按 BOM `explosionMode` 展开 `required`（LEAF=叶子；STOP_AT_MAKE=中间件停靠，需先子工单完工入库）；若成品有活动工艺路线则快照工序（`operations`，含 `plannedMinutes`）；`DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`；工序报工→`DONE`（可把 RELEASED→IN_PROGRESS，不拦成品完工）；领料 `OUTBOUND`、完工 `INBOUND`，`referenceType=work_order`；默认完工须 `issued >= required * completed/planned`；`complete.backflush=true` 先按缺口自动出库再成品入库；领料按最近非取消 PO 单价 `Dr 1403/Cr 6401`（`work_order_issue`，`sourceId=woId#seq`），完工按 `wipAmount` 比例 `Dr 1405/Cr 1403`（`work_order_complete`）；DTO 含 `wipAmount`/`operations`；仅 DRAFT/RELEASED 且无领料/无完工可 cancel；权限 `work_order` |
+| MRP | `POST /mrp/net-requirements`、`POST /mrp/demand-net-requirements`、`POST /mrp/purchase-orders` | 手工：成品/BOM+数量+仓 → 按 `explosionMode` 毛需求；需求驱动：按仓汇总开放 WO（`RELEASED`/`IN_PROGRESS` 行剩余 `required−issued`）+ 开放 SO（`CONFIRMED`/`PARTIALLY_SHIPPED` 未发量，有活动 BOM 则展开；两源同时开时：钉扎销售行的 firm WO 先覆盖对应 SO 行，再以未钉扎 firm WO 的 `planned−completed` 按成品覆盖剩余 SO）→ 仓可用 − 在途 PO（含 `DRAFT`/`PENDING_APPROVAL`/`SUBMITTED`/`PARTIALLY_RECEIVED`；本仓或未锁仓）→ 净需求；**LEAF 展开时中间件先扣仓可用+在途 PO+开放 WO 未完工 FG 再下压叶子**；建 DRAFT PO（必填 `warehouseId` 写入规划仓；`purchase_order:create`；有活动 BOM 的自制件跳过）；STOP_AT_MAKE 中间件应开子工单而非外购 |
+| 工单钉扎 | `POST /work-orders` 可选 `salesOrderId`+`salesOrderLineId` | 仅 `CONFIRMED`/`PARTIALLY_SHIPPED`；SO 履约仓=工单仓；行物料=BOM 成品；计划量 ≤ 行未发 − 其它开放钉扎 WO 余量 |
 | 仓库 | `GET/POST /warehouses`、`GET/PUT/DELETE /warehouses/:id`、`POST /warehouses/:id/restore` | 同上模式；`?deletedOnly=`；有正库存则删 400；**建仓自动创建** `DEFAULT` 库位；系统在途仓 `IN_TRANSIT`（`isTransit`）懒创建，不可删/改、不可作履约仓 |
 | 库位 | `GET/POST /warehouses/:id/bins`、`PUT/DELETE .../bins/:binId` | 权限 `warehouse:read`/`update`；`(warehouseId, code)` 唯一；禁止删默认库位；有库存/预留则删 400 |
 | 批次主档 | `GET/POST /lots`、`GET/PUT/DELETE /lots/:id`、`POST /lots/:id/restore` | 权限 `stock:read`/`update`；唯一 `(itemId, code)`；status/到期日元数据；入库非空 lot 自动 ensure；**`CLOSED` 禁止入库/出库/预留**（FIFO 跳过 CLOSED 切片）；有正库存/预留则删 400；`?itemId&status&code&deletedOnly` |
@@ -175,7 +178,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 销售发票 | `GET/POST /sales-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 SO 须 `PARTIALLY_SHIPPED`/`SHIPPED`；金额 = Σ(**未开票**的已出货数量 × 单价) 为**含税合计**，支持部分发货后分批开票；同一 SO 同时至多一张 DRAFT 发票，`active_source_key` 仅作草稿防重，签发后释放给后续发票；可选 `taxRateId`，签发时按本次金额拆 `taxAmount`/`netAmount` 并自动过账；`DRAFT→ISSUED→PARTIALLY_PAID→PAID`；有付款或已生成过账凭证则不可 cancel；收款不动库存 |
 | 财务账龄 | `GET /finance/ar-aging?asOf`、`GET /finance/ap-aging?asOf` | 开放 `ISSUED`/`PARTIALLY_PAID`（发票+贷项/借项）；发票 `openAmount` 为正、贷/借项为负；`totalOpenAmount` 净额 + `invoiceOpenAmount`/`noteOpenAmount`；按 `issuedAt` 分桶；AR `sales_invoice:read`，AP `purchase_invoice:read` |
 | 税率 | `GET/POST /tax-rates`、`PUT/DELETE /tax-rates/:id` | 主档 `code`/`name`/`rate`（如 0.13）/`isDefault`/`isActive`；权限 `tax_rate` |
-| 总账科目 | `GET/POST /gl/accounts`、`PUT/DELETE /gl/accounts/:id`、`GET /gl/account-balances?asOf` | 科目类型 `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`；租户种子默认科目（1001/1122/2202/2211/2221/2222/3103/6001/6401/6602）；已过账凭证引用的科目禁止改 `type`（可改 name/`isPostable`）；余额按已过账凭证汇总；权限 `gl_account` |
+| 总账科目 | `GET/POST /gl/accounts`、`PUT/DELETE /gl/accounts/:id`、`GET /gl/account-balances?asOf` | 科目类型 `ASSET\|LIABILITY\|EQUITY\|REVENUE\|EXPENSE`；租户种子默认科目（1001/1122/1403 在制品/1405 产成品/2202/2211/2221/2222/3103/6001/6401/6602）；已过账凭证引用的科目禁止改 `type`（可改 name/`isPostable`）；余额按已过账凭证汇总；权限 `gl_account` |
 | 总账凭证 | `GET/POST /gl/journals`、`PUT/DELETE /:id`、`POST .../post\|reverse`；`POST /gl/month-end-close`；`POST /gl/year-end-close`；`GET /gl/cash-flow` | 手录须 `entryDate` + 借贷平衡；`DRAFT→POSTED`；列表 `from`/`to` 按 `entryDate`；过账重检科目 `isPostable` 并受会计期间约束；冲销生成借贷对调 POSTED；月结 `{year,month}` / 年结 `{year}` 将 REVENUE/EXPENSE 结转 `3103`（`month_end_pl_close`/`year_end_pl_close`，幂等；月结不自动软关账）；现金流直接法按期间 `1001` 对方科目粗分经营/投资/筹资；发票签发/收付自动 POSTED；权限 `gl_journal` |
 | 会计期间 | `GET /accounting-periods`、`POST .../ensure-year`、`POST .../:id/close\|reopen` | 按月 `YYYY-MM`；`OPEN\|CLOSED`；关账/过账对期间行悲观锁（Postgres；sqlite 无悲观锁）；关账拦该月过账、**不出**损益凭证；可重开；权限 `accounting_period` |
 | 银行账户 | `GET/POST /bank-accounts`、`PUT/DELETE /:id`、`GET .../:id/recon-candidates` | 挂 ASSET 可过账科目；删前无对账单；候选为仍有 `openAmount` 的 POSTED 分录（含部分已勾）；权限 `bank_account` |
@@ -191,7 +194,7 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 | 采购账单 | `GET/POST /purchase-invoices`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源 PO 须 `PARTIALLY_RECEIVED`/`RECEIVED`；金额 Σ(received×price)；一 PO 至多一张未取消账单（事务/过账规则同销售发票） |
 | 采购借项 | `GET/POST /purchase-debit-notes`、`PUT/DELETE /:id`、`POST .../issue\|cancel\|payments` | 源退货须 `PARTIALLY_RETURNED`/`RETURNED`；金额 Σ(returned×price)；一退货至多一张未取消借项；`paidAmount`=已冲账；不改原账单金额与库存 |
 | 库存水位 | `GET /api/v1/stock-levels?itemId&warehouseId&binId&lotCode` | 等值筛选可组合；无分页；DTO 含 `binId` / `lotCode` / `quantity` / `reservedQuantity` / `availableQuantity`；唯一键含库位+批次 |
-| 补货建议 | `GET /api/v1/stock-reorder-suggestions?warehouseId` | 活跃物料且设了 `reorderPoint`；`projectedAvailable = available + openPurchase`（`SUBMITTED`/`PARTIALLY_RECEIVED` 未收量）；默认全仓 ATP（**排除在途仓**）+ 全部未结 PO，可选单仓仅计该仓锁定 PO；`suggestedQuantity = reorderPoint - projectedAvailable`；权限 `stock:read` |
+| 补货建议 | `GET /api/v1/stock-reorder-suggestions?warehouseId` | 活跃物料且设了 `reorderPoint`；`projectedAvailable = available + openPurchase`（`DRAFT`/`PENDING_APPROVAL`/`SUBMITTED`/`PARTIALLY_RECEIVED` 未收量）；默认全仓 ATP（**排除在途仓**）+ 全部未结 PO，可选单仓计该仓锁定或未锁仓 PO；`suggestedQuantity = reorderPoint - projectedAvailable`；权限 `stock:read` |
 | 库存调整 | `POST /api/v1/stock-adjustments` | `{ itemId, warehouseId, binId?, lotCode?, quantity, reason }`；入库缺省 DEFAULT/`''`；出库未指定切片则 FIFO；`reason` 必填（≤200） |
 | 盘点 | `GET/POST /stocktakes`、`PUT/DELETE /:id`、`POST .../submit\|cancel\|refresh-system\|post` | `DRAFT→COUNTED→POSTED`；行含 `systemQuantity`/`countedQuantity`；**过账前按当前在手刷新 system** 再算差异；写 `ADJUSTMENT` + `referenceType=stocktake`；不改预留；负差异不得使在手 &lt; 预留 |
 | 调拨单 | `GET/POST /stock-transfer-orders`、`PUT/DELETE /:id`、`POST .../issue\|receive\|cancel` | `DRAFT→ISSUED→PARTIALLY_RECEIVED\|RECEIVED`；issue 源仓 FIFO→在途仓（同批次）；receive 在途→目标 DEFAULT；`referenceType=stock_transfer`；DRAFT 不预留 |
@@ -221,7 +224,7 @@ pnpm dev:web   # http://localhost:3000 → /login
 ```bash
 pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
 pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
-pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、unreceive 不误扣其它 lot、账龄贷项负向 open、盘点按 bin+lot、调拨保留批次、交易多步审批（金额阈值/角色 403）submit→approve、制造多层 BOM/工单领料完工/STOP_AT_MAKE 子→父中间件/手工+需求驱动 MRP→DRAFT PO、会计期间关账拦过账、银行对账勾对/CSV 导入/银行侧拆分+凭证侧部分勾对、凭证冲销、月结损益（期间仍 OPEN）+年结幂等+现金流量表、人事请假/加班经 ApprovalRequest 批准+假期额度扣减/超额/退回与薪资过账/出款锁+计提与代发凭证、运营看板汇总等断言
+pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、收货批次切片、unreceive 不误扣其它 lot、账龄贷项负向 open、盘点按 bin+lot、调拨保留批次、交易多步审批（金额阈值/角色 403）submit→approve、制造多层 BOM/工作中心+工艺路线工序快照报工/工单领料完工（WIP GL 1403/1405）/STOP_AT_MAKE 子→父中间件/手工+需求驱动 MRP→DRAFT PO（含 LEAF 中间件分层净算）、会计期间关账拦过账、银行对账勾对/CSV 导入/银行侧拆分+凭证侧部分勾对、凭证冲销、月结损益（期间仍 OPEN）+年结幂等+现金流量表、人事请假/加班经 ApprovalRequest 批准+假期额度扣减/超额/退回与薪资过账/出款锁+计提与代发凭证、运营看板汇总等断言
 ```
 
 ### Neon 区域与延迟（本地开发）

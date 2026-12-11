@@ -4,13 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  LotStatus,
-  PurchaseOrderStatus,
-  SalesOrderStatus,
-  WorkOrderStatus,
-} from '@silky/common';
+import { In, IsNull, Not, Repository } from 'typeorm';
+import { LotStatus, SalesOrderStatus, WorkOrderStatus } from '@silky/common';
 import type {
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
@@ -32,13 +27,22 @@ import {
   WorkOrderLineEntity,
 } from '@silky/database';
 import { InventoryService } from '../inventory/inventory.service.js';
+import {
+  OPEN_PURCHASE_SUPPLY_STATUSES,
+  openPurchaseRemaining,
+} from '../purchase/open-purchase-supply.util.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { BomService } from './bom.service.js';
 import {
+  ActiveBomGraph,
   BomExplodeError,
-  explodeBomToLeaves,
+  explodeBomWithLevelNetting,
   roundBomQty,
 } from './bom-explode.util.js';
+import {
+  applySoFgCoverage,
+  workOrderFgRemaining,
+} from './wo-so-peg.util.js';
 
 function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {
@@ -76,6 +80,18 @@ function requirePositiveQty(value: unknown, field: string): number {
 function parseIncludeFlag(value: unknown, defaultValue: boolean): boolean {
   if (value === undefined || value === null) return defaultValue;
   return Boolean(value);
+}
+
+/** All finished-good + component item ids present in the active BOM graph. */
+function collectGraphItemIds(graph: ActiveBomGraph): string[] {
+  const ids = new Set<string>();
+  for (const [itemId, node] of graph) {
+    ids.add(itemId);
+    for (const line of node.lines) {
+      ids.add(line.componentItemId);
+    }
+  }
+  return [...ids];
 }
 
 @Injectable()
@@ -119,21 +135,25 @@ export class MrpService {
 
     const bom = await this.resolveActiveBom(tenantId, input);
     const graph = await this.bomService.loadActiveBomGraph(tenantId);
+    const supplyByItem = await this.buildLevelSupplyByItem(
+      tenantId,
+      warehouseId,
+      collectGraphItemIds(graph),
+    );
     let leaves: Array<{ itemId: string; quantity: number }>;
     try {
-      leaves = explodeBomToLeaves(
+      leaves = explodeBomWithLevelNetting(
         graph,
         bom.itemId,
         quantity,
         bom.explosionMode,
+        supplyByItem,
       );
     } catch (error) {
       rethrowBomExplode(error);
       throw error;
     }
-    if (leaves.length === 0) {
-      throw new BadRequestException('manufacturing.bom.explodeEmpty');
-    }
+    // Empty after level-net means intermediate supply covered all cascade.
 
     const lines = await this.buildNetLines(tenantId, warehouseId, leaves);
     return {
@@ -164,8 +184,10 @@ export class MrpService {
     const gross = new Map<string, number>();
     let workOrderCount = 0;
     let salesOrderCount = 0;
-    /** Same-warehouse FG coverage from firm WOs; used to avoid double-count with SO explode. */
+    /** Unpegged firm WO FG cover by item (covers any SO of that FG). */
     let woFgCoverByItem = new Map<string, number>();
+    /** Pegged firm WO FG cover by sales order line id. */
+    let woPeggedCoverByLine = new Map<string, number>();
 
     if (includeWorkOrders) {
       const { count, quantities } = await this.sumOpenWorkOrderDemand(
@@ -177,7 +199,11 @@ export class MrpService {
         gross.set(itemId, roundBomQty((gross.get(itemId) ?? 0) + qty));
       }
       if (includeSalesOrders) {
-        woFgCoverByItem = await this.sumOpenWorkOrderFgCover(
+        woFgCoverByItem = await this.sumUnpeggedWorkOrderFgCover(
+          tenantId,
+          warehouseId,
+        );
+        woPeggedCoverByLine = await this.sumPeggedWorkOrderFgCover(
           tenantId,
           warehouseId,
         );
@@ -189,6 +215,7 @@ export class MrpService {
         tenantId,
         warehouseId,
         includeWorkOrders ? woFgCoverByItem : undefined,
+        includeWorkOrders ? woPeggedCoverByLine : undefined,
       );
       salesOrderCount = count;
       for (const [itemId, qty] of quantities) {
@@ -228,6 +255,14 @@ export class MrpService {
     if (!vendorId) {
       throw new BadRequestException('manufacturing.mrp.vendorIdRequired');
     }
+    const warehouseId = String(input.warehouseId ?? '').trim();
+    if (!warehouseId) {
+      throw new BadRequestException('manufacturing.mrp.warehouseIdRequired');
+    }
+    await this.inventoryService.assertFulfillmentWarehouse(
+      tenantId,
+      warehouseId,
+    );
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
       throw new BadRequestException('manufacturing.mrp.linesRequired');
     }
@@ -269,6 +304,7 @@ export class MrpService {
       tenantId,
       {
         vendorId,
+        warehouseId,
         lines: buyLines,
       },
     );
@@ -311,10 +347,9 @@ export class MrpService {
   }
 
   /**
-   * Firm WO unfinished FG qty by item (planned − completed), same warehouse.
-   * Used to cover open SO FG before BOM explode when both demand sources are on.
+   * Unpegged firm WO unfinished FG by item — covers any open SO of that FG.
    */
-  private async sumOpenWorkOrderFgCover(
+  private async sumUnpeggedWorkOrderFgCover(
     tenantId: string,
     warehouseId: string,
   ): Promise<Map<string, number>> {
@@ -324,16 +359,49 @@ export class MrpService {
         tenantId,
         warehouseId,
         status: In([...FIRM_WORK_ORDER_STATUSES]),
+        salesOrderId: IsNull(),
       },
       select: ['itemId', 'plannedQuantity', 'completedQuantity'],
     });
     for (const row of orders) {
-      const remaining =
-        Number(row.plannedQuantity) - Number(row.completedQuantity);
-      if (!Number.isFinite(remaining) || remaining <= 1e-9) continue;
+      const remaining = workOrderFgRemaining(
+        row.plannedQuantity,
+        row.completedQuantity,
+      );
+      if (remaining <= 0) continue;
       cover.set(
         row.itemId,
         roundBomQty((cover.get(row.itemId) ?? 0) + remaining),
+      );
+    }
+    return cover;
+  }
+
+  /** Pegged firm WO unfinished FG keyed by salesOrderLineId. */
+  private async sumPeggedWorkOrderFgCover(
+    tenantId: string,
+    warehouseId: string,
+  ): Promise<Map<string, number>> {
+    const cover = new Map<string, number>();
+    const orders = await this.workOrders.find({
+      where: {
+        tenantId,
+        warehouseId,
+        status: In([...FIRM_WORK_ORDER_STATUSES]),
+        salesOrderLineId: Not(IsNull()),
+      },
+      select: ['salesOrderLineId', 'plannedQuantity', 'completedQuantity'],
+    });
+    for (const row of orders) {
+      if (!row.salesOrderLineId) continue;
+      const remaining = workOrderFgRemaining(
+        row.plannedQuantity,
+        row.completedQuantity,
+      );
+      if (remaining <= 0) continue;
+      cover.set(
+        row.salesOrderLineId,
+        roundBomQty((cover.get(row.salesOrderLineId) ?? 0) + remaining),
       );
     }
     return cover;
@@ -343,14 +411,20 @@ export class MrpService {
     tenantId: string,
     warehouseId: string,
     /**
-     * When set (both WO+SO included), consume this FG cover against SO open qty
-     * before explode so WO component demand is not double-counted.
+     * Unpegged WO FG cover by item (both sources on).
      */
     woFgCoverByItem?: Map<string, number>,
+    /**
+     * Pegged WO FG cover by sales order line id.
+     */
+    woPeggedCoverByLine?: Map<string, number>,
   ): Promise<{ count: number; quantities: Map<string, number> }> {
     const quantities = new Map<string, number>();
     const remainingCover = woFgCoverByItem
       ? new Map(woFgCoverByItem)
+      : null;
+    const peggedCover = woPeggedCoverByLine
+      ? new Map(woPeggedCoverByLine)
       : null;
     const orders = await this.salesOrders.find({
       where: {
@@ -368,7 +442,7 @@ export class MrpService {
         tenantId,
         salesOrderId: In(orders.map((row) => row.id)),
       },
-      select: ['itemId', 'quantity', 'shippedQuantity'],
+      select: ['id', 'itemId', 'quantity', 'shippedQuantity'],
     });
     const graph = await this.bomService.loadActiveBomGraph(tenantId);
     const activeBoms = await this.boms.find({
@@ -378,20 +452,21 @@ export class MrpService {
     const explosionByItem = new Map(
       activeBoms.map((row) => [row.itemId, row.explosionMode]),
     );
+    /** Shared across SO lines so intermediate supply is not double-counted. */
+    const supplyByItem = await this.buildLevelSupplyByItem(
+      tenantId,
+      warehouseId,
+      collectGraphItemIds(graph),
+    );
     for (const line of lines) {
-      let open = Number(line.quantity) - Number(line.shippedQuantity);
-      if (!Number.isFinite(open) || open <= 1e-9) continue;
-      if (remainingCover) {
-        const covered = remainingCover.get(line.itemId) ?? 0;
-        if (covered > 1e-9) {
-          const applied = Math.min(open, covered);
-          open = roundBomQty(open - applied);
-          remainingCover.set(
-            line.itemId,
-            roundBomQty(covered - applied),
-          );
-        }
-      }
+      const rawOpen = Number(line.quantity) - Number(line.shippedQuantity);
+      if (!Number.isFinite(rawOpen) || rawOpen <= 1e-9) continue;
+      const open = applySoFgCoverage({
+        openQuantity: rawOpen,
+        peggedCover: peggedCover?.get(line.id) ?? 0,
+        unpeggedCoverByItem: remainingCover,
+        itemId: line.itemId,
+      });
       if (open <= 1e-9) continue;
       if (!graph.has(line.itemId)) {
         quantities.set(
@@ -402,11 +477,12 @@ export class MrpService {
       }
       let exploded: Array<{ itemId: string; quantity: number }>;
       try {
-        exploded = explodeBomToLeaves(
+        exploded = explodeBomWithLevelNetting(
           graph,
           line.itemId,
           open,
           explosionByItem.get(line.itemId),
+          supplyByItem,
         );
       } catch (error) {
         rethrowBomExplode(error);
@@ -420,6 +496,72 @@ export class MrpService {
       }
     }
     return { count: orders.length, quantities };
+  }
+
+  /**
+   * Intermediate supply for level-net explode: warehouse available + open PO
+   * remaining + firm WO unfinished FG. Mutated by explodeBomWithLevelNetting.
+   */
+  private async buildLevelSupplyByItem(
+    tenantId: string,
+    warehouseId: string,
+    itemIds: string[],
+  ): Promise<Map<string, number>> {
+    const supply = new Map<string, number>();
+    if (itemIds.length === 0) return supply;
+    const availableByItem = await this.sumAvailableByItem(
+      tenantId,
+      warehouseId,
+      itemIds,
+    );
+    const openPoByItem = await this.sumOpenPurchaseByItem(
+      tenantId,
+      warehouseId,
+      itemIds,
+    );
+    const woFgByItem = await this.sumFirmWorkOrderFgByItem(
+      tenantId,
+      warehouseId,
+    );
+    for (const itemId of itemIds) {
+      const total = roundBomQty(
+        (availableByItem.get(itemId) ?? 0) +
+          (openPoByItem.get(itemId) ?? 0) +
+          (woFgByItem.get(itemId) ?? 0),
+      );
+      if (total > 0) {
+        supply.set(itemId, total);
+      }
+    }
+    return supply;
+  }
+
+  /** Firm WO unfinished FG by finished-good item (any peg). */
+  private async sumFirmWorkOrderFgByItem(
+    tenantId: string,
+    warehouseId: string,
+  ): Promise<Map<string, number>> {
+    const cover = new Map<string, number>();
+    const orders = await this.workOrders.find({
+      where: {
+        tenantId,
+        warehouseId,
+        status: In([...FIRM_WORK_ORDER_STATUSES]),
+      },
+      select: ['itemId', 'plannedQuantity', 'completedQuantity'],
+    });
+    for (const row of orders) {
+      const remaining = workOrderFgRemaining(
+        row.plannedQuantity,
+        row.completedQuantity,
+      );
+      if (remaining <= 0) continue;
+      cover.set(
+        row.itemId,
+        roundBomQty((cover.get(row.itemId) ?? 0) + remaining),
+      );
+    }
+    return cover;
   }
 
   private async buildNetLines(
@@ -560,12 +702,9 @@ export class MrpService {
   }
 
   /**
-   * Open PO remaining qty including DRAFT, scoped to the MRP warehouse.
-   * DRAFT is included so repeated MRP runs do not suggest the same supply
-   * again before the generated draft is submitted.
-   * Only orders with warehouseId locked (after first receive) count; unassigned
-   * SUBMITTED POs are excluded so the same inbound is not deducted at every WH
-   * (aligned with reorder suggestions when warehouseId is set).
+   * Open PO remaining qty for a planning warehouse: DRAFT / PENDING_APPROVAL /
+   * SUBMITTED / PARTIALLY_RECEIVED. Counts POs locked to this warehouse or still
+   * unassigned (null warehouseId). Other warehouses' locked POs are excluded.
    */
   private async sumOpenPurchaseByItem(
     tenantId: string,
@@ -575,15 +714,18 @@ export class MrpService {
     const map = new Map<string, number>();
     if (itemIds.length === 0) return map;
     const openOrders = await this.purchaseOrders.find({
-      where: {
-        tenantId,
-        warehouseId,
-        status: In([
-          PurchaseOrderStatus.DRAFT,
-          PurchaseOrderStatus.SUBMITTED,
-          PurchaseOrderStatus.PARTIALLY_RECEIVED,
-        ]),
-      },
+      where: [
+        {
+          tenantId,
+          warehouseId,
+          status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+        },
+        {
+          tenantId,
+          warehouseId: IsNull(),
+          status: In(OPEN_PURCHASE_SUPPLY_STATUSES),
+        },
+      ],
       select: ['id'],
     });
     if (openOrders.length === 0) return map;
@@ -596,8 +738,8 @@ export class MrpService {
       select: ['itemId', 'quantity', 'receivedQuantity'],
     });
     for (const line of lines) {
-      const open = Number(line.quantity) - Number(line.receivedQuantity);
-      if (!Number.isFinite(open) || open <= 1e-9) continue;
+      const open = openPurchaseRemaining(line.quantity, line.receivedQuantity);
+      if (open <= 0) continue;
       map.set(line.itemId, roundBomQty((map.get(line.itemId) ?? 0) + open));
     }
     return map;

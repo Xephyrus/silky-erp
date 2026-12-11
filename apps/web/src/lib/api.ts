@@ -9,6 +9,8 @@ import type {
   CompleteWorkOrderRequest,
   CreateAttendanceRecordRequest,
   CreateBomRequest,
+  CreateRoutingRequest,
+  CreateWorkCenterRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
   CreateCustomerRequest,
@@ -122,8 +124,12 @@ import type {
   UpdateAttendanceRecordRequest,
   UpdateBomRequest,
   UpdateEmployeeRequest,
+  UpdateRoutingRequest,
   UpdateTaxRateRequest,
+  UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
+  RoutingDto,
+  WorkCenterDto,
   WorkOrderDto,
   CreateVendorRequest,
   CreateLotRequest,
@@ -1499,6 +1505,26 @@ export const bomApi = {
   delete: (id: string) => apiDelete(`/boms/${id}`),
 };
 
+export const workCenterApi = {
+  list: () => apiGet<WorkCenterDto[]>('/work-centers'),
+  get: (id: string) => apiGet<WorkCenterDto>(`/work-centers/${id}`),
+  create: (body: CreateWorkCenterRequest) =>
+    apiPost<WorkCenterDto>('/work-centers', body),
+  update: (id: string, body: UpdateWorkCenterRequest) =>
+    apiPut<WorkCenterDto>(`/work-centers/${id}`, body),
+  delete: (id: string) => apiDelete(`/work-centers/${id}`),
+};
+
+export const routingApi = {
+  list: () => apiGet<RoutingDto[]>('/routings'),
+  get: (id: string) => apiGet<RoutingDto>(`/routings/${id}`),
+  create: (body: CreateRoutingRequest) =>
+    apiPost<RoutingDto>('/routings', body),
+  update: (id: string, body: UpdateRoutingRequest) =>
+    apiPut<RoutingDto>(`/routings/${id}`, body),
+  delete: (id: string) => apiDelete(`/routings/${id}`),
+};
+
 export const workOrderApi = {
   list: (params?: ListWorkOrdersQuery) =>
     requestPaged<WorkOrderDto>(`/work-orders${workOrderListQuery(params)}`),
@@ -1515,6 +1541,11 @@ export const workOrderApi = {
   complete: (id: string, body: CompleteWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/complete`, body),
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
+  completeOperation: (id: string, operationId: string) =>
+    apiPost<WorkOrderDto>(
+      `/work-orders/${id}/operations/${operationId}/complete`,
+      {},
+    ),
 };
 
 export const mrpApi = {

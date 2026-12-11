@@ -6,6 +6,7 @@ import {
   assertBomSaveAcyclic,
   BomExplodeError,
   explodeBomToLeaves,
+  explodeBomWithLevelNetting,
   MAX_BOM_DEPTH,
 } from './bom-explode.util.js';
 
@@ -160,5 +161,132 @@ describe('bom-explode.util', () => {
     expect(
       explodeBomToLeaves(graph, 'fg', 2, BomExplosionMode.LEAF),
     ).toEqual([{ itemId: 'leaf', quantity: 12 }]);
+  });
+
+  it('level-nets intermediate supply before cascading LEAF demand', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [{ componentItemId: 'sub', quantity: 2 }],
+      },
+      {
+        itemId: 'sub',
+        lines: [{ componentItemId: 'leaf', quantity: 3 }],
+      },
+    ]);
+    // FG×2 → sub gross 4; supply 1 → explode 3 → leaf 9
+    const supply = new Map([['sub', 1]]);
+    expect(
+      explodeBomWithLevelNetting(
+        graph,
+        'fg',
+        2,
+        BomExplosionMode.LEAF,
+        supply,
+      ),
+    ).toEqual([{ itemId: 'leaf', quantity: 9 }]);
+    expect(supply.get('sub')).toBe(0);
+  });
+
+  it('level-net covers full intermediate demand (no child cascade)', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [{ componentItemId: 'sub', quantity: 2 }],
+      },
+      {
+        itemId: 'sub',
+        lines: [{ componentItemId: 'leaf', quantity: 3 }],
+      },
+    ]);
+    const supply = new Map([['sub', 10]]);
+    expect(
+      explodeBomWithLevelNetting(
+        graph,
+        'fg',
+        2,
+        BomExplosionMode.LEAF,
+        supply,
+      ),
+    ).toEqual([]);
+    expect(supply.get('sub')).toBe(6);
+  });
+
+  it('level-net does not consume root supply', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [{ componentItemId: 'leaf', quantity: 1 }],
+      },
+    ]);
+    const supply = new Map([['fg', 100]]);
+    expect(
+      explodeBomWithLevelNetting(
+        graph,
+        'fg',
+        5,
+        BomExplosionMode.LEAF,
+        supply,
+      ),
+    ).toEqual([{ itemId: 'leaf', quantity: 5 }]);
+    expect(supply.get('fg')).toBe(100);
+  });
+
+  it('STOP_AT_MAKE level-net path matches plain explode (no mid consume)', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [
+          { componentItemId: 'sub', quantity: 2 },
+          { componentItemId: 'raw', quantity: 1 },
+        ],
+      },
+      {
+        itemId: 'sub',
+        lines: [{ componentItemId: 'leaf', quantity: 3 }],
+      },
+    ]);
+    const supply = new Map([['sub', 100]]);
+    expect(
+      explodeBomWithLevelNetting(
+        graph,
+        'fg',
+        4,
+        BomExplosionMode.STOP_AT_MAKE,
+        supply,
+      ),
+    ).toEqual([
+      { itemId: 'raw', quantity: 4 },
+      { itemId: 'sub', quantity: 8 },
+    ]);
+    expect(supply.get('sub')).toBe(100);
+  });
+
+  it('shares intermediate supply across sibling branches', () => {
+    const graph = graphOf([
+      {
+        itemId: 'fg',
+        lines: [
+          { componentItemId: 'sub', quantity: 2 },
+          { componentItemId: 'sub', quantity: 2 },
+        ],
+      },
+      {
+        itemId: 'sub',
+        lines: [{ componentItemId: 'leaf', quantity: 1 }],
+      },
+    ]);
+    // Two lines each qty 2 at demand 1 → sub gross 4; supply 3 → explode 1 leaf
+    const supply = new Map([['sub', 3]]);
+    expect(
+      explodeBomWithLevelNetting(
+        graph,
+        'fg',
+        1,
+        BomExplosionMode.LEAF,
+        supply,
+      ),
+    ).toEqual([{ itemId: 'leaf', quantity: 1 }]);
+    expect(supply.get('sub')).toBe(0);
   });
 });

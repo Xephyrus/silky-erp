@@ -166,3 +166,86 @@ export function explodeBomToLeaves(
     .map(([itemId, quantity]) => ({ itemId, quantity: roundBomQty(quantity) }))
     .sort((a, b) => a.itemId.localeCompare(b.itemId));
 }
+
+/**
+ * MRP explode with intermediate-level netting (LEAF path).
+ * At each make-part below the root, consume supply (available + open PO +
+ * firm WO FG remaining, etc.) before cascading residual demand to children.
+ * Mutates `supplyByItem` as supply is consumed. STOP_AT_MAKE unchanged:
+ * stop on make-parts without consuming supply here (final net via buildNetLines).
+ * Root demand is never level-netted (intentional production / uncovered SO).
+ */
+export function explodeBomWithLevelNetting(
+  graph: ActiveBomGraph,
+  rootItemId: string,
+  demandQuantity: number,
+  mode: BomExplosionMode = BomExplosionMode.LEAF,
+  supplyByItem: Map<string, number> = new Map(),
+): ExplodedLeaf[] {
+  if (!(demandQuantity > 0) || !Number.isFinite(demandQuantity)) {
+    throw new BomExplodeError('manufacturing.bom.demandPositive');
+  }
+  if (!graph.has(rootItemId)) {
+    throw new BomExplodeError('manufacturing.bom.rootNoActive');
+  }
+
+  const totals = new Map<string, number>();
+  const path = new Set<string>();
+
+  const takeSupply = (itemId: string, qty: number): number => {
+    const available = Math.max(0, supplyByItem.get(itemId) ?? 0);
+    if (!(available > 0) || !(qty > 0)) return qty;
+    const take = roundBomQty(Math.min(qty, available));
+    supplyByItem.set(itemId, roundBomQty(available - take));
+    return roundBomQty(qty - take);
+  };
+
+  const visit = (itemId: string, qty: number, depth: number): void => {
+    if (!(qty > 1e-9)) return;
+    if (depth > MAX_BOM_DEPTH) {
+      throw new BomExplodeError('manufacturing.bom.maxDepth', {
+        depth: MAX_BOM_DEPTH,
+      });
+    }
+    if (path.has(itemId)) {
+      throw new BomExplodeError('manufacturing.bom.cycle');
+    }
+    const node = graph.get(itemId);
+    if (!node) {
+      totals.set(itemId, roundBomQty((totals.get(itemId) ?? 0) + qty));
+      return;
+    }
+    if (depth > 0 && mode === BomExplosionMode.STOP_AT_MAKE) {
+      totals.set(itemId, roundBomQty((totals.get(itemId) ?? 0) + qty));
+      return;
+    }
+    let explodeQty = qty;
+    if (depth > 0 && mode === BomExplosionMode.LEAF) {
+      explodeQty = takeSupply(itemId, qty);
+      if (!(explodeQty > 1e-9)) return;
+    }
+    if (!node.lines.length) {
+      throw new BomExplodeError('manufacturing.bom.noComponentLines');
+    }
+    const outputQty = Number(node.outputQuantity);
+    if (!(outputQty > 0)) {
+      throw new BomExplodeError('manufacturing.bom.outputPositive');
+    }
+    path.add(itemId);
+    for (const line of node.lines) {
+      const childQty = roundBomQty(
+        (explodeQty * Number(line.quantity)) / outputQty,
+      );
+      if (!(childQty > 0)) continue;
+      visit(line.componentItemId, childQty, depth + 1);
+    }
+    path.delete(itemId);
+  };
+
+  visit(rootItemId, roundBomQty(demandQuantity), 0);
+
+  return [...totals.entries()]
+    .map(([itemId, quantity]) => ({ itemId, quantity: roundBomQty(quantity) }))
+    .filter((row) => row.quantity > 1e-9)
+    .sort((a, b) => a.itemId.localeCompare(b.itemId));
+}

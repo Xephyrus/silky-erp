@@ -147,6 +147,34 @@ export class AccountingPeriodService {
     });
   }
 
+  /**
+   * Ensure year periods exist and take a pessimistic lock on the month row
+   * for entryDate (serializes P&L close / posting for that period).
+   */
+  async lockPeriodForDate(
+    tenantId: string,
+    dateInput: string | Date,
+    manager: EntityManager,
+  ): Promise<AccountingPeriodEntity> {
+    const entryDate =
+      typeof dateInput === 'string'
+        ? requireIsoDate(dateInput, 'entryDate')
+        : toIsoDateOnly(dateInput);
+    const year = Number(entryDate.slice(0, 4));
+    const month = Number(entryDate.slice(5, 7));
+    await this.ensureYearInternal(tenantId, year, manager);
+    const periods = manager.getRepository(AccountingPeriodEntity);
+    const code = periodCode(year, month);
+    const row = await findOneForUpdate(manager, periods, { tenantId, code });
+    if (!row) {
+      throw new NotFoundException({
+        message: 'finance.period.notFoundByCode',
+        args: { code },
+      });
+    }
+    return row;
+  }
+
   async assertOpenForDate(
     tenantId: string,
     dateInput: string | Date,
@@ -156,19 +184,14 @@ export class AccountingPeriodService {
       typeof dateInput === 'string'
         ? requireIsoDate(dateInput, 'entryDate')
         : toIsoDateOnly(dateInput);
-    const year = Number(entryDate.slice(0, 4));
-    const month = Number(entryDate.slice(5, 7));
 
     const run = async (mgr: EntityManager) => {
-      await this.ensureYearInternal(tenantId, year, mgr);
-      const periods = mgr.getRepository(AccountingPeriodEntity);
-      const code = periodCode(year, month);
-      const row = await findOneForUpdate(mgr, periods, { tenantId, code });
-      if (!row) {
-        throw new NotFoundException({ message: 'finance.period.notFoundByCode', args: { code } });
-      }
+      const row = await this.lockPeriodForDate(tenantId, entryDate, mgr);
       if (row.status === AccountingPeriodStatus.CLOSED) {
-        throw new BadRequestException({ message: 'finance.period.closedCannotPost', args: { code, entryDate } });
+        throw new BadRequestException({
+          message: 'finance.period.closedCannotPost',
+          args: { code: row.code, entryDate },
+        });
       }
     };
 

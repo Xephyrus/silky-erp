@@ -1,9 +1,14 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { WorkOrderStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
+import {
+  SalesOrderEntity,
+  SalesOrderLineEntity,
+} from './sales-order.entity.js';
 
 @Entity({ name: 'work_orders' })
 @Index(['tenantId', 'number'], { unique: true })
+@Index(['tenantId', 'salesOrderLineId'])
 export class WorkOrderEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;
@@ -18,6 +23,27 @@ export class WorkOrderEntity extends TenantBaseEntity {
   @Column({ name: 'warehouse_id', type: 'varchar', length: 36 })
   warehouseId!: string;
 
+  /** Optional peg to a firm sales order (same warehouse). */
+  @Column({ name: 'sales_order_id', type: 'varchar', length: 36, nullable: true })
+  @ForeignKey(() => SalesOrderEntity, {
+    name: 'FK_work_orders_sales_order',
+    onDelete: 'SET NULL',
+  })
+  salesOrderId!: string | null;
+
+  /** Optional peg to a specific SO line (FG must match). */
+  @Column({
+    name: 'sales_order_line_id',
+    type: 'varchar',
+    length: 36,
+    nullable: true,
+  })
+  @ForeignKey(() => SalesOrderLineEntity, {
+    name: 'FK_work_orders_sales_order_line',
+    onDelete: 'SET NULL',
+  })
+  salesOrderLineId!: string | null;
+
   @Column({ type: 'varchar', length: 32 })
   status!: WorkOrderStatus;
 
@@ -26,6 +52,20 @@ export class WorkOrderEntity extends TenantBaseEntity {
 
   @Column({ name: 'completed_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
   completedQuantity!: string;
+
+  /** Capitalized material cost sitting in WIP (1403). */
+  @Column({
+    name: 'wip_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  wipAmount!: string;
+
+  /** Monotonic seq for work_order_issue / work_order_complete sourceId. */
+  @Column({ name: 'gl_event_seq', type: 'int', default: 0 })
+  glEventSeq!: number;
 
   @Column({ type: 'varchar', length: 200, nullable: true })
   notes!: string | null;

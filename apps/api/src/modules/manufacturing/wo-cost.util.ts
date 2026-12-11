@@ -1,0 +1,82 @@
+/** Money / qty rounding used by WIP GL lite. */
+export function roundWipAmount(n: number): number {
+  return Math.round(n * 10000) / 10000;
+}
+
+/** Issue line amount = qty × last PO unit price (0 when missing/non-positive). */
+export function issueLineAmount(quantity: number, unitPrice: number): number {
+  const qty = Number(quantity);
+  const price = Number(unitPrice);
+  if (!(qty > 0) || !(price > 0) || !Number.isFinite(qty) || !Number.isFinite(price)) {
+    return 0;
+  }
+  return roundWipAmount(qty * price);
+}
+
+/**
+ * Release WIP into FG on complete.
+ * Final complete (covers remaining planned) drains all remaining WIP.
+ */
+export function releaseWipAmount(input: {
+  wipAmount: number;
+  plannedQuantity: number;
+  completedBefore: number;
+  completeQty: number;
+}): number {
+  const wip = roundWipAmount(Math.max(0, Number(input.wipAmount) || 0));
+  const planned = Number(input.plannedQuantity);
+  const completedBefore = Number(input.completedBefore);
+  const completeQty = Number(input.completeQty);
+  if (!(wip > 0) || !(planned > 0) || !(completeQty > 0)) {
+    return 0;
+  }
+  const remainingFg = roundWipAmount(planned - completedBefore);
+  if (!(remainingFg > 0)) {
+    return 0;
+  }
+  if (completeQty + 1e-9 >= remainingFg) {
+    return wip;
+  }
+  return roundWipAmount((wip * completeQty) / remainingFg);
+}
+
+export interface PurchasePriceRow {
+  itemId: string;
+  unitPrice: number;
+  /** PO createdAt (ISO or Date); newer wins. */
+  poCreatedAt: Date | string;
+}
+
+/**
+ * Pick latest non-cancelled PO unit price per item (by PO createdAt DESC).
+ * Returns 0 for items with no positive price.
+ */
+export function pickLatestPurchaseUnitPrices(
+  rows: PurchasePriceRow[],
+): Map<string, number> {
+  const best = new Map<string, { price: number; at: number }>();
+  for (const row of rows) {
+    const itemId = String(row.itemId ?? '').trim();
+    if (!itemId) continue;
+    const price = Number(row.unitPrice);
+    if (!(price > 0) || !Number.isFinite(price)) continue;
+    const at = new Date(row.poCreatedAt).getTime();
+    if (!Number.isFinite(at)) continue;
+    const prev = best.get(itemId);
+    if (!prev || at > prev.at) {
+      best.set(itemId, { price: roundWipAmount(price), at });
+    }
+  }
+  const out = new Map<string, number>();
+  for (const [itemId, row] of best) {
+    out.set(itemId, row.price);
+  }
+  return out;
+}
+
+export function nextGlEventSourceId(
+  workOrderId: string,
+  glEventSeq: number,
+): string {
+  return `${workOrderId}#${glEventSeq}`;
+}

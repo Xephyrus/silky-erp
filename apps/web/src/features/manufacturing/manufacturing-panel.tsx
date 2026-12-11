@@ -1,7 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
-import { BomExplosionMode, WorkOrderStatus } from '@silky/common';
+import {
+  BomExplosionMode,
+  SalesOrderStatus,
+  WorkOrderOperationStatus,
+  WorkOrderStatus,
+} from '@silky/common';
 import {
   Button,
   Checkbox,
@@ -23,8 +28,11 @@ import type {
   MrpDemandNetRequirementLineDto,
   MrpNetRequirementLineDto,
   PageMeta,
+  RoutingDto,
+  SalesOrderDto,
   VendorDto,
   WarehouseDto,
+  WorkCenterDto,
   WorkOrderDto,
 } from '@silky/contracts';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
@@ -36,18 +44,30 @@ import {
   inventoryApi,
   mrpApi,
   purchaseApi,
+  routingApi,
+  salesApi,
+  workCenterApi,
   workOrderApi,
 } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 
 type BomLineDraft = { componentItemId: string; quantity: string };
+type RoutingOpDraft = {
+  sequence: string;
+  workCenterId: string;
+  name: string;
+  setupMinutes: string;
+  runMinutesPerUnit: string;
+};
 
 export function ManufacturingPanel() {
   const t = useT();
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [boms, setBoms] = useState<BomDto[]>([]);
+  const [workCenters, setWorkCenters] = useState<WorkCenterDto[]>([]);
+  const [routings, setRoutings] = useState<RoutingDto[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderDto[]>([]);
   const [workOrdersPage, setWorkOrdersPage] = useState(1);
   const [workOrdersMeta, setWorkOrdersMeta] = useState<PageMeta | null>(null);
@@ -71,11 +91,35 @@ export function ManufacturingPanel() {
   ]);
   const [editingBomId, setEditingBomId] = useState<string | null>(null);
 
+  const [wcCode, setWcCode] = useState('');
+  const [wcName, setWcName] = useState('');
+  const [wcActive, setWcActive] = useState(true);
+  const [editingWcId, setEditingWcId] = useState<string | null>(null);
+
+  const [rtCode, setRtCode] = useState('');
+  const [rtName, setRtName] = useState('');
+  const [rtItemId, setRtItemId] = useState('');
+  const [rtActive, setRtActive] = useState(true);
+  const [rtOps, setRtOps] = useState<RoutingOpDraft[]>([
+    {
+      sequence: '10',
+      workCenterId: '',
+      name: '',
+      setupMinutes: '0',
+      runMinutesPerUnit: '0',
+    },
+  ]);
+  const [editingRtId, setEditingRtId] = useState<string | null>(null);
+
   const [woBomId, setWoBomId] = useState('');
   const [woWarehouseId, setWoWarehouseId] = useState('');
   const [woPlannedQty, setWoPlannedQty] = useState('1');
   const [woNotes, setWoNotes] = useState('');
+  /** Encoded as `${salesOrderId}::${salesOrderLineId}` or empty. */
+  const [woPegKey, setWoPegKey] = useState('');
+  const [firmSalesOrders, setFirmSalesOrders] = useState<SalesOrderDto[]>([]);
   const [completeQtyById, setCompleteQtyById] = useState<Record<string, string>>({});
+  const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
 
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [mrpBomId, setMrpBomId] = useState('');
@@ -123,25 +167,75 @@ export function ManufacturingPanel() {
     [demandLines],
   );
 
+  const selectedWoBom = useMemo(
+    () => activeBoms.find((bom) => bom.id === woBomId) ?? null,
+    [activeBoms, woBomId],
+  );
+
+  const peggableSoLines = useMemo(() => {
+    if (!selectedWoBom || !woWarehouseId) return [];
+    const options: Array<{
+      key: string;
+      label: string;
+    }> = [];
+    for (const order of firmSalesOrders) {
+      if (order.warehouseId !== woWarehouseId) continue;
+      for (const line of order.lines ?? []) {
+        if (line.itemId !== selectedWoBom.itemId) continue;
+        const open = Number(line.quantity) - Number(line.shippedQuantity);
+        if (!(open > 1e-9)) continue;
+        options.push({
+          key: `${order.id}::${line.id}`,
+          label: `${order.number} · ${itemMap.get(line.itemId)?.sku ?? line.itemId} · open ${open}`,
+        });
+      }
+    }
+    return options;
+  }, [firmSalesOrders, itemMap, selectedWoBom, woWarehouseId]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, nextBoms, pagedWorkOrders, nextVendors] =
-        await Promise.all([
-          inventoryApi.listItems(),
-          inventoryApi.listWarehouses(),
-          bomApi.list(),
-          workOrderApi.list({ page: 1, pageSize: 20 }),
-          purchaseApi.listVendors(),
-        ]);
+      const [
+        nextItems,
+        nextWarehouses,
+        nextBoms,
+        nextWorkCenters,
+        nextRoutings,
+        pagedWorkOrders,
+        nextVendors,
+        confirmedSo,
+        partialSo,
+      ] = await Promise.all([
+        inventoryApi.listItems(),
+        inventoryApi.listWarehouses(),
+        bomApi.list(),
+        workCenterApi.list(),
+        routingApi.list(),
+        workOrderApi.list({ page: 1, pageSize: 20 }),
+        purchaseApi.listVendors(),
+        salesApi.listOrders({
+          status: SalesOrderStatus.CONFIRMED,
+          page: 1,
+          pageSize: 100,
+        }),
+        salesApi.listOrders({
+          status: SalesOrderStatus.PARTIALLY_SHIPPED,
+          page: 1,
+          pageSize: 100,
+        }),
+      ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
       setBoms(nextBoms);
+      setWorkCenters(nextWorkCenters);
+      setRoutings(nextRoutings);
       setWorkOrders(pagedWorkOrders.items);
       setWorkOrdersPage(1);
       setWorkOrdersMeta(pagedWorkOrders.meta);
       setVendors(nextVendors);
+      setFirmSalesOrders([...confirmedSo.items, ...partialSo.items]);
       setHasLoaded(true);
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -251,22 +345,208 @@ export function ManufacturingPanel() {
     }
   }
 
+  function resetWcForm() {
+    setWcCode('');
+    setWcName('');
+    setWcActive(true);
+    setEditingWcId(null);
+  }
+
+  function startEditWc(row: WorkCenterDto) {
+    setEditingWcId(row.id);
+    setWcCode(row.code);
+    setWcName(row.name);
+    setWcActive(row.isActive);
+  }
+
+  async function onSubmitWorkCenter(event: SubmitEvent) {
+    event.preventDefault();
+    setBusyId(editingWcId ? `wc-edit-${editingWcId}` : 'create-wc');
+    setError(null);
+    setMessage(null);
+    try {
+      const body = {
+        code: wcCode.trim(),
+        name: wcName.trim(),
+        isActive: wcActive,
+      };
+      if (editingWcId) {
+        await workCenterApi.update(editingWcId, body);
+        setMessage(t('manufacturing.workCenter.updated'));
+      } else {
+        await workCenterApi.create(body);
+        setMessage(t('manufacturing.workCenter.created'));
+      }
+      resetWcForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteWorkCenter(row: WorkCenterDto) {
+    if (
+      !window.confirm(
+        t('manufacturing.workCenter.confirmDelete', { code: row.code }),
+      )
+    ) {
+      return;
+    }
+    setBusyId(`wc-del-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await workCenterApi.delete(row.id);
+      setMessage(t('manufacturing.workCenter.deleted', { code: row.code }));
+      if (editingWcId === row.id) resetWcForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function resetRtForm() {
+    setRtCode('');
+    setRtName('');
+    setRtItemId('');
+    setRtActive(true);
+    setRtOps([
+      {
+        sequence: '10',
+        workCenterId: '',
+        name: '',
+        setupMinutes: '0',
+        runMinutesPerUnit: '0',
+      },
+    ]);
+    setEditingRtId(null);
+  }
+
+  function startEditRt(row: RoutingDto) {
+    setEditingRtId(row.id);
+    setRtCode(row.code);
+    setRtName(row.name);
+    setRtItemId(row.itemId);
+    setRtActive(row.isActive);
+    setRtOps(
+      row.operations.map((op) => ({
+        sequence: String(op.sequence),
+        workCenterId: op.workCenterId,
+        name: op.name,
+        setupMinutes: String(op.setupMinutes),
+        runMinutesPerUnit: String(op.runMinutesPerUnit),
+      })),
+    );
+  }
+
+  async function onSubmitRouting(event: SubmitEvent) {
+    event.preventDefault();
+    setBusyId(editingRtId ? `rt-edit-${editingRtId}` : 'create-rt');
+    setError(null);
+    setMessage(null);
+    try {
+      const operations = rtOps
+        .filter((op) => op.workCenterId && op.name.trim())
+        .map((op) => ({
+          sequence: Number(op.sequence),
+          workCenterId: op.workCenterId,
+          name: op.name.trim(),
+          setupMinutes: Number(op.setupMinutes) || 0,
+          runMinutesPerUnit: Number(op.runMinutesPerUnit) || 0,
+        }));
+      const body = {
+        code: rtCode.trim(),
+        name: rtName.trim(),
+        itemId: rtItemId,
+        isActive: rtActive,
+        operations,
+      };
+      if (editingRtId) {
+        await routingApi.update(editingRtId, body);
+        setMessage(t('manufacturing.routing.updated'));
+      } else {
+        await routingApi.create(body);
+        setMessage(t('manufacturing.routing.created'));
+      }
+      resetRtForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteRouting(row: RoutingDto) {
+    if (
+      !window.confirm(
+        t('manufacturing.routing.confirmDelete', { code: row.code }),
+      )
+    ) {
+      return;
+    }
+    setBusyId(`rt-del-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await routingApi.delete(row.id);
+      setMessage(t('manufacturing.routing.deleted', { code: row.code }));
+      if (editingRtId === row.id) resetRtForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCompleteOperation(woId: string, operationId: string) {
+    setBusyId(`op-${operationId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await workOrderApi.completeOperation(woId, operationId);
+      setMessage(
+        t('manufacturing.workOrder.operationDone', { number: updated.number }),
+      );
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onSubmitWorkOrder(event: SubmitEvent) {
     event.preventDefault();
     setBusyId('create-wo');
     setError(null);
     setMessage(null);
     try {
+      let salesOrderId: string | undefined;
+      let salesOrderLineId: string | undefined;
+      if (woPegKey) {
+        const [soId, lineId] = woPegKey.split('::');
+        salesOrderId = soId;
+        salesOrderLineId = lineId;
+      }
       const created = await workOrderApi.create({
         bomId: woBomId,
         warehouseId: woWarehouseId,
         plannedQuantity: Number(woPlannedQty),
         notes: woNotes.trim() || undefined,
+        salesOrderId,
+        salesOrderLineId,
       });
       setMessage(t('manufacturing.workOrder.created', { number: created.number }));
       setWoBomId('');
       setWoPlannedQty('1');
       setWoNotes('');
+      setWoPegKey('');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -320,6 +600,7 @@ export function ManufacturingPanel() {
     try {
       const result = await mrpApi.createPurchaseOrder({
         vendorId: mrpVendorId,
+        warehouseId: mrpWarehouseId,
         lines,
       });
       const skipped = result.skippedMakePartItemIds?.length
@@ -399,6 +680,7 @@ export function ManufacturingPanel() {
     try {
       const result = await mrpApi.createPurchaseOrder({
         vendorId: demandVendorId,
+        warehouseId: demandWarehouseId,
         lines,
       });
       setMessage(
@@ -448,7 +730,8 @@ export function ManufacturingPanel() {
         if (!Number.isFinite(quantity) || quantity <= 0) {
           throw new Error(t('manufacturing.workOrder.completeQtyRequired'));
         }
-        const updated = await workOrderApi.complete(id, { quantity });
+        const backflush = backflushById[id] === true;
+        const updated = await workOrderApi.complete(id, { quantity, backflush });
         setMessage(
           t('manufacturing.workOrder.completed', {
             number: updated.number,
@@ -456,6 +739,11 @@ export function ManufacturingPanel() {
           }),
         );
         setCompleteQtyById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setBackflushById((prev) => {
           const next = { ...prev };
           delete next[id];
           return next;
@@ -778,6 +1066,317 @@ export function ManufacturingPanel() {
 
       <div className="panel">
         <div className="panel-toolbar">
+          <h2>{t('manufacturing.workCenter.title')}</h2>
+        </div>
+        <form className="form-grid mb-4" onSubmit={onSubmitWorkCenter}>
+          <Field>
+            <FieldLabel>{t('common.encoding')}</FieldLabel>
+            <Input value={wcCode} onChange={(e) => setWcCode(e.target.value)} required />
+          </Field>
+          <Field>
+            <FieldLabel>{t('common.name')}</FieldLabel>
+            <Input value={wcName} onChange={(e) => setWcName(e.target.value)} required />
+          </Field>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={wcActive}
+              onCheckedChange={(v) => setWcActive(v === true)}
+            />
+            {t('common.active')}
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busyId != null}>
+              {editingWcId
+                ? t('manufacturing.workCenter.save')
+                : t('manufacturing.workCenter.create')}
+            </Button>
+            {editingWcId ? (
+              <Button type="button" variant="secondary" onClick={resetWcForm}>
+                {t('common.cancel')}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+        {workCenters.length === 0 ? (
+          <p className="status-msg">{t('manufacturing.workCenter.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {workCenters.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>{row.code}</TableCell>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>
+                    {row.isActive ? t('common.active') : t('common.inactive')}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId != null}
+                        onClick={() => startEditWc(row)}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId === `wc-del-${row.id}`}
+                        onClick={() => void onDeleteWorkCenter(row)}
+                      >
+                        {t('common.delete')}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-toolbar">
+          <h2>{t('manufacturing.routing.title')}</h2>
+        </div>
+        <p className="status-msg mb-3">{t('manufacturing.routing.lede')}</p>
+        <form className="form-grid mb-4" onSubmit={onSubmitRouting}>
+          <Field>
+            <FieldLabel>{t('common.encoding')}</FieldLabel>
+            <Input value={rtCode} onChange={(e) => setRtCode(e.target.value)} required />
+          </Field>
+          <Field>
+            <FieldLabel>{t('common.name')}</FieldLabel>
+            <Input value={rtName} onChange={(e) => setRtName(e.target.value)} required />
+          </Field>
+          <label>
+            {t('manufacturing.finished')}
+            <NativeSelect
+              value={rtItemId}
+              onChange={(e) => setRtItemId(e.target.value)}
+              required
+            >
+              <NativeSelectOption value="">
+                {t('manufacturing.bom.selectFinished')}
+              </NativeSelectOption>
+              {items.map((item) => (
+                <NativeSelectOption key={item.id} value={item.id}>
+                  {item.sku} · {item.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={rtActive}
+              onCheckedChange={(v) => setRtActive(v === true)}
+            />
+            {t('manufacturing.routing.setActive')}
+          </label>
+          <div className="col-span-full">
+            <p className="status-msg mb-2">{t('manufacturing.routing.opsHint')}</p>
+            {rtOps.map((op, index) => (
+              <div key={index} className="form-grid mb-2">
+                <Field>
+                  <FieldLabel>{t('manufacturing.routing.seq')}</FieldLabel>
+                  <Input
+                    value={op.sequence}
+                    onChange={(e) =>
+                      setRtOps((prev) =>
+                        prev.map((row, i) =>
+                          i === index ? { ...row, sequence: e.target.value } : row,
+                        ),
+                      )
+                    }
+                    required
+                  />
+                </Field>
+                <label>
+                  {t('manufacturing.workCenter.title')}
+                  <NativeSelect
+                    value={op.workCenterId}
+                    onChange={(e) =>
+                      setRtOps((prev) =>
+                        prev.map((row, i) =>
+                          i === index
+                            ? { ...row, workCenterId: e.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                    required
+                  >
+                    <NativeSelectOption value="">
+                      {t('manufacturing.routing.selectWorkCenter')}
+                    </NativeSelectOption>
+                    {workCenters
+                      .filter((wc) => wc.isActive || wc.id === op.workCenterId)
+                      .map((wc) => (
+                        <NativeSelectOption key={wc.id} value={wc.id}>
+                          {wc.code} · {wc.name}
+                        </NativeSelectOption>
+                      ))}
+                  </NativeSelect>
+                </label>
+                <Field>
+                  <FieldLabel>{t('manufacturing.routing.opName')}</FieldLabel>
+                  <Input
+                    value={op.name}
+                    onChange={(e) =>
+                      setRtOps((prev) =>
+                        prev.map((row, i) =>
+                          i === index ? { ...row, name: e.target.value } : row,
+                        ),
+                      )
+                    }
+                    required
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>{t('manufacturing.routing.setupMin')}</FieldLabel>
+                  <Input
+                    value={op.setupMinutes}
+                    onChange={(e) =>
+                      setRtOps((prev) =>
+                        prev.map((row, i) =>
+                          i === index
+                            ? { ...row, setupMinutes: e.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>{t('manufacturing.routing.runMin')}</FieldLabel>
+                  <Input
+                    value={op.runMinutesPerUnit}
+                    onChange={(e) =>
+                      setRtOps((prev) =>
+                        prev.map((row, i) =>
+                          i === index
+                            ? { ...row, runMinutesPerUnit: e.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={rtOps.length <= 1}
+                  onClick={() =>
+                    setRtOps((prev) => prev.filter((_, i) => i !== index))
+                  }
+                >
+                  {t('manufacturing.bom.removeLine')}
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                setRtOps((prev) => [
+                  ...prev,
+                  {
+                    sequence: String((prev.length + 1) * 10),
+                    workCenterId: '',
+                    name: '',
+                    setupMinutes: '0',
+                    runMinutesPerUnit: '0',
+                  },
+                ])
+              }
+            >
+              {t('manufacturing.routing.addOp')}
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busyId != null}>
+              {editingRtId
+                ? t('manufacturing.routing.save')
+                : t('manufacturing.routing.create')}
+            </Button>
+            {editingRtId ? (
+              <Button type="button" variant="secondary" onClick={resetRtForm}>
+                {t('common.cancel')}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+        {routings.length === 0 ? (
+          <p className="status-msg">{t('manufacturing.routing.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead>{t('manufacturing.finished')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('manufacturing.routing.ops')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {routings.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>{row.code}</TableCell>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>
+                    {itemMap.get(row.itemId)?.sku ?? row.itemId}
+                  </TableCell>
+                  <TableCell>
+                    {row.isActive ? t('common.active') : t('common.inactive')}
+                  </TableCell>
+                  <TableCell>
+                    {row.operations
+                      .map(
+                        (op) =>
+                          `${op.sequence}:${op.name}@${workCenters.find((wc) => wc.id === op.workCenterId)?.code ?? op.workCenterId}`,
+                      )
+                      .join('; ')}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId != null}
+                        onClick={() => startEditRt(row)}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId === `rt-del-${row.id}`}
+                        onClick={() => void onDeleteRouting(row)}
+                      >
+                        {t('common.delete')}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-toolbar">
           <h2>{t('manufacturing.mrp.title')}</h2>
         </div>
         <p className="status-msg mb-3">{t('manufacturing.mrp.lede')}</p>
@@ -1058,7 +1657,10 @@ export function ManufacturingPanel() {
             <NativeSelect
               className="w-full"
               value={woBomId}
-              onChange={(e) => setWoBomId(e.target.value)}
+              onChange={(e) => {
+                setWoBomId(e.target.value);
+                setWoPegKey('');
+              }}
               required
             >
               <NativeSelectOption value="">
@@ -1076,7 +1678,10 @@ export function ManufacturingPanel() {
             <NativeSelect
               className="w-full"
               value={woWarehouseId}
-              onChange={(e) => setWoWarehouseId(e.target.value)}
+              onChange={(e) => {
+                setWoWarehouseId(e.target.value);
+                setWoPegKey('');
+              }}
               required
             >
               <NativeSelectOption value="">
@@ -1100,6 +1705,23 @@ export function ManufacturingPanel() {
               onChange={(e) => setWoPlannedQty(e.target.value)}
               required
             />
+          </label>
+          <label>
+            {t('manufacturing.workOrder.pegSoLine')}
+            <NativeSelect
+              className="w-full"
+              value={woPegKey}
+              onChange={(e) => setWoPegKey(e.target.value)}
+            >
+              <NativeSelectOption value="">
+                {t('manufacturing.workOrder.pegNone')}
+              </NativeSelectOption>
+              {peggableSoLines.map((opt) => (
+                <NativeSelectOption key={opt.key} value={opt.key}>
+                  {opt.label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
           </label>
           <label>
             {t('common.notes')}
@@ -1127,6 +1749,7 @@ export function ManufacturingPanel() {
                 <TableHead>{t('inventory.docNumber')}</TableHead>
                 <TableHead>{t('manufacturing.finished')}</TableHead>
                 <TableHead>{t('inventory.warehouse')}</TableHead>
+                <TableHead>{t('manufacturing.workOrder.col.peg')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead className="num">
                   {t('manufacturing.workOrder.col.planned')}
@@ -1134,7 +1757,11 @@ export function ManufacturingPanel() {
                 <TableHead className="num">
                   {t('manufacturing.workOrder.col.completed')}
                 </TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.workOrder.col.wip')}
+                </TableHead>
                 <TableHead>{t('manufacturing.workOrder.col.issue')}</TableHead>
+                <TableHead>{t('manufacturing.workOrder.col.ops')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -1156,11 +1783,20 @@ export function ManufacturingPanel() {
                     <TableCell>
                       {warehouseMap.get(wo.warehouseId)?.code ?? wo.warehouseId}
                     </TableCell>
+                    <TableCell className="mono">
+                      {wo.salesOrderId
+                        ? firmSalesOrders.find((so) => so.id === wo.salesOrderId)
+                            ?.number ?? wo.salesOrderId.slice(0, 8)
+                        : '—'}
+                    </TableCell>
                     <TableCell>
                       <StatusBadge status={wo.status} />
                     </TableCell>
                     <TableCell className="num">{wo.plannedQuantity}</TableCell>
                     <TableCell className="num">{wo.completedQuantity}</TableCell>
+                    <TableCell className="num">
+                      {Number(wo.wipAmount ?? 0)}
+                    </TableCell>
                     <TableCell>
                       {wo.lines
                         .map(
@@ -1168,6 +1804,38 @@ export function ManufacturingPanel() {
                             `${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId} ${line.issuedQuantity}/${line.requiredQuantity}`,
                         )
                         .join('; ')}
+                    </TableCell>
+                    <TableCell>
+                      {(wo.operations ?? []).length === 0 ? (
+                        '—'
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          {(wo.operations ?? []).map((op) => (
+                            <div
+                              key={op.id}
+                              className="flex flex-wrap items-center gap-2"
+                            >
+                              <span>
+                                {op.sequence}:{op.name}@{op.workCenterCode}{' '}
+                                {op.plannedMinutes}m [{op.status}]
+                              </span>
+                              {canIssue &&
+                              op.status === WorkOrderOperationStatus.PENDING ? (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  disabled={busyId === `op-${op.id}`}
+                                  onClick={() =>
+                                    void onCompleteOperation(wo.id, op.id)
+                                  }
+                                >
+                                  {t('manufacturing.workOrder.completeOp')}
+                                </Button>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col gap-2">
@@ -1223,28 +1891,50 @@ export function ManufacturingPanel() {
                           ) : null}
                         </div>
                         {canComplete && remaining > 0 ? (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Input
-                              className="field w-28"
-                              type="number"
-                              min="0.0001"
-                              step="any"
-                              placeholder={`<=${remaining}`}
-                              value={completeQtyById[wo.id] ?? ''}
-                              onChange={(e) =>
-                                setCompleteQtyById((prev) => ({
-                                  ...prev,
-                                  [wo.id]: e.target.value,
-                                }))
-                              }
-                            />
-                            <Button
-                              type="button"
-                              disabled={busyId === `complete-${wo.id}`}
-                              onClick={() => void runWoAction(wo.id, 'complete')}
+                          <div className="flex flex-col gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Input
+                                className="field w-28"
+                                type="number"
+                                min="0.0001"
+                                step="any"
+                                placeholder={`<=${remaining}`}
+                                value={completeQtyById[wo.id] ?? ''}
+                                onChange={(e) =>
+                                  setCompleteQtyById((prev) => ({
+                                    ...prev,
+                                    [wo.id]: e.target.value,
+                                  }))
+                                }
+                              />
+                              <Button
+                                type="button"
+                                disabled={busyId === `complete-${wo.id}`}
+                                onClick={() =>
+                                  void runWoAction(wo.id, 'complete')
+                                }
+                              >
+                                {t('manufacturing.workOrder.complete')}
+                              </Button>
+                            </div>
+                            <Field
+                              orientation="horizontal"
+                              className="w-auto items-center gap-2"
                             >
-                              {t('manufacturing.workOrder.complete')}
-                            </Button>
+                              <Checkbox
+                                id={`wo-backflush-${wo.id}`}
+                                checked={backflushById[wo.id] === true}
+                                onCheckedChange={(checked) =>
+                                  setBackflushById((prev) => ({
+                                    ...prev,
+                                    [wo.id]: checked === true,
+                                  }))
+                                }
+                              />
+                              <FieldLabel htmlFor={`wo-backflush-${wo.id}`}>
+                                {t('manufacturing.workOrder.backflush')}
+                              </FieldLabel>
+                            </Field>
                           </div>
                         ) : null}
                       </div>

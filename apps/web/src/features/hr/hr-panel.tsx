@@ -144,6 +144,7 @@ export function HrPanel() {
   const [empUserId, setEmpUserId] = useState('');
   const [empStatus, setEmpStatus] = useState<EmployeeStatus>(EmployeeStatus.ACTIVE);
   const [empHireDate, setEmpHireDate] = useState('');
+  const [empTerminationDate, setEmpTerminationDate] = useState('');
   const [empPhone, setEmpPhone] = useState('');
   const [empEmail, setEmpEmail] = useState('');
   const [empNotes, setEmpNotes] = useState('');
@@ -356,6 +357,7 @@ export function HrPanel() {
     setEmpUserId('');
     setEmpStatus(EmployeeStatus.ACTIVE);
     setEmpHireDate('');
+    setEmpTerminationDate('');
     setEmpPhone('');
     setEmpEmail('');
     setEmpNotes('');
@@ -371,6 +373,7 @@ export function HrPanel() {
     setEmpUserId(row.userId ?? '');
     setEmpStatus(row.status);
     setEmpHireDate(row.hireDate ?? '');
+    setEmpTerminationDate(row.terminationDate ?? '');
     setEmpPhone(row.phone ?? '');
     setEmpEmail(row.email ?? '');
     setEmpNotes(row.notes ?? '');
@@ -407,6 +410,7 @@ export function HrPanel() {
         userId: empUserId || null,
         status: empStatus,
         hireDate: empHireDate || null,
+        terminationDate: empTerminationDate || null,
         phone: empPhone.trim() || undefined,
         email: empEmail.trim() || undefined,
         notes: empNotes.trim() || undefined,
@@ -914,6 +918,14 @@ export function HrPanel() {
                 onChange={(e) => setEmpHireDate(e.target.value)}
               />
             </label>
+            <label>{t('hr.terminationDate')}
+              <Input
+                className="field"
+                type="date"
+                value={empTerminationDate}
+                onChange={(e) => setEmpTerminationDate(e.target.value)}
+              />
+            </label>
             <label>{t('hr.baseSalary')}
               <Input
                 className="field num"
@@ -983,6 +995,7 @@ export function HrPanel() {
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead className="num">{t('hr.baseSalary')}</TableHead>
                 <TableHead>{t('hr.hireDate')}</TableHead>
+                <TableHead>{t('hr.terminationDate')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -1005,6 +1018,9 @@ export function HrPanel() {
                       {row.baseSalary == null ? '—' : row.baseSalary}
                     </TableCell>
                     <TableCell className="mono">{row.hireDate ?? '—'}</TableCell>
+                    <TableCell className="mono">
+                      {row.terminationDate ?? '—'}
+                    </TableCell>
                     <TableCell>
                       <div className="form-actions">
                         {showDeletedEmployees ? (

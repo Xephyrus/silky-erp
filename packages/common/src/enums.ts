@@ -167,6 +167,12 @@ export enum WorkOrderStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Snapshot operation on a work order (routing step). */
+export enum WorkOrderOperationStatus {
+  PENDING = 'PENDING',
+  DONE = 'DONE',
+}
+
 /** Docs gated by shared ApprovalRequest (trading + leave/OT). */
 export enum ApprovalDocumentType {
   PURCHASE_ORDER = 'PURCHASE_ORDER',
@@ -273,5 +279,7 @@ export enum PermissionResource {
   PAYROLL_RUN = 'payroll_run',
   BOM = 'bom',
   WORK_ORDER = 'work_order',
+  WORK_CENTER = 'work_center',
+  ROUTING = 'routing',
   APPROVAL_REQUEST = 'approval_request',
 }

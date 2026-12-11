@@ -4,13 +4,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   BomExplosionMode,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  PurchaseOrderStatus,
+  SalesOrderStatus,
   StockMovementType,
+  WorkOrderOperationStatus,
   WorkOrderStatus,
 } from '@silky/common';
 import type {
@@ -22,17 +25,40 @@ import type {
   UpdateWorkOrderRequest,
   WorkOrderDto,
   WorkOrderLineDto,
+  WorkOrderOperationDto,
 } from '@silky/contracts';
-import { BomEntity, WorkOrderEntity, WorkOrderLineEntity } from '@silky/database';
+import {
+  BomEntity,
+  PurchaseOrderEntity,
+  PurchaseOrderLineEntity,
+  SalesOrderEntity,
+  SalesOrderLineEntity,
+  WorkCenterEntity,
+  WorkOrderEntity,
+  WorkOrderLineEntity,
+  WorkOrderOperationEntity,
+} from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
+import { GlService } from '../finance/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { BomService } from './bom.service.js';
 import {
   BomExplodeError,
   explodeBomToLeaves,
 } from './bom-explode.util.js';
+import { backflushIssueQuantity } from './backflush.util.js';
+import { RoutingService } from './routing.service.js';
+import { plannedOperationMinutes } from './routing-time.util.js';
+import {
+  issueLineAmount,
+  nextGlEventSourceId,
+  pickLatestPurchaseUnitPrices,
+  releaseWipAmount,
+  roundWipAmount,
+} from './wo-cost.util.js';
+import { workOrderFgRemaining } from './wo-so-peg.util.js';
 
 function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {
@@ -50,6 +76,11 @@ const OPEN_WORK_ORDER_STATUSES: WorkOrderStatus[] = [
   WorkOrderStatus.PENDING_APPROVAL,
   WorkOrderStatus.RELEASED,
   WorkOrderStatus.IN_PROGRESS,
+];
+
+const FIRM_SALES_ORDER_FOR_PEG: SalesOrderStatus[] = [
+  SalesOrderStatus.CONFIRMED,
+  SalesOrderStatus.PARTIALLY_SHIPPED,
 ];
 
 function requirePositiveQty(value: unknown, field: string): number {
@@ -71,12 +102,20 @@ export class WorkOrderService {
     private readonly inventoryService: InventoryService,
     private readonly approvalWriter: ApprovalWriterService,
     private readonly bomService: BomService,
+    private readonly routingService: RoutingService,
+    private readonly glService: GlService,
     @InjectRepository(BomEntity)
     private readonly boms: Repository<BomEntity>,
     @InjectRepository(WorkOrderEntity)
     private readonly workOrders: Repository<WorkOrderEntity>,
     @InjectRepository(WorkOrderLineEntity)
     private readonly workOrderLines: Repository<WorkOrderLineEntity>,
+    @InjectRepository(WorkOrderOperationEntity)
+    private readonly workOrderOps: Repository<WorkOrderOperationEntity>,
+    @InjectRepository(SalesOrderEntity)
+    private readonly salesOrders: Repository<SalesOrderEntity>,
+    @InjectRepository(SalesOrderLineEntity)
+    private readonly salesOrderLines: Repository<SalesOrderLineEntity>,
   ) {}
 
   async listWorkOrders(
@@ -164,6 +203,13 @@ export class WorkOrderService {
     }
     await this.inventoryService.assertItem(tenantId, bom.itemId);
     const notes = this.normalizeNotes(input.notes);
+    const peg = await this.resolveSalesPeg(tenantId, {
+      salesOrderId: input.salesOrderId,
+      salesOrderLineId: input.salesOrderLineId,
+      warehouseId,
+      finishedItemId: bom.itemId,
+      plannedQuantity,
+    });
 
     return this.dataSource.transaction(async (manager) => {
       const leafLines = await this.explodeLeafRequirements(
@@ -182,6 +228,8 @@ export class WorkOrderService {
           itemId: bom.itemId,
           bomId: bom.id,
           warehouseId,
+          salesOrderId: peg.salesOrderId,
+          salesOrderLineId: peg.salesOrderLineId,
           status: WorkOrderStatus.DRAFT,
           plannedQuantity: String(plannedQuantity),
           completedQuantity: '0',
@@ -199,7 +247,18 @@ export class WorkOrderService {
           }),
         ),
       );
-      return this.toWorkOrderDto(saved, workOrderLines);
+      await this.snapshotRoutingOperations(
+        tenantId,
+        saved.id,
+        bom.itemId,
+        manager,
+      );
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        undefined,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -212,7 +271,9 @@ export class WorkOrderService {
       input.bomId === undefined &&
       input.warehouseId === undefined &&
       input.plannedQuantity === undefined &&
-      input.notes === undefined
+      input.notes === undefined &&
+      input.salesOrderId === undefined &&
+      input.salesOrderLineId === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -280,6 +341,29 @@ export class WorkOrderService {
         row.notes = this.normalizeNotes(input.notes);
       }
 
+      const pegInputSalesOrderId =
+        input.salesOrderId !== undefined
+          ? input.salesOrderId
+          : row.salesOrderId;
+      const pegInputSalesOrderLineId =
+        input.salesOrderLineId !== undefined
+          ? input.salesOrderLineId
+          : row.salesOrderLineId;
+      const peg = await this.resolveSalesPeg(
+        tenantId,
+        {
+          salesOrderId: pegInputSalesOrderId,
+          salesOrderLineId: pegInputSalesOrderLineId,
+          warehouseId: row.warehouseId,
+          finishedItemId: bom.itemId,
+          plannedQuantity: Number(row.plannedQuantity),
+          excludeWorkOrderId: row.id,
+        },
+        manager,
+      );
+      row.salesOrderId = peg.salesOrderId;
+      row.salesOrderLineId = peg.salesOrderLineId;
+
       const plannedQuantity = Number(row.plannedQuantity);
       const leafLines = await this.explodeLeafRequirements(
         tenantId,
@@ -300,9 +384,20 @@ export class WorkOrderService {
           }),
         ),
       );
+      await this.snapshotRoutingOperations(
+        tenantId,
+        row.id,
+        bom.itemId,
+        manager,
+      );
 
       const saved = await workOrders.save(row);
-      return this.toWorkOrderDto(saved, workOrderLines);
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        undefined,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -310,6 +405,7 @@ export class WorkOrderService {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
       const row = await findOneForUpdate(manager, workOrders, {
         id: workOrderId,
         tenantId,
@@ -320,8 +416,57 @@ export class WorkOrderService {
       if (row.status !== WorkOrderStatus.DRAFT) {
         throw new BadRequestException({ message: 'manufacturing.workOrder.cannotDeleteStatus', args: { status: row.status } });
       }
+      await workOrderOps.delete({ workOrderId: row.id, tenantId });
       await workOrderLines.delete({ workOrderId: row.id, tenantId });
       await workOrders.remove(row);
+    });
+  }
+
+  /**
+   * Mark a snapshot routing step DONE. Soft tracking only — does not gate FG complete.
+   */
+  async completeWorkOrderOperation(
+    tenantId: string,
+    workOrderId: string,
+    operationId: string,
+  ): Promise<WorkOrderDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotCompleteOpStatus',
+          args: { status: row.status },
+        });
+      }
+      const op = await findOneForUpdate(manager, workOrderOps, {
+        id: operationId,
+        tenantId,
+        workOrderId: row.id,
+      });
+      if (!op) {
+        throw new NotFoundException('manufacturing.workOrder.operationNotFound');
+      }
+      if (op.status === WorkOrderOperationStatus.DONE) {
+        return this.toWorkOrderDto(row, undefined, undefined, workOrderOps);
+      }
+      op.status = WorkOrderOperationStatus.DONE;
+      await workOrderOps.save(op);
+      if (row.status === WorkOrderStatus.RELEASED) {
+        row.status = WorkOrderStatus.IN_PROGRESS;
+        await workOrders.save(row);
+      }
+      return this.toWorkOrderDto(row, undefined, undefined, workOrderOps);
     });
   }
 
@@ -449,6 +594,7 @@ export class WorkOrderService {
       });
       const lineMap = new Map(lines.map((line) => [line.id, line]));
       const seen = new Set<string>();
+      const issueQtys: Array<{ itemId: string; quantity: number }> = [];
 
       for (const [index, entry] of input.lines.entries()) {
         const label = `lines[${index}]`;
@@ -484,9 +630,11 @@ export class WorkOrderService {
           manager,
         });
         line.issuedQuantity = String(round4(issued + qty));
+        issueQtys.push({ itemId: line.componentItemId, quantity: qty });
       }
 
       await workOrderLines.save(lines);
+      await this.postIssueWipGl(tenantId, row, issueQtys, manager);
       row.status = WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
       return this.toWorkOrderDto(saved, workOrderLines, lines);
@@ -499,6 +647,7 @@ export class WorkOrderService {
     input: CompleteWorkOrderRequest,
   ): Promise<WorkOrderDto> {
     const qty = requirePositiveQty(input.quantity, 'quantity');
+    const backflush = Boolean(input.backflush);
 
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
@@ -528,12 +677,53 @@ export class WorkOrderService {
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
-      for (const line of lines) {
-        const required = Number(line.requiredQuantity);
-        const issued = Number(line.issuedQuantity);
-        const needed = round4((required * completedAfter) / planned);
-        if (issued + 1e-9 < needed) {
-          throw new BadRequestException({ message: 'manufacturing.workOrder.insufficientIssued', args: { componentItemId: line.componentItemId, needed, issued } });
+
+      if (backflush) {
+        const backflushQtys: Array<{ itemId: string; quantity: number }> = [];
+        for (const line of lines) {
+          const required = Number(line.requiredQuantity);
+          const issued = Number(line.issuedQuantity);
+          const shortfall = backflushIssueQuantity({
+            requiredQuantity: required,
+            issuedQuantity: issued,
+            plannedQuantity: planned,
+            completedAfter,
+          });
+          if (shortfall <= 0) continue;
+          await this.inventoryService.adjustStock({
+            tenantId,
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: shortfall,
+            type: StockMovementType.OUTBOUND,
+            referenceType: 'work_order',
+            referenceId: row.id,
+            reason: `WO backflush ${row.number}`,
+            manager,
+          });
+          line.issuedQuantity = String(round4(issued + shortfall));
+          backflushQtys.push({
+            itemId: line.componentItemId,
+            quantity: shortfall,
+          });
+        }
+        await workOrderLines.save(lines);
+        await this.postIssueWipGl(tenantId, row, backflushQtys, manager);
+      } else {
+        for (const line of lines) {
+          const required = Number(line.requiredQuantity);
+          const issued = Number(line.issuedQuantity);
+          const needed = round4((required * completedAfter) / planned);
+          if (issued + 1e-9 < needed) {
+            throw new BadRequestException({
+              message: 'manufacturing.workOrder.insufficientIssued',
+              args: {
+                componentItemId: line.componentItemId,
+                needed,
+                issued,
+              },
+            });
+          }
         }
       }
 
@@ -548,6 +738,12 @@ export class WorkOrderService {
         reason: `WO complete ${row.number}`,
         manager,
       });
+
+      await this.postCompleteWipGl(tenantId, row, {
+        plannedQuantity: planned,
+        completedBefore: completed,
+        completeQty: qty,
+      }, manager);
 
       row.completedQuantity = String(completedAfter);
       row.status =
@@ -648,10 +844,293 @@ export class WorkOrderService {
     return trimmed;
   }
 
+  /**
+   * Resolve optional SO line peg. Both ids required together; clears when both empty.
+   */
+  private async resolveSalesPeg(
+    tenantId: string,
+    input: {
+      salesOrderId?: string | null;
+      salesOrderLineId?: string | null;
+      warehouseId: string;
+      finishedItemId: string;
+      plannedQuantity: number;
+      excludeWorkOrderId?: string;
+    },
+    manager?: EntityManager,
+  ): Promise<{ salesOrderId: string | null; salesOrderLineId: string | null }> {
+    const salesOrderId =
+      input.salesOrderId == null ? '' : String(input.salesOrderId).trim();
+    const salesOrderLineId =
+      input.salesOrderLineId == null
+        ? ''
+        : String(input.salesOrderLineId).trim();
+    if (!salesOrderId && !salesOrderLineId) {
+      return { salesOrderId: null, salesOrderLineId: null };
+    }
+    if (!salesOrderId || !salesOrderLineId) {
+      throw new BadRequestException('manufacturing.workOrder.pegBothRequired');
+    }
+
+    const orders = manager
+      ? manager.getRepository(SalesOrderEntity)
+      : this.salesOrders;
+    const lines = manager
+      ? manager.getRepository(SalesOrderLineEntity)
+      : this.salesOrderLines;
+    const workOrders = manager
+      ? manager.getRepository(WorkOrderEntity)
+      : this.workOrders;
+
+    const order = await orders.findOne({
+      where: { id: salesOrderId, tenantId },
+    });
+    if (!order) {
+      throw new NotFoundException('manufacturing.workOrder.salesOrderNotFound');
+    }
+    if (
+      !FIRM_SALES_ORDER_FOR_PEG.includes(order.status as SalesOrderStatus)
+    ) {
+      throw new BadRequestException({
+        message: 'manufacturing.workOrder.salesOrderNotFirm',
+        args: { status: order.status },
+      });
+    }
+    if (!order.warehouseId || order.warehouseId !== input.warehouseId) {
+      throw new BadRequestException(
+        'manufacturing.workOrder.salesOrderWarehouseMismatch',
+      );
+    }
+
+    const line = await lines.findOne({
+      where: { id: salesOrderLineId, tenantId, salesOrderId },
+    });
+    if (!line) {
+      throw new NotFoundException(
+        'manufacturing.workOrder.salesOrderLineNotFound',
+      );
+    }
+    if (line.itemId !== input.finishedItemId) {
+      throw new BadRequestException(
+        'manufacturing.workOrder.pegItemMismatch',
+      );
+    }
+
+    const lineOpen =
+      Number(line.quantity) - Number(line.shippedQuantity);
+    if (!Number.isFinite(lineOpen) || lineOpen <= 1e-9) {
+      throw new BadRequestException(
+        'manufacturing.workOrder.salesOrderLineNoOpen',
+      );
+    }
+
+    const pegged = await workOrders.find({
+      where: {
+        tenantId,
+        salesOrderLineId,
+        status: In(OPEN_WORK_ORDER_STATUSES),
+        ...(input.excludeWorkOrderId
+          ? { id: Not(input.excludeWorkOrderId) }
+          : {}),
+      },
+      select: ['plannedQuantity', 'completedQuantity'],
+    });
+    const alreadyPegged = pegged.reduce(
+      (sum, row) =>
+        sum +
+        workOrderFgRemaining(row.plannedQuantity, row.completedQuantity),
+      0,
+    );
+    const available = round4(lineOpen - alreadyPegged);
+    if (input.plannedQuantity > available + 1e-9) {
+      throw new BadRequestException({
+        message: 'manufacturing.workOrder.pegExceedsOpen',
+        args: { available, planned: input.plannedQuantity },
+      });
+    }
+
+    return { salesOrderId, salesOrderLineId };
+  }
+
+  /**
+   * Replace WO operation snapshots from the FG's active routing (if any).
+   */
+  private async snapshotRoutingOperations(
+    tenantId: string,
+    workOrderId: string,
+    finishedItemId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const opsRepo = manager.getRepository(WorkOrderOperationEntity);
+    await opsRepo.delete({ tenantId, workOrderId });
+    const routing = await this.routingService.findActiveRoutingForItem(
+      tenantId,
+      finishedItemId,
+      manager,
+    );
+    if (!routing) {
+      return;
+    }
+    const steps = await this.routingService.listOperationsForRouting(
+      tenantId,
+      routing.id,
+      manager,
+    );
+    if (steps.length === 0) {
+      return;
+    }
+    const centerIds = [...new Set(steps.map((step) => step.workCenterId))];
+    const centers = await manager.getRepository(WorkCenterEntity).find({
+      where: { tenantId, id: In(centerIds) },
+    });
+    const centerById = new Map(centers.map((row) => [row.id, row]));
+    await opsRepo.save(
+      steps.map((step) => {
+        const center = centerById.get(step.workCenterId);
+        return opsRepo.create({
+          tenantId,
+          workOrderId,
+          sequence: step.sequence,
+          workCenterId: step.workCenterId,
+          workCenterCode: center?.code ?? step.workCenterId,
+          name: step.name,
+          setupMinutes: String(step.setupMinutes),
+          runMinutesPerUnit: String(step.runMinutesPerUnit),
+          status: WorkOrderOperationStatus.PENDING,
+        });
+      }),
+    );
+  }
+
+  /**
+   * Capitalize issued materials: Dr 1403 / Cr 6401 at last PO unit price.
+   * Mutates row.wipAmount / row.glEventSeq when amount > 0.
+   */
+  private async postIssueWipGl(
+    tenantId: string,
+    row: WorkOrderEntity,
+    issueQtys: Array<{ itemId: string; quantity: number }>,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (issueQtys.length === 0) return;
+    const prices = await this.resolveLastPurchaseUnitPrices(
+      tenantId,
+      issueQtys.map((row) => row.itemId),
+      manager,
+    );
+    let amount = 0;
+    for (const entry of issueQtys) {
+      amount = roundWipAmount(
+        amount +
+          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
+      );
+    }
+    if (!(amount > 0)) return;
+
+    const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+    const sourceId = nextGlEventSourceId(row.id, nextSeq);
+    await this.glService.postWorkOrderIssue(
+      tenantId,
+      {
+        workOrderId: row.id,
+        number: row.number,
+        sourceId,
+        amount,
+      },
+      manager,
+    );
+    row.glEventSeq = nextSeq;
+    row.wipAmount = String(
+      roundWipAmount(Number(row.wipAmount ?? 0) + amount),
+    );
+  }
+
+  /**
+   * Transfer WIP into FG: Dr 1405 / Cr 1403.
+   * Mutates row.wipAmount / row.glEventSeq when release > 0.
+   */
+  private async postCompleteWipGl(
+    tenantId: string,
+    row: WorkOrderEntity,
+    input: {
+      plannedQuantity: number;
+      completedBefore: number;
+      completeQty: number;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const release = releaseWipAmount({
+      wipAmount: Number(row.wipAmount ?? 0),
+      plannedQuantity: input.plannedQuantity,
+      completedBefore: input.completedBefore,
+      completeQty: input.completeQty,
+    });
+    if (!(release > 0)) return;
+
+    const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+    const sourceId = nextGlEventSourceId(row.id, nextSeq);
+    await this.glService.postWorkOrderComplete(
+      tenantId,
+      {
+        workOrderId: row.id,
+        number: row.number,
+        sourceId,
+        amount: release,
+      },
+      manager,
+    );
+    row.glEventSeq = nextSeq;
+    row.wipAmount = String(
+      roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)),
+    );
+  }
+
+  /** Latest non-cancelled PO unit price per item (by PO createdAt DESC). */
+  private async resolveLastPurchaseUnitPrices(
+    tenantId: string,
+    itemIds: string[],
+    manager: EntityManager,
+  ): Promise<Map<string, number>> {
+    const unique = [...new Set(itemIds.map((id) => String(id).trim()).filter(Boolean))];
+    if (unique.length === 0) {
+      return new Map();
+    }
+    const lines = await manager
+      .getRepository(PurchaseOrderLineEntity)
+      .createQueryBuilder('line')
+      .innerJoin(
+        PurchaseOrderEntity,
+        'po',
+        'po.id = line.purchaseOrderId AND po.tenantId = line.tenantId',
+      )
+      .select('line.itemId', 'itemId')
+      .addSelect('line.unitPrice', 'unitPrice')
+      .addSelect('po.createdAt', 'poCreatedAt')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.itemId IN (:...itemIds)', { itemIds: unique })
+      .andWhere('po.status != :cancelled', {
+        cancelled: PurchaseOrderStatus.CANCELLED,
+      })
+      .getRawMany<{
+        itemId: string;
+        unitPrice: string | number;
+        poCreatedAt: Date | string;
+      }>();
+
+    return pickLatestPurchaseUnitPrices(
+      lines.map((row) => ({
+        itemId: row.itemId,
+        unitPrice: Number(row.unitPrice),
+        poCreatedAt: row.poCreatedAt,
+      })),
+    );
+  }
+
   private async toWorkOrderDto(
     row: WorkOrderEntity,
     linesRepo?: Repository<WorkOrderLineEntity>,
     lines?: WorkOrderLineEntity[],
+    opsRepo?: Repository<WorkOrderOperationEntity>,
   ): Promise<WorkOrderDto> {
     const resolved =
       lines ??
@@ -659,6 +1138,11 @@ export class WorkOrderService {
         where: { workOrderId: row.id, tenantId: row.tenantId },
         order: { createdAt: 'ASC' },
       }));
+    const ops = await (opsRepo ?? this.workOrderOps).find({
+      where: { workOrderId: row.id, tenantId: row.tenantId },
+      order: { sequence: 'ASC' },
+    });
+    const plannedQuantity = Number(row.plannedQuantity);
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -666,11 +1150,17 @@ export class WorkOrderService {
       itemId: row.itemId,
       bomId: row.bomId,
       warehouseId: row.warehouseId,
+      salesOrderId: row.salesOrderId ?? null,
+      salesOrderLineId: row.salesOrderLineId ?? null,
       status: row.status,
-      plannedQuantity: Number(row.plannedQuantity),
+      plannedQuantity,
       completedQuantity: Number(row.completedQuantity),
+      wipAmount: Number(row.wipAmount ?? 0),
       notes: row.notes,
       lines: resolved.map((line) => this.toWorkOrderLineDto(line)),
+      operations: ops.map((op) =>
+        this.toWorkOrderOperationDto(op, plannedQuantity),
+      ),
     };
   }
 
@@ -680,6 +1170,29 @@ export class WorkOrderService {
       componentItemId: line.componentItemId,
       requiredQuantity: Number(line.requiredQuantity),
       issuedQuantity: Number(line.issuedQuantity),
+    };
+  }
+
+  private toWorkOrderOperationDto(
+    op: WorkOrderOperationEntity,
+    plannedQuantity: number,
+  ): WorkOrderOperationDto {
+    const setupMinutes = Number(op.setupMinutes);
+    const runMinutesPerUnit = Number(op.runMinutesPerUnit);
+    return {
+      id: op.id,
+      sequence: op.sequence,
+      workCenterId: op.workCenterId,
+      workCenterCode: op.workCenterCode,
+      name: op.name,
+      setupMinutes,
+      runMinutesPerUnit,
+      plannedMinutes: plannedOperationMinutes({
+        setupMinutes,
+        runMinutesPerUnit,
+        plannedQuantity,
+      }),
+      status: op.status,
     };
   }
 }

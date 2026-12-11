@@ -8,7 +8,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
-  EmployeeStatus,
   LeaveRequestStatus,
   LeaveType,
   MAX_PAGE_SIZE,
@@ -41,7 +40,9 @@ import { GlService } from '../finance/gl.service.js';
 import { round4 } from './hr-date.util.js';
 import {
   grossPay,
+  isEmployedInMonth,
   overtimePay,
+  prorateBaseSalaryForMonth,
   unpaidLeaveDeduction,
 } from './payroll-math.util.js';
 
@@ -309,19 +310,28 @@ export class PayrollService {
     const linesRepo = manager.getRepository(PayrollLineEntity);
 
     const staff = await employees.find({
-      where: { tenantId, status: EmployeeStatus.ACTIVE },
+      where: { tenantId },
       order: { code: 'ASC' },
     });
-    const eligible = staff.filter(
-      (row) => row.baseSalary != null && Number(row.baseSalary) > 0,
-    );
-    if (eligible.length === 0) {
-      throw new BadRequestException('hr.payroll.noEligibleEmployees');
-    }
 
     const monthPrefix = `${run.year}-${String(run.month).padStart(2, '0')}`;
     const monthStart = `${monthPrefix}-01`;
     const monthEnd = this.lastDayOfMonth(run.year, run.month);
+
+    const eligible = staff.filter((row) => {
+      if (row.baseSalary == null || Number(row.baseSalary) <= 0) {
+        return false;
+      }
+      return isEmployedInMonth({
+        hireDate: row.hireDate ?? null,
+        terminationDate: row.terminationDate ?? null,
+        monthStart,
+        monthEnd,
+      });
+    });
+    if (eligible.length === 0) {
+      throw new BadRequestException('hr.payroll.noEligibleEmployees');
+    }
 
     const approvedLeaves = await leaves.find({
       where: {
@@ -339,7 +349,14 @@ export class PayrollService {
 
     const created: PayrollLineEntity[] = [];
     for (const emp of eligible) {
-      const base = Number(emp.baseSalary);
+      const fullBase = Number(emp.baseSalary);
+      const proratedBase = prorateBaseSalaryForMonth({
+        baseSalary: fullBase,
+        hireDate: emp.hireDate ?? null,
+        terminationDate: emp.terminationDate ?? null,
+        year: run.year,
+        month: run.month,
+      });
       const otHours = round4(
         approvedOt
           .filter(
@@ -360,15 +377,16 @@ export class PayrollService {
           )
           .reduce((sum, row) => sum + Number(row.days), 0),
       );
-      const otPay = overtimePay(base, otHours);
-      const leaveDeduction = unpaidLeaveDeduction(base, unpaidDays);
-      const gross = grossPay(base, otPay, leaveDeduction);
+      // OT / unpaid leave rates use full monthly base; line stores prorated snapshot.
+      const otPay = overtimePay(fullBase, otHours);
+      const leaveDeduction = unpaidLeaveDeduction(fullBase, unpaidDays);
+      const gross = grossPay(proratedBase, otPay, leaveDeduction);
       created.push(
         linesRepo.create({
           tenantId,
           payrollRunId: run.id,
           employeeId: emp.id,
-          baseSalary: String(round4(base)),
+          baseSalary: String(round4(proratedBase)),
           overtimeHours: String(otHours),
           overtimePay: String(otPay),
           unpaidLeaveDays: String(unpaidDays),

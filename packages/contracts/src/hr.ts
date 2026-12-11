@@ -16,6 +16,7 @@ export interface EmployeeDto extends TenantScoped {
   userId: string | null;
   status: EmployeeStatus;
   hireDate: string | null;
+  terminationDate: string | null;
   phone: string | null;
   email: string | null;
   notes: string | null;
@@ -30,6 +31,7 @@ export interface CreateEmployeeRequest {
   userId?: string | null;
   status?: EmployeeStatus;
   hireDate?: string | null;
+  terminationDate?: string | null;
   phone?: string;
   email?: string;
   notes?: string;
@@ -44,6 +46,7 @@ export interface UpdateEmployeeRequest {
   userId?: string | null;
   status?: EmployeeStatus;
   hireDate?: string | null;
+  terminationDate?: string | null;
   phone?: string | null;
   email?: string | null;
   notes?: string | null;

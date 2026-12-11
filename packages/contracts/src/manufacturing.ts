@@ -1,4 +1,8 @@
-import type { BomExplosionMode, WorkOrderStatus } from '@silky/common';
+import type {
+  BomExplosionMode,
+  WorkOrderOperationStatus,
+  WorkOrderStatus,
+} from '@silky/common';
 import type { PageQuery, TenantScoped } from './common.js';
 import type { PurchaseOrderDto } from './purchase.js';
 
@@ -53,23 +57,108 @@ export interface WorkOrderLineDto {
   issuedQuantity: number;
 }
 
+export interface WorkOrderOperationDto {
+  id: string;
+  sequence: number;
+  workCenterId: string;
+  workCenterCode: string;
+  name: string;
+  setupMinutes: number;
+  runMinutesPerUnit: number;
+  /** Planned minutes for this WO qty: setup + run × plannedQuantity. */
+  plannedMinutes: number;
+  status: WorkOrderOperationStatus;
+}
+
 export interface WorkOrderDto extends TenantScoped {
   id: string;
   number: string;
   itemId: string;
   bomId: string;
   warehouseId: string;
+  salesOrderId: string | null;
+  salesOrderLineId: string | null;
   status: WorkOrderStatus;
   plannedQuantity: number;
   completedQuantity: number;
+  /** Capitalized material cost currently in WIP (1403). */
+  wipAmount: number;
   notes: string | null;
   lines: WorkOrderLineDto[];
+  /** Snapshot from active routing for the FG (may be empty). */
+  operations: WorkOrderOperationDto[];
+}
+
+export interface WorkCenterDto extends TenantScoped {
+  id: string;
+  code: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface CreateWorkCenterRequest {
+  code: string;
+  name: string;
+  isActive?: boolean;
+}
+
+/** At least one field required. */
+export interface UpdateWorkCenterRequest {
+  code?: string;
+  name?: string;
+  isActive?: boolean;
+}
+
+export interface RoutingOperationDto {
+  id: string;
+  sequence: number;
+  workCenterId: string;
+  name: string;
+  setupMinutes: number;
+  runMinutesPerUnit: number;
+}
+
+export interface RoutingOperationInput {
+  sequence: number;
+  workCenterId: string;
+  name: string;
+  setupMinutes?: number;
+  runMinutesPerUnit?: number;
+}
+
+export interface RoutingDto extends TenantScoped {
+  id: string;
+  code: string;
+  name: string;
+  itemId: string;
+  isActive: boolean;
+  operations: RoutingOperationDto[];
+}
+
+export interface CreateRoutingRequest {
+  code: string;
+  name: string;
+  itemId: string;
+  isActive?: boolean;
+  operations: RoutingOperationInput[];
+}
+
+/** At least one field required. */
+export interface UpdateRoutingRequest {
+  code?: string;
+  name?: string;
+  itemId?: string;
+  isActive?: boolean;
+  operations?: RoutingOperationInput[];
 }
 
 export interface CreateWorkOrderRequest {
   bomId: string;
   warehouseId: string;
   plannedQuantity: number;
+  /** Peg to a firm SO line (requires salesOrderId). */
+  salesOrderId?: string | null;
+  salesOrderLineId?: string | null;
   notes?: string;
 }
 
@@ -78,6 +167,8 @@ export interface UpdateWorkOrderRequest {
   bomId?: string;
   warehouseId?: string;
   plannedQuantity?: number;
+  salesOrderId?: string | null;
+  salesOrderLineId?: string | null;
   notes?: string | null;
 }
 
@@ -92,6 +183,11 @@ export interface IssueWorkOrderRequest {
 
 export interface CompleteWorkOrderRequest {
   quantity: number;
+  /**
+   * When true, auto-issue component shortfall to cover
+   * required * completedAfter / planned before FG receipt (backflush).
+   */
+  backflush?: boolean;
 }
 
 export interface ListWorkOrdersQuery extends PageQuery {
@@ -152,6 +248,8 @@ export interface MrpDemandNetRequirementsDto {
 
 export interface CreateMrpPurchaseOrderRequest {
   vendorId: string;
+  /** Planning warehouse from the MRP run; stamped on the DRAFT PO as open supply. */
+  warehouseId: string;
   lines: Array<{
     itemId: string;
     quantity: number;

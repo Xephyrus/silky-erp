@@ -76,6 +76,8 @@ const GL_BUSINESS_JOURNAL_SOURCES = new Set([
   'purchase_debit_note_payment',
   'payroll_run',
   'payroll_run_payout',
+  'work_order_issue',
+  'work_order_complete',
 ]);
 
 const SYSTEM_ACCOUNTS: Array<{
@@ -85,6 +87,8 @@ const SYSTEM_ACCOUNTS: Array<{
 }> = [
   { code: '1001', name: '现金/银行存款', type: GlAccountType.ASSET },
   { code: '1122', name: '应收账款', type: GlAccountType.ASSET },
+  { code: '1403', name: '在制品', type: GlAccountType.ASSET },
+  { code: '1405', name: '产成品', type: GlAccountType.ASSET },
   { code: '2202', name: '应付账款', type: GlAccountType.LIABILITY },
   { code: '2221', name: '应交税费-销项', type: GlAccountType.LIABILITY },
   { code: '2222', name: '应交税费-进项', type: GlAccountType.ASSET },
@@ -624,6 +628,81 @@ export class GlService {
         lines: [
           { accountId: payable.id, debit: gross },
           { accountId: bank.id, credit: gross },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Capitalize issued materials into WIP: Dr 1403 / Cr 6401.
+   * Skips when amount <= 0. sourceId must be unique per issue event
+   * (e.g. `${workOrderId}#${seq}`).
+   */
+  async postWorkOrderIssue(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Number(input.amount));
+    if (!(amount > 0)) {
+      return;
+    }
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const expense = await this.requireAccountByCode(tenantId, '6401', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_issue',
+        sourceId: input.sourceId,
+        memo: `WO issue ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: wip.id, debit: amount },
+          { accountId: expense.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Transfer WIP into finished goods: Dr 1405 / Cr 1403.
+   * Skips when amount <= 0. sourceId must be unique per complete event.
+   */
+  async postWorkOrderComplete(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Number(input.amount));
+    if (!(amount > 0)) {
+      return;
+    }
+    const fg = await this.requireAccountByCode(tenantId, '1405', manager);
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_complete',
+        sourceId: input.sourceId,
+        memo: `WO complete ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: fg.id, debit: amount },
+          { accountId: wip.id, credit: amount },
         ],
       },
       manager,
@@ -1287,16 +1366,28 @@ export class GlService {
     const { sourceType, sourceId, entryDate, memo } = opts;
 
     return this.dataSource.transaction(async (manager) => {
+      // Serialize concurrent closes for this calendar month before reading balances.
+      await this.accountingPeriods.lockPeriodForDate(
+        tenantId,
+        entryDate,
+        manager,
+      );
+
       const journals = manager.getRepository(GlJournalEntity);
-      const existing = await journals.findOne({
-        where: {
-          tenantId,
-          sourceType,
-          sourceId,
-          status: GlJournalStatus.POSTED,
-        },
-        order: { createdAt: 'DESC' },
-      });
+      const closeJournalsQb = () =>
+        journals
+          .createQueryBuilder('j')
+          .where('j.tenantId = :tenantId', { tenantId })
+          .andWhere('j.sourceType = :sourceType', { sourceType })
+          .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+          .andWhere('(j.sourceId = :sourceId OR j.sourceId LIKE :prefix)', {
+            sourceId,
+            prefix: `${sourceId}#%`,
+          });
+
+      const existing = await closeJournalsQb()
+        .orderBy('j.createdAt', 'DESC')
+        .getOne();
 
       const balances = await this.getAccountBalances(
         tenantId,
@@ -1352,9 +1443,9 @@ export class GlService {
         lines.push({ accountId: retained.id, credit: retainedCredit });
       }
 
-      const journalSourceId = existing
-        ? `${sourceId}#${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-        : sourceId;
+      const closeCount = await closeJournalsQb().getCount();
+      const journalSourceId =
+        closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
       const posted = await this.postBalancedJournal(
         tenantId,
         {

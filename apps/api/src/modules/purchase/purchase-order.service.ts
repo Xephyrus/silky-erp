@@ -158,6 +158,15 @@ export class PurchaseOrderService {
       });
     }
 
+    let warehouseId: string | null = null;
+    if (input.warehouseId != null && String(input.warehouseId).trim()) {
+      warehouseId = String(input.warehouseId).trim();
+      await this.inventoryService.assertFulfillmentWarehouse(
+        tenantId,
+        warehouseId,
+      );
+    }
+
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(PurchaseOrderEntity);
       const lines = manager.getRepository(PurchaseOrderLineEntity);
@@ -168,7 +177,7 @@ export class PurchaseOrderService {
           number: nextDocumentNumber('PO'),
           vendorId: input.vendorId,
           salesOrderId: null,
-          warehouseId: null,
+          warehouseId,
           status: PurchaseOrderStatus.DRAFT,
           orderedAt: null,
         }),
