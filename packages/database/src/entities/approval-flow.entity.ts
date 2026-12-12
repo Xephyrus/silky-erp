@@ -1,5 +1,8 @@
 import { Column, Entity, Index } from 'typeorm';
-import type { ApprovalDocumentType } from '@silky/common';
+import type {
+  ApprovalDocumentType,
+  ApprovalStepDecisionMode,
+} from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'approval_flows' })
@@ -37,7 +40,37 @@ export class ApprovalFlowStepEntity extends TenantBaseEntity {
   })
   amountMin!: string | null;
 
-  /** Null = any user with approval_request:update. */
+  /**
+   * First/primary role (compat + display). Prefer `approverRoleIdsJson` when set.
+   * Null = any user with approval_request:update when no JSON roles either.
+   */
   @Column({ name: 'approver_role_id', type: 'varchar', length: 36, nullable: true })
   approverRoleId!: string | null;
+
+  /** JSON string[] of role ids for ANY/ALL; empty/null falls back to approverRoleId. */
+  @Column({
+    name: 'approver_role_ids',
+    type: 'varchar',
+    length: 2000,
+    nullable: true,
+  })
+  approverRoleIdsJson!: string | null;
+
+  /** JSON string[] of explicit approver user ids (user matrix); optional with roles. */
+  @Column({
+    name: 'approver_user_ids',
+    type: 'varchar',
+    length: 2000,
+    nullable: true,
+  })
+  approverUserIdsJson!: string | null;
+
+  /** ANY = 或签; ALL = 会签. */
+  @Column({
+    name: 'decision_mode',
+    type: 'varchar',
+    length: 16,
+    default: 'ANY',
+  })
+  decisionMode!: ApprovalStepDecisionMode;
 }

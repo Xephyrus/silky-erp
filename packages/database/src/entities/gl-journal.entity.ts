@@ -21,7 +21,7 @@ export class GlJournalEntity extends TenantBaseEntity {
   @Column({ name: 'source_type', type: 'varchar', length: 64, nullable: true })
   sourceType!: string | null;
 
-  @Column({ name: 'source_id', type: 'varchar', length: 36, nullable: true })
+  @Column({ name: 'source_id', type: 'varchar', length: 128, nullable: true })
   sourceId!: string | null;
 
   @Column({ type: 'varchar', length: 500, nullable: true })
@@ -62,6 +62,36 @@ export class GlJournalLineEntity extends TenantBaseEntity {
 
   @Column({ type: 'decimal', precision: 18, scale: 4, default: 0 })
   credit!: string;
+
+  /** Foreign-currency debit (cash accounts with currency ≠ base). */
+  @Column({
+    name: 'foreign_debit',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  foreignDebit!: string | null;
+
+  /** Foreign-currency credit (cash accounts with currency ≠ base). */
+  @Column({
+    name: 'foreign_credit',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  foreignCredit!: string | null;
+
+  /** Doc/foreign → base rate used when foreign_* set. */
+  @Column({
+    name: 'exchange_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 8,
+    nullable: true,
+  })
+  exchangeRate!: string | null;
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   memo!: string | null;

@@ -22,4 +22,14 @@ export class WorkCenterEntity extends TenantBaseEntity {
     default: 0,
   })
   laborRatePerHour!: string;
+
+  /** Available capacity minutes per calendar day (default 8h). */
+  @Column({
+    name: 'capacity_minutes_per_day',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 480,
+  })
+  capacityMinutesPerDay!: string;
 }

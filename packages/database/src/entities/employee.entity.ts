@@ -48,7 +48,7 @@ export class EmployeeEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
 
-  /** Monthly base salary; null = excluded from payroll runs. */
+  /** Monthly base salary; null/0 with no pieceRate = excluded from payroll runs. */
   @Column({
     name: 'base_salary',
     type: 'decimal',
@@ -57,4 +57,79 @@ export class EmployeeEntity extends TenantBaseEntity {
     nullable: true,
   })
   baseSalary!: string | null;
+
+  /** Piece rate per completed WO operation; null/0 = no piece pay. */
+  @Column({
+    name: 'piece_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  pieceRate!: string | null;
+
+  /**
+   * Production commission percent (0–100) applied to productionPay.
+   * null/0 = no commission.
+   */
+  @Column({
+    name: 'commission_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  commissionRate!: string | null;
+
+  /**
+   * Monthly contribution base for SI/HF; null → use baseSalary.
+   */
+  @Column({
+    name: 'contribution_base',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  contributionBase!: string | null;
+
+  /** Employee social-insurance rate percent (0–100); null/0 = none. */
+  @Column({
+    name: 'si_employee_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  siEmployeeRate!: string | null;
+
+  /** Employer social-insurance rate percent (0–100); null/0 = none. */
+  @Column({
+    name: 'si_employer_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  siEmployerRate!: string | null;
+
+  /** Employee housing-fund rate percent (0–100); null/0 = none. */
+  @Column({
+    name: 'hf_employee_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  hfEmployeeRate!: string | null;
+
+  /** Employer housing-fund rate percent (0–100); null/0 = none. */
+  @Column({
+    name: 'hf_employer_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  hfEmployerRate!: string | null;
 }

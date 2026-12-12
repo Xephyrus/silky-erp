@@ -2,6 +2,7 @@ import { Column, Entity, Index } from 'typeorm';
 import type {
   ApprovalDocumentType,
   ApprovalRequestStatus,
+  ApprovalStepDecisionMode,
 } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -61,6 +62,34 @@ export class ApprovalRequestEntity extends TenantBaseEntity {
   })
   documentAmount!: string | null;
 
+  /** First required role (compat); see requiredRoleIdsJson. */
   @Column({ name: 'approver_role_id', type: 'varchar', length: 36, nullable: true })
   approverRoleId!: string | null;
+
+  /** Snapshot JSON string[] of roles required for this step. */
+  @Column({
+    name: 'required_role_ids',
+    type: 'varchar',
+    length: 2000,
+    nullable: true,
+  })
+  requiredRoleIdsJson!: string | null;
+
+  /** Snapshot JSON string[] of explicit approver users required for this step. */
+  @Column({
+    name: 'required_user_ids',
+    type: 'varchar',
+    length: 2000,
+    nullable: true,
+  })
+  requiredUserIdsJson!: string | null;
+
+  /** Snapshot of step decision mode. */
+  @Column({
+    name: 'decision_mode',
+    type: 'varchar',
+    length: 16,
+    default: 'ANY',
+  })
+  decisionMode!: ApprovalStepDecisionMode;
 }

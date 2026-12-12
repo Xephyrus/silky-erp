@@ -6,7 +6,14 @@ export interface TenantDto {
   id: string;
   name: string;
   slug: string;
+  /** Functional / GL currency (ISO 4217). */
+  baseCurrency: string;
   createdAt: string;
+}
+
+/** Only baseCurrency is mutable via PUT /tenants/current. */
+export interface UpdateTenantRequest {
+  baseCurrency: string;
 }
 
 export interface OrganizationDto extends TenantScoped {

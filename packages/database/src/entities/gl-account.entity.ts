@@ -20,4 +20,11 @@ export class GlAccountEntity extends TenantBaseEntity {
   /** Seeded system accounts; code/type protected from casual edits. */
   @Column({ name: 'is_system', type: 'boolean', default: false })
   isSystem!: boolean;
+
+  /**
+   * Foreign cash account currency (ISO 4217). Null = tenant base currency.
+   * Only meaningful for postable ASSET cash/bank accounts.
+   */
+  @Column({ type: 'varchar', length: 3, nullable: true })
+  currency!: string | null;
 }

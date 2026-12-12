@@ -90,6 +90,7 @@ export enum PurchaseRfqStatus {
 /** AR sales invoice (from shipped SO). */
 export enum SalesInvoiceStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   ISSUED = 'ISSUED',
   PARTIALLY_PAID = 'PARTIALLY_PAID',
   PAID = 'PAID',
@@ -99,6 +100,7 @@ export enum SalesInvoiceStatus {
 /** AP purchase invoice / bill (from received PO). */
 export enum PurchaseInvoiceStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   ISSUED = 'ISSUED',
   PARTIALLY_PAID = 'PARTIALLY_PAID',
   PAID = 'PAID',
@@ -134,6 +136,7 @@ export enum GlAccountType {
 
 export enum GlJournalStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   POSTED = 'POSTED',
 }
 
@@ -173,7 +176,7 @@ export enum WorkOrderOperationStatus {
   DONE = 'DONE',
 }
 
-/** Docs gated by shared ApprovalRequest (trading + leave/OT). */
+/** Docs gated by shared ApprovalRequest (trading + leave/OT + finance). */
 export enum ApprovalDocumentType {
   PURCHASE_ORDER = 'PURCHASE_ORDER',
   SALES_ORDER = 'SALES_ORDER',
@@ -183,6 +186,9 @@ export enum ApprovalDocumentType {
   WORK_ORDER = 'WORK_ORDER',
   LEAVE_REQUEST = 'LEAVE_REQUEST',
   OVERTIME_REQUEST = 'OVERTIME_REQUEST',
+  GL_JOURNAL = 'GL_JOURNAL',
+  SALES_INVOICE = 'SALES_INVOICE',
+  PURCHASE_INVOICE = 'PURCHASE_INVOICE',
 }
 
 export enum ApprovalRequestStatus {
@@ -190,6 +196,16 @@ export enum ApprovalRequestStatus {
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
   CANCELLED = 'CANCELLED',
+}
+
+/**
+ * Within one flow step:
+ * - ANY (或签): any one listed role holder completes the step
+ * - ALL (会签): every listed role must approve once before the step completes
+ */
+export enum ApprovalStepDecisionMode {
+  ANY = 'ANY',
+  ALL = 'ALL',
 }
 
 export enum EmployeeStatus {
@@ -211,6 +227,16 @@ export enum LeaveType {
   UNPAID = 'UNPAID',
 }
 
+/**
+ * How annual entitlement is granted into a natural-year balance:
+ * - FULL: grant all annualDays when the year balance is first ensured
+ * - MONTHLY: grant annualDays/12 per calendar month (last month catches remainder)
+ */
+export enum LeaveAccrualMode {
+  FULL = 'FULL',
+  MONTHLY = 'MONTHLY',
+}
+
 export enum LeaveRequestStatus {
   DRAFT = 'DRAFT',
   SUBMITTED = 'SUBMITTED',
@@ -230,7 +256,9 @@ export enum OvertimeRequestStatus {
 export enum PayrollRunStatus {
   DRAFT = 'DRAFT',
   POSTED = 'POSTED',
-  /** Accrual posted and bank payout cleared 2211→1001. */
+  /** Accrual posted; some but not all gross cleared by bank payout. */
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  /** Accrual posted and wages payable fully cleared (2211→bank/1001). */
   PAID = 'PAID',
   CANCELLED = 'CANCELLED',
 }

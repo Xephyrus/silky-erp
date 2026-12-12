@@ -10,6 +10,8 @@ export interface SalesPaymentDto extends TenantScoped {
   id: string;
   salesInvoiceId: string;
   amount: number;
+  currency: string;
+  exchangeRate: number;
   paidAt: string;
   notes: string | null;
 }
@@ -25,6 +27,8 @@ export interface SalesInvoiceDto extends TenantScoped {
   taxRateId: string | null;
   taxAmount: number;
   netAmount: number;
+  currency: string;
+  exchangeRate: number;
   notes: string | null;
   issuedAt: string | null;
   payments: SalesPaymentDto[];
@@ -45,11 +49,17 @@ export interface CreateSalesInvoiceRequest {
   salesOrderId: string;
   taxRateId?: string | null;
   notes?: string;
+  /** ISO 4217; defaults to tenant baseCurrency. */
+  currency?: string;
+  /** Doc → base rate; required when currency ≠ base. */
+  exchangeRate?: number;
 }
 
 export interface UpdateSalesInvoiceRequest {
   taxRateId?: string | null;
   notes?: string | null;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface RecordSalesPaymentRequest {
@@ -61,6 +71,8 @@ export interface PurchasePaymentDto extends TenantScoped {
   id: string;
   purchaseInvoiceId: string;
   amount: number;
+  currency: string;
+  exchangeRate: number;
   paidAt: string;
   notes: string | null;
 }
@@ -76,6 +88,8 @@ export interface PurchaseInvoiceDto extends TenantScoped {
   taxRateId: string | null;
   taxAmount: number;
   netAmount: number;
+  currency: string;
+  exchangeRate: number;
   notes: string | null;
   issuedAt: string | null;
   payments: PurchasePaymentDto[];
@@ -96,11 +110,15 @@ export interface CreatePurchaseInvoiceRequest {
   purchaseOrderId: string;
   taxRateId?: string | null;
   notes?: string;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface UpdatePurchaseInvoiceRequest {
   taxRateId?: string | null;
   notes?: string | null;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface RecordPurchasePaymentRequest {
@@ -112,6 +130,8 @@ export interface SalesCreditNotePaymentDto extends TenantScoped {
   id: string;
   salesCreditNoteId: string;
   amount: number;
+  currency: string;
+  exchangeRate: number;
   paidAt: string;
   notes: string | null;
 }
@@ -129,6 +149,8 @@ export interface SalesCreditNoteDto extends TenantScoped {
   taxRateId: string | null;
   taxAmount: number;
   netAmount: number;
+  currency: string;
+  exchangeRate: number;
   notes: string | null;
   issuedAt: string | null;
   payments: SalesCreditNotePaymentDto[];
@@ -149,11 +171,15 @@ export interface CreateSalesCreditNoteRequest {
   salesReturnId: string;
   taxRateId?: string | null;
   notes?: string;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface UpdateSalesCreditNoteRequest {
   taxRateId?: string | null;
   notes?: string | null;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface RecordSalesCreditNotePaymentRequest {
@@ -165,6 +191,8 @@ export interface PurchaseDebitNotePaymentDto extends TenantScoped {
   id: string;
   purchaseDebitNoteId: string;
   amount: number;
+  currency: string;
+  exchangeRate: number;
   paidAt: string;
   notes: string | null;
 }
@@ -182,6 +210,8 @@ export interface PurchaseDebitNoteDto extends TenantScoped {
   taxRateId: string | null;
   taxAmount: number;
   netAmount: number;
+  currency: string;
+  exchangeRate: number;
   notes: string | null;
   issuedAt: string | null;
   payments: PurchaseDebitNotePaymentDto[];
@@ -202,11 +232,15 @@ export interface CreatePurchaseDebitNoteRequest {
   purchaseReturnId: string;
   taxRateId?: string | null;
   notes?: string;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface UpdatePurchaseDebitNoteRequest {
   taxRateId?: string | null;
   notes?: string | null;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 export interface RecordPurchaseDebitNotePaymentRequest {

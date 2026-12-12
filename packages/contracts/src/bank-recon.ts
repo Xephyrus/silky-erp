@@ -6,6 +6,7 @@ export interface BankAccountDto extends TenantScoped {
   code: string;
   name: string;
   glAccountId: string;
+  currency: string;
   isActive: boolean;
 }
 
@@ -13,6 +14,7 @@ export interface CreateBankAccountRequest {
   code: string;
   name: string;
   glAccountId: string;
+  currency?: string;
   isActive?: boolean;
 }
 
@@ -20,6 +22,7 @@ export interface UpdateBankAccountRequest {
   code?: string;
   name?: string;
   glAccountId?: string;
+  currency?: string;
   isActive?: boolean;
 }
 
@@ -77,9 +80,18 @@ export interface MatchBankStatementLineRequest {
   amount?: number;
 }
 
+/** Bank statement text import dialect. Default `auto`. */
+export type BankStatementImportFormat = 'auto' | 'signed' | 'debit_credit';
+
 export interface ImportBankStatementRequest {
-  /** CSV text with header txnDate,amount,memo (inflow +, outflow −). */
+  /**
+   * CSV/TSV text. Headers may use EN/ZH aliases.
+   * `signed`: date + signed amount (+in / −out).
+   * `debit_credit`: date + debit/credit (amount = credit − debit).
+   * `auto`: detect from headers.
+   */
   csv: string;
+  format?: BankStatementImportFormat;
 }
 
 export interface UnmatchBankStatementLineRequest {

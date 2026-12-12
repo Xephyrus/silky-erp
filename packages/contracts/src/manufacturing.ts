@@ -69,9 +69,28 @@ export interface WorkOrderOperationDto {
   laborRatePerHour: number;
   /** Planned minutes for this WO qty: setup + run × plannedQuantity. */
   plannedMinutes: number;
-  /** Standard labor amount: (plannedMinutes/60) × laborRatePerHour. */
+  /** Reported actual minutes when DONE; null while PENDING. */
+  actualMinutes: number | null;
+  /** Employee who reported the step; null if anonymous. */
+  employeeId: string | null;
+  /** Business date when reported DONE. */
+  completedAt: string | null;
+  /** Capacity-schedule planned date; null if unscheduled. */
+  scheduledDate: string | null;
+  /**
+   * Labor amount capitalized on report:
+   * ((actualMinutes ?? plannedMinutes)/60) × laborRatePerHour.
+   */
   laborAmount: number;
   status: WorkOrderOperationStatus;
+}
+
+/** Optional body when marking a WO operation DONE. */
+export interface CompleteWorkOrderOperationRequest {
+  /** Defaults to planned minutes when omitted. */
+  actualMinutes?: number;
+  /** When set, hours feed payroll production pay for that employee. */
+  employeeId?: string;
 }
 
 export interface WorkOrderDto extends TenantScoped {
@@ -100,6 +119,8 @@ export interface WorkCenterDto extends TenantScoped {
   isActive: boolean;
   /** Standard labor rate (currency / hour); 0 skips labor GL on op report. */
   laborRatePerHour: number;
+  /** Available capacity minutes per calendar day (default 480). */
+  capacityMinutesPerDay: number;
 }
 
 export interface CreateWorkCenterRequest {
@@ -107,6 +128,7 @@ export interface CreateWorkCenterRequest {
   name: string;
   isActive?: boolean;
   laborRatePerHour?: number;
+  capacityMinutesPerDay?: number;
 }
 
 /** At least one field required. */
@@ -115,6 +137,120 @@ export interface UpdateWorkCenterRequest {
   name?: string;
   isActive?: boolean;
   laborRatePerHour?: number;
+  capacityMinutesPerDay?: number;
+}
+
+export interface CapacityLoadQuery {
+  /** Planning horizon in days; default 7. */
+  horizonDays?: number;
+  /** When set, only firm WOs in this warehouse contribute load. */
+  warehouseId?: string;
+}
+
+export interface CapacityLoadOperationDto {
+  workOrderId: string;
+  workOrderNumber: string;
+  operationId: string;
+  sequence: number;
+  name: string;
+  plannedMinutes: number;
+  scheduledDate: string | null;
+}
+
+export interface CapacityScheduleRequest {
+  /** First calendar day to pack (YYYY-MM-DD); default business today. */
+  startDate?: string;
+  /** Planning horizon in days; default 7. */
+  horizonDays?: number;
+  /** When set, only firm WOs in this warehouse are scheduled. */
+  warehouseId?: string;
+}
+
+export interface CapacityScheduleOperationDto {
+  workOrderId: string;
+  workOrderNumber: string;
+  operationId: string;
+  workCenterId: string;
+  workCenterCode: string;
+  sequence: number;
+  name: string;
+  plannedMinutes: number;
+  scheduledDate: string | null;
+}
+
+export interface CapacityScheduleDto {
+  startDate: string;
+  horizonDays: number;
+  warehouseId: string | null;
+  scheduledCount: number;
+  /** PENDING firm ops that did not fit in the horizon. */
+  unscheduledCount: number;
+  operations: CapacityScheduleOperationDto[];
+}
+
+export interface CapacityCalendarQuery {
+  /** First day of the calendar window (YYYY-MM-DD); default business today. */
+  startDate?: string;
+  horizonDays?: number;
+  warehouseId?: string;
+}
+
+export interface CapacityCalendarOperationDto {
+  workOrderId: string;
+  workOrderNumber: string;
+  operationId: string;
+  sequence: number;
+  name: string;
+  plannedMinutes: number;
+  scheduledDate: string | null;
+}
+
+export interface CapacityCalendarCenterDto {
+  workCenterId: string;
+  workCenterCode: string;
+  workCenterName: string;
+  capacityMinutesPerDay: number;
+  loadMinutes: number;
+  utilization: number;
+  operations: CapacityCalendarOperationDto[];
+}
+
+export interface CapacityCalendarDayDto {
+  date: string;
+  centers: CapacityCalendarCenterDto[];
+}
+
+export interface CapacityCalendarDto {
+  startDate: string;
+  horizonDays: number;
+  warehouseId: string | null;
+  days: CapacityCalendarDayDto[];
+  /** Firm PENDING ops with null scheduledDate or date outside the window. */
+  unscheduled: (CapacityCalendarOperationDto & {
+    workCenterId: string;
+    workCenterCode: string;
+  })[];
+}
+
+export interface CapacityLoadRowDto {
+  workCenterId: string;
+  workCenterCode: string;
+  workCenterName: string;
+  capacityMinutesPerDay: number;
+  horizonDays: number;
+  /** capacityMinutesPerDay × horizonDays */
+  capacityMinutes: number;
+  /** Sum of PENDING op planned minutes on firm WOs. */
+  loadMinutes: number;
+  /** loadMinutes / capacityMinutes; 0 when capacity is 0. */
+  utilization: number;
+  operations: CapacityLoadOperationDto[];
+}
+
+export interface CapacityLoadDto {
+  horizonDays: number;
+  warehouseId: string | null;
+  rows: CapacityLoadRowDto[];
 }
 
 export interface RoutingOperationDto {

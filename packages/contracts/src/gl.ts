@@ -33,6 +33,8 @@ export interface GlAccountDto extends TenantScoped {
   type: GlAccountType;
   isPostable: boolean;
   isSystem: boolean;
+  /** ISO 4217 when foreign cash; null = tenant base. */
+  currency: string | null;
 }
 
 export interface CreateGlAccountRequest {
@@ -40,6 +42,7 @@ export interface CreateGlAccountRequest {
   name: string;
   type: GlAccountType;
   isPostable?: boolean;
+  currency?: string | null;
 }
 
 export interface UpdateGlAccountRequest {
@@ -47,6 +50,7 @@ export interface UpdateGlAccountRequest {
   name?: string;
   type?: GlAccountType;
   isPostable?: boolean;
+  currency?: string | null;
 }
 
 export interface GlJournalLineDto {
@@ -54,6 +58,9 @@ export interface GlJournalLineDto {
   accountId: string;
   debit: number;
   credit: number;
+  foreignDebit: number | null;
+  foreignCredit: number | null;
+  exchangeRate: number | null;
   memo: string | null;
 }
 
@@ -77,6 +84,9 @@ export interface CreateGlJournalRequest {
     accountId: string;
     debit?: number;
     credit?: number;
+    foreignDebit?: number;
+    foreignCredit?: number;
+    exchangeRate?: number;
     memo?: string;
   }>;
 }
@@ -88,6 +98,9 @@ export interface UpdateGlJournalRequest {
     accountId: string;
     debit?: number;
     credit?: number;
+    foreignDebit?: number;
+    foreignCredit?: number;
+    exchangeRate?: number;
     memo?: string;
   }>;
 }
@@ -118,6 +131,10 @@ export interface GlAccountBalanceDto {
   creditTotal: number;
   /** debitTotal - creditTotal (sign convention for display). */
   balance: number;
+  /** Account currency when foreign cash; null = base. */
+  currency: string | null;
+  /** Σ(foreignDebit − foreignCredit) when currency set; else null. */
+  foreignBalance: number | null;
 }
 
 export interface GlAccountBalancesQuery {
@@ -137,7 +154,70 @@ export interface MonthEndPlCloseRequest {
   month: number;
 }
 
+export interface FxClosingRateInput {
+  currency: string;
+  /** Doc → tenant base rate as of revaluation date. */
+  rate: number;
+}
+
+/** Month-end unrealized FX revaluation for open foreign AR/AP. */
+export interface FxRevaluationRequest {
+  year: number;
+  month: number;
+  rates: FxClosingRateInput[];
+}
+
+export interface FxExposureLineDto {
+  currency: string;
+  /** Net open in document currency (AR positive / credit-note negative, etc.). */
+  openDocAmount: number;
+  atInvoiceRateBase: number;
+  atClosingRateBase: number | null;
+}
+
+export interface FxCashExposureLineDto {
+  accountId: string;
+  accountCode: string;
+  currency: string;
+  foreignBalance: number;
+  baseBalance: number;
+  atClosingRateBase: number | null;
+  delta: number | null;
+}
+
+export interface FxExposureDto {
+  asOf: string;
+  baseCurrency: string;
+  ar: {
+    atInvoiceRate: number;
+    atClosingRate: number | null;
+    priorRevalNet: number;
+    delta: number | null;
+    lines: FxExposureLineDto[];
+  };
+  ap: {
+    atInvoiceRate: number;
+    atClosingRate: number | null;
+    priorRevalNet: number;
+    delta: number | null;
+    lines: FxExposureLineDto[];
+  };
+  /** Foreign-currency cash/bank GL accounts. */
+  cash: {
+    atBookBase: number;
+    atClosingRate: number | null;
+    delta: number | null;
+    lines: FxCashExposureLineDto[];
+  };
+  missingCurrencies: string[];
+}
+
 export type CashFlowSection = 'operating' | 'investing' | 'financing';
+
+export type CashFlowMethod = 'direct' | 'indirect';
+
+/** Indirect WC bridge role for an account mapping. */
+export type CashFlowWcRole = 'none' | 'asset' | 'liability';
 
 export interface CashFlowSectionDto {
   section: CashFlowSection;
@@ -146,11 +226,45 @@ export interface CashFlowSectionDto {
   net: number;
 }
 
+/** Indirect-method operating bridge line (netIncome / ΔWC). */
+export interface CashFlowAdjustmentDto {
+  /** Stable key for i18n (`netIncome`, `delta:1122`, …). */
+  key: string;
+  /** GL code when key is a balance delta; null for netIncome. */
+  accountCode: string | null;
+  amount: number;
+}
+
 export interface CashFlowStatementDto {
   from: string;
   to: string;
+  method: CashFlowMethod;
   openingCash: number;
   closingCash: number;
   sections: CashFlowSectionDto[];
+  /** Present when `method=indirect`. */
+  operatingAdjustments?: CashFlowAdjustmentDto[];
   netChange: number;
+}
+
+/** Tenant GL account → cash-flow section / WC role. */
+export interface CashFlowAccountMappingDto extends TenantScoped {
+  id: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  section: CashFlowSection;
+  wcRole: CashFlowWcRole;
+  isSystem: boolean;
+}
+
+export interface CreateCashFlowAccountMappingRequest {
+  accountId: string;
+  section: CashFlowSection;
+  wcRole?: CashFlowWcRole;
+}
+
+export interface UpdateCashFlowAccountMappingRequest {
+  section?: CashFlowSection;
+  wcRole?: CashFlowWcRole;
 }

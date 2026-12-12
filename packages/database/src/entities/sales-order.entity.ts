@@ -47,4 +47,14 @@ export class SalesOrderLineEntity extends TenantBaseEntity {
 
   @Column({ name: 'unit_price', type: 'decimal', precision: 18, scale: 4 })
   unitPrice!: string;
+
+  /** Cumulative COGS of still-shipped quantity, snapshotted at ship time. */
+  @Column({
+    name: 'cogs_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  cogsAmount!: string;
 }

@@ -18,6 +18,10 @@ export class TenantEntity {
   @Column({ type: 'varchar', length: 80, unique: true })
   slug!: string;
 
+  /** Functional / GL currency (ISO 4217). Doc FX converts into this. */
+  @Column({ name: 'base_currency', type: 'varchar', length: 3, default: 'CNY' })
+  baseCurrency!: string;
+
   @CreateDateColumn({ name: 'created_at', type: dateTimeType() })
   createdAt!: Date;
 

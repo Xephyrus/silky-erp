@@ -33,6 +33,24 @@ export class PayrollRunEntity extends TenantBaseEntity {
   @Column({ name: 'paid_at', type: dateTimeType(), nullable: true })
   paidAt!: Date | null;
 
+  /** Cumulative bank payout amount against Σ line netPay. */
+  @Column({
+    name: 'paid_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  paidAmount!: string;
+
+  /** Last bank account used for payout (optional; omit → GL 1001). */
+  @Column({ name: 'bank_account_id', type: 'varchar', length: 36, nullable: true })
+  bankAccountId!: string | null;
+
+  /** Monotonic seq for payroll_run_payout journal sourceId (`${id}#${seq}`). */
+  @Column({ name: 'payout_event_seq', type: 'int', default: 0 })
+  payoutEventSeq!: number;
+
   @Column({ name: 'payout_notes', type: 'varchar', length: 500, nullable: true })
   payoutNotes!: string | null;
 }
@@ -77,6 +95,106 @@ export class PayrollLineEntity extends TenantBaseEntity {
   })
   unpaidLeaveDeduction!: string;
 
+  /** Hours from WO op reports (actualMinutes/60) in the payroll month. */
+  @Column({
+    name: 'production_hours',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  productionHours!: string;
+
+  /** Regular hourly pay for production hours (1.0×, not OT multiplier). */
+  @Column({
+    name: 'production_pay',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  productionPay!: string;
+
+  /** Count of DONE WO ops attributed to the employee in the month. */
+  @Column({
+    name: 'piece_quantity',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  pieceQuantity!: string;
+
+  /** pieceRate × pieceQuantity. */
+  @Column({
+    name: 'piece_pay',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  piecePay!: string;
+
+  /** productionPay × commissionRate/100. */
+  @Column({
+    name: 'commission_pay',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  commissionPay!: string;
+
   @Column({ name: 'gross_pay', type: 'decimal', precision: 18, scale: 4 })
   grossPay!: string;
+
+  /** Employee social-insurance withholding. */
+  @Column({
+    name: 'employee_si',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  employeeSi!: string;
+
+  /** Employer social-insurance contribution. */
+  @Column({
+    name: 'employer_si',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  employerSi!: string;
+
+  /** Employee housing-fund withholding. */
+  @Column({
+    name: 'employee_hf',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  employeeHf!: string;
+
+  /** Employer housing-fund contribution. */
+  @Column({
+    name: 'employer_hf',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  employerHf!: string;
+
+  /** Take-home = grossPay − employeeSi − employeeHf (floored at 0). */
+  @Column({
+    name: 'net_pay',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  netPay!: string;
 }

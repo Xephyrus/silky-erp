@@ -6,8 +6,19 @@ import type {
   AuthUserDto,
   AttendanceRecordDto,
   BomDto,
+  CapacityCalendarDto,
+  CapacityCalendarQuery,
+  CapacityLoadDto,
+  CapacityLoadQuery,
+  CapacityScheduleDto,
+  CapacityScheduleRequest,
+  CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   CreateAttendanceRecordRequest,
+  ImportPunchEventsRequest,
+  ImportPunchEventsResult,
+  ListPunchEventsQuery,
+  PunchEventDto,
   CreateBomRequest,
   CreateRoutingRequest,
   CreateWorkCenterRequest,
@@ -15,11 +26,17 @@ import type {
   CreateMrpPurchaseOrderResultDto,
   CreateCustomerRequest,
   CreateEmployeeRequest,
+  AccrueLeaveBalancesRequest,
+  AccrueLeaveBalancesResult,
+  CarryoverLeaveBalancesRequest,
+  CarryoverLeaveBalancesResult,
   CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
   PayoutPayrollRunRequest,
+  PayrollGlMappingDto,
+  UpdatePayrollGlMappingRequest,
   CreatePriceListRequest,
   CreateWorkOrderRequest,
   CreateOrganizationRequest,
@@ -54,7 +71,12 @@ import type {
   ReverseGlJournalRequest,
   MonthEndPlCloseRequest,
   YearEndPlCloseRequest,
+  FxRevaluationRequest,
+  FxExposureDto,
+  CashFlowAccountMappingDto,
   CashFlowStatementDto,
+  CreateCashFlowAccountMappingRequest,
+  UpdateCashFlowAccountMappingRequest,
   UpdateBankAccountRequest,
   UpdateBankStatementRequest,
   CreatePurchaseDebitNoteRequest,
@@ -1013,6 +1035,8 @@ export const salesInvoiceApi = {
     apiPut<SalesInvoiceDto>(`/sales-invoices/${id}`, body),
   delete: (id: string) => apiDelete(`/sales-invoices/${id}`),
   issue: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/issue`, {}),
+  submit: (id: string) =>
+    apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/submit`, {}),
   cancel: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordSalesPaymentRequest) =>
     apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/payments`, body),
@@ -1045,6 +1069,8 @@ export const purchaseInvoiceApi = {
   delete: (id: string) => apiDelete(`/purchase-invoices/${id}`),
   issue: (id: string) =>
     apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/issue`, {}),
+  submit: (id: string) =>
+    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/submit`, {}),
   cancel: (id: string) =>
     apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordPurchasePaymentRequest) =>
@@ -1176,19 +1202,50 @@ export const glJournalApi = {
     apiPut<GlJournalDto>(`/gl/journals/${id}`, body),
   delete: (id: string) => apiDelete(`/gl/journals/${id}`),
   post: (id: string) => apiPost<GlJournalDto>(`/gl/journals/${id}/post`, {}),
+  submit: (id: string) =>
+    apiPost<GlJournalDto>(`/gl/journals/${id}/submit`, {}),
   reverse: (id: string, body: ReverseGlJournalRequest = {}) =>
     apiPost<GlJournalDto>(`/gl/journals/${id}/reverse`, body),
   yearEndClose: (body: YearEndPlCloseRequest) =>
     apiPost<GlJournalDto>('/gl/year-end-close', body),
   monthEndClose: (body: MonthEndPlCloseRequest) =>
     apiPost<GlJournalDto>('/gl/month-end-close', body),
-  cashFlow: (params: { from: string; to: string }) => {
+  fxExposure: (params?: {
+    asOf?: string;
+    rates?: FxRevaluationRequest['rates'];
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.asOf) q.set('asOf', params.asOf);
+    if (params?.rates?.length) {
+      q.set('rates', JSON.stringify(params.rates));
+    }
+    const s = q.toString();
+    return apiGet<FxExposureDto>(`/gl/fx-exposure${s ? `?${s}` : ''}`);
+  },
+  fxRevaluation: (body: FxRevaluationRequest) =>
+    apiPost<GlJournalDto>('/gl/fx-revaluation', body),
+  cashFlow: (params: {
+    from: string;
+    to: string;
+    method?: 'direct' | 'indirect';
+  }) => {
     const q = new URLSearchParams({
       from: params.from,
       to: params.to,
     });
+    if (params.method) q.set('method', params.method);
     return apiGet<CashFlowStatementDto>(`/gl/cash-flow?${q.toString()}`);
   },
+};
+
+export const cashFlowMappingApi = {
+  list: () =>
+    apiGet<CashFlowAccountMappingDto[]>('/gl/cash-flow-mappings'),
+  create: (body: CreateCashFlowAccountMappingRequest) =>
+    apiPost<CashFlowAccountMappingDto>('/gl/cash-flow-mappings', body),
+  update: (id: string, body: UpdateCashFlowAccountMappingRequest) =>
+    apiPut<CashFlowAccountMappingDto>(`/gl/cash-flow-mappings/${id}`, body),
+  delete: (id: string) => apiDelete(`/gl/cash-flow-mappings/${id}`),
 };
 
 export const accountingPeriodApi = {
@@ -1248,6 +1305,8 @@ export const bankStatementApi = {
     apiPost<BankStatementDto>(`/bank-statements/${id}/unmatch`, { lineId }),
   complete: (id: string) =>
     apiPost<BankStatementDto>(`/bank-statements/${id}/complete`, {}),
+  reopen: (id: string) =>
+    apiPost<BankStatementDto>(`/bank-statements/${id}/reopen`, {}),
 };
 
 export const dashboardApi = {
@@ -1300,6 +1359,8 @@ export const salesApi = {
 
 export const organizationApi = {
   currentTenant: () => apiGet<TenantDto | null>('/tenants/current'),
+  updateCurrentTenant: (body: { baseCurrency: string }) =>
+    apiPut<TenantDto>('/tenants/current', body),
   listOrganizations: (type?: 'ORGANIZATION' | 'DEPARTMENT') =>
     apiGet<OrganizationDto[]>(
       type ? `/organizations?type=${encodeURIComponent(type)}` : '/organizations',
@@ -1345,6 +1406,25 @@ export const attendanceApi = {
   update: (id: string, body: UpdateAttendanceRecordRequest) =>
     apiPut<AttendanceRecordDto>(`/attendance-records/${id}`, body),
   delete: (id: string) => apiDelete(`/attendance-records/${id}`),
+};
+
+function punchListQuery(params?: ListPunchEventsQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const punchApi = {
+  list: (params?: ListPunchEventsQuery) =>
+    requestPaged<PunchEventDto>(`/attendance/punches${punchListQuery(params)}`),
+  import: (body: ImportPunchEventsRequest) =>
+    apiPost<ImportPunchEventsResult>('/attendance/punches/import', body),
 };
 
 function leaveListQuery(params?: ListLeaveRequestsQuery): string {
@@ -1445,6 +1525,10 @@ function leaveBalanceQuery(params?: ListLeaveBalancesQuery): string {
 export const leaveBalanceApi = {
   list: (params?: ListLeaveBalancesQuery) =>
     apiGet<LeaveBalanceDto[]>(`/leave-balances${leaveBalanceQuery(params)}`),
+  accrue: (body: AccrueLeaveBalancesRequest) =>
+    apiPost<AccrueLeaveBalancesResult>('/leave-balances/accrue', body),
+  carryover: (body: CarryoverLeaveBalancesRequest) =>
+    apiPost<CarryoverLeaveBalancesResult>('/leave-balances/carryover', body),
 };
 
 export const overtimeRequestApi = {
@@ -1483,6 +1567,12 @@ export const payrollRunApi = {
     apiPost<PayrollRunDto>(`/payroll-runs/${id}/cancel`, {}),
 };
 
+export const payrollGlMappingApi = {
+  get: () => apiGet<PayrollGlMappingDto>('/payroll-gl-mapping'),
+  update: (body: UpdatePayrollGlMappingRequest) =>
+    apiPut<PayrollGlMappingDto>('/payroll-gl-mapping', body),
+};
+
 function workOrderListQuery(params?: ListWorkOrdersQuery): string {
   if (!params) return '';
   const q = new URLSearchParams();
@@ -1515,6 +1605,29 @@ export const workCenterApi = {
   delete: (id: string) => apiDelete(`/work-centers/${id}`),
 };
 
+function capacityQuery(
+  params?: CapacityLoadQuery | CapacityCalendarQuery,
+): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if ('startDate' in params && params.startDate) {
+    q.set('startDate', params.startDate);
+  }
+  if (params.horizonDays != null) q.set('horizonDays', String(params.horizonDays));
+  if (params.warehouseId) q.set('warehouseId', params.warehouseId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const capacityApi = {
+  load: (params?: CapacityLoadQuery) =>
+    apiGet<CapacityLoadDto>(`/capacity/load${capacityQuery(params)}`),
+  calendar: (params?: CapacityCalendarQuery) =>
+    apiGet<CapacityCalendarDto>(`/capacity/calendar${capacityQuery(params)}`),
+  schedule: (body: CapacityScheduleRequest = {}) =>
+    apiPost<CapacityScheduleDto>('/capacity/schedule', body),
+};
+
 export const routingApi = {
   list: () => apiGet<RoutingDto[]>('/routings'),
   get: (id: string) => apiGet<RoutingDto>(`/routings/${id}`),
@@ -1541,10 +1654,14 @@ export const workOrderApi = {
   complete: (id: string, body: CompleteWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/complete`, body),
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
-  completeOperation: (id: string, operationId: string) =>
+  completeOperation: (
+    id: string,
+    operationId: string,
+    body: CompleteWorkOrderOperationRequest = {},
+  ) =>
     apiPost<WorkOrderDto>(
       `/work-orders/${id}/operations/${operationId}/complete`,
-      {},
+      body,
     ),
 };
 

@@ -40,6 +40,20 @@ export class PurchaseInvoiceEntity extends TenantBaseEntity {
   @Column({ name: 'net_amount', type: 'decimal', precision: 18, scale: 4, default: 0 })
   netAmount!: string;
 
+  /** Document currency (ISO 4217); amounts above are in this currency. */
+  @Column({ type: 'varchar', length: 3, default: 'CNY' })
+  currency!: string;
+
+  /** Doc → tenant baseCurrency rate used on GL post. */
+  @Column({
+    name: 'exchange_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 8,
+    default: 1,
+  })
+  exchangeRate!: string;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
 
@@ -58,6 +72,20 @@ export class PurchasePaymentEntity extends TenantBaseEntity {
 
   @Column({ type: 'decimal', precision: 18, scale: 4 })
   amount!: string;
+
+  /** Snapshot of invoice currency at payment time. */
+  @Column({ type: 'varchar', length: 3, default: 'CNY' })
+  currency!: string;
+
+  /** Snapshot of invoice exchange rate at payment time. */
+  @Column({
+    name: 'exchange_rate',
+    type: 'decimal',
+    precision: 18,
+    scale: 8,
+    default: 1,
+  })
+  exchangeRate!: string;
 
   @Column({ name: 'paid_at', type: dateTimeType() })
   paidAt!: Date;

@@ -52,4 +52,26 @@ export class WorkOrderOperationEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 32, default: 'PENDING' })
   status!: WorkOrderOperationStatus;
+
+  /** Reported actual minutes on complete; null while PENDING. */
+  @Column({
+    name: 'actual_minutes',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    nullable: true,
+  })
+  actualMinutes!: string | null;
+
+  /** Optional employee who performed the step (feeds payroll production hours). */
+  @Column({ name: 'employee_id', type: 'varchar', length: 36, nullable: true })
+  employeeId!: string | null;
+
+  /** Business ISO date (YYYY-MM-DD) when reported DONE. */
+  @Column({ name: 'completed_at', type: 'varchar', length: 10, nullable: true })
+  completedAt!: string | null;
+
+  /** Planned calendar date from capacity schedule; null if unscheduled. */
+  @Column({ name: 'scheduled_date', type: 'varchar', length: 10, nullable: true })
+  scheduledDate!: string | null;
 }

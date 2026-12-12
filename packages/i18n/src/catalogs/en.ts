@@ -117,6 +117,30 @@ export const en: Record<MessageKey, string> = {
   'org.roles': 'Roles',
   'org.permissionCount': 'Permissions',
   'org.tenantId': 'Tenant ID',
+  'org.baseCurrency.title': 'Base currency',
+  'org.baseCurrency.lede':
+    'GL posts in the tenant base currency. Sales/purchase invoices may use a foreign currency with an exchange rate. Changing base currency is blocked when foreign-currency docs or posted journals exist.',
+  'org.baseCurrency.label': 'Base currency (ISO 4217)',
+  'org.baseCurrency.save': 'Save base currency',
+  'org.baseCurrency.saved': 'Base currency updated to {currency}',
+  'org.baseCurrency.current': 'Tenant {name} · base {currency}',
+  'org.baseCurrency.blockedByForeignDocs':
+    'Cannot change base currency while foreign-currency AR/AP documents exist',
+  'org.baseCurrency.blockedByPostedJournals':
+    'Cannot change base currency after GL journals have been posted',
+  'org.tenantNotFound': 'Tenant not found',
+  'finance.fx.currency': 'Currency',
+  'finance.fx.exchangeRate': 'Rate (→ base)',
+  'finance.fx.invalidCurrency': 'Currency must be a 3-letter ISO code',
+  'finance.fx.invalidRate': 'Exchange rate must be positive',
+  'finance.fx.rateRequiredForForeign': 'Exchange rate is required for foreign currency',
+  'finance.fx.rateRequiredForForeignCash':
+    'Foreign cash lines require an exchange rate (line {line})',
+  'finance.fx.foreignNotAllowedOnBaseAccount':
+    'Foreign amounts are not allowed on base-currency accounts (line {line})',
+  'finance.fx.foreignAmountsNonNegative': 'Foreign debit/credit must be non-negative',
+  'finance.fx.foreignExactlyOneAmount':
+    'Exactly one of foreign debit or foreign credit must be non-zero',
   'org.refreshPermissions': 'Refresh permissions',
   'org.refreshFailedRelogin': 'Refresh failed — please sign in again',
   'org.refreshFailed': 'Refresh failed',
@@ -252,7 +276,7 @@ export const en: Record<MessageKey, string> = {
   'approval.requestsLede':
     'Process pending approvals and filter by status or document type.',
   'approval.pageLede':
-    'Shared approval for trading docs and leave/OT: configure amount thresholds and roles (leave/OT have no amount); final approve activates the document and consumes leave balance.',
+    'Shared approval for trading docs and leave/OT: configure amount thresholds, roles, and explicit users (leave/OT have no amount); steps support or-sign (ANY) / countersign (ALL); final approve activates the document and consumes leave balance.',
   'approval.documentType': 'Document type',
   'approval.decisionNote': 'Decision note (optional)',
   'approval.decisionNotePlaceholder': 'Written to decisionNote on approve/reject',
@@ -275,6 +299,9 @@ export const en: Record<MessageKey, string> = {
   'approval.doc.WORK_ORDER': 'Work order',
   'approval.doc.LEAVE_REQUEST': 'Leave',
   'approval.doc.OVERTIME_REQUEST': 'Overtime',
+  'approval.doc.GL_JOURNAL': 'GL journal',
+  'approval.doc.SALES_INVOICE': 'Sales invoice',
+  'approval.doc.PURCHASE_INVOICE': 'Purchase invoice',
 
   'approval.status.PENDING': 'Pending',
   'approval.status.APPROVED': 'Approved',
@@ -291,7 +318,7 @@ export const en: Record<MessageKey, string> = {
 
   'approval.flowTitle': 'Approval flow',
   'approval.flowLede':
-    'Ordered steps per document type; empty amount min always applies; empty approver role means any user with approval_request:update can approve. Saving requires manage permission.',
+    'Ordered steps per document type; empty amount min always applies; pick roles and/or explicit users (user matrix) — ANY needs one party, ALL needs every listed role and user once; empty parties mean any user with approval_request:update. Saving requires manage permission.',
   'approval.configType': 'Config type',
   'approval.flowName': 'Flow name',
   'approval.defaultFlowName': 'Default approval flow',
@@ -302,12 +329,31 @@ export const en: Record<MessageKey, string> = {
   'approval.amountMin': 'Amount min',
   'approval.amountMinPlaceholder': 'Empty = always',
   'approval.approverRole': 'Approver role',
+  'approval.approverRoles': 'Approver roles (multi)',
+  'approval.approverUsers': 'Approver users (multi)',
+  'approval.decisionMode': 'Decision mode',
+  'approval.mode.ANY': 'Or-sign',
+  'approval.mode.ALL': 'Countersign',
   'approval.anyUpdater': 'Any updater',
+  'approval.requiresParty': 'Requires: {party}',
+  'approval.requiresPartyTitle': 'Current account is not a pending party: {party}',
+  'approval.decisionModeInvalid':
+    'steps[{index}].decisionMode must be ANY or ALL',
+  'approval.allNeedsMultipleRoles':
+    'Countersign steps require at least two approver roles',
+  'approval.allNeedsMultipleParties':
+    'Countersign steps require at least two parties (roles + users)',
+  'approval.alreadyVoted': 'You already voted on this step',
+  'approval.requiresPendingRole': 'Requires a pending approver role',
+  'approval.requiresPendingParty': 'Requires a pending role or user',
+  'approval.approverUserNotFound': 'Approver user not found: {userId}',
 
   'approval.notFound': 'Approval request not found',
   'approval.cannotApproveStatus': 'Cannot approve request in status {status}',
   'approval.cannotRejectStatus': 'Cannot reject request in status {status}',
   'approval.cannotCancelStatus': 'Cannot cancel request in status {status}',
+  'approval.notAllowedToDecide':
+    'You are not a pending approver for this step; this action is not allowed',
   'approval.roleMissing': 'Approval step role no longer exists',
   'approval.requiresRoleApi': 'Approval requires role {code}',
   'approval.unsupportedDocumentType': 'Unsupported document type: {documentType}',
@@ -316,6 +362,8 @@ export const en: Record<MessageKey, string> = {
   'approval.stepsRequired': 'At least one approval step is required',
   'approval.noApplicableStep':
     'The current approval flow has no step applicable to this document amount; update the flow configuration',
+  'approval.flowInactive':
+    'The approval flow for this document type is disabled; enable or remove it before submitting',
   'approval.stepOrderInvalid':
     'steps[{index}].stepOrder must be a positive integer',
   'approval.amountMinInvalid':
@@ -331,7 +379,7 @@ export const en: Record<MessageKey, string> = {
   'hr.pageTitle': 'HR',
   'hr.pageLedeShort': 'Employees, attendance, leave/OT approval, and simple monthly payroll.',
   'hr.pageLede':
-    'Employee base salary master; manual attendance; leave/OT submit into the shared approvals console (approve/reject here too); natural-year leave balances (consumed on final approve); simple monthly payroll (base + OT − unpaid leave); post accrual (Dr 6602 / Cr 2211) then whole-run payout clears payable (Dr 2211 / Cr 1001→PAID). No time clocks, social insurance withholding, or per-employee bank details.',
+    'Employee base/piece/commission plus SI/HF rates; manual attendance + punch ingest stub; leave/OT via shared approval; natural-year leave balances; monthly payroll (gross − employee SI/HF = net); post Dr 6602 / Cr 2211+2241; payout clears 2211 by net. No vendor clock protocols/shift rules or per-employee bank files.',
   'hr.loading': 'Loading HR…',
   'hr.statusChanged': '{number} → {status}',
 
@@ -354,7 +402,17 @@ export const en: Record<MessageKey, string> = {
   'hr.hireDate': 'Hire date',
   'hr.terminationDate': 'Termination date',
   'hr.baseSalary': 'Base salary',
-  'hr.baseSalaryPlaceholder': 'Empty = excluded from payroll',
+  'hr.baseSalaryPlaceholder': 'Empty + no piece rate = excluded',
+  'hr.pieceRate': 'Piece rate',
+  'hr.pieceRatePlaceholder': 'Per completed WO op',
+  'hr.commissionRate': 'Prod commission %',
+  'hr.commissionRatePlaceholder': '0–100 of prod pay',
+  'hr.contributionBase': 'Contribution base',
+  'hr.contributionBasePlaceholder': 'Empty → use base salary',
+  'hr.siEmployeeRate': 'SI employee %',
+  'hr.siEmployerRate': 'SI employer %',
+  'hr.hfEmployeeRate': 'HF employee %',
+  'hr.hfEmployerRate': 'HF employer %',
   'hr.saveEmployee': 'Save employee',
   'hr.createEmployee': 'Create employee',
   'hr.cancelEdit': 'Cancel edit',
@@ -362,6 +420,11 @@ export const en: Record<MessageKey, string> = {
   'hr.emptyDeletedEmployees': 'No deleted employees',
   'hr.employeeCodeNameOrgRequired': 'Enter code, name, and select an organization',
   'hr.baseSalaryNonNegative': 'Base salary must be non-negative',
+  'hr.pieceRateNonNegative': 'Piece rate must be non-negative',
+  'hr.commissionRateRange': 'Commission rate must be 0–100',
+  'hr.contributionBaseNonNegative': 'Contribution base must be non-negative',
+  'hr.siRateRange': 'SI rate must be 0–100',
+  'hr.hfRateRange': 'HF rate must be 0–100',
   'hr.employeeUpdated': 'Employee {code} updated',
   'hr.employeeCreated': 'Employee {code} created',
   'hr.confirmDeleteEmployee': 'Delete employee {code}?',
@@ -382,25 +445,57 @@ export const en: Record<MessageKey, string> = {
   'hr.confirmDeleteAttendance': 'Delete attendance for {workDate}?',
   'hr.attendanceDeleted': 'Attendance record deleted',
 
+  'hr.punch.title': 'Punch import (placeholder)',
+  'hr.punch.lede':
+    'Generic CSV/JSON ingest stub — not a vendor protocol. Format: employeeCode,punchedAt[,externalKey]; badge = employee code; creates PRESENT when no day record exists.',
+  'hr.punch.csv': 'Punch CSV',
+  'hr.punch.csvPlaceholder':
+    'EMP001,2026-06-15T09:00:00.000Z,dev-1',
+  'hr.punch.import': 'Import punches',
+  'hr.punch.empty': 'No punch events',
+  'hr.punch.punchedAt': 'Punched at',
+  'hr.punch.externalKey': 'External key',
+  'hr.punch.csvRequired': 'Paste punch CSV first',
+  'hr.punch.imported':
+    'Punch import: added {imported}, skipped {skipped}, attendance upserts {attendance}, error rows {errors}',
+  'hr.punch.rowsOrCsvRequired': 'Provide rows or csv',
+  'hr.punch.employeeCodeRequired': 'employeeCode is required',
+  'hr.punch.invalidPunchedAt': 'punchedAt must be a valid ISO datetime',
+  'hr.punch.parseFailed': 'Failed to parse punch row',
+  'hr.punch.employeeNotFoundOrInactive':
+    'Employee code not found or not ACTIVE',
+
   'hr.balanceTitle': 'Leave balances',
   'hr.balanceLede':
-    'Granted by natural year; tenant policy can be overridden per employee; balance types consume on approve and release on cancel of approved leave; unpaid leave skips balance.',
+    'Natural year; FULL grants once or MONTHLY accrues per month; year-end carryover up to policy cap; balance types consume on approve and release on cancel; unpaid skips balance.',
   'hr.annualDays': 'Annual days',
+  'hr.accrualMode': 'Accrual mode',
+  'hr.accrualMode.FULL': 'Full year',
+  'hr.accrualMode.MONTHLY': 'Monthly',
+  'hr.carryoverMaxDays': 'Carryover max (days)',
   'hr.savePolicy': 'Save policy',
   'hr.emptyPolicies': 'No leave policies yet (seed may include annual)',
   'hr.annualQuota': 'Annual quota',
   'hr.queryBalance': 'Load balances',
+  'hr.accrueBalances': 'Accrue month',
+  'hr.carryoverBalances': 'Year-end carryover',
   'hr.emptyBalances': 'Balances not loaded (or no rows for that year)',
   'hr.granted': 'Granted',
   'hr.used': 'Used',
   'hr.remaining': 'Remaining',
+  'hr.carriedIn': 'Carried in',
+  'hr.accruedThrough': 'Accrued through',
   'hr.annualDaysPositive': 'Annual days must be positive',
-  'hr.policySaved': 'Configured {type} annual quota {days} days',
+  'hr.policySaved':
+    'Configured {type} annual quota {days} days ({mode}, carryover max {carry})',
   'hr.confirmDeletePolicy': 'Delete {type} annual leave policy?',
   'hr.policyDeleted': 'Leave policy deleted',
   'hr.selectEmployeeForBalance': 'Select an employee to view balances',
   'hr.invalidYear': 'Invalid year',
   'hr.balancesLoaded': 'Loaded {year} leave balances ({count} rows)',
+  'hr.accrueDone': 'Accrued through {year}-{month} ({updated} rows updated)',
+  'hr.carryoverDone':
+    'Carried {fromYear} into {toYear} ({updated} rows updated)',
 
   'hr.leaveTitle': 'Leave requests',
   'hr.leaveLede':
@@ -433,7 +528,20 @@ export const en: Record<MessageKey, string> = {
 
   'hr.payrollTitle': 'Payroll runs',
   'hr.payrollLede':
-    'Builds lines for ACTIVE employees with base salary; DRAFT can recalculate/post/cancel; post writes accrual; POSTED can payout→PAID; after POSTED/PAID, approved leave/OT in that month cannot be cancelled.',
+    'Builds lines for employees with base/piece (incl. WO production/piece/commission and SI/HF); DRAFT can recalculate/post/cancel; post uses mapped expense/wages/social payable accounts; payout clears open net on mapped wages payable; after post, approved leave/OT that month cannot be cancelled.',
+  'hr.payrollMappingTitle': 'Payroll GL mapping',
+  'hr.payrollMappingLede':
+    'Defaults 6602 / 2211 / 2241; pick other postable expense/liability accounts. Post and payout use this mapping.',
+  'hr.payrollMappingExpense': 'Wage expense account',
+  'hr.payrollMappingWages': 'Wages payable account',
+  'hr.payrollMappingSocial': 'SI/HF payable account',
+  'hr.selectGlAccount': 'Select account',
+  'hr.savePayrollMapping': 'Save mapping',
+  'hr.payrollMappingRequired': 'Select all three accounts',
+  'hr.payrollMappingSaved':
+    'Mapping saved: expense {expense} / wages {wages} / social {social}',
+  'hr.payrollMappingCurrent':
+    'Current: expense {expense} · wages {wages} · social {social}',
   'hr.createPayroll': 'Create payroll run',
   'hr.emptyPayroll': 'No payroll runs',
   'hr.yearMonth': 'Year-month',
@@ -443,19 +551,44 @@ export const en: Record<MessageKey, string> = {
   'hr.recalculate': 'Recalculate',
   'hr.post': 'Post',
   'hr.payout': 'Payout',
+  'hr.payoutAmount': 'Payout amount',
+  'hr.payoutBank': 'Payout bank account',
+  'hr.payoutBankDefault': 'Default cash/bank (1001)',
+  'hr.paidAmount': 'Paid',
+  'hr.openAmount': 'Open',
+  'hr.confirmPayoutPartial':
+    'Payout {amount} on {number}? (open balance {open})',
   'hr.validYearMonthRequired': 'Enter a valid year and month',
   'hr.payrollCreated': 'Payroll run {number} created ({year}-{month})',
   'hr.confirmCancelPayroll': 'Cancel payroll run {number}?',
   'hr.confirmPayoutPayroll':
-    'Payout payroll run {number}? Creates Dr 2211 / Cr 1001 journal and sets PAID.',
+    'Payout payroll run {number}? Creates Dr 2211 / Cr bank (or 1001) journal.',
   'hr.payrollLinesTitle': '{number} lines ({year}-{month})',
-  'hr.emptyPayrollLines': 'No payroll lines (no ACTIVE employees with base salary)',
+  'hr.emptyPayrollLines':
+    'No payroll lines (no ACTIVE employees with base salary or piece rate)',
   'hr.lineBase': 'Base',
   'hr.lineOtHours': 'OT hours',
   'hr.lineOtPay': 'OT pay',
   'hr.lineUnpaidDays': 'Unpaid days',
   'hr.lineUnpaidDeduction': 'Unpaid deduction',
+  'hr.lineProdHours': 'Prod hours',
+  'hr.lineProdPay': 'Prod pay',
+  'hr.linePieceQty': 'Piece qty',
+  'hr.linePiecePay': 'Piece pay',
+  'hr.lineCommissionPay': 'Commission',
   'hr.lineGross': 'Gross',
+  'hr.lineEmployeeSi': 'SI employee',
+  'hr.lineEmployeeHf': 'HF employee',
+  'hr.lineEmployerSi': 'SI employer',
+  'hr.lineEmployerHf': 'HF employer',
+  'hr.lineNet': 'Net',
+  'hr.employerContribution': 'Employer contrib',
+  'hr.payroll.mapping.fieldRequired': '{field} is required',
+  'hr.payroll.mapping.wrongType':
+    '{field} account type must be {expected} (got {actual})',
+  'hr.payroll.mapping.notPostable': '{field} account {code} is not postable',
+  'hr.payroll.mapping.accountMissing':
+    'Mapped payroll GL account is missing',
 
   'hr.date.invalidFormat': '{field} must be YYYY-MM-DD',
   'hr.date.invalidCalendar': '{field} must be a valid calendar date',
@@ -476,6 +609,14 @@ export const en: Record<MessageKey, string> = {
   'hr.employee.codeExists': 'Employee code already exists: {code}',
   'hr.employee.invalidStatus': 'Invalid employee status: {status}',
   'hr.employee.baseSalaryNonNegative': 'baseSalary must be a non-negative number',
+  'hr.employee.terminationBeforeHire':
+    'Termination date cannot be earlier than hire date',
+  'hr.employee.pieceRateNonNegative': 'pieceRate must be a non-negative number',
+  'hr.employee.commissionRateRange': 'commissionRate must be between 0 and 100',
+  'hr.employee.contributionBaseNonNegative':
+    'contributionBase must be a non-negative number',
+  'hr.employee.siRateRange': 'SI rate must be between 0 and 100',
+  'hr.employee.hfRateRange': 'HF rate must be between 0 and 100',
   'hr.employee.textTooLong': 'Text must be at most {maxLen} characters',
 
   'hr.attendance.notFound': 'Attendance record not found',
@@ -529,7 +670,10 @@ export const en: Record<MessageKey, string> = {
   'hr.balance.typeNoEntitlement':
     'Leave type {leaveType} cannot have an entitlement balance',
   'hr.balance.positiveNumber': '{field} must be a positive number',
+  'hr.balance.nonNegativeNumber': '{field} must be a non-negative number',
+  'hr.balance.invalidAccrualMode': 'Invalid accrual mode: {accrualMode}',
   'hr.balance.yearRange': 'year must be an integer between 2000 and 2100',
+  'hr.balance.monthRange': 'month must be an integer between 1 and 12',
   'hr.balance.fieldRequired': '{field} is required',
   'hr.balance.insufficient':
     'Insufficient {leaveType} leave balance for {year}: remaining {remaining}, requested {requested}',
@@ -546,6 +690,11 @@ export const en: Record<MessageKey, string> = {
   'hr.payroll.onlyDraftCancel': 'Only DRAFT payroll runs can be cancelled',
   'hr.payroll.alreadyPaid': 'Payroll run is already paid out',
   'hr.payroll.cannotPayout': 'Cannot payout payroll run in status {status}',
+  'hr.payroll.payoutAmountPositive': 'Payout amount must be positive',
+  'hr.payroll.payoutExceedsOpen':
+    'Payout {amount} exceeds open balance {open}',
+  'hr.payroll.payoutBankBaseCurrencyOnly':
+    'Payroll payout bank account must use the tenant base currency',
   'hr.payroll.notesTooLong': 'notes must be at most 500 characters',
   'hr.payroll.noEligibleEmployees':
     'No ACTIVE employees with baseSalary for payroll',
@@ -978,6 +1127,12 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.col.ops': 'Operations',
   'manufacturing.workOrder.completeOp': 'Complete step',
   'manufacturing.workOrder.operationDone': 'WO {number} operation marked done',
+  'manufacturing.workOrder.actualMinutes': 'Actual minutes',
+  'manufacturing.workOrder.actualMinutesInvalid':
+    'Actual minutes must be zero or positive',
+  'manufacturing.workOrder.actualShort': 'actual {minutes}m',
+  'manufacturing.workOrder.scheduledShort': 'sched {date}',
+  'manufacturing.workOrder.opEmployeeNone': 'No payroll employee',
   'manufacturing.workOrder.opsMustFinish':
     '{pending} operation(s) still pending — cannot complete FG',
   'manufacturing.workOrder.operationsPending':
@@ -988,11 +1143,39 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workCenter.save': 'Save work center',
   'manufacturing.workCenter.empty': 'No work centers yet',
   'manufacturing.workCenter.laborRate': 'Labor rate / hour',
+  'manufacturing.workCenter.capacityMinutes': 'Capacity min/day',
   'manufacturing.workCenter.created': 'Work center created',
   'manufacturing.workCenter.updated': 'Work center updated',
   'manufacturing.workCenter.confirmDelete': 'Delete work center {code}?',
   'manufacturing.workCenter.deleted': 'Work center {code} deleted',
   'manufacturing.workCenter.rateNonNegative': '{field} must be ≥ 0',
+
+  'manufacturing.capacity.title': 'Capacity load & schedule',
+  'manufacturing.capacity.lede':
+    'Sums PENDING operation planned minutes on RELEASED/IN_PROGRESS work orders versus work-center daily capacity × horizon days; greedy pack onto calendar days (whole ops, no split; overflow stays unscheduled). Draft WOs and DONE ops are excluded.',
+  'manufacturing.capacity.startDate': 'Schedule start',
+  'manufacturing.capacity.horizonDays': 'Horizon days',
+  'manufacturing.capacity.allWarehouses': 'All warehouses',
+  'manufacturing.capacity.refresh': 'Refresh load',
+  'manufacturing.capacity.schedule': 'Auto-schedule',
+  'manufacturing.capacity.calendar': 'View calendar',
+  'manufacturing.capacity.empty': 'Refresh to view capacity load',
+  'manufacturing.capacity.loadMinutes': 'Load (min)',
+  'manufacturing.capacity.capacityMinutes': 'Capacity (min)',
+  'manufacturing.capacity.utilization': 'Utilization',
+  'manufacturing.capacity.loaded':
+    'Loaded {centers} work center(s) ({horizon} day horizon)',
+  'manufacturing.capacity.scheduled':
+    'Scheduled {scheduled} ops, {unscheduled} unscheduled (from {start}, {horizon} days)',
+  'manufacturing.capacity.calendarLoaded':
+    'Calendar {days} day(s); {unscheduled} unscheduled',
+  'manufacturing.capacity.calendarTitle':
+    'Schedule calendar (from {start}, {horizon} days)',
+  'manufacturing.capacity.calendarEmpty': 'No scheduled ops in this window',
+  'manufacturing.capacity.day': 'Date',
+  'manufacturing.capacity.unscheduled': 'Unscheduled {count}: {detail}',
+  'manufacturing.capacity.invalidStartDate':
+    'Schedule start must be a valid calendar date',
 
   'manufacturing.routing.title': 'Routings',
   'manufacturing.routing.lede':
@@ -1229,7 +1412,7 @@ export const en: Record<MessageKey, string> = {
 
   'purchase.invoice.title': 'AP invoices',
   'purchase.invoice.lede':
-    'Only received / partially received POs can be billed; amount = Σ(received qty × unit price) as tax-inclusive total; optional tax rate splits net/tax on issue and posts. At most one non-cancelled invoice per PO. Issued and posted invoices cannot be cancelled (nor if paid).',
+    'Only received / partially received POs can be billed; amount = Σ(received qty × unit price) as tax-inclusive total; optional tax rate; submit for approval to split net/tax and post. At most one non-cancelled invoice per PO. Issued and posted invoices cannot be cancelled (nor if paid).',
   'purchase.invoice.selectPo': 'Select purchase order',
   'purchase.invoice.taxRate': 'Tax rate',
   'purchase.invoice.noTax': 'No tax (tax amount 0)',
@@ -1240,6 +1423,8 @@ export const en: Record<MessageKey, string> = {
   'purchase.invoice.colGross': 'Gross',
   'purchase.invoice.colPaid': 'Paid',
   'purchase.invoice.issue': 'Issue',
+  'purchase.invoice.submit': 'Submit for approval',
+  'purchase.invoice.submitted': '{number} submitted for approval, amount {amount}',
   'purchase.invoice.payPlaceholder': 'Pay',
   'purchase.invoice.pay': 'Pay',
   'purchase.invoice.poRequired': 'Select a received purchase order',
@@ -1525,7 +1710,7 @@ export const en: Record<MessageKey, string> = {
   'sales.unship.partial': "{number} partially unshipped",
   'sales.invoice.title': "AR invoices",
   'sales.invoice.lede':
-    "Only shipped / partially shipped SOs can be invoiced; amount = Σ(uninvoiced shipped qty × unit price) as tax-inclusive total; optional tax rate splits net/tax on issue and posts. Multiple invoices per SO over time are allowed, but at most one DRAFT at a time. Issued and posted invoices cannot be cancelled (nor with payments).",
+    "Only shipped / partially shipped SOs can be invoiced; amount = Σ(uninvoiced shipped qty × unit price) as tax-inclusive total; optional tax rate; submit for approval to split net/tax and post. Multiple invoices per SO over time are allowed, but at most one DRAFT at a time. Issued and posted invoices cannot be cancelled (nor with payments).",
   'sales.invoice.selectSo': "Select sales order",
   'sales.invoice.soLabel': "Sales order",
   'sales.invoice.taxRate': "Tax rate",
@@ -1537,6 +1722,8 @@ export const en: Record<MessageKey, string> = {
   'sales.invoice.colGross': "Gross",
   'sales.invoice.colPaid': "Received",
   'sales.invoice.issue': "Issue",
+  'sales.invoice.submit': "Submit for approval",
+  'sales.invoice.submitted': "{number} submitted for approval, amount {amount}",
   'sales.invoice.payPlaceholder': "Receive payment",
   'sales.invoice.pay': "Receive",
   'sales.invoice.soRequired': "Select a shipped sales order",
@@ -1735,6 +1922,14 @@ export const en: Record<MessageKey, string> = {
   'finance.coa.title': "Chart of accounts",
   'finance.coa.lede': "Default accounts are seeded on first visit (cash, AR, AP, revenue, tax, etc.).",
   'finance.coa.create': "Create account",
+  'finance.coa.currency': "Currency",
+  'finance.coa.currencyPlaceholder': "Empty=base; foreign cash e.g. USD",
+  'finance.coa.currencyAssetOnly': "Only asset accounts may set a foreign currency",
+  'finance.coa.currencyOnlyAsset': "Only asset accounts may set a foreign currency",
+  'finance.coa.currencyChangeBlocked':
+    "Cannot change currency after posted journal lines exist",
+  'finance.coa.cannotChangeWhenPosted':
+    "Cannot change currency/type after posted journal lines exist",
   'finance.coa.empty': "No accounts yet",
   'finance.coa.colPostable': "Postable",
   'finance.coa.colSystem': "System",
@@ -1757,12 +1952,15 @@ export const en: Record<MessageKey, string> = {
   'finance.coa.notPostable': "Account {code} is not postable",
   'finance.journals.title': "Journals",
   'finance.journals.lede':
-    "Manual entries must balance with an entry date; issuing/paying invoices auto-posts journals; posted journals can be reversed.",
+    "Manual entries must balance with an entry date; submit for approval to post. Issuing/paying invoices auto-posts journals; posted journals can be reversed.",
   'finance.journals.entryDate': "Entry date",
   'finance.journals.memo': "Memo",
   'finance.journals.account': "Account",
   'finance.journals.debit': "Debit",
   'finance.journals.credit': "Credit",
+  'finance.journals.foreignDebit': "Foreign debit",
+  'finance.journals.foreignCredit': "Foreign credit",
+  'finance.journals.exchangeRate': "Rate (foreign → base)",
   'finance.journals.addLine': "Add line",
   'finance.journals.createDraft': "Create draft journal",
   'finance.journals.saveDraft': "Save draft",
@@ -1772,6 +1970,9 @@ export const en: Record<MessageKey, string> = {
   'finance.journals.sourceManual': "Manual",
   'finance.journals.sourceReversal': "Reversal:{id}",
   'finance.journals.post': "Post",
+  'finance.journals.submit': "Submit for approval",
+  'finance.journals.submitted': "Journal {number} submitted for approval",
+  'finance.journals.pendingApproval': "Pending approval",
   'finance.journals.reverse': "Reverse",
   'finance.journals.needTwoLines': "Manual journals need at least two valid lines",
   'finance.journals.unbalanced': "Unbalanced: debit {debit} / credit {credit}",
@@ -1787,6 +1988,10 @@ export const en: Record<MessageKey, string> = {
   'finance.journal.notFound': "GL journal not found",
   'finance.journal.onlyDraftCanUpdate': "Only DRAFT journals can be updated",
   'finance.journal.onlyDraftCanDelete': "Only DRAFT journals can be deleted",
+  'finance.journal.mustSubmitForApproval':
+    "Manual journals must be submitted for approval; posting runs on approve",
+  'finance.journal.cannotSubmitStatus': "Cannot submit journal in status {status}",
+  'finance.journal.onlyManualCanSubmit': "Only manual journals can be submitted",
   'finance.journal.cannotPostStatus': "Cannot post journal in status {status}",
   'finance.journal.onlyPostedCanReverse': "Only POSTED journals can be reversed",
   'finance.journal.cannotReverseBusinessJournal':
@@ -1802,7 +2007,9 @@ export const en: Record<MessageKey, string> = {
   'finance.journal.lineExactlyOneAmount': "Line {line}: exactly one of debit/credit must be non-zero",
   'finance.journal.linesMustBalance': "Journal lines must balance (debit {debit} != credit {credit})",
   'finance.gl.payrollGrossMustBePositive': "Payroll gross pay must be positive to post GL",
-  'finance.gl.payrollPayoutGrossMustBePositive': "Payroll gross pay must be positive to post payout GL",
+  'finance.gl.payrollPayoutGrossMustBePositive':
+    'Payroll payout amount must be positive to post payout GL',
+  'finance.gl.sourceIdRequired': 'Journal sourceId is required',
   'finance.periods.title': "Accounting periods",
   'finance.periods.lede':
     "Monthly soft close: after close, entryDate in that month cannot post; reopenable. Close does not post P&L; prefer month-end close first.",
@@ -1824,41 +2031,110 @@ export const en: Record<MessageKey, string> = {
   'finance.period.closedCannotPost': "Accounting period {code} is closed; cannot post entryDate {entryDate}",
   'finance.monthEnd.title': "Month-end P&L close",
   'finance.monthEnd.lede':
-    "Closes REVENUE/EXPENSE through month-end into 3103; idempotent; period must be OPEN. Does not soft-close the period.",
+    "Closes REVENUE/EXPENSE through month-end into 3103 current-year profit; idempotent; period must be OPEN. Does not soft-close the period.",
   'finance.monthEnd.run': "Run month-end",
   'finance.monthEnd.done':
     "Month-end {period} done: journal {number} ({entryDate}); period not auto-closed",
   'finance.monthEnd.monthRange': "month must be an integer between 1 and 12",
+  'finance.monthEnd.laterMonthClosed':
+    '{month} is already closed; cannot close an earlier month afterwards',
   'finance.yearEnd.title': "Year-end close",
   'finance.yearEnd.lede':
-    "Closes REVENUE/EXPENSE through year-end into 3103 retained earnings; idempotent; December period must be OPEN. After monthly closes, year-end may have nothing left.",
+    "Closes year-end P&L into 3103 current-year profit (skippable if months already closed), then transfers 3103 into 3104 retained earnings; idempotent; December period must be OPEN.",
   'finance.yearEnd.run': "Run year-end",
   'finance.yearEnd.done': "Year-end {year} done: journal {number} ({entryDate})",
   'finance.yearEnd.yearRange': "year must be an integer between 2000 and 2100",
+  'finance.yearEnd.nothingToClose':
+    "Nothing to close and no current-year profit to transfer to retained earnings",
+  'finance.fxReval.title': "FX revaluation",
+  'finance.fxReval.lede':
+    "Revalue open foreign AR/AP (1122/2202) and foreign cash GL accounts at month-end closing rates into 6603 FX gain/loss. Preview exposure before posting.",
+  'finance.fxReval.addRate': "Add rate",
+  'finance.fxReval.preview': "Preview exposure",
+  'finance.fxReval.run': "Post revaluation",
+  'finance.fxReval.ratesList': "Closing rates: {rates}",
+  'finance.fxReval.exposureLoaded': "Loaded FX exposure as of {asOf} (base {base})",
+  'finance.fxReval.summary':
+    "{asOf} · base {base} · AR delta {arDelta} · AP delta {apDelta} · cash delta {cashDelta}",
+  'finance.fxReval.missing': "Missing closing rates: {currencies}",
+  'finance.fxReval.colSide': "Side",
+  'finance.fxReval.colOpenDoc': "Open (doc)",
+  'finance.fxReval.colForeignBal': "Foreign balance",
+  'finance.fxReval.colBaseBal': "Book base",
+  'finance.fxReval.colAtInvoice': "At invoice rate (base)",
+  'finance.fxReval.colAtClosing': "At closing rate (base)",
+  'finance.fxReval.colDelta': "Delta",
+  'finance.fxReval.side.ar': "AR",
+  'finance.fxReval.side.ap': "AP",
+  'finance.fxReval.side.cash': "Cash",
+  'finance.fxReval.cashTitle': "Foreign cash accounts",
+  'finance.fxReval.emptyHint': "Set year/month and closing rates, then preview.",
+  'finance.fxReval.done': "FX revaluation {period} done: journal {number} ({entryDate})",
+  'finance.fxReval.rateInvalid': "Currency must be 3 letters and rate must be positive",
+  'finance.fxReval.ratesRequired': "At least one closing rate is required",
+  'finance.fxReval.ratesInvalid': "rates JSON is invalid",
+  'finance.fxReval.missingRates': "Missing rates for: {currencies}",
+  'finance.fxReval.nothingToPost': "Nothing to revalue (delta is zero)",
+  'finance.fxReval.failed': "FX revaluation failed",
+  'finance.fxReval.yearRange': "year must be an integer between 2000 and 2100",
+  'finance.fxReval.monthRange': "month must be an integer between 1 and 12",
   'finance.plClose.nothingToClose': "Nothing to close",
   'finance.plClose.failed': "P&L close failed",
   'finance.cashFlow.title': "Cash-flow statement",
   'finance.cashFlow.lede':
-    "Direct-method lite: posted 1001 activity in range, split by counterparty into operating/investing/financing.",
+    "Direct: posted 1001 lines by counterpart (mapping first). Indirect: net income + WC deltas; investing/financing from non-operating cash counterparts.",
   'finance.cashFlow.query': "Query",
-  'finance.cashFlow.summary': "Opening cash {opening} · closing cash {closing} · net change {net}",
+  'finance.cashFlow.method': "Method",
+  'finance.cashFlow.method.direct': "Direct",
+  'finance.cashFlow.method.indirect': "Indirect",
+  'finance.cashFlow.summary':
+    "{method} · opening cash {opening} · closing cash {closing} · net change {net}",
   'finance.cashFlow.colSection': "Section",
+  'finance.cashFlow.colAdjustment': "Operating bridge",
   'finance.cashFlow.colInflow': "Inflow",
   'finance.cashFlow.colOutflow': "Outflow",
   'finance.cashFlow.colNet': "Net",
+  'finance.cashFlow.adj.netIncome': "Net income",
+  'finance.cashFlow.adj.delta': "WC change {code}",
   'finance.cashFlow.section.operating': "Operating",
   'finance.cashFlow.section.investing': "Investing",
   'finance.cashFlow.section.financing': "Financing",
   'finance.cashFlow.emptyHint': "Pick a range and query.",
-  'finance.cashFlow.loaded': "Cash flow {from} → {to} (net change {net})",
+  'finance.cashFlow.loaded': "Cash flow {method} {from} → {to} (net change {net})",
   'finance.cashFlow.fromAndToRequired': "from and to are required",
   'finance.cashFlow.fromOnOrBeforeTo': "from must be on or before to",
+  'finance.cashFlow.invalidMethod': "method must be direct or indirect",
+  'finance.cashFlow.mapping.title': "Cash-flow category master",
+  'finance.cashFlow.mapping.lede':
+    "Map accounts to operating/investing/financing; WC role drives indirect WC. System seeds are editable but not deletable.",
+  'finance.cashFlow.mapping.account': "Account",
+  'finance.cashFlow.mapping.section': "Section",
+  'finance.cashFlow.mapping.wcRole': "WC role",
+  'finance.cashFlow.mapping.wcRole.none': "None",
+  'finance.cashFlow.mapping.wcRole.asset': "WC asset",
+  'finance.cashFlow.mapping.wcRole.liability': "WC liability",
+  'finance.cashFlow.mapping.system': "System",
+  'finance.cashFlow.mapping.create': "Add mapping",
+  'finance.cashFlow.mapping.created': "Added {code} → {section}",
+  'finance.cashFlow.mapping.updated': "Updated {code}",
+  'finance.cashFlow.mapping.deleted': "Deleted {code}",
+  'finance.cashFlow.mapping.empty': "No mappings yet (defaults seed on first load)",
+  'finance.cashFlow.mapping.selectAccount': "Select account",
+  'finance.cashFlow.mapping.cashAccount': "Cash account 1001 cannot be mapped",
+  'finance.cashFlow.mapping.exists': "Account {code} already mapped",
+  'finance.cashFlow.mapping.notFound': "Mapping not found",
+  'finance.cashFlow.mapping.systemDelete': "System mappings cannot be deleted",
+  'finance.cashFlow.mapping.invalidSection':
+    "section must be operating / investing / financing",
+  'finance.cashFlow.mapping.invalidWcRole':
+    "wcRole must be none / asset / liability",
   'finance.balances.title': "Account balances",
   'finance.balances.lede': "Posted journals through entry date; balance = debit total − credit total.",
   'finance.balances.empty': "No balances (no posted journals yet)",
   'finance.balances.colDebitTotal': "Debit total",
   'finance.balances.colCreditTotal': "Credit total",
   'finance.balances.colBalance': "Balance",
+  'finance.balances.colForeign': "Foreign balance",
   'finance.balances.invalidAsOf': "Invalid asOf datetime",
   'finance.bank.title': "Bank reconciliation",
   'finance.bank.lede':
@@ -1883,8 +2159,14 @@ export const en: Record<MessageKey, string> = {
   'finance.bank.match': "Match",
   'finance.bank.complete': "Complete",
   'finance.bank.matchingTitle': "Matching: {date} ({count} lines)",
-  'finance.bank.csvFileHint': "Choose CSV file (header txnDate,amount,memo; append to this statement)",
-  'finance.bank.csvPasteHint': "Or paste CSV text",
+  'finance.bank.csvFormatsHint':
+    "Supports signed amount or debit/credit columns; EN/ZH header aliases; comma, semicolon, or tab delimiters",
+  'finance.bank.csvFormat': "Import format",
+  'finance.bank.csvFormat.auto': "Auto-detect",
+  'finance.bank.csvFormat.signed': "Signed amount",
+  'finance.bank.csvFormat.debitCredit': "Debit / credit columns",
+  'finance.bank.csvFileHint': "Choose CSV/TSV file (append to this statement)",
+  'finance.bank.csvPasteHint': "Or paste CSV/TSV text",
   'finance.bank.importPaste': "Import paste",
   'finance.bank.txnLine': "Txn line",
   'finance.bank.matchedShort': "Matched {id}",
@@ -1910,7 +2192,12 @@ export const en: Record<MessageKey, string> = {
   'finance.bank.unmatchDraftOnly': "Only DRAFT statements can unmatch",
   'finance.bank.unmatchedDone': "Unmatched",
   'finance.bank.completed': "Statement completed ({status})",
+  'finance.bank.reopen': "Reopen reconciliation",
+  'finance.bank.reopened': "Statement reopened as {status}; matches can change again",
+  'finance.bank.cannotReopenStatementStatus':
+    "Only RECONCILED statements can reopen (current {status})",
   'finance.bank.accountNotFound': "Bank account not found",
+  'finance.bank.accountInactive': "Bank account is inactive",
   'finance.bank.cannotDeleteAccountWithStatements': "Cannot delete bank account with statements",
   'finance.bank.accountCodeExists': "Bank account code {code} already exists",
   'finance.bank.glMustBeAsset': "Bank GL account must be ASSET",
@@ -1921,6 +2208,12 @@ export const en: Record<MessageKey, string> = {
   'finance.bank.allLinesMustBeMatched': "All statement lines must be matched",
   'finance.bank.openingPlusLinesMismatch': "Opening + line sum ({expectedClosing}) does not equal closing ({closing})",
   'finance.bank.matchedJournalLineNotFound': "Matched journal line {journalLineId} not found",
+  'finance.bank.matchedJournalLineWrongAccount':
+    'Journal line {journalLineId} does not belong to this bank account GL',
+  'finance.bank.matchedJournalNotPosted':
+    'Journal for line {journalLineId} is not POSTED',
+  'finance.bank.cannotReplaceMatchedLines':
+    'Statement has matched lines; unmatch them before replacing all lines',
   'finance.bank.matchedAmountsWrongSign': "Matched amounts for journal line {journalLineId} have the wrong sign",
   'finance.bank.matchedAmountsExceed': "Matched amounts for journal line {journalLineId} exceed the journal line",
   'finance.bank.matchedNetMismatch':
@@ -1946,17 +2239,28 @@ export const en: Record<MessageKey, string> = {
   'finance.bank.csvMustBeString': "csv must be a string",
   'finance.bank.csvEmpty': "csv is empty",
   'finance.bank.csvNeedsHeaderAndRow': "csv must include a header and at least one data row",
-  'finance.bank.csvHeaderInvalid': "csv header must be txnDate,amount,memo",
-  'finance.bank.csvRowExpectedColumns': "{label}: expected txnDate,amount[,memo]",
-  'finance.bank.csvRowTxnDateInvalid': "{label}: txnDate must be YYYY-MM-DD",
+  'finance.bank.csvHeaderInvalid':
+    "Unrecognized header: need a date column plus amount or debit+credit",
+  'finance.bank.csvFormatUnsupported':
+    "Unsupported import format (use auto / signed / debit_credit)",
+  'finance.bank.csvDebitCreditConflict':
+    "{label}: debit and credit cannot both be non-zero",
+  'finance.bank.csvRowExpectedColumns': "{label}: not enough columns",
+  'finance.bank.csvRowTxnDateInvalid':
+    "{label}: date must be YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD",
   'finance.bank.csvRowAmountInvalid': "{label}: amount must be a non-zero finite number",
   'sales.invoice.notFound': "Sales invoice not found",
   'sales.invoice.draftAlreadyExists': "Sales order already has a draft sales invoice; issue or cancel it first",
   'sales.invoice.noUninvoicedAmount': "Sales order has no un-invoiced shipped amount to invoice",
   'sales.invoice.noUninvoicedAmountToIssue': "Sales order has no un-invoiced shipped amount to issue",
+  'sales.invoice.pendingBlocksShip':
+    'This sales order has a pending invoice; approve it before shipping',
   'sales.invoice.cannotUpdateStatus': "Cannot update invoice in status {status}",
   'sales.invoice.cannotDeleteStatus': "Cannot delete invoice in status {status}",
   'sales.invoice.cannotIssueStatus': "Cannot issue invoice in status {status}",
+  'sales.invoice.mustSubmitForApproval':
+    "Sales invoices must be submitted for approval; issue runs on approve",
+  'sales.invoice.cannotSubmitStatus': "Cannot submit invoice in status {status}",
   'sales.invoice.cannotCancelStatus': "Cannot cancel invoice in status {status}",
   'sales.invoice.cannotCancelWithPayments': "Cannot cancel invoice with payments",
   'sales.invoice.cannotVoidStatus': "Only an issued, unpaid invoice can be voided (current {status})",
@@ -1986,9 +2290,14 @@ export const en: Record<MessageKey, string> = {
   'purchase.invoice.noReceivedAmount': "Purchase order has no received amount to invoice",
   'purchase.invoice.noUninvoicedAmountToIssue':
     "Purchase order has no uninvoiced received amount to bill",
+  'purchase.invoice.pendingBlocksReceive':
+    'This purchase order has a pending invoice; approve it before receiving',
   'purchase.invoice.cannotUpdateStatus': "Cannot update invoice in status {status}",
   'purchase.invoice.cannotDeleteStatus': "Cannot delete invoice in status {status}",
   'purchase.invoice.cannotIssueStatus': "Cannot issue invoice in status {status}",
+  'purchase.invoice.mustSubmitForApproval':
+    "Purchase invoices must be submitted for approval; issue runs on approve",
+  'purchase.invoice.cannotSubmitStatus': "Cannot submit invoice in status {status}",
   'purchase.invoice.cannotCancelStatus': "Cannot cancel invoice in status {status}",
   'purchase.invoice.cannotCancelWithPayments': "Cannot cancel invoice with payments",
   'purchase.invoice.cannotVoidStatus': "Only an issued, unpaid bill can be voided (current {status})",
