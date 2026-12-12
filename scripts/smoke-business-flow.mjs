@@ -218,6 +218,48 @@ async function submitAndApproveWorkOrder(token, workOrderId) {
   return req(`/work-orders/${workOrderId}`, { token });
 }
 
+async function submitAndApproveGlJournal(token, journalId) {
+  const submitted = await req(`/gl/journals/${journalId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(
+      `Expected PENDING_APPROVAL after GL journal submit, got ${submitted.status}`,
+    );
+  }
+  await approveDocument(token, 'GL_JOURNAL', journalId);
+  return req(`/gl/journals/${journalId}`, { token });
+}
+
+async function submitAndApproveSalesInvoice(token, invoiceId) {
+  const submitted = await req(`/sales-invoices/${invoiceId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(
+      `Expected PENDING_APPROVAL after sales invoice submit, got ${submitted.status}`,
+    );
+  }
+  await approveDocument(token, 'SALES_INVOICE', invoiceId);
+  return req(`/sales-invoices/${invoiceId}`, { token });
+}
+
+async function submitAndApprovePurchaseInvoice(token, invoiceId) {
+  const submitted = await req(`/purchase-invoices/${invoiceId}/submit`, {
+    method: 'POST',
+    token,
+  });
+  if (submitted.status !== 'PENDING_APPROVAL') {
+    throw new Error(
+      `Expected PENDING_APPROVAL after purchase invoice submit, got ${submitted.status}`,
+    );
+  }
+  await approveDocument(token, 'PURCHASE_INVOICE', invoiceId);
+  return req(`/purchase-invoices/${invoiceId}`, { token });
+}
+
 /** Report every PENDING routing snapshot so FG complete is allowed. */
 async function completeAllWorkOrderOperations(token, workOrderId) {
   const wo = await req(`/work-orders/${workOrderId}`, { token });
@@ -3454,7 +3496,7 @@ try {
     token: tokenWithFlowRole,
     body: {
       name: 'Smoke SO multi-step',
-      isActive: false,
+      isActive: true,
       steps: [{ stepOrder: 1, amountMin: null, approverRoleId: null }],
     },
   });
@@ -3464,6 +3506,509 @@ try {
   });
   results.push({
     step: 'reset-so-multi-step-flow',
+    ok: true,
+  });
+
+  // ANY/ALL (或签/会签): two roles on one SO step.
+  await clearPendingApprovals(token, 'SALES_ORDER');
+  const decisionStamp = Date.now();
+  const roleAnyA = await req('/roles', {
+    method: 'POST',
+    token,
+    body: {
+      code: `smoke-any-a-${decisionStamp}`,
+      name: 'Smoke ANY A',
+      permissionIds: [],
+    },
+  });
+  const roleAnyB = await req('/roles', {
+    method: 'POST',
+    token,
+    body: {
+      code: `smoke-any-b-${decisionStamp}`,
+      name: 'Smoke ANY B',
+      permissionIds: [],
+    },
+  });
+  const roleAllA = await req('/roles', {
+    method: 'POST',
+    token,
+    body: {
+      code: `smoke-all-a-${decisionStamp}`,
+      name: 'Smoke ALL A',
+      permissionIds: [],
+    },
+  });
+  const roleAllB = await req('/roles', {
+    method: 'POST',
+    token,
+    body: {
+      code: `smoke-all-b-${decisionStamp}`,
+      name: 'Smoke ALL B',
+      permissionIds: [],
+    },
+  });
+
+  let allNeedsTwoRolesBlocked = false;
+  try {
+    await req('/approval-flows/SALES_ORDER', {
+      method: 'PUT',
+      token,
+      body: {
+        name: 'Smoke SO ALL invalid',
+        isActive: true,
+        steps: [
+          {
+            stepOrder: 1,
+            amountMin: null,
+            approverRoleIds: [roleAllA.id],
+            decisionMode: 'ALL',
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    allNeedsTwoRolesBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'approval-all-needs-two-roles-blocked',
+    ok: allNeedsTwoRolesBlocked,
+  });
+
+  await req('/approval-flows/SALES_ORDER', {
+    method: 'PUT',
+    token,
+    body: {
+      name: 'Smoke SO ANY',
+      isActive: true,
+      steps: [
+        {
+          stepOrder: 1,
+          amountMin: null,
+          approverRoleIds: [roleAnyA.id, roleAnyB.id],
+          decisionMode: 'ANY',
+        },
+      ],
+    },
+  });
+  const soAny = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 12 }],
+    },
+  });
+  await req(`/sales-orders/${soAny.id}/submit`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const anyPending = await findPendingApproval(token, 'SALES_ORDER', soAny.id);
+  results.push({
+    step: 'so-any-pending-snapshot',
+    ok:
+      anyPending.decisionMode === 'ANY' &&
+      (anyPending.requiredRoleIds?.length ?? 0) === 2 &&
+      (anyPending.pendingRoleIds?.length ?? 0) === 2,
+    decisionMode: anyPending.decisionMode,
+    requiredRoleIds: anyPending.requiredRoleIds,
+    pendingRoleIds: anyPending.pendingRoleIds,
+  });
+  const usersForDecision = await req('/users', { token });
+  const adminForDecision = usersForDecision.find(
+    (user) => user.email === 'admin@silky.local',
+  );
+  const rolesForDecision = await req('/roles', { token });
+  const adminRoleForDecision = rolesForDecision.find(
+    (role) => role.code === 'admin',
+  );
+  await req(`/users/${adminForDecision.id}/roles`, {
+    method: 'PUT',
+    token,
+    body: { roleIds: [adminRoleForDecision.id, roleAnyA.id] },
+  });
+  const loginAny = await req('/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'admin@silky.local',
+      password: 'admin123456',
+      tenantSlug: 'demo',
+    },
+  });
+  const tokenAny = loginAny.accessToken;
+  await approveDocument(tokenAny, 'SALES_ORDER', soAny.id);
+  const soAnyConfirmed = await req(`/sales-orders/${soAny.id}`, {
+    token: tokenAny,
+  });
+  results.push({
+    step: 'so-any-one-role-confirms',
+    ok: soAnyConfirmed.status === 'CONFIRMED',
+    status: soAnyConfirmed.status,
+  });
+  await req(`/sales-orders/${soAny.id}/cancel`, {
+    method: 'POST',
+    token: tokenAny,
+  });
+
+  await clearPendingApprovals(tokenAny, 'SALES_ORDER');
+  await req('/approval-flows/SALES_ORDER', {
+    method: 'PUT',
+    token: tokenAny,
+    body: {
+      name: 'Smoke SO ALL',
+      isActive: true,
+      steps: [
+        {
+          stepOrder: 1,
+          amountMin: null,
+          approverRoleIds: [roleAllA.id, roleAllB.id],
+          decisionMode: 'ALL',
+        },
+      ],
+    },
+  });
+  const soAll = await req('/sales-orders', {
+    method: 'POST',
+    token: tokenAny,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 13 }],
+    },
+  });
+  await req(`/sales-orders/${soAll.id}/submit`, {
+    method: 'POST',
+    token: tokenAny,
+    body: { warehouseId: warehouse.id },
+  });
+  await req(`/users/${adminForDecision.id}/roles`, {
+    method: 'PUT',
+    token: tokenAny,
+    body: { roleIds: [adminRoleForDecision.id, roleAllA.id] },
+  });
+  const loginAllA = await req('/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'admin@silky.local',
+      password: 'admin123456',
+      tenantSlug: 'demo',
+    },
+  });
+  const tokenAllA = loginAllA.accessToken;
+  const afterAllFirst = await approveDocument(
+    tokenAllA,
+    'SALES_ORDER',
+    soAll.id,
+  );
+  const soAfterAllFirst = await req(`/sales-orders/${soAll.id}`, {
+    token: tokenAllA,
+  });
+  results.push({
+    step: 'so-all-first-vote-still-pending',
+    ok:
+      afterAllFirst.status === 'PENDING' &&
+      soAfterAllFirst.status === 'PENDING_APPROVAL' &&
+      afterAllFirst.decisionMode === 'ALL' &&
+      (afterAllFirst.decisions?.length ?? 0) === 1 &&
+      (afterAllFirst.pendingRoleIds ?? []).includes(roleAllB.id) &&
+      !(afterAllFirst.pendingRoleIds ?? []).includes(roleAllA.id),
+    status: afterAllFirst.status,
+    soStatus: soAfterAllFirst.status,
+    decisions: afterAllFirst.decisions?.length,
+    pendingRoleIds: afterAllFirst.pendingRoleIds,
+  });
+
+  const allBStamp = Date.now();
+  const allBUser = await req('/users', {
+    method: 'POST',
+    token: tokenAllA,
+    body: {
+      email: `smoke-all-b-${allBStamp}@silky.local`,
+      displayName: 'Smoke ALL B',
+      password: 'smokeAllB1',
+      roleIds: [roleAllB.id, adminRoleForDecision.id],
+    },
+  });
+  const loginAllB = await req('/auth/login', {
+    method: 'POST',
+    body: {
+      email: allBUser.email,
+      password: 'smokeAllB1',
+      tenantSlug: 'demo',
+    },
+  });
+  const tokenAllB = loginAllB.accessToken;
+  await approveDocument(tokenAllB, 'SALES_ORDER', soAll.id);
+  const soAllConfirmed = await req(`/sales-orders/${soAll.id}`, {
+    token: tokenAllA,
+  });
+  results.push({
+    step: 'so-all-second-vote-confirms',
+    ok: soAllConfirmed.status === 'CONFIRMED',
+    status: soAllConfirmed.status,
+  });
+  await req(`/sales-orders/${soAll.id}/cancel`, {
+    method: 'POST',
+    token: tokenAllA,
+  });
+
+  await req(`/users/${adminForDecision.id}/roles`, {
+    method: 'PUT',
+    token: tokenAllA,
+    body: { roleIds: [adminRoleForDecision.id] },
+  });
+  await clearPendingApprovals(tokenAllA, 'SALES_ORDER');
+  await req('/approval-flows/SALES_ORDER', {
+    method: 'PUT',
+    token: tokenAllA,
+    body: {
+      name: 'Smoke SO default',
+      isActive: true,
+      steps: [{ stepOrder: 1, amountMin: null, approverRoleId: null }],
+    },
+  });
+  await req(`/users/${allBUser.id}/roles`, {
+    method: 'PUT',
+    token: tokenAllA,
+    body: { roleIds: [adminRoleForDecision.id] },
+  });
+  for (const role of [roleAnyA, roleAnyB, roleAllA, roleAllB]) {
+    await req(`/roles/${role.id}`, { method: 'DELETE', token: tokenAllA });
+  }
+  results.push({
+    step: 'reset-so-any-all-flow',
+    ok: true,
+  });
+
+  // User matrix ANY/ALL: two explicit users on one SO step.
+  await clearPendingApprovals(tokenAllB, 'SALES_ORDER');
+  const userMatrixStamp = Date.now();
+  const rolesForUserMatrix = await req('/roles', { token: tokenAllB });
+  const adminRoleForUserMatrix = rolesForUserMatrix.find(
+    (role) => role.code === 'admin',
+  );
+  const matrixUserA = await req('/users', {
+    method: 'POST',
+    token: tokenAllB,
+    body: {
+      email: `smoke-matrix-a-${userMatrixStamp}@silky.local`,
+      displayName: 'Smoke Matrix A',
+      password: 'smokeMatrixA1',
+      roleIds: adminRoleForUserMatrix?.id ? [adminRoleForUserMatrix.id] : [],
+    },
+  });
+  const matrixUserB = await req('/users', {
+    method: 'POST',
+    token: tokenAllB,
+    body: {
+      email: `smoke-matrix-b-${userMatrixStamp}@silky.local`,
+      displayName: 'Smoke Matrix B',
+      password: 'smokeMatrixB1',
+      roleIds: adminRoleForUserMatrix?.id ? [adminRoleForUserMatrix.id] : [],
+    },
+  });
+
+  let allNeedsTwoUsersBlocked = false;
+  try {
+    await req('/approval-flows/SALES_ORDER', {
+      method: 'PUT',
+      token: tokenAllB,
+      body: {
+        name: 'Smoke SO user ALL invalid',
+        isActive: true,
+        steps: [
+          {
+            stepOrder: 1,
+            amountMin: null,
+            approverUserIds: [matrixUserA.id],
+            decisionMode: 'ALL',
+          },
+        ],
+      },
+    });
+  } catch (error) {
+    allNeedsTwoUsersBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'approval-all-needs-two-users-blocked',
+    ok: allNeedsTwoUsersBlocked,
+  });
+
+  await req('/approval-flows/SALES_ORDER', {
+    method: 'PUT',
+    token: tokenAllB,
+    body: {
+      name: 'Smoke SO user ANY',
+      isActive: true,
+      steps: [
+        {
+          stepOrder: 1,
+          amountMin: null,
+          approverUserIds: [matrixUserA.id, matrixUserB.id],
+          decisionMode: 'ANY',
+        },
+      ],
+    },
+  });
+  const soUserAny = await req('/sales-orders', {
+    method: 'POST',
+    token: tokenAllB,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 14 }],
+    },
+  });
+  await req(`/sales-orders/${soUserAny.id}/submit`, {
+    method: 'POST',
+    token: tokenAllB,
+    body: { warehouseId: warehouse.id },
+  });
+  const userAnyPending = await findPendingApproval(
+    tokenAllB,
+    'SALES_ORDER',
+    soUserAny.id,
+  );
+  results.push({
+    step: 'so-user-any-pending-snapshot',
+    ok:
+      userAnyPending.decisionMode === 'ANY' &&
+      (userAnyPending.requiredUserIds?.length ?? 0) === 2 &&
+      (userAnyPending.pendingUserIds?.length ?? 0) === 2 &&
+      (userAnyPending.requiredRoleIds?.length ?? 0) === 0,
+    decisionMode: userAnyPending.decisionMode,
+    requiredUserIds: userAnyPending.requiredUserIds,
+    pendingUserIds: userAnyPending.pendingUserIds,
+  });
+
+  let nonMatrixUserBlocked = false;
+  try {
+    await approveDocument(tokenAllB, 'SALES_ORDER', soUserAny.id);
+  } catch (error) {
+    nonMatrixUserBlocked = error.status === 403;
+  }
+  results.push({
+    step: 'so-user-any-non-matrix-forbidden',
+    ok: nonMatrixUserBlocked,
+  });
+
+  const loginMatrixA = await req('/auth/login', {
+    method: 'POST',
+    body: {
+      email: matrixUserA.email,
+      password: 'smokeMatrixA1',
+      tenantSlug: 'demo',
+    },
+  });
+  const tokenMatrixA = loginMatrixA.accessToken;
+  await approveDocument(tokenMatrixA, 'SALES_ORDER', soUserAny.id);
+  const soUserAnyConfirmed = await req(`/sales-orders/${soUserAny.id}`, {
+    token: tokenMatrixA,
+  });
+  results.push({
+    step: 'so-user-any-one-user-confirms',
+    ok: soUserAnyConfirmed.status === 'CONFIRMED',
+    status: soUserAnyConfirmed.status,
+  });
+  await req(`/sales-orders/${soUserAny.id}/cancel`, {
+    method: 'POST',
+    token: tokenMatrixA,
+  });
+
+  await clearPendingApprovals(tokenMatrixA, 'SALES_ORDER');
+  await req('/approval-flows/SALES_ORDER', {
+    method: 'PUT',
+    token: tokenMatrixA,
+    body: {
+      name: 'Smoke SO user ALL',
+      isActive: true,
+      steps: [
+        {
+          stepOrder: 1,
+          amountMin: null,
+          approverUserIds: [matrixUserA.id, matrixUserB.id],
+          decisionMode: 'ALL',
+        },
+      ],
+    },
+  });
+  const soUserAll = await req('/sales-orders', {
+    method: 'POST',
+    token: tokenMatrixA,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 15 }],
+    },
+  });
+  await req(`/sales-orders/${soUserAll.id}/submit`, {
+    method: 'POST',
+    token: tokenMatrixA,
+    body: { warehouseId: warehouse.id },
+  });
+  const afterUserAllFirst = await approveDocument(
+    tokenMatrixA,
+    'SALES_ORDER',
+    soUserAll.id,
+  );
+  const soAfterUserAllFirst = await req(`/sales-orders/${soUserAll.id}`, {
+    token: tokenMatrixA,
+  });
+  results.push({
+    step: 'so-user-all-first-vote-still-pending',
+    ok:
+      afterUserAllFirst.status === 'PENDING' &&
+      soAfterUserAllFirst.status === 'PENDING_APPROVAL' &&
+      afterUserAllFirst.decisionMode === 'ALL' &&
+      (afterUserAllFirst.decisions?.length ?? 0) === 1 &&
+      (afterUserAllFirst.pendingUserIds ?? []).includes(matrixUserB.id) &&
+      !(afterUserAllFirst.pendingUserIds ?? []).includes(matrixUserA.id),
+    status: afterUserAllFirst.status,
+    soStatus: soAfterUserAllFirst.status,
+    decisions: afterUserAllFirst.decisions?.length,
+    pendingUserIds: afterUserAllFirst.pendingUserIds,
+  });
+
+  const loginMatrixB = await req('/auth/login', {
+    method: 'POST',
+    body: {
+      email: matrixUserB.email,
+      password: 'smokeMatrixB1',
+      tenantSlug: 'demo',
+    },
+  });
+  const tokenMatrixB = loginMatrixB.accessToken;
+  await approveDocument(tokenMatrixB, 'SALES_ORDER', soUserAll.id);
+  const soUserAllConfirmed = await req(`/sales-orders/${soUserAll.id}`, {
+    token: tokenMatrixB,
+  });
+  results.push({
+    step: 'so-user-all-second-vote-confirms',
+    ok: soUserAllConfirmed.status === 'CONFIRMED',
+    status: soUserAllConfirmed.status,
+  });
+  await req(`/sales-orders/${soUserAll.id}/cancel`, {
+    method: 'POST',
+    token: tokenMatrixB,
+  });
+
+  await clearPendingApprovals(tokenMatrixB, 'SALES_ORDER');
+  await req('/approval-flows/SALES_ORDER', {
+    method: 'PUT',
+    token: tokenMatrixB,
+    body: {
+      name: 'Smoke SO default',
+      isActive: true,
+      steps: [{ stepOrder: 1, amountMin: null, approverRoleId: null }],
+    },
+  });
+  for (const user of [matrixUserA, matrixUserB]) {
+    await req(`/users/${user.id}`, {
+      method: 'PUT',
+      token: tokenMatrixB,
+      body: { isActive: false },
+    });
+  }
+  results.push({
+    step: 'reset-so-user-matrix-flow',
     ok: true,
   });
 
@@ -3501,10 +4046,7 @@ try {
     token,
     body: { salesOrderId: so.id, notes: 'smoke SR invoice' },
   });
-  await req(`/sales-invoices/${salesReturnInvoiceDraft.id}/issue`, {
-    method: 'POST',
-    token,
-  });
+  await submitAndApproveSalesInvoice(token, salesReturnInvoiceDraft.id);
 
   const salesReturn = await req('/sales-returns', {
     method: 'POST',
@@ -3816,10 +4358,18 @@ try {
     token,
     body: { salesOrderId: completeSo.id, taxRateId: smokeTaxRate.id },
   });
-  const issuedSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/issue`, {
-    method: 'POST',
-    token,
+  results.push({
+    step: 'sales-invoice-default-currency',
+    ok:
+      salesInvoice.currency === 'CNY' &&
+      Math.abs(Number(salesInvoice.exchangeRate) - 1) < 1e-8,
+    currency: salesInvoice.currency,
+    exchangeRate: salesInvoice.exchangeRate,
   });
+  const issuedSalesInvoice = await submitAndApproveSalesInvoice(
+    token,
+    salesInvoice.id,
+  );
   results.push({
     step: 'issue-sales-invoice',
     ok:
@@ -3922,10 +4472,10 @@ try {
     status: manualJournalDraft.status,
     entryDate: manualJournalDraft.entryDate,
   });
-  const manualJournalPosted = await req(`/gl/journals/${manualJournalDraft.id}/post`, {
-    method: 'POST',
+  const manualJournalPosted = await submitAndApproveGlJournal(
     token,
-  });
+    manualJournalDraft.id,
+  );
   results.push({
     step: 'post-manual-gl-journal',
     ok: manualJournalPosted.status === 'POSTED' && Boolean(manualJournalPosted.postedAt),
@@ -3976,7 +4526,7 @@ try {
   });
   let postInClosedPeriodBlocked = false;
   try {
-    await req(`/gl/journals/${blockedPeriodDraft.id}/post`, {
+    await req(`/gl/journals/${blockedPeriodDraft.id}/submit`, {
       method: 'POST',
       token,
     });
@@ -3998,10 +4548,10 @@ try {
     status: reopenedPeriod?.status,
   });
 
-  const postedAfterReopen = await req(`/gl/journals/${blockedPeriodDraft.id}/post`, {
-    method: 'POST',
+  const postedAfterReopen = await submitAndApproveGlJournal(
     token,
-  });
+    blockedPeriodDraft.id,
+  );
   results.push({
     step: 'post-journal-after-period-reopen',
     ok: postedAfterReopen.status === 'POSTED',
@@ -4098,6 +4648,74 @@ try {
     status: completedStatement?.status,
   });
 
+  const reopenedStatement = await req(
+    `/bank-statements/${bankStatement.id}/reopen`,
+    { method: 'POST', token },
+  );
+  results.push({
+    step: 'bank-statement-reopen',
+    ok:
+      reopenedStatement.status === 'DRAFT' &&
+      reopenedStatement.reconciledAt == null,
+    status: reopenedStatement?.status,
+    reconciledAt: reopenedStatement?.reconciledAt,
+  });
+
+  let reopenDraftBlocked = false;
+  try {
+    await req(`/bank-statements/${bankStatement.id}/reopen`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    reopenDraftBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'bank-statement-reopen-draft-blocked',
+    ok: reopenDraftBlocked,
+  });
+
+  const unmatchedAfterReopen = await req(
+    `/bank-statements/${bankStatement.id}/unmatch`,
+    {
+      method: 'POST',
+      token,
+      body: { lineId: reopenedStatement.lines[0].id },
+    },
+  );
+  results.push({
+    step: 'bank-statement-unmatch-after-reopen',
+    ok:
+      unmatchedAfterReopen.status === 'DRAFT' &&
+      unmatchedAfterReopen.lines?.[0]?.matchedJournalLineId == null,
+    matchedJournalLineId: unmatchedAfterReopen.lines?.[0]?.matchedJournalLineId,
+  });
+
+  const rematchedAfterReopen = await req(
+    `/bank-statements/${bankStatement.id}/match`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        lineId: unmatchedAfterReopen.lines[0].id,
+        journalLineId: cashDebitLine.id,
+      },
+    },
+  );
+  const recompletedStatement = await req(
+    `/bank-statements/${bankStatement.id}/complete`,
+    { method: 'POST', token },
+  );
+  results.push({
+    step: 'bank-statement-recomplete-after-reopen',
+    ok:
+      rematchedAfterReopen.lines?.[0]?.matchedJournalLineId ===
+        cashDebitLine.id &&
+      recompletedStatement.status === 'RECONCILED' &&
+      Boolean(recompletedStatement.reconciledAt),
+    status: recompletedStatement?.status,
+  });
+
   const cashDebit2Line = (postedAfterReopen.lines ?? []).find(
     (line) => line.accountId === cashAccount.id && Number(line.debit) === 2,
   );
@@ -4128,6 +4746,39 @@ try {
       importedStatement.lines[0]?.memo === 'smoke csv import',
     lines: importedStatement.lines?.length,
     amount: importedStatement.lines?.[0]?.amount,
+  });
+
+  const multiFormatStatement = await req('/bank-statements', {
+    method: 'POST',
+    token,
+    body: {
+      bankAccountId: bankAccount.id,
+      statementDate: journalEntryDate,
+      openingBalance: 0,
+      closingBalance: 7,
+      lines: [],
+    },
+  });
+  const multiFormatImported = await req(
+    `/bank-statements/${multiFormatStatement.id}/import`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        format: 'debit_credit',
+        csv: `交易日期,借方金额,贷方金额,摘要\n${journalEntryDate},,7,smoke debit credit\n`,
+      },
+    },
+  );
+  results.push({
+    step: 'bank-statement-multi-format-import',
+    ok:
+      multiFormatImported.status === 'DRAFT' &&
+      multiFormatImported.lines?.length === 1 &&
+      Number(multiFormatImported.lines[0]?.amount) === 7 &&
+      multiFormatImported.lines[0]?.memo === 'smoke debit credit',
+    lines: multiFormatImported.lines?.length,
+    amount: multiFormatImported.lines?.[0]?.amount,
   });
 
   const partialMatched = await req(`/bank-statements/${importStatement.id}/match`, {
@@ -4169,9 +4820,9 @@ try {
       ],
     },
   });
-  const remainderJournalPosted = await req(
-    `/gl/journals/${remainderJournalDraft.id}/post`,
-    { method: 'POST', token },
+  const remainderJournalPosted = await submitAndApproveGlJournal(
+    token,
+    remainderJournalDraft.id,
   );
   const cashDebit3Line = (remainderJournalPosted.lines ?? []).find(
     (line) => line.accountId === cashAccount.id && Number(line.debit) === 3,
@@ -4209,9 +4860,9 @@ try {
       ],
     },
   });
-  const journalPartialPosted = await req(
-    `/gl/journals/${journalPartialDraft.id}/post`,
-    { method: 'POST', token },
+  const journalPartialPosted = await submitAndApproveGlJournal(
+    token,
+    journalPartialDraft.id,
   );
   const cashDebit10Line = (journalPartialPosted.lines ?? []).find(
     (line) => line.accountId === cashAccount.id && Number(line.debit) === 10,
@@ -4524,9 +5175,9 @@ try {
     ok: secondDraftBlocked,
   });
 
-  const splitFirstIssued = await req(
-    `/sales-invoices/${splitFirstDraft.id}/issue`,
-    { method: 'POST', token },
+  const splitFirstIssued = await submitAndApproveSalesInvoice(
+    token,
+    splitFirstDraft.id,
   );
   results.push({
     step: 'issue-first-segment-invoice',
@@ -4596,9 +5247,9 @@ try {
     totalAmount: splitSecondDraft.totalAmount,
   });
 
-  const splitSecondIssued = await req(
-    `/sales-invoices/${splitSecondDraft.id}/issue`,
-    { method: 'POST', token },
+  const splitSecondIssued = await submitAndApproveSalesInvoice(
+    token,
+    splitSecondDraft.id,
   );
   results.push({
     step: 'issue-second-segment-invoice',
@@ -4765,9 +5416,9 @@ try {
     token,
     body: { purchaseOrderId: completePo.id, notes: 'smoke AP' },
   });
-  const issuedPurchaseInvoice = await req(
-    `/purchase-invoices/${purchaseInvoice.id}/issue`,
-    { method: 'POST', token },
+  const issuedPurchaseInvoice = await submitAndApprovePurchaseInvoice(
+    token,
+    purchaseInvoice.id,
   );
   results.push({
     step: 'issue-purchase-invoice',
@@ -5078,8 +5729,8 @@ try {
       reason: 'smoke manufacturing component stock',
     },
   });
-  // DRAFT PO supplies last unit price for WIP GL lite (issue qty × 2.5).
-  const wipPricePo = await req('/purchase-orders', {
+  // A firm PO supplies the last unit price for WIP GL (issue qty × 2.5).
+  const wipPricePoDraft = await req('/purchase-orders', {
     method: 'POST',
     token,
     body: {
@@ -5090,10 +5741,14 @@ try {
       ],
     },
   });
+  const wipPricePo = await submitAndApprovePurchaseOrder(
+    token,
+    wipPricePoDraft.id,
+  );
   results.push({
     step: 'work-order-wip-price-po',
     ok:
-      wipPricePo.status === 'DRAFT' &&
+      wipPricePo.status === 'SUBMITTED' &&
       Number(wipPricePo.lines?.[0]?.unitPrice) === 2.5,
     status: wipPricePo?.status,
     unitPrice: wipPricePo?.lines?.[0]?.unitPrice,
@@ -5135,6 +5790,7 @@ try {
       name: 'Smoke Work Center',
       isActive: true,
       laborRatePerHour: 60,
+      capacityMinutesPerDay: 480,
     },
   });
   results.push({
@@ -5142,9 +5798,11 @@ try {
     ok:
       workCenter.code === `WC-${stamp}` &&
       workCenter.isActive === true &&
-      Number(workCenter.laborRatePerHour) === 60,
+      Number(workCenter.laborRatePerHour) === 60 &&
+      Number(workCenter.capacityMinutesPerDay) === 480,
     id: workCenter?.id,
     laborRatePerHour: workCenter?.laborRatePerHour,
+    capacityMinutesPerDay: workCenter?.capacityMinutesPerDay,
   });
 
   const routing = await req('/routings', {
@@ -5223,6 +5881,76 @@ try {
     status: releasedWo?.status,
   });
 
+  // Op10: 5+2×5=15; Op20: 0+3×5=15 → load 30 vs 480×7=3360
+  const capacityLoad = await req(
+    `/capacity/load?horizonDays=7&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const capacityRow = (capacityLoad.rows ?? []).find(
+    (row) => row.workCenterId === workCenter.id,
+  );
+  results.push({
+    step: 'capacity-load-after-release',
+    ok:
+      capacityLoad.horizonDays === 7 &&
+      Number(capacityRow?.loadMinutes) === 30 &&
+      Number(capacityRow?.capacityMinutes) === 3360 &&
+      Math.abs(Number(capacityRow?.utilization) - 30 / 3360) < 0.0001 &&
+      (capacityRow?.operations?.length ?? 0) === 2,
+    loadMinutes: capacityRow?.loadMinutes,
+    capacityMinutes: capacityRow?.capacityMinutes,
+    utilization: capacityRow?.utilization,
+    opCount: capacityRow?.operations?.length,
+  });
+
+  const capacitySchedule = await req('/capacity/schedule', {
+    method: 'POST',
+    token,
+    body: {
+      startDate: '2026-12-11',
+      horizonDays: 7,
+      warehouseId: warehouse.id,
+    },
+  });
+  const scheduledOps = capacitySchedule.operations ?? [];
+  const allScheduledOnStart =
+    scheduledOps.length === 2 &&
+    scheduledOps.every((op) => op.scheduledDate === '2026-12-11');
+  results.push({
+    step: 'capacity-schedule-after-release',
+    ok:
+      capacitySchedule.startDate === '2026-12-11' &&
+      capacitySchedule.horizonDays === 7 &&
+      Number(capacitySchedule.scheduledCount) === 2 &&
+      Number(capacitySchedule.unscheduledCount) === 0 &&
+      allScheduledOnStart,
+    scheduledCount: capacitySchedule.scheduledCount,
+    unscheduledCount: capacitySchedule.unscheduledCount,
+    dates: scheduledOps.map((op) => op.scheduledDate),
+  });
+
+  const capacityCalendar = await req(
+    `/capacity/calendar?startDate=2026-12-11&horizonDays=7&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const day0 = (capacityCalendar.days ?? []).find(
+    (day) => day.date === '2026-12-11',
+  );
+  const day0Center = (day0?.centers ?? []).find(
+    (row) => row.workCenterId === workCenter.id,
+  );
+  results.push({
+    step: 'capacity-calendar-after-schedule',
+    ok:
+      capacityCalendar.startDate === '2026-12-11' &&
+      (capacityCalendar.unscheduled?.length ?? 0) === 0 &&
+      Number(day0Center?.loadMinutes) === 30 &&
+      (day0Center?.operations?.length ?? 0) === 2,
+    loadMinutes: day0Center?.loadMinutes,
+    opCount: day0Center?.operations?.length,
+    unscheduled: capacityCalendar.unscheduled?.length,
+  });
+
   const releasedOp =
     (releasedWo.operations ?? []).find((op) => op.sequence === 10) ??
     (workOrder.operations ?? []).find((op) => op.sequence === 10);
@@ -5261,17 +5989,17 @@ try {
   const laborWipAccount = (
     Array.isArray(laborAccounts) ? laborAccounts : []
   ).find((row) => row.code === '1403');
-  const wagesPayableAccount = (
+  const laborExpenseAccount = (
     Array.isArray(laborAccounts) ? laborAccounts : []
-  ).find((row) => row.code === '2211');
+  ).find((row) => row.code === '6602');
   const hasLaborWipDebit = (laborJournal?.lines ?? []).some(
     (line) =>
       line.accountId === laborWipAccount?.id &&
       Math.abs(Number(line.debit) - expectedLaborAmount) < 0.0001,
   );
-  const hasWagesCredit = (laborJournal?.lines ?? []).some(
+  const hasLaborExpenseCredit = (laborJournal?.lines ?? []).some(
     (line) =>
-      line.accountId === wagesPayableAccount?.id &&
+      line.accountId === laborExpenseAccount?.id &&
       Math.abs(Number(line.credit) - expectedLaborAmount) < 0.0001,
   );
   results.push({
@@ -5280,7 +6008,7 @@ try {
       Boolean(laborJournal) &&
       laborJournal.status === 'POSTED' &&
       hasLaborWipDebit &&
-      hasWagesCredit,
+      hasLaborExpenseCredit,
     sourceId: laborJournal?.sourceId,
   });
 
@@ -5539,16 +6267,18 @@ try {
   results.push({
     step: 'work-order-stock-levels',
     ok:
-      Math.abs(componentQtyAfter - (componentQtyBefore - 10)) < 1e-9 &&
-      Math.abs(fgQtyAfter - (fgQtyBefore + 5)) < 1e-9,
+      // 4 components were backflushed and 10 more issued for the main WO.
+      Math.abs(componentQtyAfter - (componentQtyBefore - 14)) < 1e-9 &&
+      Math.abs(fgQtyAfter - (fgQtyBefore + 7)) < 1e-9,
     componentBefore: componentQtyBefore,
     componentAfter: componentQtyAfter,
     fgBefore: fgQtyBefore,
     fgAfter: fgQtyAfter,
   });
 
-  // Ship-time COGS: FG unitCost blended from WO complete (labor 15+15 + materials 25) / 5 = 11.
-  const expectedFgUnitCost = expectedWipBeforeComplete / 5;
+  // 2 FG already came from the backflush run, so complete adds 5 on top of 2.
+  // Unit cost is the blend of those 2 @ 25/2 and 5 @ 55/5 = 80/7.
+  const expectedFgUnitCost = 80 / 7;
   const fgItemAfterMfg = await req(`/items/${fgItem.id}`, { token });
   results.push({
     step: 'fg-unit-cost-after-wo-complete',
@@ -6008,7 +6738,7 @@ try {
     ok:
       childCompleted.status === 'COMPLETED' &&
       Number(childCompleted.completedQuantity) === 4 &&
-      subOnHand === 4,
+      subOnHand === 5,
     status: childCompleted?.status,
     subOnHand,
   });
@@ -6070,7 +6800,7 @@ try {
     ok:
       parentCompleted.status === 'COMPLETED' &&
       Number(parentCompleted.completedQuantity) === 2 &&
-      subOnHandAfterParent === 0 &&
+      subOnHandAfterParent === 1 &&
       fgOnHand === 2,
     status: parentCompleted?.status,
     subOnHandAfterParent,
@@ -6094,8 +6824,8 @@ try {
     ok:
       (mrpStopPreview.lines?.length ?? 0) === 1 &&
       Number(mrpSub?.grossQuantity) === 4 &&
-      Number(mrpSub?.availableQuantity) === 0 &&
-      Number(mrpSub?.netQuantity) === 4 &&
+      Number(mrpSub?.availableQuantity) === 1 &&
+      Number(mrpSub?.netQuantity) === 3 &&
       !(mrpStopPreview.lines ?? []).some((line) => line.itemId === leafRaw.id),
     grossQuantity: mrpSub?.grossQuantity,
     netQuantity: mrpSub?.netQuantity,
@@ -6167,6 +6897,7 @@ try {
     token,
     body: {
       vendorId: vendor.id,
+      warehouseId: warehouse.id,
       lines: [
         {
           itemId: leafRaw.id,
@@ -6361,6 +7092,7 @@ try {
       token,
       body: {
         vendorId: vendor.id,
+        warehouseId: warehouse.id,
         lines: [{ itemId: subAsm.id, quantity: 2, unitPrice: 1 }],
       },
     });
@@ -6425,6 +7157,12 @@ try {
       status: 'ACTIVE',
       hireDate: '2026-01-15',
       baseSalary: 2175,
+      pieceRate: 10,
+      commissionRate: 10,
+      siEmployeeRate: 8,
+      siEmployerRate: 16,
+      hfEmployeeRate: 7,
+      hfEmployerRate: 7,
     },
   });
   results.push({
@@ -6434,10 +7172,20 @@ try {
       smokeEmployee.organizationId === hrOrg.id &&
       smokeEmployee.userId === meForHr.id &&
       smokeEmployee.status === 'ACTIVE' &&
-      Number(smokeEmployee.baseSalary) === 2175,
+      Number(smokeEmployee.baseSalary) === 2175 &&
+      Number(smokeEmployee.pieceRate) === 10 &&
+      Number(smokeEmployee.commissionRate) === 10 &&
+      Number(smokeEmployee.siEmployeeRate) === 8 &&
+      Number(smokeEmployee.siEmployerRate) === 16 &&
+      Number(smokeEmployee.hfEmployeeRate) === 7 &&
+      Number(smokeEmployee.hfEmployerRate) === 7,
     id: smokeEmployee?.id,
     code: smokeEmployee?.code,
     baseSalary: smokeEmployee?.baseSalary,
+    pieceRate: smokeEmployee?.pieceRate,
+    commissionRate: smokeEmployee?.commissionRate,
+    siEmployeeRate: smokeEmployee?.siEmployeeRate,
+    hfEmployeeRate: smokeEmployee?.hfEmployeeRate,
   });
 
   const workDate = '2026-12-01';
@@ -6479,6 +7227,78 @@ try {
   results.push({
     step: 'duplicate-attendance-same-day-blocked',
     ok: duplicateAttendanceBlocked,
+  });
+
+  const punchWorkDate = '2026-12-02';
+  const punchImport = await req('/attendance/punches/import', {
+    method: 'POST',
+    token,
+    body: {
+      rows: [
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${punchWorkDate}T01:00:00.000Z`,
+          externalKey: `smoke-punch-${smokeEmployee.id}-in`,
+        },
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${punchWorkDate}T10:00:00.000Z`,
+          externalKey: `smoke-punch-${smokeEmployee.id}-out`,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'punch-import-create-attendance',
+    ok:
+      Number(punchImport.imported) === 2 &&
+      Number(punchImport.attendanceUpserted) === 1 &&
+      Number(punchImport.skipped) === 0,
+    imported: punchImport?.imported,
+    attendanceUpserted: punchImport?.attendanceUpserted,
+  });
+
+  const punchImportDup = await req('/attendance/punches/import', {
+    method: 'POST',
+    token,
+    body: {
+      rows: [
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${punchWorkDate}T01:05:00.000Z`,
+          externalKey: `smoke-punch-${smokeEmployee.id}-in`,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'punch-import-external-key-skip',
+    ok:
+      Number(punchImportDup.imported) === 0 &&
+      Number(punchImportDup.skipped) === 1 &&
+      Number(punchImportDup.attendanceUpserted) === 0,
+    skipped: punchImportDup?.skipped,
+  });
+
+  const punchesListed = await reqPaged(
+    `/attendance/punches?employeeId=${encodeURIComponent(smokeEmployee.id)}&from=${punchWorkDate}&to=${punchWorkDate}`,
+    { token },
+  );
+  const punchDayAttendance = await reqPaged(
+    `/attendance-records?employeeId=${encodeURIComponent(smokeEmployee.id)}&from=${punchWorkDate}&to=${punchWorkDate}`,
+    { token },
+  );
+  results.push({
+    step: 'punch-list-and-day-present',
+    ok:
+      (punchesListed.items?.length ?? 0) >= 2 &&
+      punchDayAttendance.items?.some(
+        (row) =>
+          row.workDate === punchWorkDate &&
+          row.status === 'PRESENT' &&
+          row.notes === 'punch_import',
+      ),
+    punchCount: punchesListed.items?.length,
   });
 
   const leavePolicies = await req('/leave-policies', { token });
@@ -6640,6 +7460,159 @@ try {
     remainingDays: annualBalanceAfterCancel?.remainingDays,
   });
 
+  const sickPolicy = await req('/leave-policies', {
+    method: 'POST',
+    token,
+    body: {
+      leaveType: 'SICK',
+      annualDays: 12,
+      accrualMode: 'MONTHLY',
+      carryoverMaxDays: 5,
+    },
+  });
+  results.push({
+    step: 'leave-policy-monthly-sick',
+    ok:
+      sickPolicy.leaveType === 'SICK' &&
+      sickPolicy.accrualMode === 'MONTHLY' &&
+      Number(sickPolicy.annualDays) === 12 &&
+      Number(sickPolicy.carryoverMaxDays) === 5,
+    accrualMode: sickPolicy?.accrualMode,
+    carryoverMaxDays: sickPolicy?.carryoverMaxDays,
+  });
+
+  // Use a fresh employee so no earlier default FULL balance can mask the
+  // MONTHLY accrual behavior.
+  const monthlyEmployee = await req('/employees', {
+    method: 'POST',
+    token,
+    body: {
+      code: `EMP-MON-${Date.now().toString(36)}`,
+      name: 'Smoke Monthly Accrual',
+      organizationId: hrOrg.id,
+      status: 'ACTIVE',
+      hireDate: '2026-01-01',
+      baseSalary: 1200,
+    },
+  });
+  const sickAccrue3 = await req('/leave-balances/accrue', {
+    method: 'POST',
+    token,
+    body: {
+      year: 2026,
+      month: 3,
+      employeeId: monthlyEmployee.id,
+    },
+  });
+  const sickBalancesAfter3 = await req(
+    `/leave-balances?employeeId=${encodeURIComponent(monthlyEmployee.id)}&year=2026&leaveType=SICK`,
+    { token },
+  );
+  const sickBalance3 = (
+    Array.isArray(sickBalancesAfter3) ? sickBalancesAfter3 : []
+  ).find((row) => row.leaveType === 'SICK');
+  results.push({
+    step: 'leave-balance-monthly-accrue-m3',
+    ok:
+      sickAccrue3.updated >= 1 &&
+      Number(sickBalance3?.grantedDays) === 12 &&
+      Number(sickBalance3?.accruedThroughMonth) === 12,
+    updated: sickAccrue3?.updated,
+    grantedDays: sickBalance3?.grantedDays,
+    accruedThroughMonth: sickBalance3?.accruedThroughMonth,
+  });
+
+  const sickAccrue3Again = await req('/leave-balances/accrue', {
+    method: 'POST',
+    token,
+    body: {
+      year: 2026,
+      month: 3,
+      employeeId: monthlyEmployee.id,
+    },
+  });
+  results.push({
+    step: 'leave-balance-monthly-accrue-idempotent',
+    ok: Number(sickAccrue3Again.updated) === 0,
+    updated: sickAccrue3Again?.updated,
+  });
+  await req(`/employees/${monthlyEmployee.id}`, {
+    method: 'DELETE',
+    token,
+  });
+
+  await req('/leave-balances/accrue', {
+    method: 'POST',
+    token,
+    body: {
+      year: 2026,
+      month: 12,
+      employeeId: smokeEmployee.id,
+    },
+  });
+  const sickLeaveDraft = await req('/leave-requests', {
+    method: 'POST',
+    token,
+    body: {
+      employeeId: smokeEmployee.id,
+      leaveType: 'SICK',
+      startDate: '2026-11-02',
+      endDate: '2026-11-09',
+      days: 8,
+      reason: 'smoke sick for carryover',
+    },
+  });
+  await req(`/leave-requests/${sickLeaveDraft.id}/submit`, {
+    method: 'POST',
+    token,
+  });
+  await approveDocument(token, 'LEAVE_REQUEST', sickLeaveDraft.id);
+  const sickBalancesUsed = await req(
+    `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2026&leaveType=SICK`,
+    { token },
+  );
+  const sickBalanceUsed = (
+    Array.isArray(sickBalancesUsed) ? sickBalancesUsed : []
+  ).find((row) => row.leaveType === 'SICK');
+  results.push({
+    step: 'leave-balance-sick-used-for-carryover',
+    ok:
+      Number(sickBalanceUsed?.grantedDays) === 12 &&
+      Number(sickBalanceUsed?.usedDays) === 8 &&
+      Number(sickBalanceUsed?.remainingDays) === 4,
+    grantedDays: sickBalanceUsed?.grantedDays,
+    usedDays: sickBalanceUsed?.usedDays,
+    remainingDays: sickBalanceUsed?.remainingDays,
+  });
+
+  const sickCarryover = await req('/leave-balances/carryover', {
+    method: 'POST',
+    token,
+    body: {
+      fromYear: 2026,
+      employeeId: smokeEmployee.id,
+    },
+  });
+  const sickBalances2027 = await req(
+    `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2027&leaveType=SICK`,
+    { token },
+  );
+  const sickBalance2027 = (
+    Array.isArray(sickBalances2027) ? sickBalances2027 : []
+  ).find((row) => row.leaveType === 'SICK' && row.year === 2027);
+  results.push({
+    step: 'leave-balance-year-end-carryover',
+    ok:
+      sickCarryover.fromYear === 2026 &&
+      sickCarryover.toYear === 2027 &&
+      sickCarryover.updated >= 1 &&
+      Number(sickBalance2027?.carriedInDays) === 4 &&
+      Number(sickBalance2027?.grantedDays) >= 4,
+    updated: sickCarryover?.updated,
+    carriedInDays: sickBalance2027?.carriedInDays,
+    grantedDays: sickBalance2027?.grantedDays,
+  });
+
   const leaveDraft = await req('/leave-requests', {
     method: 'POST',
     token,
@@ -6704,6 +7677,103 @@ try {
     hours: otApproved?.hours,
   });
 
+  // Report 60 actual minutes on a firm WO op for smokeEmployee → 1 production hour.
+  const prodHoursWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke production hours',
+    },
+  });
+  await submitAndApproveWorkOrder(token, prodHoursWo.id);
+  const prodOp =
+    (prodHoursWo.operations ?? []).find((op) => op.sequence === 10) ??
+    (prodHoursWo.operations ?? [])[0];
+  const afterProdOp = await req(
+    `/work-orders/${prodHoursWo.id}/operations/${prodOp.id}/complete`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        actualMinutes: 60,
+        employeeId: smokeEmployee.id,
+      },
+    },
+  );
+  const prodDoneOp = (afterProdOp.operations ?? []).find(
+    (op) => op.id === prodOp.id,
+  );
+  results.push({
+    step: 'work-order-operation-with-employee',
+    ok:
+      prodDoneOp?.status === 'DONE' &&
+      Number(prodDoneOp?.actualMinutes) === 60 &&
+      prodDoneOp?.employeeId === smokeEmployee.id,
+    actualMinutes: prodDoneOp?.actualMinutes,
+    employeeId: prodDoneOp?.employeeId,
+  });
+
+  const payrollGlMapping = await req('/payroll-gl-mapping', { token });
+  results.push({
+    step: 'payroll-gl-mapping-defaults',
+    ok:
+      payrollGlMapping.expenseAccountCode === '6602' &&
+      payrollGlMapping.wagesPayableAccountCode === '2211' &&
+      payrollGlMapping.socialPayableAccountCode === '2241',
+    expense: payrollGlMapping?.expenseAccountCode,
+    wages: payrollGlMapping?.wagesPayableAccountCode,
+    social: payrollGlMapping?.socialPayableAccountCode,
+  });
+  const savedPayrollGlMapping = await req('/payroll-gl-mapping', {
+    method: 'PUT',
+    token,
+    body: {
+      expenseAccountId: payrollGlMapping.expenseAccountId,
+      wagesPayableAccountId: payrollGlMapping.wagesPayableAccountId,
+      socialPayableAccountId: payrollGlMapping.socialPayableAccountId,
+    },
+  });
+  results.push({
+    step: 'payroll-gl-mapping-save-idempotent',
+    ok:
+      savedPayrollGlMapping.expenseAccountId ===
+        payrollGlMapping.expenseAccountId &&
+      savedPayrollGlMapping.wagesPayableAccountId ===
+        payrollGlMapping.wagesPayableAccountId &&
+      savedPayrollGlMapping.socialPayableAccountId ===
+        payrollGlMapping.socialPayableAccountId,
+  });
+
+  // December has 31 calendar days, so 2 unpaid days deduct 2175/31*2.
+  const expectedUnpaidDeduction =
+    Math.round((2175 / 31) * 2 * 10000) / 10000;
+  const expectedPayrollGross =
+    Math.round(
+      (2175 + 150 + 12.5 + 10 + 1.25 - expectedUnpaidDeduction) * 10000,
+    ) / 10000;
+  // SI/HF on base 2175: emp 8%/7% = 174/152.25; er 16%/7% = 348/152.25
+  const expectedProductionHours = 1;
+  const expectedProductionPay = 12.5;
+  const expectedPieceQuantity = 1;
+  const expectedPiecePay = 10;
+  const expectedCommissionPay = 1.25;
+  const expectedEmployeeSi = 174;
+  const expectedEmployeeHf = 152.25;
+  const expectedEmployerSi = 348;
+  const expectedEmployerHf = 152.25;
+  const expectedPayrollNet =
+    Math.round((expectedPayrollGross - 174 - 152.25) * 10000) / 10000;
+  const expectedEmployerContribution =
+    expectedEmployerSi + expectedEmployerHf;
+  const expectedPayrollExpense =
+    expectedPayrollGross + expectedEmployerContribution;
+  const expectedSocialPayable =
+    expectedEmployeeSi +
+    expectedEmployeeHf +
+    expectedEmployerContribution;
   const payrollRun = await req('/payroll-runs', {
     method: 'POST',
     token,
@@ -6723,12 +7793,39 @@ try {
       Number(payrollLine.overtimeHours) === 8 &&
       Number(payrollLine.overtimePay) === 150 &&
       Number(payrollLine.unpaidLeaveDays) === 2 &&
-      Number(payrollLine.unpaidLeaveDeduction) === 200 &&
-      Number(payrollLine.grossPay) === 2125,
+      Math.abs(
+        Number(payrollLine.unpaidLeaveDeduction) -
+          expectedUnpaidDeduction,
+      ) < 0.0001 &&
+      Number(payrollLine.productionHours) === expectedProductionHours &&
+      Math.abs(Number(payrollLine.productionPay) - expectedProductionPay) <
+        0.0001 &&
+      Number(payrollLine.pieceQuantity) === expectedPieceQuantity &&
+      Math.abs(Number(payrollLine.piecePay) - expectedPiecePay) < 0.0001 &&
+      Math.abs(Number(payrollLine.commissionPay) - expectedCommissionPay) <
+        0.0001 &&
+      Math.abs(Number(payrollLine.grossPay) - expectedPayrollGross) < 0.0001 &&
+      Math.abs(Number(payrollLine.employeeSi) - expectedEmployeeSi) < 0.0001 &&
+      Math.abs(Number(payrollLine.employeeHf) - expectedEmployeeHf) < 0.0001 &&
+      Math.abs(Number(payrollLine.employerSi) - expectedEmployerSi) < 0.0001 &&
+      Math.abs(Number(payrollLine.employerHf) - expectedEmployerHf) < 0.0001 &&
+      Math.abs(Number(payrollLine.netPay) - expectedPayrollNet) < 0.0001 &&
+      Math.abs(Number(payrollRun.netPay) - expectedPayrollNet) < 0.0001 &&
+      Math.abs(
+        Number(payrollRun.employerContribution) - expectedEmployerContribution,
+      ) < 0.0001,
     status: payrollRun?.status,
     overtimePay: payrollLine?.overtimePay,
     unpaidLeaveDeduction: payrollLine?.unpaidLeaveDeduction,
+    productionHours: payrollLine?.productionHours,
+    productionPay: payrollLine?.productionPay,
+    pieceQuantity: payrollLine?.pieceQuantity,
+    piecePay: payrollLine?.piecePay,
+    commissionPay: payrollLine?.commissionPay,
     grossPay: payrollLine?.grossPay,
+    employeeSi: payrollLine?.employeeSi,
+    employeeHf: payrollLine?.employeeHf,
+    netPay: payrollLine?.netPay,
   });
 
   const postedPayroll = await req(`/payroll-runs/${payrollRun.id}/post`, {
@@ -6741,7 +7838,6 @@ try {
     status: postedPayroll?.status,
   });
 
-  const expectedPayrollGross = Number(payrollLine.grossPay);
   const payrollJournals = await reqPaged(
     `/gl/journals?sourceType=payroll_run&sourceId=${encodeURIComponent(payrollRun.id)}`,
     { token },
@@ -6764,15 +7860,23 @@ try {
   const wagesPayable = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
     (row) => row.code === '2211',
   );
+  const socialPayable = (
+    Array.isArray(payrollAccounts) ? payrollAccounts : []
+  ).find((row) => row.code === '2241');
   const hasExpenseDebit = (payrollJournal?.lines ?? []).some(
     (line) =>
       line.accountId === wageExpense?.id &&
-      Math.abs(Number(line.debit) - expectedPayrollGross) < 0.0001,
+      Math.abs(Number(line.debit) - expectedPayrollExpense) < 0.0001,
   );
   const hasPayableCredit = (payrollJournal?.lines ?? []).some(
     (line) =>
       line.accountId === wagesPayable?.id &&
-      Math.abs(Number(line.credit) - expectedPayrollGross) < 0.0001,
+      Math.abs(Number(line.credit) - expectedPayrollNet) < 0.0001,
+  );
+  const hasSocialCredit = (payrollJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === socialPayable?.id &&
+      Math.abs(Number(line.credit) - expectedSocialPayable) < 0.0001,
   );
   results.push({
     step: 'gl-journal-after-payroll-post',
@@ -6781,13 +7885,85 @@ try {
       payrollJournal.status === 'POSTED' &&
       payrollJournal.entryDate === '2026-12-31' &&
       Math.abs(payrollJournalDebit - payrollJournalCredit) < 0.0001 &&
-      Math.abs(payrollJournalDebit - expectedPayrollGross) < 0.0001 &&
+      Math.abs(payrollJournalDebit - expectedPayrollExpense) < 0.0001 &&
       hasExpenseDebit &&
-      hasPayableCredit,
+      hasPayableCredit &&
+      hasSocialCredit,
     number: payrollJournal?.number,
     entryDate: payrollJournal?.entryDate,
     debit: payrollJournalDebit,
     credit: payrollJournalCredit,
+  });
+
+  const partialPayoutAmount =
+    Math.round((expectedPayrollNet / 2) * 10000) / 10000;
+  const remainderPayoutAmount =
+    Math.round((expectedPayrollNet - partialPayoutAmount) * 10000) / 10000;
+  const partialPayroll = await req(`/payroll-runs/${payrollRun.id}/payout`, {
+    method: 'POST',
+    token,
+    body: {
+      amount: partialPayoutAmount,
+      bankAccountId: bankAccount.id,
+      entryDate: '2026-12-31',
+    },
+  });
+  results.push({
+    step: 'payout-payroll-run-partial',
+    ok:
+      partialPayroll.status === 'PARTIALLY_PAID' &&
+      Math.abs(Number(partialPayroll.paidAmount) - partialPayoutAmount) <
+        0.0001 &&
+      Math.abs(Number(partialPayroll.openAmount) - remainderPayoutAmount) <
+        0.0001 &&
+      partialPayroll.bankAccountId === bankAccount.id &&
+      Boolean(partialPayroll.paidAt),
+    status: partialPayroll?.status,
+    paidAmount: partialPayroll?.paidAmount,
+    openAmount: partialPayroll?.openAmount,
+    bankAccountId: partialPayroll?.bankAccountId,
+  });
+
+  const partialPayoutSourceId = `${payrollRun.id}#1`;
+  const partialPayoutJournals = await reqPaged(
+    `/gl/journals?sourceType=payroll_run_payout&sourceId=${encodeURIComponent(partialPayoutSourceId)}`,
+    { token },
+  );
+  const partialPayoutJournal = partialPayoutJournals.items.find(
+    (row) =>
+      row.sourceType === 'payroll_run_payout' &&
+      row.sourceId === partialPayoutSourceId,
+  );
+  const cashBank = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
+    (row) => row.code === '1001',
+  );
+  const bankGlId = bankAccount.glAccountId || cashBank?.id;
+  const partialPayoutDebit = (partialPayoutJournal?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.debit),
+    0,
+  );
+  const hasPartialPayableDebit = (partialPayoutJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === wagesPayable?.id &&
+      Math.abs(Number(line.debit) - partialPayoutAmount) < 0.0001,
+  );
+  const hasPartialBankCredit = (partialPayoutJournal?.lines ?? []).some(
+    (line) =>
+      line.accountId === bankGlId &&
+      Math.abs(Number(line.credit) - partialPayoutAmount) < 0.0001,
+  );
+  results.push({
+    step: 'gl-journal-after-payroll-partial-payout',
+    ok:
+      Boolean(partialPayoutJournal) &&
+      partialPayoutJournal.status === 'POSTED' &&
+      partialPayoutJournal.entryDate === '2026-12-31' &&
+      Math.abs(partialPayoutDebit - partialPayoutAmount) < 0.0001 &&
+      hasPartialPayableDebit &&
+      hasPartialBankCredit,
+    number: partialPayoutJournal?.number,
+    sourceId: partialPayoutJournal?.sourceId,
+    debit: partialPayoutDebit,
   });
 
   const paidPayroll = await req(`/payroll-runs/${payrollRun.id}/payout`, {
@@ -6796,22 +7972,26 @@ try {
     body: { entryDate: '2026-12-31' },
   });
   results.push({
-    step: 'payout-payroll-run',
-    ok: paidPayroll.status === 'PAID' && Boolean(paidPayroll.paidAt),
+    step: 'payout-payroll-run-remainder',
+    ok:
+      paidPayroll.status === 'PAID' &&
+      Math.abs(Number(paidPayroll.paidAmount) - expectedPayrollNet) < 0.0001 &&
+      Math.abs(Number(paidPayroll.openAmount)) < 0.0001 &&
+      Boolean(paidPayroll.paidAt),
     status: paidPayroll?.status,
-    paidAt: paidPayroll?.paidAt,
+    paidAmount: paidPayroll?.paidAmount,
+    openAmount: paidPayroll?.openAmount,
   });
 
+  const finalPayoutSourceId = `${payrollRun.id}#2`;
   const payoutJournals = await reqPaged(
-    `/gl/journals?sourceType=payroll_run_payout&sourceId=${encodeURIComponent(payrollRun.id)}`,
+    `/gl/journals?sourceType=payroll_run_payout&sourceId=${encodeURIComponent(finalPayoutSourceId)}`,
     { token },
   );
   const payoutJournal = payoutJournals.items.find(
     (row) =>
-      row.sourceType === 'payroll_run_payout' && row.sourceId === payrollRun.id,
-  );
-  const cashBank = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
-    (row) => row.code === '1001',
+      row.sourceType === 'payroll_run_payout' &&
+      row.sourceId === finalPayoutSourceId,
   );
   const payoutDebit = (payoutJournal?.lines ?? []).reduce(
     (sum, line) => sum + Number(line.debit),
@@ -6824,12 +8004,12 @@ try {
   const hasPayableDebit = (payoutJournal?.lines ?? []).some(
     (line) =>
       line.accountId === wagesPayable?.id &&
-      Math.abs(Number(line.debit) - expectedPayrollGross) < 0.0001,
+      Math.abs(Number(line.debit) - remainderPayoutAmount) < 0.0001,
   );
   const hasCashCredit = (payoutJournal?.lines ?? []).some(
     (line) =>
       line.accountId === cashBank?.id &&
-      Math.abs(Number(line.credit) - expectedPayrollGross) < 0.0001,
+      Math.abs(Number(line.credit) - remainderPayoutAmount) < 0.0001,
   );
   results.push({
     step: 'gl-journal-after-payroll-payout',
@@ -6838,7 +8018,7 @@ try {
       payoutJournal.status === 'POSTED' &&
       payoutJournal.entryDate === '2026-12-31' &&
       Math.abs(payoutDebit - payoutCredit) < 0.0001 &&
-      Math.abs(payoutDebit - expectedPayrollGross) < 0.0001 &&
+      Math.abs(payoutDebit - remainderPayoutAmount) < 0.0001 &&
       hasPayableDebit &&
       hasCashCredit,
     number: payoutJournal?.number,
@@ -6895,10 +8075,7 @@ try {
       ],
     },
   });
-  await req(`/gl/journals/${monthEndExpenseDraft.id}/post`, {
-    method: 'POST',
-    token,
-  });
+  await submitAndApproveGlJournal(token, monthEndExpenseDraft.id);
   const monthEndClose = await req('/gl/month-end-close', {
     method: 'POST',
     token,
@@ -6946,7 +8123,7 @@ try {
         ],
       },
     });
-    await req(`/gl/journals/${blockedDraft.id}/post`, {
+    await req(`/gl/journals/${blockedDraft.id}/submit`, {
       method: 'POST',
       token,
     });
@@ -6985,20 +8162,24 @@ try {
   const plResidual = balRows
     .filter((row) => row.type === 'REVENUE' || row.type === 'EXPENSE')
     .reduce((sum, row) => sum + Math.abs(Number(row.balance)), 0);
-  const retainedEarnings = balRows.find((row) => row.code === '3103');
+  const currentYearProfit = balRows.find((row) => row.code === '3103');
+  const retainedEarnings = balRows.find((row) => row.code === '3104');
   results.push({
     step: 'gl-year-end-pl-close',
     ok:
       yearEndClose.status === 'POSTED' &&
-      yearEndClose.sourceType === 'year_end_pl_close' &&
+      yearEndClose.sourceType === 'year_end_to_retained' &&
       yearEndClose.sourceId === '2026' &&
       yearEndClose.entryDate === '2026-12-31' &&
       yearEndCloseAgain.id === yearEndClose.id &&
       plResidual < 0.0001 &&
+      Boolean(currentYearProfit) &&
+      Math.abs(Number(currentYearProfit.balance)) < 0.0001 &&
       Boolean(retainedEarnings) &&
       Math.abs(Number(retainedEarnings.balance)) > 0.0001,
     number: yearEndClose?.number,
     plResidual,
+    currentYearProfitBalance: currentYearProfit?.balance,
     retainedBalance: retainedEarnings?.balance,
   });
 
@@ -7014,6 +8195,7 @@ try {
     ok:
       cashFlow.from === '2026-01-01' &&
       cashFlow.to === '2026-12-31' &&
+      (cashFlow.method === 'direct' || cashFlow.method == null) &&
       Boolean(operating) &&
       Number.isFinite(Number(cashFlow.openingCash)) &&
       Number.isFinite(Number(cashFlow.closingCash)) &&
@@ -7028,6 +8210,297 @@ try {
     closingCash: cashFlow?.closingCash,
     operatingNet: operating?.net,
     netChange: cashFlow?.netChange,
+  });
+
+  const cashFlowIndirect = await req(
+    '/gl/cash-flow?from=2026-01-01&to=2026-12-31&method=indirect',
+    { token },
+  );
+  const indirectOperating = (cashFlowIndirect.sections ?? []).find(
+    (row) => row.section === 'operating',
+  );
+  const adjSum = (cashFlowIndirect.operatingAdjustments ?? []).reduce(
+    (sum, row) => sum + Number(row.amount),
+    0,
+  );
+  results.push({
+    step: 'gl-cash-flow-indirect',
+    ok:
+      cashFlowIndirect.method === 'indirect' &&
+      Array.isArray(cashFlowIndirect.operatingAdjustments) &&
+      cashFlowIndirect.operatingAdjustments.some(
+        (row) => row.key === 'netIncome',
+      ) &&
+      Boolean(indirectOperating) &&
+      Math.abs(Number(indirectOperating.net) - adjSum) < 0.0001 &&
+      Math.abs(
+        Number(cashFlowIndirect.netChange) -
+          (cashFlowIndirect.sections ?? []).reduce(
+            (sum, row) => sum + Number(row.net),
+            0,
+          ),
+      ) < 0.0001,
+    operatingNet: indirectOperating?.net,
+    adjCount: cashFlowIndirect.operatingAdjustments?.length,
+    netChange: cashFlowIndirect?.netChange,
+  });
+
+  const cashFlowMappings = await req('/gl/cash-flow-mappings', { token });
+  const mapping1122 = (cashFlowMappings ?? []).find(
+    (row) => row.accountCode === '1122',
+  );
+  results.push({
+    step: 'gl-cash-flow-mappings-seed',
+    ok:
+      Array.isArray(cashFlowMappings) &&
+      cashFlowMappings.length > 0 &&
+      Boolean(mapping1122) &&
+      mapping1122.section === 'operating' &&
+      mapping1122.wcRole === 'asset' &&
+      mapping1122.isSystem === true,
+    count: cashFlowMappings?.length,
+    mapping1122Section: mapping1122?.section,
+    mapping1122WcRole: mapping1122?.wcRole,
+  });
+
+  const tenantCurrent = await req('/tenants/current', { token });
+  results.push({
+    step: 'tenant-base-currency',
+    ok: tenantCurrent?.baseCurrency === 'CNY',
+    baseCurrency: tenantCurrent?.baseCurrency,
+  });
+
+  // Doc FX lite: USD invoice at rate 7 → GL posts base amounts (doc×rate).
+  const fxCustomer = await req('/customers', {
+    method: 'POST',
+    token,
+    body: {
+      code: `CUST-FX-${Date.now()}`,
+      name: 'Smoke FX Invoice',
+      creditLimit: 1000,
+    },
+  });
+  const fxSo = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: fxCustomer.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 10 }],
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      warehouseId: warehouse.id,
+      quantity: 1,
+      reason: 'smoke fx invoice stock',
+    },
+  });
+  const fxSoApproved = await submitAndApproveSalesOrder(
+    token,
+    fxSo.id,
+    warehouse.id,
+  );
+  await req(`/sales-orders/${fxSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: fxSoApproved.lines[0].id, quantity: 1 }],
+    },
+  });
+  let fxRateRequiredBlocked = false;
+  try {
+    await req('/sales-invoices', {
+      method: 'POST',
+      token,
+      body: { salesOrderId: fxSo.id, currency: 'USD' },
+    });
+  } catch (error) {
+    fxRateRequiredBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'fx-invoice-rate-required',
+    ok: fxRateRequiredBlocked,
+  });
+  const fxInvoice = await req('/sales-invoices', {
+    method: 'POST',
+    token,
+    body: {
+      salesOrderId: fxSo.id,
+      currency: 'USD',
+      exchangeRate: 7,
+    },
+  });
+  const fxIssued = await submitAndApproveSalesInvoice(token, fxInvoice.id);
+  const fxJournals = await reqPaged(
+    `/gl/journals?sourceType=sales_invoice&sourceId=${encodeURIComponent(fxInvoice.id)}`,
+    { token },
+  );
+  const fxJournal = fxJournals.items.find(
+    (row) => row.sourceType === 'sales_invoice' && row.sourceId === fxInvoice.id,
+  );
+  const fxJournalDebit = (fxJournal?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.debit),
+    0,
+  );
+  // The SO is priced in base CNY 10; a USD invoice at 7 is USD 1.4286 and the
+  // posted base amount is round4(1.4286 × 7) = 10.0002.
+  const fxDocTotal = Math.round((10 / 7) * 10000) / 10000;
+  const fxBaseTotal = Math.round(fxDocTotal * 7 * 10000) / 10000;
+  results.push({
+    step: 'fx-sales-invoice-to-base-gl',
+    ok:
+      fxIssued.currency === 'USD' &&
+      Math.abs(Number(fxIssued.exchangeRate) - 7) < 1e-8 &&
+      Math.abs(Number(fxIssued.totalAmount) - fxDocTotal) < 0.0001 &&
+      Boolean(fxJournal) &&
+      Math.abs(fxJournalDebit - fxBaseTotal) < 0.0001,
+    currency: fxIssued.currency,
+    exchangeRate: fxIssued.exchangeRate,
+    docTotal: fxIssued.totalAmount,
+    glDebit: fxJournalDebit,
+  });
+
+  // 1B: month-end FX revaluation — open USD 1.4286 @7 → closing @8.
+  const fxExposurePreview = await req(
+    `/gl/fx-exposure?asOf=2026-12-31&rates=${encodeURIComponent(
+      JSON.stringify([{ currency: 'USD', rate: 8 }]),
+    )}`,
+    { token },
+  );
+  const fxUsdLine = (fxExposurePreview.ar?.lines ?? []).find(
+    (row) => row.currency === 'USD',
+  );
+  results.push({
+    step: 'fx-exposure-preview',
+    ok:
+      fxExposurePreview.baseCurrency === 'CNY' &&
+      Boolean(fxUsdLine) &&
+      Math.abs(Number(fxUsdLine.openDocAmount) - fxDocTotal) < 0.0001 &&
+      Math.abs(Number(fxUsdLine.atInvoiceRateBase) - fxBaseTotal) < 0.0001 &&
+      Math.abs(
+        Number(fxUsdLine.atClosingRateBase) - fxDocTotal * 8,
+      ) < 0.0001 &&
+      Math.abs(
+        Number(fxExposurePreview.ar.delta) - fxDocTotal,
+      ) < 0.0001,
+    openDoc: fxUsdLine?.openDocAmount,
+    atInvoice: fxUsdLine?.atInvoiceRateBase,
+    atClosing: fxUsdLine?.atClosingRateBase,
+    arDelta: fxExposurePreview.ar?.delta,
+  });
+
+  const fxAccounts = await req('/gl/accounts', { token });
+  const fxAcctByCode = new Map(
+    (Array.isArray(fxAccounts) ? fxAccounts : fxAccounts?.items ?? []).map(
+      (row) => [row.code, row.id],
+    ),
+  );
+  const fxArAccountId = fxAcctByCode.get('1122');
+  const fxPlAccountId = fxAcctByCode.get('6603');
+  const fxRevalJournal = await req('/gl/fx-revaluation', {
+    method: 'POST',
+    token,
+    body: {
+      year: 2026,
+      month: 12,
+      rates: [{ currency: 'USD', rate: 8 }],
+    },
+  });
+  const fxRevalDebit1122 = (fxRevalJournal.lines ?? [])
+    .filter((line) => line.accountId === fxArAccountId)
+    .reduce((sum, line) => sum + Number(line.debit), 0);
+  const fxRevalCredit6603 = (fxRevalJournal.lines ?? [])
+    .filter((line) => line.accountId === fxPlAccountId)
+    .reduce((sum, line) => sum + Number(line.credit), 0);
+  results.push({
+    step: 'fx-revaluation-post',
+    ok:
+      fxRevalJournal.status === 'POSTED' &&
+      fxRevalJournal.sourceType === 'fx_revaluation' &&
+      fxRevalJournal.entryDate === '2026-12-31' &&
+      Boolean(fxArAccountId) &&
+      Boolean(fxPlAccountId) &&
+      Math.abs(fxRevalDebit1122 - fxDocTotal) < 0.0001 &&
+      Math.abs(fxRevalCredit6603 - fxDocTotal) < 0.0001,
+    number: fxRevalJournal?.number,
+    debit1122: fxRevalDebit1122,
+    credit6603: fxRevalCredit6603,
+  });
+
+  // Foreign cash account: dual-currency lines + balances + FX exposure cash segment.
+  const usdCashAccount = await req('/gl/accounts', {
+    method: 'POST',
+    token,
+    body: {
+      code: `1002-USD-${Date.now().toString(36)}`,
+      name: 'Smoke USD Cash',
+      type: 'ASSET',
+      currency: 'USD',
+    },
+  });
+  const revenueForForeignCash = (await req('/gl/accounts', { token })).find(
+    (row) => row.code === '6001',
+  );
+  const foreignCashJournalDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      entryDate: '2026-11-15',
+      memo: 'smoke foreign cash',
+      lines: [
+        {
+          accountId: usdCashAccount.id,
+          foreignDebit: 10,
+          exchangeRate: 7,
+        },
+        {
+          accountId: revenueForForeignCash.id,
+          credit: 70,
+        },
+      ],
+    },
+  });
+  await submitAndApproveGlJournal(token, foreignCashJournalDraft.id);
+  const balancesForeignCash = await req(
+    '/gl/account-balances?asOf=2026-11-15',
+    { token },
+  );
+  const usdCashBal = (Array.isArray(balancesForeignCash)
+    ? balancesForeignCash
+    : []
+  ).find((row) => row.accountId === usdCashAccount.id);
+  results.push({
+    step: 'foreign-cash-line-balance',
+    ok:
+      usdCashAccount.currency === 'USD' &&
+      Boolean(usdCashBal) &&
+      usdCashBal.currency === 'USD' &&
+      Math.abs(Number(usdCashBal.balance) - 70) < 0.0001 &&
+      Math.abs(Number(usdCashBal.foreignBalance) - 10) < 0.0001,
+    balance: usdCashBal?.balance,
+    foreignBalance: usdCashBal?.foreignBalance,
+  });
+
+  const fxExposureWithCash = await req(
+    '/gl/fx-exposure?asOf=2026-11-15&rates=' +
+      encodeURIComponent(JSON.stringify([{ currency: 'USD', rate: 8 }])),
+    { token },
+  );
+  const cashExposureLine = (fxExposureWithCash.cash?.lines ?? []).find(
+    (row) => row.accountId === usdCashAccount.id,
+  );
+  results.push({
+    step: 'foreign-cash-fx-exposure',
+    ok:
+      Boolean(cashExposureLine) &&
+      Math.abs(Number(cashExposureLine.foreignBalance) - 10) < 0.0001 &&
+      Math.abs(Number(cashExposureLine.baseBalance) - 70) < 0.0001 &&
+      Math.abs(Number(cashExposureLine.delta) - 10) < 0.0001,
+    delta: cashExposureLine?.delta,
   });
 
   let cancelApprovedLeaveAfterPayrollBlocked = false;

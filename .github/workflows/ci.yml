@@ -17,6 +17,20 @@ jobs:
   quality:
     name: Install · typecheck · test · audit
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: silky_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d silky_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,6 +54,24 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Migrations (fresh Postgres)
+        env:
+          DB_TYPE: postgres
+          DB_SSL: "false"
+          NODE_ENV: production
+          JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/silky_ci?sslmode=disable
+        run: pnpm migration:run
+
+      - name: Migrations idempotent
+        env:
+          DB_TYPE: postgres
+          DB_SSL: "false"
+          NODE_ENV: production
+          JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/silky_ci?sslmode=disable
+        run: pnpm migration:run
 
       - name: Audit (npmjs registry)
         run: pnpm audit --registry https://registry.npmjs.org
