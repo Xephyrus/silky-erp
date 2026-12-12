@@ -45,6 +45,7 @@ import type {
   YearEndPlCloseRequest,
 } from '@silky/contracts';
 import {
+  BankAccountEntity,
   CashFlowAccountMappingEntity,
   GlAccountEntity,
   GlJournalEntity,
@@ -117,6 +118,7 @@ const GL_BUSINESS_JOURNAL_SOURCES = new Set([
   'work_order_issue',
   'work_order_complete',
   'work_order_labor',
+  'work_order_cancel',
   'sales_order_ship',
   'sales_order_unship',
 ]);
@@ -186,6 +188,8 @@ export class GlService {
     private readonly taxRates: Repository<TaxRateEntity>,
     @InjectRepository(CashFlowAccountMappingEntity)
     private readonly cashFlowMappings: Repository<CashFlowAccountMappingEntity>,
+    @InjectRepository(BankAccountEntity)
+    private readonly bankAccounts: Repository<BankAccountEntity>,
   ) {}
 
   private readonly referenceCache = createReferenceCache();
@@ -1136,6 +1140,58 @@ export class GlService {
           { accountId: wip.id, debit: amount },
           { accountId: laborExpense.id, credit: amount },
         ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Reverse remaining WIP when an issued work order is cancelled and materials
+   * are returned to stock: Dr 6401 material + Dr 6602 labor / Cr 1403.
+   */
+  async postWorkOrderCancelWip(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      materialAmount: number;
+      laborAmount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const material = round4(Math.max(0, Number(input.materialAmount) || 0));
+    const labor = round4(Math.max(0, Number(input.laborAmount) || 0));
+    const total = round4(material + labor);
+    if (!(total > 0)) return;
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const purchaseExpense = await this.requireAccountByCode(
+      tenantId,
+      '6401',
+      manager,
+    );
+    const laborExpense = await this.requireAccountByCode(
+      tenantId,
+      '6602',
+      manager,
+    );
+    const lines: JournalLineInput[] = [];
+    if (material > 0) {
+      lines.push({ accountId: purchaseExpense.id, debit: material });
+    }
+    if (labor > 0) {
+      lines.push({ accountId: laborExpense.id, debit: labor });
+    }
+    lines.push({ accountId: wip.id, credit: total });
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_cancel',
+        sourceId: input.sourceId,
+        memo: `WO cancel WIP ${input.number}`,
+        entryDate: input.entryDate,
+        lines,
       },
       manager,
     );
@@ -2792,9 +2848,26 @@ export class GlService {
     await this.ensureDefaultAccounts(tenantId);
     const { sectionByCode, wcCodes } =
       await this.loadCashFlowClassificationMaps(tenantId);
-    const cash = await this.requireAccountByCode(tenantId, '1001');
     const accounts = await this.accounts.find({ where: { tenantId } });
     const accountById = new Map(accounts.map((row) => [row.id, row]));
+    const bankRows = await this.bankAccounts.find({
+      where: { tenantId },
+      select: ['glAccountId'],
+    });
+    const bankGlAccountIds = new Set(
+      bankRows.map((row) => row.glAccountId).filter(Boolean),
+    );
+    const cashAccounts = accounts.filter(
+      (account) =>
+        account.code === '1001' ||
+        Boolean(account.currency) ||
+        bankGlAccountIds.has(account.id),
+    );
+    const cashIds = cashAccounts.map((account) => account.id);
+    if (cashIds.length === 0) {
+      const cash = await this.requireAccountByCode(tenantId, '1001');
+      cashIds.push(cash.id);
+    }
 
     const dayBeforeFrom = (() => {
       const d = new Date(`${from}T00:00:00.000Z`);
@@ -2813,14 +2886,24 @@ export class GlService {
     const closingById = new Map(
       closingBalances.map((row) => [row.accountId, row]),
     );
-    const openingCash = openingById.get(cash.id)?.balance ?? 0;
-    const closingCash = closingById.get(cash.id)?.balance ?? 0;
+    const openingCash = round4(
+      cashIds.reduce(
+        (sum, accountId) => sum + (openingById.get(accountId)?.balance ?? 0),
+        0,
+      ),
+    );
+    const closingCash = round4(
+      cashIds.reduce(
+        (sum, accountId) => sum + (closingById.get(accountId)?.balance ?? 0),
+        0,
+      ),
+    );
 
     const cashLines = await this.journalLines
       .createQueryBuilder('line')
       .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
       .where('line.tenantId = :tenantId', { tenantId })
-      .andWhere('line.accountId = :cashId', { cashId: cash.id })
+      .andWhere('line.accountId IN (:...cashIds)', { cashIds })
       .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
       .andWhere('j.entryDate >= :from', { from })
       .andWhere('j.entryDate <= :to', { to })
@@ -2851,7 +2934,12 @@ export class GlService {
           credit: Number(line.credit),
         }),
       );
-      const counterpart = pickCounterpartLine(cash.id, journalLines);
+      const counterpart = pickCounterpartLine(cashIds, journalLines);
+      // Pure cash-to-cash transfer: no non-cash counterpart, so it must not be
+      // classified into investing/financing. Net cash is unchanged.
+      if (!counterpart) {
+        continue;
+      }
       const counterpartAccount = counterpart
         ? accountById.get(counterpart.accountId)
         : null;

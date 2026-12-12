@@ -1299,6 +1299,8 @@ export const en: Record<MessageKey, string> = {
     'Cannot cancel work order with completed quantity',
   'manufacturing.workOrder.cannotCancelIssued':
     'Cannot cancel work order with issued quantity',
+  'manufacturing.workOrder.idempotencyKeyTooLong':
+    'Idempotency-Key must be at most 120 characters',
   'manufacturing.workOrder.notesMax': 'notes must be at most 200 characters',
   'manufacturing.workOrder.pegBothRequired':
     'Pegging requires both sales order and sales line',

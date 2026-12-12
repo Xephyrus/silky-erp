@@ -44,6 +44,7 @@ export * from './work-order.entity.js';
 export * from './work-center.entity.js';
 export * from './routing.entity.js';
 export * from './work-order-operation.entity.js';
+export * from './work-order-action-request.entity.js';
 export * from './approval-request.entity.js';
 export * from './approval-flow.entity.js';
 export * from './approval-decision.entity.js';
@@ -126,6 +127,7 @@ import {
   RoutingOperationEntity,
 } from './routing.entity.js';
 import { WorkOrderOperationEntity } from './work-order-operation.entity.js';
+import { WorkOrderActionRequestEntity } from './work-order-action-request.entity.js';
 import { ApprovalRequestEntity } from './approval-request.entity.js';
 import {
   ApprovalFlowEntity,
@@ -202,6 +204,7 @@ export const ALL_ENTITIES = [
   RoutingEntity,
   RoutingOperationEntity,
   WorkOrderOperationEntity,
+  WorkOrderActionRequestEntity,
   ApprovalRequestEntity,
   ApprovalFlowEntity,
   ApprovalFlowStepEntity,

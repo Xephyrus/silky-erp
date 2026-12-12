@@ -1197,6 +1197,8 @@ export const zhCN = {
     '已有完工数量时不能取消工单',
   'manufacturing.workOrder.cannotCancelIssued':
     '已有领料数量时不能取消工单',
+  'manufacturing.workOrder.idempotencyKeyTooLong':
+    'Idempotency-Key 最多 120 个字符',
   'manufacturing.workOrder.notesMax': 'notes 最多 200 个字符',
   'manufacturing.workOrder.pegBothRequired': '钉扎须同时提供销售单与销售行',
   'manufacturing.workOrder.salesOrderNotFound': '销售单不存在',

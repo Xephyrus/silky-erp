@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import type { WorkOrderStatus } from '@silky/common';
 import type {
   ApiSuccess,
@@ -379,12 +389,14 @@ export class ManufacturingController {
   async issueWorkOrder(
     @Param('id') id: string,
     @Body() body: IssueWorkOrderRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<ApiSuccess<WorkOrderDto>> {
     return {
       data: await this.manufacturingService.issueWorkOrder(
         RequestContext.currentTenantId(),
         id,
         body,
+        idempotencyKey,
       ),
     };
   }
@@ -394,12 +406,14 @@ export class ManufacturingController {
   async completeWorkOrder(
     @Param('id') id: string,
     @Body() body: CompleteWorkOrderRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<ApiSuccess<WorkOrderDto>> {
     return {
       data: await this.manufacturingService.completeWorkOrder(
         RequestContext.currentTenantId(),
         id,
         body,
+        idempotencyKey,
       ),
     };
   }

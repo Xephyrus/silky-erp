@@ -143,15 +143,27 @@ export class ManufacturingService {
     tenantId: string,
     workOrderId: string,
     input: IssueWorkOrderRequest,
+    idempotencyKey?: string,
   ) {
-    return this.workOrders.issueWorkOrder(tenantId, workOrderId, input);
+    return this.workOrders.issueWorkOrder(
+      tenantId,
+      workOrderId,
+      input,
+      idempotencyKey,
+    );
   }
   completeWorkOrder(
     tenantId: string,
     workOrderId: string,
     input: CompleteWorkOrderRequest,
+    idempotencyKey?: string,
   ) {
-    return this.workOrders.completeWorkOrder(tenantId, workOrderId, input);
+    return this.workOrders.completeWorkOrder(
+      tenantId,
+      workOrderId,
+      input,
+      idempotencyKey,
+    );
   }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrders.cancelWorkOrder(tenantId, workOrderId);

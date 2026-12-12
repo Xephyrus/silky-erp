@@ -37,6 +37,7 @@ import {
   SalesOrderLineEntity,
   StockLevelEntity,
   WorkCenterEntity,
+  WorkOrderActionRequestEntity,
   WorkOrderEntity,
   WorkOrderLineEntity,
   WorkOrderOperationEntity,
@@ -656,6 +657,7 @@ export class WorkOrderService {
     tenantId: string,
     workOrderId: string,
     input: IssueWorkOrderRequest,
+    idempotencyKey?: string,
   ): Promise<WorkOrderDto> {
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
       throw new BadRequestException('manufacturing.workOrder.issueLinesRequired');
@@ -676,6 +678,24 @@ export class WorkOrderService {
         row.status !== WorkOrderStatus.IN_PROGRESS
       ) {
         throw new BadRequestException({ message: 'manufacturing.workOrder.cannotIssueStatus', args: { status: row.status } });
+      }
+      const requestKey = this.normalizeIdempotencyKey(idempotencyKey);
+      if (
+        requestKey &&
+        (await this.hasActionRequest(
+          manager,
+          tenantId,
+          row.id,
+          'issue',
+          requestKey,
+        ))
+      ) {
+        return this.toWorkOrderDto(
+          row,
+          workOrderLines,
+          undefined,
+          manager.getRepository(WorkOrderOperationEntity),
+        );
       }
 
       const lines = await workOrderLines.find({
@@ -726,6 +746,15 @@ export class WorkOrderService {
       await this.postIssueWipGl(tenantId, row, issueQtys, manager);
       row.status = WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
+      if (requestKey) {
+        await this.recordActionRequest(
+          manager,
+          tenantId,
+          saved.id,
+          'issue',
+          requestKey,
+        );
+      }
       return this.toWorkOrderDto(
         saved,
         workOrderLines,
@@ -739,6 +768,7 @@ export class WorkOrderService {
     tenantId: string,
     workOrderId: string,
     input: CompleteWorkOrderRequest,
+    idempotencyKey?: string,
   ): Promise<WorkOrderDto> {
     const qty = requirePositiveQty(input.quantity, 'quantity');
     const backflush = Boolean(input.backflush);
@@ -753,6 +783,24 @@ export class WorkOrderService {
       });
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      const requestKey = this.normalizeIdempotencyKey(idempotencyKey);
+      if (
+        requestKey &&
+        (await this.hasActionRequest(
+          manager,
+          tenantId,
+          row.id,
+          'complete',
+          requestKey,
+        ))
+      ) {
+        return this.toWorkOrderDto(
+          row,
+          workOrderLines,
+          undefined,
+          workOrderOps,
+        );
       }
       if (
         row.status !== WorkOrderStatus.RELEASED &&
@@ -866,6 +914,15 @@ export class WorkOrderService {
           ? WorkOrderStatus.COMPLETED
           : WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
+      if (requestKey) {
+        await this.recordActionRequest(
+          manager,
+          tenantId,
+          saved.id,
+          'complete',
+          requestKey,
+        );
+      }
       return this.toWorkOrderDto(
         saved,
         workOrderLines,
@@ -892,7 +949,8 @@ export class WorkOrderService {
       if (
         row.status !== WorkOrderStatus.DRAFT &&
         row.status !== WorkOrderStatus.PENDING_APPROVAL &&
-        row.status !== WorkOrderStatus.RELEASED
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
       ) {
         throw new BadRequestException({ message: 'manufacturing.workOrder.cannotCancelStatus', args: { status: row.status } });
       }
@@ -904,11 +962,6 @@ export class WorkOrderService {
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
-      if (lines.some((line) => Number(line.issuedQuantity) > 0)) {
-        throw new BadRequestException(
-          'manufacturing.workOrder.cannotCancelIssued',
-        );
-      }
       if (row.status === WorkOrderStatus.PENDING_APPROVAL) {
         await this.approvalWriter.cancelPendingForDocument(
           tenantId,
@@ -916,6 +969,59 @@ export class WorkOrderService {
           row.id,
           manager,
         );
+      }
+      for (const line of lines) {
+        const issued = Number(line.issuedQuantity);
+        if (!(issued > 0)) continue;
+        await this.inventoryService.reversePriorOutbound({
+          tenantId,
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: issued,
+          outboundReferenceType: 'work_order',
+          reverseReferenceType: 'work_order_cancel',
+          referenceId: row.id,
+          reason: `WO cancel ${row.number}`,
+          manager,
+        });
+        line.issuedQuantity = '0';
+      }
+      await workOrderLines.save(lines);
+
+      const ops = await manager.getRepository(WorkOrderOperationEntity).find({
+        where: { workOrderId: row.id, tenantId },
+      });
+      const laborWip = roundWipAmount(
+        ops
+          .filter((op) => op.status === WorkOrderOperationStatus.DONE)
+          .reduce(
+            (sum, op) =>
+              sum +
+              laborCostAmount({
+                plannedMinutes: Number(op.actualMinutes ?? 0),
+                laborRatePerHour: Number(op.laborRatePerHour ?? 0),
+              }),
+            0,
+          ),
+      );
+      const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
+      const laborAmount = roundWipAmount(Math.min(laborWip, wipAmount));
+      const materialAmount = roundWipAmount(wipAmount - laborAmount);
+      if (wipAmount > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postWorkOrderCancelWip(
+          tenantId,
+          {
+            workOrderId: row.id,
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            materialAmount,
+            laborAmount,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = '0';
       }
       row.status = WorkOrderStatus.CANCELLED;
       const saved = await workOrders.save(row);
@@ -1254,6 +1360,45 @@ export class WorkOrderService {
       }),
     );
     await items.save(item);
+  }
+
+  private normalizeIdempotencyKey(raw?: string): string | null {
+    const key = String(raw ?? '').trim();
+    if (!key) return null;
+    if (key.length > 120) {
+      throw new BadRequestException(
+        'manufacturing.workOrder.idempotencyKeyTooLong',
+      );
+    }
+    return key;
+  }
+
+  private async hasActionRequest(
+    manager: EntityManager,
+    tenantId: string,
+    workOrderId: string,
+    action: string,
+    requestKey: string,
+  ): Promise<boolean> {
+    const row = await manager
+      .getRepository(WorkOrderActionRequestEntity)
+      .findOne({
+        where: { tenantId, workOrderId, action, requestKey },
+      });
+    return Boolean(row);
+  }
+
+  private async recordActionRequest(
+    manager: EntityManager,
+    tenantId: string,
+    workOrderId: string,
+    action: string,
+    requestKey: string,
+  ): Promise<void> {
+    const repo = manager.getRepository(WorkOrderActionRequestEntity);
+    await repo.save(
+      repo.create({ tenantId, workOrderId, action, requestKey }),
+    );
   }
 
   /** Latest firm PO unit price per item (SUBMITTED / partial / received). */

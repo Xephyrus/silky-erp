@@ -61,6 +61,21 @@ describe('pickCounterpartLine', () => {
     ]);
     expect(picked?.accountId).toBe('b');
   });
+
+  it('excludes every cash/bank account and returns null for transfers', () => {
+    const picked = pickCounterpartLine(['cash-a', 'cash-b'], [
+      { accountId: 'cash-a', debit: 10, credit: 0 },
+      { accountId: 'cash-b', debit: 0, credit: 10 },
+    ]);
+    expect(picked).toBeNull();
+
+    const withFee = pickCounterpartLine(['cash-a', 'cash-b'], [
+      { accountId: 'cash-a', debit: 10, credit: 0 },
+      { accountId: 'cash-b', debit: 0, credit: 9 },
+      { accountId: 'fee', debit: 0, credit: 1 },
+    ]);
+    expect(withFee?.accountId).toBe('fee');
+  });
 });
 
 describe('applyCashSignedAmount', () => {

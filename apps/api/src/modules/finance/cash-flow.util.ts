@@ -108,11 +108,17 @@ export function defaultCashFlowMappingSeeds(): Array<{
 /** Pick the non-cash line with the largest |debit-credit| as counterpart. */
 export function pickCounterpartLine<
   T extends { accountId: string; debit: number; credit: number },
->(cashAccountId: string, lines: T[]): T | null {
+>(
+  cashAccountIds: string | string[],
+  lines: T[],
+): T | null {
+  const cashIds = new Set(
+    Array.isArray(cashAccountIds) ? cashAccountIds : [cashAccountIds],
+  );
   let best: T | null = null;
   let bestAbs = 0;
   for (const line of lines) {
-    if (line.accountId === cashAccountId) continue;
+    if (cashIds.has(line.accountId)) continue;
     const abs = Math.abs(round4(line.debit - line.credit));
     if (abs > bestAbs + 1e-12) {
       best = line;
