@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Input,
   Table,
   TableBody,
   TableCell,
@@ -8,10 +9,10 @@ import {
   TableRow,
 } from '@silky/ui';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
-import type { AuthUserDto } from '@silky/contracts';
-import { ApiError, fetchMe } from '../../lib/api';
+import type { AuthUserDto, TenantDto } from '@silky/contracts';
+import { ApiError, fetchMe, organizationApi } from '../../lib/api';
 import { StatusBanner } from '../../components/status-banner';
 import { TableSkeleton } from '../../components/page-loading';
 import { useAuth } from '../auth/auth-provider';
@@ -24,9 +25,12 @@ export function OrganizationPanel() {
   const { refreshSession } = useAuth();
   const t = useT();
   const [me, setMe] = useState<AuthUserDto | null>(null);
+  const [tenant, setTenant] = useState<TenantDto | null>(null);
+  const [baseCurrencyDraft, setBaseCurrencyDraft] = useState('CNY');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [currencyBusy, setCurrencyBusy] = useState(false);
 
   const loadMe = useCallback(async () => {
     setError(null);
@@ -39,9 +43,20 @@ export function OrganizationPanel() {
     }
   }, [t]);
 
+  const loadTenant = useCallback(async () => {
+    try {
+      const current = await organizationApi.currentTenant();
+      setTenant(current);
+      setBaseCurrencyDraft(current?.baseCurrency ?? 'CNY');
+    } catch (err) {
+      setError(formatPanelError(err, t) || t('common.loadFailed'));
+    }
+  }, [t]);
+
   useEffect(() => {
     void loadMe();
-  }, [loadMe]);
+    void loadTenant();
+  }, [loadMe, loadTenant]);
 
   async function onRefreshPermissions() {
     setBusy(true);
@@ -62,6 +77,27 @@ export function OrganizationPanel() {
     }
   }
 
+  async function onSaveBaseCurrency(event: SubmitEvent) {
+    event.preventDefault();
+    setCurrencyBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await organizationApi.updateCurrentTenant({
+        baseCurrency: baseCurrencyDraft.trim().toUpperCase(),
+      });
+      setTenant(updated);
+      setBaseCurrencyDraft(updated.baseCurrency);
+      setMessage(
+        t('org.baseCurrency.saved', { currency: updated.baseCurrency }),
+      );
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setCurrencyBusy(false);
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-header">
@@ -71,6 +107,36 @@ export function OrganizationPanel() {
         </div>
       </div>
       <StatusBanner error={error} message={message} />
+
+      <section className="panel">
+        <h2>{t('org.baseCurrency.title')}</h2>
+        <p className="status-msg mt-0">{t('org.baseCurrency.lede')}</p>
+        <form className="form-grid mb-2" onSubmit={(e) => void onSaveBaseCurrency(e)}>
+          <label>
+            {t('org.baseCurrency.label')}
+            <Input
+              className="field"
+              value={baseCurrencyDraft}
+              onChange={(e) => setBaseCurrencyDraft(e.target.value.toUpperCase())}
+              maxLength={3}
+              required
+            />
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={currencyBusy || !tenant}>
+              {t('org.baseCurrency.save')}
+            </Button>
+          </div>
+        </form>
+        {tenant ? (
+          <p className="status-msg m-0">
+            {t('org.baseCurrency.current', {
+              name: tenant.name,
+              currency: tenant.baseCurrency,
+            })}
+          </p>
+        ) : null}
+      </section>
 
       <section className="panel">
         <h2>{t('org.currentUser')}</h2>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   BomExplosionMode,
+  EmployeeStatus,
   SalesOrderStatus,
   WorkOrderOperationStatus,
   WorkOrderStatus,
@@ -24,6 +25,9 @@ import {
 } from '@silky/ui';
 import type {
   BomDto,
+  CapacityCalendarDto,
+  CapacityLoadDto,
+  EmployeeDto,
   ItemDto,
   MrpDemandNetRequirementLineDto,
   MrpNetRequirementLineDto,
@@ -41,6 +45,8 @@ import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
 import {
   bomApi,
+  capacityApi,
+  employeeApi,
   inventoryApi,
   mrpApi,
   purchaseApi,
@@ -95,7 +101,14 @@ export function ManufacturingPanel() {
   const [wcName, setWcName] = useState('');
   const [wcActive, setWcActive] = useState(true);
   const [wcLaborRate, setWcLaborRate] = useState('0');
+  const [wcCapacityMinutes, setWcCapacityMinutes] = useState('480');
   const [editingWcId, setEditingWcId] = useState<string | null>(null);
+  const [capacityHorizonDays, setCapacityHorizonDays] = useState('7');
+  const [capacityStartDate, setCapacityStartDate] = useState('');
+  const [capacityWarehouseId, setCapacityWarehouseId] = useState('');
+  const [capacityLoad, setCapacityLoad] = useState<CapacityLoadDto | null>(null);
+  const [capacityCalendar, setCapacityCalendar] =
+    useState<CapacityCalendarDto | null>(null);
 
   const [rtCode, setRtCode] = useState('');
   const [rtName, setRtName] = useState('');
@@ -121,6 +134,13 @@ export function ManufacturingPanel() {
   const [firmSalesOrders, setFirmSalesOrders] = useState<SalesOrderDto[]>([]);
   const [completeQtyById, setCompleteQtyById] = useState<Record<string, string>>({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
+  const [employees, setEmployees] = useState<EmployeeDto[]>([]);
+  const [opActualMinutesById, setOpActualMinutesById] = useState<
+    Record<string, string>
+  >({});
+  const [opEmployeeIdById, setOpEmployeeIdById] = useState<
+    Record<string, string>
+  >({});
 
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [mrpBomId, setMrpBomId] = useState('');
@@ -206,6 +226,7 @@ export function ManufacturingPanel() {
         nextRoutings,
         pagedWorkOrders,
         nextVendors,
+        nextEmployees,
         confirmedSo,
         partialSo,
       ] = await Promise.all([
@@ -216,6 +237,7 @@ export function ManufacturingPanel() {
         routingApi.list(),
         workOrderApi.list({ page: 1, pageSize: 20 }),
         purchaseApi.listVendors(),
+        employeeApi.list().catch(() => [] as EmployeeDto[]),
         salesApi.listOrders({
           status: SalesOrderStatus.CONFIRMED,
           page: 1,
@@ -236,6 +258,9 @@ export function ManufacturingPanel() {
       setWorkOrdersPage(1);
       setWorkOrdersMeta(pagedWorkOrders.meta);
       setVendors(nextVendors);
+      setEmployees(
+        nextEmployees.filter((row) => row.status === EmployeeStatus.ACTIVE),
+      );
       setFirmSalesOrders([...confirmedSo.items, ...partialSo.items]);
       setHasLoaded(true);
     } catch (err) {
@@ -351,6 +376,7 @@ export function ManufacturingPanel() {
     setWcName('');
     setWcActive(true);
     setWcLaborRate('0');
+    setWcCapacityMinutes('480');
     setEditingWcId(null);
   }
 
@@ -360,6 +386,7 @@ export function ManufacturingPanel() {
     setWcName(row.name);
     setWcActive(row.isActive);
     setWcLaborRate(String(row.laborRatePerHour ?? 0));
+    setWcCapacityMinutes(String(row.capacityMinutesPerDay ?? 480));
   }
 
   async function onSubmitWorkCenter(event: SubmitEvent) {
@@ -373,6 +400,7 @@ export function ManufacturingPanel() {
         name: wcName.trim(),
         isActive: wcActive,
         laborRatePerHour: Number(wcLaborRate) || 0,
+        capacityMinutesPerDay: Number(wcCapacityMinutes) || 0,
       };
       if (editingWcId) {
         await workCenterApi.update(editingWcId, body);
@@ -406,6 +434,90 @@ export function ManufacturingPanel() {
       setMessage(t('manufacturing.workCenter.deleted', { code: row.code }));
       if (editingWcId === row.id) resetWcForm();
       await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function capacityParams() {
+    const horizon = Number(capacityHorizonDays);
+    return {
+      startDate: capacityStartDate.trim() || undefined,
+      horizonDays: Number.isFinite(horizon) && horizon > 0 ? horizon : 7,
+      warehouseId: capacityWarehouseId || undefined,
+    };
+  }
+
+  async function onLoadCapacity() {
+    setBusyId('capacity-load');
+    setError(null);
+    setMessage(null);
+    try {
+      const data = await capacityApi.load(capacityParams());
+      setCapacityLoad(data);
+      setMessage(
+        t('manufacturing.capacity.loaded', {
+          centers: data.rows.length,
+          horizon: data.horizonDays,
+        }),
+      );
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onScheduleCapacity() {
+    setBusyId('capacity-schedule');
+    setError(null);
+    setMessage(null);
+    try {
+      const data = await capacityApi.schedule(capacityParams());
+      setMessage(
+        t('manufacturing.capacity.scheduled', {
+          scheduled: data.scheduledCount,
+          unscheduled: data.unscheduledCount,
+          start: data.startDate,
+          horizon: data.horizonDays,
+        }),
+      );
+      const calendar = await capacityApi.calendar({
+        startDate: data.startDate,
+        horizonDays: data.horizonDays,
+        warehouseId: data.warehouseId || undefined,
+      });
+      setCapacityCalendar(calendar);
+      setCapacityStartDate(data.startDate);
+      const load = await capacityApi.load({
+        horizonDays: data.horizonDays,
+        warehouseId: data.warehouseId || undefined,
+      });
+      setCapacityLoad(load);
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onLoadCapacityCalendar() {
+    setBusyId('capacity-calendar');
+    setError(null);
+    setMessage(null);
+    try {
+      const data = await capacityApi.calendar(capacityParams());
+      setCapacityCalendar(data);
+      if (!capacityStartDate.trim()) setCapacityStartDate(data.startDate);
+      setMessage(
+        t('manufacturing.capacity.calendarLoaded', {
+          days: data.days.length,
+          unscheduled: data.unscheduled.length,
+        }),
+      );
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -508,15 +620,41 @@ export function ManufacturingPanel() {
     }
   }
 
-  async function onCompleteOperation(woId: string, operationId: string) {
+  async function onCompleteOperation(
+    woId: string,
+    operationId: string,
+    plannedMinutes: number,
+  ) {
     setBusyId(`op-${operationId}`);
     setError(null);
     setMessage(null);
     try {
-      const updated = await workOrderApi.completeOperation(woId, operationId);
+      const rawMinutes = opActualMinutesById[operationId];
+      const actualMinutes =
+        rawMinutes == null || rawMinutes.trim() === ''
+          ? plannedMinutes
+          : Number(rawMinutes);
+      if (!Number.isFinite(actualMinutes) || actualMinutes < 0) {
+        throw new Error(t('manufacturing.workOrder.actualMinutesInvalid'));
+      }
+      const employeeId = opEmployeeIdById[operationId]?.trim() || undefined;
+      const updated = await workOrderApi.completeOperation(woId, operationId, {
+        actualMinutes,
+        employeeId,
+      });
       setMessage(
         t('manufacturing.workOrder.operationDone', { number: updated.number }),
       );
+      setOpActualMinutesById((prev) => {
+        const next = { ...prev };
+        delete next[operationId];
+        return next;
+      });
+      setOpEmployeeIdById((prev) => {
+        const next = { ...prev };
+        delete next[operationId];
+        return next;
+      });
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1091,6 +1229,18 @@ export function ManufacturingPanel() {
               onChange={(e) => setWcLaborRate(e.target.value)}
             />
           </Field>
+          <Field>
+            <FieldLabel>
+              {t('manufacturing.workCenter.capacityMinutes')}
+            </FieldLabel>
+            <Input
+              type="number"
+              min={0}
+              step="0.0001"
+              value={wcCapacityMinutes}
+              onChange={(e) => setWcCapacityMinutes(e.target.value)}
+            />
+          </Field>
           <label className="flex items-center gap-2">
             <Checkbox
               checked={wcActive}
@@ -1122,6 +1272,9 @@ export function ManufacturingPanel() {
                 <TableHead className="num">
                   {t('manufacturing.workCenter.laborRate')}
                 </TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.workCenter.capacityMinutes')}
+                </TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
@@ -1133,6 +1286,9 @@ export function ManufacturingPanel() {
                   <TableCell>{row.name}</TableCell>
                   <TableCell className="num">
                     {Number(row.laborRatePerHour ?? 0)}
+                  </TableCell>
+                  <TableCell className="num">
+                    {Number(row.capacityMinutesPerDay ?? 480)}
                   </TableCell>
                   <TableCell>
                     {row.isActive ? t('common.active') : t('common.inactive')}
@@ -1162,6 +1318,183 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-toolbar">
+          <h2>{t('manufacturing.capacity.title')}</h2>
+        </div>
+        <p className="status-msg mb-3">{t('manufacturing.capacity.lede')}</p>
+        <div className="form-grid mb-4">
+          <Field>
+            <FieldLabel>{t('manufacturing.capacity.startDate')}</FieldLabel>
+            <Input
+              type="date"
+              value={capacityStartDate}
+              onChange={(e) => setCapacityStartDate(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel>{t('manufacturing.capacity.horizonDays')}</FieldLabel>
+            <Input
+              type="number"
+              min={1}
+              max={90}
+              step={1}
+              value={capacityHorizonDays}
+              onChange={(e) => setCapacityHorizonDays(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel>{t('inventory.warehouse')}</FieldLabel>
+            <NativeSelect
+              value={capacityWarehouseId}
+              onChange={(e) => setCapacityWarehouseId(e.target.value)}
+            >
+              <NativeSelectOption value="">
+                {t('manufacturing.capacity.allWarehouses')}
+              </NativeSelectOption>
+              {warehouses.map((wh) => (
+                <NativeSelectOption key={wh.id} value={wh.id}>
+                  {wh.code}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={busyId === 'capacity-load'}
+              onClick={() => void onLoadCapacity()}
+            >
+              {t('manufacturing.capacity.refresh')}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={
+                busyId === 'capacity-schedule' || busyId === 'capacity-calendar'
+              }
+              onClick={() => void onScheduleCapacity()}
+            >
+              {t('manufacturing.capacity.schedule')}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busyId === 'capacity-calendar'}
+              onClick={() => void onLoadCapacityCalendar()}
+            >
+              {t('manufacturing.capacity.calendar')}
+            </Button>
+          </div>
+        </div>
+        {!capacityLoad ? (
+          <p className="status-msg">{t('manufacturing.capacity.empty')}</p>
+        ) : capacityLoad.rows.length === 0 ? (
+          <p className="status-msg">{t('manufacturing.workCenter.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('common.encoding')}</TableHead>
+                <TableHead>{t('common.name')}</TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.capacity.loadMinutes')}
+                </TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.capacity.capacityMinutes')}
+                </TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.capacity.utilization')}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {capacityLoad.rows.map((row) => (
+                <TableRow key={row.workCenterId}>
+                  <TableCell>{row.workCenterCode}</TableCell>
+                  <TableCell>{row.workCenterName}</TableCell>
+                  <TableCell className="num">{row.loadMinutes}</TableCell>
+                  <TableCell className="num">{row.capacityMinutes}</TableCell>
+                  <TableCell className="num">
+                    {`${Math.round(row.utilization * 10000) / 100}%`}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {capacityCalendar ? (
+          <div className="mt-4">
+            <h3 className="mt-0">
+              {t('manufacturing.capacity.calendarTitle', {
+                start: capacityCalendar.startDate,
+                horizon: capacityCalendar.horizonDays,
+              })}
+            </h3>
+            {capacityCalendar.days.every((day) =>
+              day.centers.every((c) => c.operations.length === 0),
+            ) ? (
+              <p className="status-msg">
+                {t('manufacturing.capacity.calendarEmpty')}
+              </p>
+            ) : (
+              <Table className="table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('manufacturing.capacity.day')}</TableHead>
+                    <TableHead>{t('common.encoding')}</TableHead>
+                    <TableHead className="num">
+                      {t('manufacturing.capacity.loadMinutes')}
+                    </TableHead>
+                    <TableHead className="num">
+                      {t('manufacturing.capacity.utilization')}
+                    </TableHead>
+                    <TableHead>{t('manufacturing.routing.ops')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {capacityCalendar.days.flatMap((day) =>
+                    day.centers
+                      .filter((c) => c.operations.length > 0 || c.loadMinutes > 0)
+                      .map((c) => (
+                        <TableRow key={`${day.date}-${c.workCenterId}`}>
+                          <TableCell>{day.date}</TableCell>
+                          <TableCell>{c.workCenterCode}</TableCell>
+                          <TableCell className="num">{c.loadMinutes}</TableCell>
+                          <TableCell className="num">
+                            {`${Math.round(c.utilization * 10000) / 100}%`}
+                          </TableCell>
+                          <TableCell>
+                            {c.operations
+                              .map(
+                                (op) =>
+                                  `${op.workOrderNumber}#${op.sequence}(${op.plannedMinutes})`,
+                              )
+                              .join(' · ')}
+                          </TableCell>
+                        </TableRow>
+                      )),
+                  )}
+                </TableBody>
+              </Table>
+            )}
+            {capacityCalendar.unscheduled.length > 0 ? (
+              <p className="status-msg mt-2">
+                {t('manufacturing.capacity.unscheduled', {
+                  count: capacityCalendar.unscheduled.length,
+                  detail: capacityCalendar.unscheduled
+                    .map(
+                      (op) =>
+                        `${op.workCenterCode}:${op.workOrderNumber}#${op.sequence}`,
+                    )
+                    .join(' · '),
+                })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="panel">
@@ -1833,30 +2166,95 @@ export function ManufacturingPanel() {
                         '—'
                       ) : (
                         <div className="flex flex-col gap-1">
-                          {(wo.operations ?? []).map((op) => (
-                            <div
-                              key={op.id}
-                              className="flex flex-wrap items-center gap-2"
-                            >
-                              <span>
-                                {op.sequence}:{op.name}@{op.workCenterCode}{' '}
-                                {op.plannedMinutes}m / {op.laborAmount} [{op.status}]
-                              </span>
-                              {canIssue &&
-                              op.status === WorkOrderOperationStatus.PENDING ? (
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  disabled={busyId === `op-${op.id}`}
-                                  onClick={() =>
-                                    void onCompleteOperation(wo.id, op.id)
-                                  }
-                                >
-                                  {t('manufacturing.workOrder.completeOp')}
-                                </Button>
-                              ) : null}
-                            </div>
-                          ))}
+                          {(wo.operations ?? []).map((op) => {
+                            const empLabel = op.employeeId
+                              ? employees.find((e) => e.id === op.employeeId)
+                              : null;
+                            return (
+                              <div
+                                key={op.id}
+                                className="flex flex-col gap-1"
+                              >
+                                <span>
+                                  {op.sequence}:{op.name}@{op.workCenterCode}{' '}
+                                  {op.plannedMinutes}m / {op.laborAmount} [
+                                  {op.status}]
+                                  {op.scheduledDate
+                                    ? ` · ${t('manufacturing.workOrder.scheduledShort', { date: op.scheduledDate })}`
+                                    : null}
+                                  {op.status ===
+                                    WorkOrderOperationStatus.DONE &&
+                                  op.actualMinutes != null
+                                    ? ` · ${t('manufacturing.workOrder.actualShort', { minutes: op.actualMinutes })}`
+                                    : null}
+                                  {empLabel
+                                    ? ` · ${empLabel.code}`
+                                    : null}
+                                </span>
+                                {canIssue &&
+                                op.status ===
+                                  WorkOrderOperationStatus.PENDING ? (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Input
+                                      className="field w-24"
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      placeholder={String(op.plannedMinutes)}
+                                      value={opActualMinutesById[op.id] ?? ''}
+                                      onChange={(e) =>
+                                        setOpActualMinutesById((prev) => ({
+                                          ...prev,
+                                          [op.id]: e.target.value,
+                                        }))
+                                      }
+                                      aria-label={t(
+                                        'manufacturing.workOrder.actualMinutes',
+                                      )}
+                                    />
+                                    <NativeSelect
+                                      className="w-40"
+                                      value={opEmployeeIdById[op.id] ?? ''}
+                                      onChange={(e) =>
+                                        setOpEmployeeIdById((prev) => ({
+                                          ...prev,
+                                          [op.id]: e.target.value,
+                                        }))
+                                      }
+                                    >
+                                      <NativeSelectOption value="">
+                                        {t(
+                                          'manufacturing.workOrder.opEmployeeNone',
+                                        )}
+                                      </NativeSelectOption>
+                                      {employees.map((emp) => (
+                                        <NativeSelectOption
+                                          key={emp.id}
+                                          value={emp.id}
+                                        >
+                                          {emp.code} · {emp.name}
+                                        </NativeSelectOption>
+                                      ))}
+                                    </NativeSelect>
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      disabled={busyId === `op-${op.id}`}
+                                      onClick={() =>
+                                        void onCompleteOperation(
+                                          wo.id,
+                                          op.id,
+                                          op.plannedMinutes,
+                                        )
+                                      }
+                                    >
+                                      {t('manufacturing.workOrder.completeOp')}
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </TableCell>

@@ -1,17 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApprovalDocumentType, ApprovalRequestStatus } from '@silky/common';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ApprovalDocumentType,
+  ApprovalRequestStatus,
+  ApprovalStepDecisionMode,
+} from '@silky/common';
 import type {
   ApprovalFlowDto,
   ApprovalFlowStepDto,
   ApprovalRequestDto,
   PageMeta,
   RoleDto,
+  UserDto,
 } from '@silky/contracts';
 import type { MessageKey } from '@silky/i18n';
 import {
   Button,
+  Checkbox,
   Field,
   FieldLabel,
   Input,
@@ -28,7 +34,7 @@ import { TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
-import { approvalApi, fetchMe, rbacApi } from '../../lib/api';
+import { approvalApi, fetchMe, rbacApi, usersApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 
@@ -41,6 +47,9 @@ const DOC_TYPE_KEYS: Record<ApprovalDocumentType, MessageKey> = {
   [ApprovalDocumentType.WORK_ORDER]: 'approval.doc.WORK_ORDER',
   [ApprovalDocumentType.LEAVE_REQUEST]: 'approval.doc.LEAVE_REQUEST',
   [ApprovalDocumentType.OVERTIME_REQUEST]: 'approval.doc.OVERTIME_REQUEST',
+  [ApprovalDocumentType.GL_JOURNAL]: 'approval.doc.GL_JOURNAL',
+  [ApprovalDocumentType.SALES_INVOICE]: 'approval.doc.SALES_INVOICE',
+  [ApprovalDocumentType.PURCHASE_INVOICE]: 'approval.doc.PURCHASE_INVOICE',
 };
 
 const STATUS_FILTERS: Array<ApprovalRequestStatus | ''> = [
@@ -61,7 +70,9 @@ const STATUS_KEYS: Record<ApprovalRequestStatus, MessageKey> = {
 type DraftStep = {
   stepOrder: number;
   amountMin: string;
-  approverRoleId: string;
+  approverRoleIds: string[];
+  approverUserIds: string[];
+  decisionMode: ApprovalStepDecisionMode;
 };
 
 function formatAmount(value: string | null | undefined): string {
@@ -70,17 +81,58 @@ function formatAmount(value: string | null | undefined): string {
   return Number.isFinite(n) ? n.toFixed(2) : value;
 }
 
+function emptyDraftStep(stepOrder = 1): DraftStep {
+  return {
+    stepOrder,
+    amountMin: '',
+    approverRoleIds: [],
+    approverUserIds: [],
+    decisionMode: ApprovalStepDecisionMode.ANY,
+  };
+}
+
 function toDraftSteps(flow: ApprovalFlowDto | null): DraftStep[] {
   if (!flow?.steps?.length) {
-    return [{ stepOrder: 1, amountMin: '', approverRoleId: '' }];
+    return [emptyDraftStep(1)];
   }
   return [...flow.steps]
     .sort((a, b) => a.stepOrder - b.stepOrder)
-    .map((step: ApprovalFlowStepDto) => ({
-      stepOrder: step.stepOrder,
-      amountMin: step.amountMin ?? '',
-      approverRoleId: step.approverRoleId ?? '',
-    }));
+    .map((step: ApprovalFlowStepDto) => {
+      const ids =
+        step.approverRoleIds?.length > 0
+          ? [...step.approverRoleIds]
+          : step.approverRoleId
+            ? [step.approverRoleId]
+            : [];
+      return {
+        stepOrder: step.stepOrder,
+        amountMin: step.amountMin ?? '',
+        approverRoleIds: ids,
+        approverUserIds: [...(step.approverUserIds ?? [])],
+        decisionMode:
+          step.decisionMode === ApprovalStepDecisionMode.ALL
+            ? ApprovalStepDecisionMode.ALL
+            : ApprovalStepDecisionMode.ANY,
+      };
+    });
+}
+
+function roleCodesLabel(
+  roleIds: string[],
+  roleCodeById: Map<string, string>,
+): string {
+  if (roleIds.length === 0) return '—';
+  return roleIds.map((id) => roleCodeById.get(id) ?? id.slice(0, 8)).join('+');
+}
+
+function userLabels(
+  userIds: string[],
+  userLabelById: Map<string, string>,
+): string {
+  if (userIds.length === 0) return '—';
+  return userIds
+    .map((id) => userLabelById.get(id) ?? id.slice(0, 8))
+    .join('+');
 }
 
 export function ApprovalsPanel() {
@@ -98,18 +150,32 @@ export function ApprovalsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [myRoles, setMyRoles] = useState<string[]>([]);
+  const [myUserId, setMyUserId] = useState<string | null>(null);
   const [roles, setRoles] = useState<RoleDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
   const [configType, setConfigType] = useState<ApprovalDocumentType>(
     ApprovalDocumentType.SALES_ORDER,
   );
   const [draftSteps, setDraftSteps] = useState<DraftStep[]>([
-    { stepOrder: 1, amountMin: '', approverRoleId: '' },
+    emptyDraftStep(1),
   ]);
   const [flowName, setFlowName] = useState('');
   const [flowActive, setFlowActive] = useState(true);
   const [flowBusy, setFlowBusy] = useState(false);
+  const flowSeqRef = useRef(0);
 
   const roleCodeById = useMemo(() => new Map(roles.map((r) => [r.id, r.code])), [roles]);
+  const userLabelById = useMemo(
+    () =>
+      new Map(
+        users.map((u) => [u.id, u.displayName || u.email || u.id.slice(0, 8)]),
+      ),
+    [users],
+  );
+  const activeUsers = useMemo(
+    () => users.filter((u) => u.isActive),
+    [users],
+  );
 
   const docLabel = useCallback(
     (type: ApprovalDocumentType) => t(DOC_TYPE_KEYS[type]),
@@ -120,7 +186,7 @@ export function ApprovalsPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [result, me, roleRows] = await Promise.all([
+      const [result, me] = await Promise.all([
         approvalApi.list({
           page,
           pageSize: 20,
@@ -128,12 +194,23 @@ export function ApprovalsPanel() {
           documentType: typeFilter || undefined,
         }),
         fetchMe(),
-        rbacApi.listRoles(),
       ]);
       setRows(result.items);
       setMeta(result.meta);
       setMyRoles(me.roles ?? []);
-      setRoles(roleRows);
+      setMyUserId(me.id);
+      // Reference data is only needed by the flow editor. A minimal approver
+      // may not have role:read/user:read; that must not block the inbox.
+      const [roleResult, userResult] = await Promise.allSettled([
+        rbacApi.listRoles(),
+        usersApi.listUsers(),
+      ]);
+      if (roleResult.status === 'fulfilled') {
+        setRoles(roleResult.value);
+      }
+      if (userResult.status === 'fulfilled') {
+        setUsers(userResult.value);
+      }
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -143,17 +220,22 @@ export function ApprovalsPanel() {
 
   const loadFlow = useCallback(
     async (documentType: ApprovalDocumentType) => {
+      const seq = ++flowSeqRef.current;
       setFlowBusy(true);
       setError(null);
       try {
         const flow = await approvalApi.getFlow(documentType);
+        if (seq !== flowSeqRef.current) return;
         setFlowName(flow?.name ?? t('approval.defaultFlowName'));
         setFlowActive(flow?.isActive ?? true);
         setDraftSteps(toDraftSteps(flow));
       } catch (err) {
+        if (seq !== flowSeqRef.current) return;
         setError(formatPanelError(err, t));
       } finally {
-        setFlowBusy(false);
+        if (seq === flowSeqRef.current) {
+          setFlowBusy(false);
+        }
       }
     },
     [t],
@@ -168,10 +250,36 @@ export function ApprovalsPanel() {
   }, [configType, loadFlow]);
 
   function canApprove(row: ApprovalRequestDto): boolean {
-    if (!row.approverRoleId) return true;
-    const code = roleCodeById.get(row.approverRoleId);
-    if (!code) return false;
-    return myRoles.includes(code);
+    if (row.canDecide !== undefined) return row.canDecide;
+    const requiredRoles =
+      row.requiredRoleIds?.length > 0
+        ? row.requiredRoleIds
+        : row.approverRoleId
+          ? [row.approverRoleId]
+          : [];
+    const requiredUsers = row.requiredUserIds ?? [];
+    if (requiredRoles.length === 0 && requiredUsers.length === 0) return true;
+
+    const pendingRoles =
+      row.pendingRoleIds?.length > 0 ? row.pendingRoleIds : requiredRoles;
+    const pendingUsers =
+      row.pendingUserIds?.length > 0 ? row.pendingUserIds : requiredUsers;
+
+    const roleOk = pendingRoles.some((id) => {
+      const code = roleCodeById.get(id);
+      return Boolean(code && myRoles.includes(code));
+    });
+    const userOk = Boolean(
+      myUserId && pendingUsers.includes(myUserId),
+    );
+    const mode =
+      row.decisionMode === ApprovalStepDecisionMode.ALL
+        ? ApprovalStepDecisionMode.ALL
+        : ApprovalStepDecisionMode.ANY;
+    if (mode === ApprovalStepDecisionMode.ANY) {
+      return roleOk || userOk;
+    }
+    return roleOk || userOk;
   }
 
   async function runAction(
@@ -227,7 +335,9 @@ export function ApprovalsPanel() {
       const steps = draftSteps.map((step, index) => ({
         stepOrder: Number(step.stepOrder) || index + 1,
         amountMin: step.amountMin.trim() === '' ? null : step.amountMin.trim(),
-        approverRoleId: step.approverRoleId.trim() || null,
+        approverRoleIds: step.approverRoleIds,
+        approverUserIds: step.approverUserIds,
+        decisionMode: step.decisionMode,
       }));
       const saved = await approvalApi.upsertFlow(configType, {
         name: flowName.trim() || t('approval.defaultFlowName'),
@@ -343,10 +453,37 @@ export function ApprovalsPanel() {
                 {rows.map((row) => {
                   const pending = row.status === ApprovalRequestStatus.PENDING;
                   const allowed = canApprove(row);
-                  const roleCode = row.approverRoleId
-                    ? roleCodeById.get(row.approverRoleId)
-                    : null;
-                  const roleLabel = roleCode ?? row.approverRoleId ?? '—';
+                  const requiredIds =
+                    row.requiredRoleIds?.length > 0
+                      ? row.requiredRoleIds
+                      : row.approverRoleId
+                        ? [row.approverRoleId]
+                        : [];
+                  const requiredUserIds = row.requiredUserIds ?? [];
+                  const pendingIds =
+                    row.pendingRoleIds?.length > 0
+                      ? row.pendingRoleIds
+                      : requiredIds;
+                  const pendingUserIds =
+                    row.pendingUserIds?.length > 0
+                      ? row.pendingUserIds
+                      : requiredUserIds;
+                  const mode =
+                    row.decisionMode === ApprovalStepDecisionMode.ALL
+                      ? ApprovalStepDecisionMode.ALL
+                      : ApprovalStepDecisionMode.ANY;
+                  const roleLabel = roleCodesLabel(pendingIds, roleCodeById);
+                  const userLabel = userLabels(pendingUserIds, userLabelById);
+                  const partyLabel = [
+                    pendingIds.length > 0 ? roleLabel : null,
+                    pendingUserIds.length > 0 ? userLabel : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' / ');
+                  const modeLabel =
+                    mode === ApprovalStepDecisionMode.ALL
+                      ? t('approval.mode.ALL')
+                      : t('approval.mode.ANY');
                   return (
                     <TableRow key={row.id}>
                       <TableCell className="mono">{row.number}</TableCell>
@@ -357,7 +494,9 @@ export function ApprovalsPanel() {
                       </TableCell>
                       <TableCell className="mono text-xs">
                         {row.stepOrder}/{row.stepCount}
-                        {roleCode ? ` · ${roleCode}` : ''}
+                        {requiredIds.length > 0 || requiredUserIds.length > 0
+                          ? ` · ${modeLabel} · ${partyLabel}`
+                          : ''}
                       </TableCell>
                       <TableCell className="num">
                         {formatAmount(row.documentAmount)}
@@ -383,7 +522,9 @@ export function ApprovalsPanel() {
                               title={
                                 allowed
                                   ? undefined
-                                  : t('approval.requiresRoleTitle', { role: roleLabel })
+                                  : t('approval.requiresPartyTitle', {
+                                      party: partyLabel,
+                                    })
                               }
                               onClick={() => void runAction(row, 'approve')}
                             >
@@ -407,7 +548,9 @@ export function ApprovalsPanel() {
                             </Button>
                             {!allowed ? (
                               <span className="text-muted-foreground text-xs">
-                                {t('approval.requiresRole', { role: roleLabel })}
+                                {t('approval.requiresParty', {
+                                  party: partyLabel,
+                                })}
                               </span>
                             ) : null}
                           </div>
@@ -477,11 +620,7 @@ export function ApprovalsPanel() {
             onClick={() =>
               setDraftSteps((prev) => [
                 ...prev,
-                {
-                  stepOrder: (prev[prev.length - 1]?.stepOrder ?? 0) + 1,
-                  amountMin: '',
-                  approverRoleId: '',
-                },
+                emptyDraftStep((prev[prev.length - 1]?.stepOrder ?? 0) + 1),
               ])
             }
           >
@@ -501,7 +640,9 @@ export function ApprovalsPanel() {
             <TableRow>
               <TableHead>{t('approval.stepOrder')}</TableHead>
               <TableHead>{t('approval.amountMin')}</TableHead>
-              <TableHead>{t('approval.approverRole')}</TableHead>
+              <TableHead>{t('approval.decisionMode')}</TableHead>
+              <TableHead>{t('approval.approverRoles')}</TableHead>
+              <TableHead>{t('approval.approverUsers')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -516,7 +657,9 @@ export function ApprovalsPanel() {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
                         prev.map((row, i) =>
-                          i === index ? { ...row, stepOrder: Number(value) || 1 } : row,
+                          i === index
+                            ? { ...row, stepOrder: Number(value) || 1 }
+                            : row,
                         ),
                       );
                     }}
@@ -539,23 +682,104 @@ export function ApprovalsPanel() {
                 </TableCell>
                 <TableCell>
                   <NativeSelect
-                    value={step.approverRoleId}
+                    value={step.decisionMode}
                     onChange={(e) => {
-                      const value = e.target.value;
+                      const value =
+                        e.target.value === ApprovalStepDecisionMode.ALL
+                          ? ApprovalStepDecisionMode.ALL
+                          : ApprovalStepDecisionMode.ANY;
                       setDraftSteps((prev) =>
                         prev.map((row, i) =>
-                          i === index ? { ...row, approverRoleId: value } : row,
+                          i === index ? { ...row, decisionMode: value } : row,
                         ),
                       );
                     }}
                   >
-                    <NativeSelectOption value="">{t('approval.anyUpdater')}</NativeSelectOption>
-                    {roles.map((role) => (
-                      <NativeSelectOption key={role.id} value={role.id}>
-                        {role.code}
-                      </NativeSelectOption>
-                    ))}
+                    <NativeSelectOption value={ApprovalStepDecisionMode.ANY}>
+                      {t('approval.mode.ANY')}
+                    </NativeSelectOption>
+                    <NativeSelectOption value={ApprovalStepDecisionMode.ALL}>
+                      {t('approval.mode.ALL')}
+                    </NativeSelectOption>
                   </NativeSelect>
+                </TableCell>
+                <TableCell>
+                  <div className="flex max-w-xs flex-col gap-1">
+                    <span className="status-msg text-xs">
+                      {step.approverRoleIds.length === 0 &&
+                      step.approverUserIds.length === 0
+                        ? t('approval.anyUpdater')
+                        : null}
+                    </span>
+                    {roles.map((role) => {
+                      const checked = step.approverRoleIds.includes(role.id);
+                      return (
+                        <label
+                          key={role.id}
+                          className="flex items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={(v) => {
+                              const on = v === true;
+                              setDraftSteps((prev) =>
+                                prev.map((row, i) => {
+                                  if (i !== index) return row;
+                                  const next = on
+                                    ? [...row.approverRoleIds, role.id]
+                                    : row.approverRoleIds.filter(
+                                        (id) => id !== role.id,
+                                      );
+                                  return {
+                                    ...row,
+                                    approverRoleIds: [...new Set(next)],
+                                  };
+                                }),
+                              );
+                            }}
+                          />
+                          {role.code}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <div className="flex max-h-40 max-w-xs flex-col gap-1 overflow-y-auto">
+                    {activeUsers.map((user) => {
+                      const checked = step.approverUserIds.includes(user.id);
+                      return (
+                        <label
+                          key={user.id}
+                          className="flex items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={(v) => {
+                              const on = v === true;
+                              setDraftSteps((prev) =>
+                                prev.map((row, i) => {
+                                  if (i !== index) return row;
+                                  const next = on
+                                    ? [...row.approverUserIds, user.id]
+                                    : row.approverUserIds.filter(
+                                        (id) => id !== user.id,
+                                      );
+                                  return {
+                                    ...row,
+                                    approverUserIds: [...new Set(next)],
+                                  };
+                                }),
+                              );
+                            }}
+                          />
+                          <span className="truncate">
+                            {user.displayName || user.email}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </TableCell>
                 <TableCell>
                   <Button
@@ -563,7 +787,9 @@ export function ApprovalsPanel() {
                     variant="ghost"
                     disabled={draftSteps.length <= 1}
                     onClick={() =>
-                      setDraftSteps((prev) => prev.filter((_, i) => i !== index))
+                      setDraftSteps((prev) =>
+                        prev.filter((_, i) => i !== index),
+                      )
                     }
                   >
                     {t('common.delete')}

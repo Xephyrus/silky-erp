@@ -182,6 +182,8 @@ export function SalesPanel() {
   const [invSoId, setInvSoId] = useState('');
   const [invNotes, setInvNotes] = useState('');
   const [invTaxRateId, setInvTaxRateId] = useState('');
+  const [invCurrency, setInvCurrency] = useState('CNY');
+  const [invExchangeRate, setInvExchangeRate] = useState('1');
   const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
@@ -190,6 +192,8 @@ export function SalesPanel() {
   const [creditNotesMeta, setCreditNotesMeta] = useState<PageMeta | null>(null);
   const [cnReturnId, setCnReturnId] = useState('');
   const [cnNotes, setCnNotes] = useState('');
+  const [cnCurrency, setCnCurrency] = useState('CNY');
+  const [cnExchangeRate, setCnExchangeRate] = useState('1');
   const [cnRefundAmounts, setCnRefundAmounts] = useState<Record<string, string>>({});
 
   const [vendors, setVendors] = useState<VendorDto[]>([]);
@@ -1194,10 +1198,13 @@ export function SalesPanel() {
     }
     setBusyId('create-inv');
     try {
+      const rate = Number(invExchangeRate);
       const created = await salesInvoiceApi.create({
         salesOrderId: invSoId,
         notes: invNotes.trim() || undefined,
         taxRateId: invTaxRateId || undefined,
+        currency: invCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
       });
       setMessage(
         t('sales.invoice.created', {
@@ -1208,6 +1215,8 @@ export function SalesPanel() {
         }),
       );
       setInvNotes('');
+      setInvCurrency('CNY');
+      setInvExchangeRate('1');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1218,7 +1227,7 @@ export function SalesPanel() {
 
   async function runSalesInvoiceAction(
     doc: SalesInvoiceDto,
-    action: 'issue' | 'cancel' | 'delete',
+    action: 'submit' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     setError(null);
@@ -1228,9 +1237,14 @@ export function SalesPanel() {
         if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await salesInvoiceApi.delete(doc.id);
         setMessage(t('inventory.docDeleted', { number: doc.number }));
-      } else if (action === 'issue') {
-        const issued = await salesInvoiceApi.issue(doc.id);
-        setMessage(t('sales.invoice.issued', { number: issued.number, amount: issued.totalAmount }));
+      } else if (action === 'submit') {
+        const submitted = await salesInvoiceApi.submit(doc.id);
+        setMessage(
+          t('sales.invoice.submitted', {
+            number: submitted.number,
+            amount: submitted.totalAmount,
+          }),
+        );
       } else {
         await salesInvoiceApi.cancel(doc.id);
         setMessage(t('inventory.docCancelled', { number: doc.number }));
@@ -1286,12 +1300,17 @@ export function SalesPanel() {
     }
     setBusyId('create-cn');
     try {
+      const rate = Number(cnExchangeRate);
       const created = await salesCreditNoteApi.create({
         salesReturnId: cnReturnId,
         notes: cnNotes.trim() || undefined,
+        currency: cnCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
       });
       setMessage(t('sales.creditNote.created', { number: created.number }));
       setCnNotes('');
+      setCnCurrency('CNY');
+      setCnExchangeRate('1');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -2830,6 +2849,27 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
+            {t('finance.fx.currency')}
+            <Input
+              className="field"
+              value={invCurrency}
+              onChange={(e) => setInvCurrency(e.target.value.toUpperCase())}
+              maxLength={3}
+              placeholder="CNY"
+            />
+          </label>
+          <label>
+            {t('finance.fx.exchangeRate')}
+            <Input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={invExchangeRate}
+              onChange={(e) => setInvExchangeRate(e.target.value)}
+            />
+          </label>
+          <label>
             {t('common.notes')}
             <Input name="invNotes"
               className="field"
@@ -2855,6 +2895,8 @@ export function SalesPanel() {
                 <TableHead>{t('sales.so.customer')}</TableHead>
                 <TableHead>{t('sales.quote.colSalesOrder')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('finance.fx.currency')}</TableHead>
+                <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
                 <TableHead className="num">{t('sales.invoice.colNet')}</TableHead>
                 <TableHead className="num">{t('sales.invoice.colTax')}</TableHead>
                 <TableHead className="num">{t('sales.invoice.colGross')}</TableHead>
@@ -2878,6 +2920,8 @@ export function SalesPanel() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
+                    <TableCell className="mono">{doc.currency}</TableCell>
+                    <TableCell className="num">{doc.exchangeRate}</TableCell>
                     <TableCell className="num">{doc.netAmount}</TableCell>
                     <TableCell className="num">{doc.taxAmount}</TableCell>
                     <TableCell className="num">{doc.totalAmount}</TableCell>
@@ -2888,9 +2932,9 @@ export function SalesPanel() {
                           <>
                             <Button
                               disabled={busyId === doc.id}
-                              onClick={() => void runSalesInvoiceAction(doc, 'issue')}
+                              onClick={() => void runSalesInvoiceAction(doc, 'submit')}
                             >
-                              {t('sales.invoice.issue')}
+                              {t('sales.invoice.submit')}
                             </Button>
                             <Button
                               variant="destructive"
@@ -2907,6 +2951,15 @@ export function SalesPanel() {
                               {t('common.delete')}
                             </Button>
                           </>
+                        ) : null}
+                        {doc.status === 'PENDING_APPROVAL' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesInvoiceAction(doc, 'cancel')}
+                          >
+                            {t('common.cancel')}
+                          </Button>
                         ) : null}
                         {canPay ? (
                           <>
@@ -3237,6 +3290,27 @@ export function SalesPanel() {
             </NativeSelect>
           </label>
           <label>
+            {t('finance.fx.currency')}
+            <Input
+              className="field"
+              value={cnCurrency}
+              onChange={(e) => setCnCurrency(e.target.value.toUpperCase())}
+              maxLength={3}
+              placeholder="CNY"
+            />
+          </label>
+          <label>
+            {t('finance.fx.exchangeRate')}
+            <Input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={cnExchangeRate}
+              onChange={(e) => setCnExchangeRate(e.target.value)}
+            />
+          </label>
+          <label>
             {t('common.notes')}
             <Input name="cnNotes"
               className="field"
@@ -3262,6 +3336,8 @@ export function SalesPanel() {
                 <TableHead>{t('sales.so.customer')}</TableHead>
                 <TableHead>{t('sales.creditNote.colReturn')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('finance.fx.currency')}</TableHead>
+                <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
                 <TableHead className="num">{t('sales.creditNote.colAmount')}</TableHead>
                 <TableHead className="num">{t('sales.creditNote.colRefunded')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
@@ -3287,6 +3363,8 @@ export function SalesPanel() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
+                    <TableCell className="mono">{doc.currency}</TableCell>
+                    <TableCell className="num">{doc.exchangeRate}</TableCell>
                     <TableCell className="num">{doc.totalAmount}</TableCell>
                     <TableCell className="num">{doc.paidAmount}</TableCell>
                     <TableCell>

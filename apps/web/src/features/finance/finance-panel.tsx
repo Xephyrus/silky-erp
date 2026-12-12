@@ -28,11 +28,16 @@ import type {
   BankAccountDto,
   BankReconCandidateDto,
   BankStatementDto,
+  BankStatementImportFormat,
+  CashFlowAccountMappingDto,
+  CashFlowSection,
   CashFlowStatementDto,
+  CashFlowWcRole,
   CustomerDto,
   FinanceAgingBucket,
   FinanceAgingLineDto,
   FinanceAgingSummaryDto,
+  FxExposureDto,
   GlAccountBalanceDto,
   GlAccountDto,
   GlJournalDto,
@@ -44,6 +49,7 @@ import {
   accountingPeriodApi,
   bankAccountApi,
   bankStatementApi,
+  cashFlowMappingApi,
   financeAgingApi,
   glAccountApi,
   glJournalApi,
@@ -111,7 +117,21 @@ type JournalDraftLine = {
   accountId: string;
   debit: string;
   credit: string;
+  foreignDebit: string;
+  foreignCredit: string;
+  exchangeRate: string;
 };
+
+function emptyJournalDraftLine(accountId = ''): JournalDraftLine {
+  return {
+    accountId,
+    debit: '',
+    credit: '',
+    foreignDebit: '',
+    foreignCredit: '',
+    exchangeRate: '',
+  };
+}
 
 export function FinancePanel() {
   const t = useT();
@@ -142,6 +162,7 @@ export function FinancePanel() {
   const [acctCode, setAcctCode] = useState('');
   const [acctName, setAcctName] = useState('');
   const [acctType, setAcctType] = useState<GlAccountType>(GlAccountType.ASSET);
+  const [acctCurrency, setAcctCurrency] = useState('');
 
   const currentYear = new Date().getFullYear();
   const [periodYear, setPeriodYear] = useState(currentYear);
@@ -151,11 +172,28 @@ export function FinancePanel() {
     new Date().getUTCMonth() + 1,
   );
   const [yearEndYear, setYearEndYear] = useState(new Date().getUTCFullYear());
+  const [fxRevalYear, setFxRevalYear] = useState(new Date().getUTCFullYear());
+  const [fxRevalMonth, setFxRevalMonth] = useState(new Date().getUTCMonth() + 1);
+  const [fxRateCurrency, setFxRateCurrency] = useState('USD');
+  const [fxRateValue, setFxRateValue] = useState('7');
+  const [fxRates, setFxRates] = useState<Array<{ currency: string; rate: number }>>(
+    [],
+  );
+  const [fxExposure, setFxExposure] = useState<FxExposureDto | null>(null);
   const [cashFlowFrom, setCashFlowFrom] = useState(
     () => `${new Date().getFullYear()}-01-01`,
   );
   const [cashFlowTo, setCashFlowTo] = useState(todayIsoDate());
+  const [cashFlowMethod, setCashFlowMethod] = useState<'direct' | 'indirect'>(
+    'direct',
+  );
   const [cashFlow, setCashFlow] = useState<CashFlowStatementDto | null>(null);
+  const [cashFlowMappings, setCashFlowMappings] = useState<
+    CashFlowAccountMappingDto[]
+  >([]);
+  const [cfmAccountId, setCfmAccountId] = useState('');
+  const [cfmSection, setCfmSection] = useState<CashFlowSection>('operating');
+  const [cfmWcRole, setCfmWcRole] = useState<CashFlowWcRole>('none');
   const [bankCode, setBankCode] = useState('MAIN-BANK');
   const [bankName, setBankName] = useState(() => t('finance.bank.defaultName'));
   const [bankGlAccountId, setBankGlAccountId] = useState('');
@@ -177,13 +215,29 @@ export function FinancePanel() {
   const [importCsvText, setImportCsvText] = useState(
     'txnDate,amount,memo\n',
   );
+  const [importCsvFormat, setImportCsvFormat] =
+    useState<BankStatementImportFormat>('auto');
 
   const [journalEntryDate, setJournalEntryDate] = useState(todayIsoDate());
   const [journalMemo, setJournalMemo] = useState('');
   const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
   const [journalLines, setJournalLines] = useState<JournalDraftLine[]>([
-    { accountId: '', debit: '', credit: '' },
-    { accountId: '', debit: '', credit: '' },
+    {
+      accountId: '',
+      debit: '',
+      credit: '',
+      foreignDebit: '',
+      foreignCredit: '',
+      exchangeRate: '',
+    },
+    {
+      accountId: '',
+      debit: '',
+      credit: '',
+      foreignDebit: '',
+      foreignCredit: '',
+      exchangeRate: '',
+    },
   ]);
 
   const customerMap = useMemo(
@@ -216,6 +270,7 @@ export function FinancePanel() {
         nextPeriods,
         nextBankAccounts,
         nextStatements,
+        nextCashFlowMappings,
       ] = await Promise.all([
         financeAgingApi.ar(),
         financeAgingApi.ap(),
@@ -228,6 +283,7 @@ export function FinancePanel() {
         accountingPeriodApi.list({ year: periodYear }),
         bankAccountApi.list(),
         bankStatementApi.list(),
+        cashFlowMappingApi.list(),
       ]);
       setAr(nextAr);
       setAp(nextAp);
@@ -240,6 +296,7 @@ export function FinancePanel() {
       setPeriods(nextPeriods);
       setBankAccounts(nextBankAccounts);
       setStatements(nextStatements);
+      setCashFlowMappings(nextCashFlowMappings);
       if (!bankGlAccountId) {
         const cash = nextAccounts.find((row) => row.code === '1001');
         if (cash) setBankGlAccountId(cash.id);
@@ -266,10 +323,11 @@ export function FinancePanel() {
         if (prev.some((line) => line.accountId)) return prev;
         const first = nextAccounts.find((row) => row.isPostable)?.id ?? '';
         const second =
-          nextAccounts.find((row) => row.isPostable && row.id !== first)?.id ?? first;
+          nextAccounts.find((row) => row.isPostable && row.id !== first)?.id ??
+          first;
         return [
-          { accountId: first, debit: '', credit: '' },
-          { accountId: second, debit: '', credit: '' },
+          emptyJournalDraftLine(first),
+          emptyJournalDraftLine(second),
         ];
       });
     } catch (err) {
@@ -373,10 +431,12 @@ export function FinancePanel() {
         name: acctName.trim(),
         type: acctType,
         isPostable: true,
+        currency: acctCurrency.trim() || null,
       });
       setMessage(t('finance.coa.created', { code: created.code }));
       setAcctCode('');
       setAcctName('');
+      setAcctCurrency('');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -390,12 +450,43 @@ export function FinancePanel() {
     setError(null);
     setMessage(null);
     const lines = journalLines
-      .map((line) => ({
-        accountId: line.accountId,
-        debit: Number(line.debit || 0),
-        credit: Number(line.credit || 0),
-      }))
-      .filter((line) => line.accountId && (line.debit > 0 || line.credit > 0));
+      .map((line) => {
+        const account = accounts.find((a) => a.id === line.accountId);
+        const foreign =
+          Boolean(account?.currency) &&
+          (Number(line.foreignDebit || 0) > 0 ||
+            Number(line.foreignCredit || 0) > 0);
+        const rate = Number(line.exchangeRate || 0);
+        const foreignDebit = Number(line.foreignDebit || 0);
+        const foreignCredit = Number(line.foreignCredit || 0);
+        const debit = foreign
+          ? foreignDebit > 0
+            ? foreignDebit * rate
+            : 0
+          : Number(line.debit || 0);
+        const credit = foreign
+          ? foreignCredit > 0
+            ? foreignCredit * rate
+            : 0
+          : Number(line.credit || 0);
+        return {
+          accountId: line.accountId,
+          debit,
+          credit,
+          foreign,
+          foreignDebit,
+          foreignCredit,
+          exchangeRate: rate,
+        };
+      })
+      .filter(
+        (line) =>
+          line.accountId &&
+          (line.debit > 0 ||
+            line.credit > 0 ||
+            line.foreignDebit > 0 ||
+            line.foreignCredit > 0),
+      );
     if (lines.length < 2) {
       setError(t('finance.journals.needTwoLines'));
       return;
@@ -415,11 +506,22 @@ export function FinancePanel() {
       const payload = {
         entryDate: journalEntryDate,
         memo: journalMemo.trim() || undefined,
-        lines: lines.map((line) => ({
-          accountId: line.accountId,
-          debit: line.debit > 0 ? line.debit : undefined,
-          credit: line.credit > 0 ? line.credit : undefined,
-        })),
+        lines: lines.map((line) =>
+          line.foreign
+            ? {
+                accountId: line.accountId,
+                foreignDebit:
+                  line.foreignDebit > 0 ? line.foreignDebit : undefined,
+                foreignCredit:
+                  line.foreignCredit > 0 ? line.foreignCredit : undefined,
+                exchangeRate: line.exchangeRate,
+              }
+            : {
+                accountId: line.accountId,
+                debit: line.debit > 0 ? line.debit : undefined,
+                credit: line.credit > 0 ? line.credit : undefined,
+              },
+        ),
       };
       if (editingJournalId) {
         const updated = await glJournalApi.update(editingJournalId, payload);
@@ -448,17 +550,29 @@ export function FinancePanel() {
         accountId: line.accountId,
         debit: Number(line.debit) > 0 ? String(line.debit) : '',
         credit: Number(line.credit) > 0 ? String(line.credit) : '',
+        foreignDebit:
+          line.foreignDebit != null && Number(line.foreignDebit) > 0
+            ? String(line.foreignDebit)
+            : '',
+        foreignCredit:
+          line.foreignCredit != null && Number(line.foreignCredit) > 0
+            ? String(line.foreignCredit)
+            : '',
+        exchangeRate:
+          line.exchangeRate != null && Number(line.exchangeRate) > 0
+            ? String(line.exchangeRate)
+            : '',
       })),
     );
   }
 
-  async function onPostJournal(journal: GlJournalDto) {
+  async function onSubmitJournal(journal: GlJournalDto) {
     setBusyId(journal.id);
     setError(null);
     setMessage(null);
     try {
-      const posted = await glJournalApi.post(journal.id);
-      setMessage(t('finance.journals.posted', { number: posted.number }));
+      const submitted = await glJournalApi.submit(journal.id);
+      setMessage(t('finance.journals.submitted', { number: submitted.number }));
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -586,6 +700,77 @@ export function FinancePanel() {
     }
   }
 
+  function monthEndIso(year: number, month: number): string {
+    const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function onAddFxRate() {
+    const currency = fxRateCurrency.trim().toUpperCase();
+    const rate = Number(fxRateValue);
+    if (!/^[A-Z]{3}$/.test(currency) || !(rate > 0)) {
+      setError(t('finance.fxReval.rateInvalid'));
+      return;
+    }
+    setFxRates((prev) => {
+      const next = prev.filter((row) => row.currency !== currency);
+      next.push({ currency, rate });
+      next.sort((a, b) => a.currency.localeCompare(b.currency));
+      return next;
+    });
+    setError(null);
+  }
+
+  async function onLoadFxExposure() {
+    setBusyId('fx-exposure');
+    setError(null);
+    setMessage(null);
+    try {
+      const asOf = monthEndIso(fxRevalYear, fxRevalMonth);
+      const report = await glJournalApi.fxExposure({
+        asOf,
+        rates: fxRates.length > 0 ? fxRates : undefined,
+      });
+      setFxExposure(report);
+      setMessage(
+        t('finance.fxReval.exposureLoaded', {
+          asOf: report.asOf,
+          base: report.baseCurrency,
+        }),
+      );
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onPostFxRevaluation() {
+    setBusyId('fx-revaluation');
+    setError(null);
+    setMessage(null);
+    try {
+      const journal = await glJournalApi.fxRevaluation({
+        year: fxRevalYear,
+        month: fxRevalMonth,
+        rates: fxRates,
+      });
+      setMessage(
+        t('finance.fxReval.done', {
+          period: `${fxRevalYear}-${String(fxRevalMonth).padStart(2, '0')}`,
+          number: journal.number,
+          entryDate: journal.entryDate,
+        }),
+      );
+      await onLoadFxExposure();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onLoadCashFlow() {
     setBusyId('cash-flow');
     setError(null);
@@ -594,11 +779,91 @@ export function FinancePanel() {
       const report = await glJournalApi.cashFlow({
         from: cashFlowFrom,
         to: cashFlowTo,
+        method: cashFlowMethod,
       });
       setCashFlow(report);
       setMessage(
-        t('finance.cashFlow.loaded', { from: report.from, to: report.to, net: report.netChange }),
+        t('finance.cashFlow.loaded', {
+          from: report.from,
+          to: report.to,
+          net: report.netChange,
+          method:
+            report.method === 'indirect'
+              ? t('finance.cashFlow.method.indirect')
+              : t('finance.cashFlow.method.direct'),
+        }),
       );
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateCashFlowMapping(event: SubmitEvent) {
+    event.preventDefault();
+    if (!cfmAccountId) {
+      setError(t('finance.cashFlow.mapping.selectAccount'));
+      return;
+    }
+    setBusyId('cfm-create');
+    setError(null);
+    setMessage(null);
+    try {
+      const created = await cashFlowMappingApi.create({
+        accountId: cfmAccountId,
+        section: cfmSection,
+        wcRole: cfmWcRole,
+      });
+      setMessage(
+        t('finance.cashFlow.mapping.created', {
+          code: created.accountCode,
+          section: created.section,
+        }),
+      );
+      setCfmAccountId('');
+      setCfmSection('operating');
+      setCfmWcRole('none');
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onUpdateCashFlowMapping(
+    row: CashFlowAccountMappingDto,
+    patch: { section?: CashFlowSection; wcRole?: CashFlowWcRole },
+  ) {
+    setBusyId(`cfm-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await cashFlowMappingApi.update(row.id, patch);
+      setMessage(
+        t('finance.cashFlow.mapping.updated', { code: updated.accountCode }),
+      );
+      setCashFlowMappings((prev) =>
+        prev.map((m) => (m.id === updated.id ? updated : m)),
+      );
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteCashFlowMapping(row: CashFlowAccountMappingDto) {
+    setBusyId(`cfm-del-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await cashFlowMappingApi.delete(row.id);
+      setMessage(
+        t('finance.cashFlow.mapping.deleted', { code: row.accountCode }),
+      );
+      setCashFlowMappings((prev) => prev.filter((m) => m.id !== row.id));
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -695,7 +960,10 @@ export function FinancePanel() {
     setError(null);
     setMessage(null);
     try {
-      const updated = await bankStatementApi.import(statement.id, { csv });
+      const updated = await bankStatementApi.import(statement.id, {
+        csv,
+        format: importCsvFormat,
+      });
       setMessage(t('finance.bank.imported', { count: updated.lines.length }));
       setImportCsvText('txnDate,amount,memo\n');
       await refresh();
@@ -801,6 +1069,25 @@ export function FinancePanel() {
     try {
       const done = await bankStatementApi.complete(statement.id);
       setMessage(t('finance.bank.completed', { status: done.status }));
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReopenStatement(statement: BankStatementDto) {
+    setBusyId(`reopen-${statement.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const draft = await bankStatementApi.reopen(statement.id);
+      setMessage(t('finance.bank.reopened', { status: draft.status }));
+      const nextCandidates = await bankAccountApi.candidates(
+        statement.bankAccountId,
+      );
+      setCandidates(nextCandidates);
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1103,6 +1390,17 @@ export function FinancePanel() {
               ))}
             </NativeSelect>
           </label>
+          <label>
+            {t('finance.coa.currency')}
+            <Input
+              className="field"
+              value={acctCurrency}
+              onChange={(e) => setAcctCurrency(e.target.value.toUpperCase())}
+              placeholder={t('finance.coa.currencyPlaceholder')}
+              maxLength={3}
+              disabled={acctType !== GlAccountType.ASSET}
+            />
+          </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'create-acct'}>
               {t('finance.coa.create')}
@@ -1120,6 +1418,7 @@ export function FinancePanel() {
                 <TableHead>{t('common.encoding')}</TableHead>
                 <TableHead>{t('common.name')}</TableHead>
                 <TableHead>{t('common.type')}</TableHead>
+                <TableHead>{t('finance.coa.currency')}</TableHead>
                 <TableHead>{t('finance.coa.colPostable')}</TableHead>
                 <TableHead>{t('finance.coa.colSystem')}</TableHead>
               </TableRow>
@@ -1130,6 +1429,7 @@ export function FinancePanel() {
                   <TableCell className="mono">{acct.code}</TableCell>
                   <TableCell>{acct.name}</TableCell>
                   <TableCell>{t(ACCOUNT_TYPE_KEYS[acct.type]) ?? acct.type}</TableCell>
+                  <TableCell>{acct.currency ?? '—'}</TableCell>
                   <TableCell>{acct.isPostable ? t('common.yes') : t('common.no')}</TableCell>
                   <TableCell>{acct.isSystem ? t('common.yes') : '—'}</TableCell>
                 </TableRow>
@@ -1293,6 +1593,193 @@ export function FinancePanel() {
       </div>
 
       <div className="panel">
+        <h2>{t('finance.fxReval.title')}</h2>
+        <p className="status-msg mt-0">{t('finance.fxReval.lede')}</p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onLoadFxExposure();
+          }}
+        >
+          <label>
+            {t('common.year')}
+            <Input
+              className="field"
+              type="number"
+              value={fxRevalYear}
+              onChange={(e) => setFxRevalYear(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            {t('common.month')}
+            <Input
+              className="field"
+              type="number"
+              min={1}
+              max={12}
+              value={fxRevalMonth}
+              onChange={(e) => setFxRevalMonth(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            {t('finance.fx.currency')}
+            <Input
+              className="field"
+              value={fxRateCurrency}
+              onChange={(e) => setFxRateCurrency(e.target.value.toUpperCase())}
+              maxLength={3}
+            />
+          </label>
+          <label>
+            {t('finance.fx.exchangeRate')}
+            <Input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={fxRateValue}
+              onChange={(e) => setFxRateValue(e.target.value)}
+            />
+          </label>
+          <div className="form-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => onAddFxRate()}
+            >
+              {t('finance.fxReval.addRate')}
+            </Button>
+            <Button type="submit" disabled={busyId === 'fx-exposure'}>
+              {t('finance.fxReval.preview')}
+            </Button>
+            <Button
+              type="button"
+              disabled={busyId === 'fx-revaluation' || fxRates.length === 0}
+              onClick={() => void onPostFxRevaluation()}
+            >
+              {t('finance.fxReval.run')}
+            </Button>
+          </div>
+        </form>
+        {fxRates.length > 0 ? (
+          <p className="status-msg m-0">
+            {t('finance.fxReval.ratesList', {
+              rates: fxRates
+                .map((row) => `${row.currency}=${row.rate}`)
+                .join(', '),
+            })}
+          </p>
+        ) : null}
+        {fxExposure ? (
+          <div className="grid gap-3 mt-3">
+            <p className="status-msg m-0">
+              {t('finance.fxReval.summary', {
+                asOf: fxExposure.asOf,
+                base: fxExposure.baseCurrency,
+                arDelta: fxExposure.ar.delta ?? '—',
+                apDelta: fxExposure.ap.delta ?? '—',
+                cashDelta: fxExposure.cash?.delta ?? '—',
+              })}
+            </p>
+            {fxExposure.missingCurrencies.length > 0 ? (
+              <p className="status-msg m-0">
+                {t('finance.fxReval.missing', {
+                  currencies: fxExposure.missingCurrencies.join(', '),
+                })}
+              </p>
+            ) : null}
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('finance.fxReval.colSide')}</TableHead>
+                  <TableHead>{t('finance.fx.currency')}</TableHead>
+                  <TableHead className="num">
+                    {t('finance.fxReval.colOpenDoc')}
+                  </TableHead>
+                  <TableHead className="num">
+                    {t('finance.fxReval.colAtInvoice')}
+                  </TableHead>
+                  <TableHead className="num">
+                    {t('finance.fxReval.colAtClosing')}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {fxExposure.ar.lines.map((row) => (
+                  <TableRow key={`ar-${row.currency}`}>
+                    <TableCell>{t('finance.fxReval.side.ar')}</TableCell>
+                    <TableCell className="mono">{row.currency}</TableCell>
+                    <TableCell className="num">{row.openDocAmount}</TableCell>
+                    <TableCell className="num">{row.atInvoiceRateBase}</TableCell>
+                    <TableCell className="num">
+                      {row.atClosingRateBase ?? '—'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {fxExposure.ap.lines.map((row) => (
+                  <TableRow key={`ap-${row.currency}`}>
+                    <TableCell>{t('finance.fxReval.side.ap')}</TableCell>
+                    <TableCell className="mono">{row.currency}</TableCell>
+                    <TableCell className="num">{row.openDocAmount}</TableCell>
+                    <TableCell className="num">{row.atInvoiceRateBase}</TableCell>
+                    <TableCell className="num">
+                      {row.atClosingRateBase ?? '—'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {(fxExposure.cash?.lines?.length ?? 0) > 0 ? (
+              <>
+                <h3 className="m-0 text-sm font-medium">
+                  {t('finance.fxReval.cashTitle')}
+                </h3>
+                <Table className="table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t('finance.fxReval.colSide')}</TableHead>
+                      <TableHead>{t('finance.journals.account')}</TableHead>
+                      <TableHead>{t('finance.fx.currency')}</TableHead>
+                      <TableHead className="num">
+                        {t('finance.fxReval.colForeignBal')}
+                      </TableHead>
+                      <TableHead className="num">
+                        {t('finance.fxReval.colBaseBal')}
+                      </TableHead>
+                      <TableHead className="num">
+                        {t('finance.fxReval.colAtClosing')}
+                      </TableHead>
+                      <TableHead className="num">
+                        {t('finance.fxReval.colDelta')}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {fxExposure.cash.lines.map((row) => (
+                      <TableRow key={`cash-${row.accountId}`}>
+                        <TableCell>{t('finance.fxReval.side.cash')}</TableCell>
+                        <TableCell className="mono">{row.accountCode}</TableCell>
+                        <TableCell className="mono">{row.currency}</TableCell>
+                        <TableCell className="num">{row.foreignBalance}</TableCell>
+                        <TableCell className="num">{row.baseBalance}</TableCell>
+                        <TableCell className="num">
+                          {row.atClosingRateBase ?? '—'}
+                        </TableCell>
+                        <TableCell className="num">{row.delta ?? '—'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <p className="status-msg">{t('finance.fxReval.emptyHint')}</p>
+        )}
+      </div>
+
+      <div className="panel">
         <h2>{t('finance.cashFlow.title')}</h2>
         <p className="status-msg mt-0">{t('finance.cashFlow.lede')}</p>
         <form
@@ -1320,6 +1807,25 @@ export function FinancePanel() {
               onChange={(e) => setCashFlowTo(e.target.value)}
             />
           </label>
+          <label>
+            {t('finance.cashFlow.method')}
+            <NativeSelect
+              className="field"
+              value={cashFlowMethod}
+              onChange={(e) =>
+                setCashFlowMethod(
+                  e.target.value === 'indirect' ? 'indirect' : 'direct',
+                )
+              }
+            >
+              <NativeSelectOption value="direct">
+                {t('finance.cashFlow.method.direct')}
+              </NativeSelectOption>
+              <NativeSelectOption value="indirect">
+                {t('finance.cashFlow.method.indirect')}
+              </NativeSelectOption>
+            </NativeSelect>
+          </label>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === 'cash-flow'}>
               {t('finance.cashFlow.query')}
@@ -1333,8 +1839,39 @@ export function FinancePanel() {
                 opening: cashFlow.openingCash,
                 closing: cashFlow.closingCash,
                 net: cashFlow.netChange,
+                method:
+                  cashFlow.method === 'indirect'
+                    ? t('finance.cashFlow.method.indirect')
+                    : t('finance.cashFlow.method.direct'),
               })}
             </p>
+            {cashFlow.method === 'indirect' &&
+            (cashFlow.operatingAdjustments?.length ?? 0) > 0 ? (
+              <Table className="table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('finance.cashFlow.colAdjustment')}</TableHead>
+                    <TableHead className="num">
+                      {t('finance.cashFlow.colNet')}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {cashFlow.operatingAdjustments!.map((row) => (
+                    <TableRow key={row.key}>
+                      <TableCell>
+                        {row.key === 'netIncome'
+                          ? t('finance.cashFlow.adj.netIncome')
+                          : t('finance.cashFlow.adj.delta', {
+                              code: row.accountCode ?? row.key,
+                            })}
+                      </TableCell>
+                      <TableCell className="num">{row.amount}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : null}
             <Table className="table">
               <TableHeader>
                 <TableRow>
@@ -1364,6 +1901,165 @@ export function FinancePanel() {
           </div>
         ) : (
           <p className="status-msg">{t('finance.cashFlow.emptyHint')}</p>
+        )}
+
+        <h3 className="mt-6">{t('finance.cashFlow.mapping.title')}</h3>
+        <p className="status-msg mt-0">{t('finance.cashFlow.mapping.lede')}</p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={onCreateCashFlowMapping}
+        >
+          <label>
+            {t('finance.cashFlow.mapping.account')}
+            <NativeSelect
+              className="field"
+              value={cfmAccountId}
+              onChange={(e) => setCfmAccountId(e.target.value)}
+            >
+              <NativeSelectOption value="">
+                {t('finance.cashFlow.mapping.selectAccount')}
+              </NativeSelectOption>
+              {accounts
+                .filter(
+                  (a) =>
+                    a.code !== '1001' &&
+                    !cashFlowMappings.some((m) => m.accountId === a.id),
+                )
+                .map((a) => (
+                  <NativeSelectOption key={a.id} value={a.id}>
+                    {a.code} {a.name}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+          </label>
+          <label>
+            {t('finance.cashFlow.mapping.section')}
+            <NativeSelect
+              className="field"
+              value={cfmSection}
+              onChange={(e) =>
+                setCfmSection(e.target.value as CashFlowSection)
+              }
+            >
+              <NativeSelectOption value="operating">
+                {t('finance.cashFlow.section.operating')}
+              </NativeSelectOption>
+              <NativeSelectOption value="investing">
+                {t('finance.cashFlow.section.investing')}
+              </NativeSelectOption>
+              <NativeSelectOption value="financing">
+                {t('finance.cashFlow.section.financing')}
+              </NativeSelectOption>
+            </NativeSelect>
+          </label>
+          <label>
+            {t('finance.cashFlow.mapping.wcRole')}
+            <NativeSelect
+              className="field"
+              value={cfmWcRole}
+              onChange={(e) =>
+                setCfmWcRole(e.target.value as CashFlowWcRole)
+              }
+            >
+              <NativeSelectOption value="none">
+                {t('finance.cashFlow.mapping.wcRole.none')}
+              </NativeSelectOption>
+              <NativeSelectOption value="asset">
+                {t('finance.cashFlow.mapping.wcRole.asset')}
+              </NativeSelectOption>
+              <NativeSelectOption value="liability">
+                {t('finance.cashFlow.mapping.wcRole.liability')}
+              </NativeSelectOption>
+            </NativeSelect>
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'cfm-create'}>
+              {t('finance.cashFlow.mapping.create')}
+            </Button>
+          </div>
+        </form>
+        {cashFlowMappings.length === 0 ? (
+          <p className="status-msg">{t('finance.cashFlow.mapping.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('finance.cashFlow.mapping.account')}</TableHead>
+                <TableHead>{t('finance.cashFlow.mapping.section')}</TableHead>
+                <TableHead>{t('finance.cashFlow.mapping.wcRole')}</TableHead>
+                <TableHead>{t('finance.cashFlow.mapping.system')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {cashFlowMappings.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>
+                    {row.accountCode} {row.accountName}
+                  </TableCell>
+                  <TableCell>
+                    <NativeSelect
+                      className="field"
+                      value={row.section}
+                      disabled={busyId === `cfm-${row.id}`}
+                      onChange={(e) =>
+                        void onUpdateCashFlowMapping(row, {
+                          section: e.target.value as CashFlowSection,
+                        })
+                      }
+                    >
+                      <NativeSelectOption value="operating">
+                        {t('finance.cashFlow.section.operating')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value="investing">
+                        {t('finance.cashFlow.section.investing')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value="financing">
+                        {t('finance.cashFlow.section.financing')}
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </TableCell>
+                  <TableCell>
+                    <NativeSelect
+                      className="field"
+                      value={row.wcRole}
+                      disabled={busyId === `cfm-${row.id}`}
+                      onChange={(e) =>
+                        void onUpdateCashFlowMapping(row, {
+                          wcRole: e.target.value as CashFlowWcRole,
+                        })
+                      }
+                    >
+                      <NativeSelectOption value="none">
+                        {t('finance.cashFlow.mapping.wcRole.none')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value="asset">
+                        {t('finance.cashFlow.mapping.wcRole.asset')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value="liability">
+                        {t('finance.cashFlow.mapping.wcRole.liability')}
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </TableCell>
+                  <TableCell>
+                    {row.isSystem ? t('common.yes') : t('common.no')}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={
+                        row.isSystem || busyId === `cfm-del-${row.id}`
+                      }
+                      onClick={() => void onDeleteCashFlowMapping(row)}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </div>
 
@@ -1536,6 +2232,16 @@ export function FinancePanel() {
                           {t('finance.bank.complete')}
                         </Button>
                       ) : null}
+                      {statement.status === 'RECONCILED' ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busyId === `reopen-${statement.id}`}
+                          onClick={() => void onReopenStatement(statement)}
+                        >
+                          {t('finance.bank.reopen')}
+                        </Button>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 );
@@ -1559,6 +2265,33 @@ export function FinancePanel() {
                   </h3>
                   {statement.status === 'DRAFT' ? (
                     <div className="grid gap-2 border-t pt-3">
+                      <p className="status-msg m-0 text-xs">
+                        {t('finance.bank.csvFormatsHint')}
+                      </p>
+                      <label className="grid gap-1">
+                        <span className="text-muted-foreground text-xs">
+                          {t('finance.bank.csvFormat')}
+                        </span>
+                        <NativeSelect
+                          className="field"
+                          value={importCsvFormat}
+                          onChange={(e) =>
+                            setImportCsvFormat(
+                              e.target.value as BankStatementImportFormat,
+                            )
+                          }
+                        >
+                          <NativeSelectOption value="auto">
+                            {t('finance.bank.csvFormat.auto')}
+                          </NativeSelectOption>
+                          <NativeSelectOption value="signed">
+                            {t('finance.bank.csvFormat.signed')}
+                          </NativeSelectOption>
+                          <NativeSelectOption value="debit_credit">
+                            {t('finance.bank.csvFormat.debitCredit')}
+                          </NativeSelectOption>
+                        </NativeSelect>
+                      </label>
                       <label className="grid gap-1">
                         <span className="text-muted-foreground text-xs">
                           {t('finance.bank.csvFileHint')}
@@ -1566,7 +2299,7 @@ export function FinancePanel() {
                         <Input
                           className="field"
                           type="file"
-                          accept=".csv,text/csv"
+                          accept=".csv,.tsv,text/csv,text/tab-separated-values"
                           disabled={busyId === `import-${statement.id}`}
                           onChange={(e) => {
                             const file = e.target.files?.[0] ?? null;
@@ -1715,7 +2448,10 @@ export function FinancePanel() {
               placeholder={t('common.optional')}
             />
           </label>
-          {journalLines.map((line, index) => (
+          {journalLines.map((line, index) => {
+            const lineAccount = accounts.find((a) => a.id === line.accountId);
+            const isForeignCash = Boolean(lineAccount?.currency);
+            return (
             <div key={index} className="form-grid col-span-full border-t pt-3">
               <label>
                 {t('finance.journals.account')}
@@ -1734,10 +2470,85 @@ export function FinancePanel() {
                   {postableAccounts.map((acct) => (
                     <NativeSelectOption key={acct.id} value={acct.id}>
                       {acct.code} · {acct.name}
+                      {acct.currency ? ` (${acct.currency})` : ''}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
               </label>
+              {isForeignCash ? (
+                <>
+                  <label>
+                    {t('finance.journals.foreignDebit')}
+                    <Input
+                      className="field num"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={line.foreignDebit}
+                      onChange={(e) =>
+                        setJournalLines((prev) =>
+                          prev.map((row, i) =>
+                            i === index
+                              ? {
+                                  ...row,
+                                  foreignDebit: e.target.value,
+                                  foreignCredit: '',
+                                  debit: '',
+                                  credit: '',
+                                }
+                              : row,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t('finance.journals.foreignCredit')}
+                    <Input
+                      className="field num"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={line.foreignCredit}
+                      onChange={(e) =>
+                        setJournalLines((prev) =>
+                          prev.map((row, i) =>
+                            i === index
+                              ? {
+                                  ...row,
+                                  foreignCredit: e.target.value,
+                                  foreignDebit: '',
+                                  debit: '',
+                                  credit: '',
+                                }
+                              : row,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t('finance.journals.exchangeRate')}
+                    <Input
+                      className="field num"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={line.exchangeRate}
+                      onChange={(e) =>
+                        setJournalLines((prev) =>
+                          prev.map((row, i) =>
+                            i === index
+                              ? { ...row, exchangeRate: e.target.value }
+                              : row,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
               <label>
                 {t('finance.journals.debit')}
                 <Input
@@ -1772,8 +2583,11 @@ export function FinancePanel() {
                   }
                 />
               </label>
+                </>
+              )}
             </div>
-          ))}
+            );
+          })}
           <div className="form-actions col-span-full">
             <Button
               type="button"
@@ -1781,7 +2595,14 @@ export function FinancePanel() {
               onClick={() =>
                 setJournalLines((prev) => [
                   ...prev,
-                  { accountId: postableAccounts[0]?.id ?? '', debit: '', credit: '' },
+                  {
+                    accountId: postableAccounts[0]?.id ?? '',
+                    debit: '',
+                    credit: '',
+                    foreignDebit: '',
+                    foreignCredit: '',
+                    exchangeRate: '',
+                  },
                 ])
               }
             >
@@ -1866,9 +2687,9 @@ export function FinancePanel() {
                           <Button
                             type="button"
                             disabled={busyId === journal.id}
-                            onClick={() => void onPostJournal(journal)}
+                            onClick={() => void onSubmitJournal(journal)}
                           >
-                            {t('finance.journals.post')}
+                            {t('finance.journals.submit')}
                           </Button>
                           <Button
                             type="button"
@@ -1879,6 +2700,10 @@ export function FinancePanel() {
                             {t('common.delete')}
                           </Button>
                         </>
+                      ) : journal.status === 'PENDING_APPROVAL' ? (
+                        <span className="muted text-sm">
+                          {t('finance.journals.pendingApproval')}
+                        </span>
                       ) : journal.status === 'POSTED' && !journal.reversesJournalId ? (
                         <Button
                           type="button"
@@ -1912,9 +2737,11 @@ export function FinancePanel() {
                 <TableHead>{t('common.encoding')}</TableHead>
                 <TableHead>{t('common.name')}</TableHead>
                 <TableHead>{t('common.type')}</TableHead>
+                <TableHead>{t('finance.coa.currency')}</TableHead>
                 <TableHead className="num">{t('finance.balances.colDebitTotal')}</TableHead>
                 <TableHead className="num">{t('finance.balances.colCreditTotal')}</TableHead>
                 <TableHead className="num">{t('finance.balances.colBalance')}</TableHead>
+                <TableHead className="num">{t('finance.balances.colForeign')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1925,9 +2752,13 @@ export function FinancePanel() {
                     {accountMap.get(row.accountId)?.name ?? row.name}
                   </TableCell>
                   <TableCell>{t(ACCOUNT_TYPE_KEYS[row.type]) ?? row.type}</TableCell>
+                  <TableCell>{row.currency ?? '—'}</TableCell>
                   <TableCell className="num">{row.debitTotal}</TableCell>
                   <TableCell className="num">{row.creditTotal}</TableCell>
                   <TableCell className="num">{row.balance}</TableCell>
+                  <TableCell className="num">
+                    {row.foreignBalance == null ? '—' : row.foreignBalance}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

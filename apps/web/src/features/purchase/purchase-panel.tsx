@@ -153,6 +153,8 @@ export function PurchasePanel() {
   const [invPoId, setInvPoId] = useState('');
   const [invNotes, setInvNotes] = useState('');
   const [invTaxRateId, setInvTaxRateId] = useState('');
+  const [invCurrency, setInvCurrency] = useState('CNY');
+  const [invExchangeRate, setInvExchangeRate] = useState('1');
   const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
@@ -161,6 +163,8 @@ export function PurchasePanel() {
   const [debitNotesMeta, setDebitNotesMeta] = useState<PageMeta | null>(null);
   const [dnReturnId, setDnReturnId] = useState('');
   const [dnNotes, setDnNotes] = useState('');
+  const [dnCurrency, setDnCurrency] = useState('CNY');
+  const [dnExchangeRate, setDnExchangeRate] = useState('1');
   const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
   const [salesOrderNumberById, setSalesOrderNumberById] = useState<Map<string, string>>(
     () => new Map(),
@@ -883,10 +887,13 @@ export function PurchasePanel() {
     }
     setBusyId('create-pinv');
     try {
+      const rate = Number(invExchangeRate);
       const created = await purchaseInvoiceApi.create({
         purchaseOrderId: invPoId,
         notes: invNotes.trim() || undefined,
         taxRateId: invTaxRateId || undefined,
+        currency: invCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
       });
       setMessage(
         t('purchase.invoice.created', {
@@ -897,6 +904,8 @@ export function PurchasePanel() {
         }),
       );
       setInvNotes('');
+      setInvCurrency('CNY');
+      setInvExchangeRate('1');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -907,7 +916,7 @@ export function PurchasePanel() {
 
   async function runPurchaseInvoiceAction(
     doc: PurchaseInvoiceDto,
-    action: 'issue' | 'cancel' | 'delete',
+    action: 'submit' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     setError(null);
@@ -917,9 +926,14 @@ export function PurchasePanel() {
         if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await purchaseInvoiceApi.delete(doc.id);
         setMessage(t('inventory.docDeleted', { number: doc.number }));
-      } else if (action === 'issue') {
-        const issued = await purchaseInvoiceApi.issue(doc.id);
-        setMessage(t('purchase.invoice.issued', { number: issued.number, amount: issued.totalAmount }));
+      } else if (action === 'submit') {
+        const submitted = await purchaseInvoiceApi.submit(doc.id);
+        setMessage(
+          t('purchase.invoice.submitted', {
+            number: submitted.number,
+            amount: submitted.totalAmount,
+          }),
+        );
       } else {
         await purchaseInvoiceApi.cancel(doc.id);
         setMessage(t('inventory.docCancelled', { number: doc.number }));
@@ -975,12 +989,17 @@ export function PurchasePanel() {
     }
     setBusyId('create-dn');
     try {
+      const rate = Number(dnExchangeRate);
       const created = await purchaseDebitNoteApi.create({
         purchaseReturnId: dnReturnId,
         notes: dnNotes.trim() || undefined,
+        currency: dnCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
       });
       setMessage(t('purchase.debitNote.created', { number: created.number }));
       setDnNotes('');
+      setDnCurrency('CNY');
+      setDnExchangeRate('1');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -2175,6 +2194,27 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
+            {t('finance.fx.currency')}
+            <Input
+              className="field"
+              value={invCurrency}
+              onChange={(e) => setInvCurrency(e.target.value.toUpperCase())}
+              maxLength={3}
+              placeholder="CNY"
+            />
+          </label>
+          <label>
+            {t('finance.fx.exchangeRate')}
+            <Input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={invExchangeRate}
+              onChange={(e) => setInvExchangeRate(e.target.value)}
+            />
+          </label>
+          <label>
             {t('common.notes')}
             <Input name="invNotes"
               className="field"
@@ -2200,6 +2240,8 @@ export function PurchasePanel() {
                 <TableHead>{t('inventory.vendor')}</TableHead>
                 <TableHead>{t('purchase.po.title')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('finance.fx.currency')}</TableHead>
+                <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
                 <TableHead className="num">{t('purchase.invoice.colNet')}</TableHead>
                 <TableHead className="num">{t('purchase.invoice.colTax')}</TableHead>
                 <TableHead className="num">{t('purchase.invoice.colGross')}</TableHead>
@@ -2224,6 +2266,8 @@ export function PurchasePanel() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
+                    <TableCell className="mono">{doc.currency}</TableCell>
+                    <TableCell className="num">{doc.exchangeRate}</TableCell>
                     <TableCell className="num">{doc.netAmount}</TableCell>
                     <TableCell className="num">{doc.taxAmount}</TableCell>
                     <TableCell className="num">{doc.totalAmount}</TableCell>
@@ -2234,9 +2278,9 @@ export function PurchasePanel() {
                           <>
                             <Button
                               disabled={busyId === doc.id}
-                              onClick={() => void runPurchaseInvoiceAction(doc, 'issue')}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'submit')}
                             >
-                              {t('purchase.invoice.issue')}
+                              {t('purchase.invoice.submit')}
                             </Button>
                             <Button
                               variant="destructive"
@@ -2253,6 +2297,15 @@ export function PurchasePanel() {
                               {t('common.delete')}
                             </Button>
                           </>
+                        ) : null}
+                        {doc.status === 'PENDING_APPROVAL' ? (
+                          <Button
+                            variant="destructive"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
+                          >
+                            {t('common.cancel')}
+                          </Button>
                         ) : null}
                         {canPay ? (
                           <>
@@ -2568,6 +2621,27 @@ export function PurchasePanel() {
             </NativeSelect>
           </label>
           <label>
+            {t('finance.fx.currency')}
+            <Input
+              className="field"
+              value={dnCurrency}
+              onChange={(e) => setDnCurrency(e.target.value.toUpperCase())}
+              maxLength={3}
+              placeholder="CNY"
+            />
+          </label>
+          <label>
+            {t('finance.fx.exchangeRate')}
+            <Input
+              className="field"
+              type="number"
+              min="0"
+              step="any"
+              value={dnExchangeRate}
+              onChange={(e) => setDnExchangeRate(e.target.value)}
+            />
+          </label>
+          <label>
             {t('common.notes')}
             <Input name="dnNotes"
               className="field"
@@ -2593,6 +2667,8 @@ export function PurchasePanel() {
                 <TableHead>{t('inventory.vendor')}</TableHead>
                 <TableHead>{t('purchase.return.shortLabel')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('finance.fx.currency')}</TableHead>
+                <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
                 <TableHead className="num">{t('purchase.debitNote.colAmount')}</TableHead>
                 <TableHead className="num">{t('purchase.debitNote.colRefunded')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
@@ -2618,6 +2694,8 @@ export function PurchasePanel() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
+                    <TableCell className="mono">{doc.currency}</TableCell>
+                    <TableCell className="num">{doc.exchangeRate}</TableCell>
                     <TableCell className="num">{doc.totalAmount}</TableCell>
                     <TableCell className="num">{doc.paidAmount}</TableCell>
                     <TableCell>
