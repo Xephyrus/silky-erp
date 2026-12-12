@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   BomEntity,
   BomLineEntity,
+  EmployeeEntity,
   ItemEntity,
   LotEntity,
   PurchaseOrderEntity,
@@ -22,6 +23,7 @@ import { FinanceModule } from '../finance/finance.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { PurchaseModule } from '../purchase/purchase.module.js';
 import { BomService } from './bom.service.js';
+import { CapacityService } from './capacity.service.js';
 import { ManufacturingController } from './manufacturing.controller.js';
 import { ManufacturingService } from './manufacturing.service.js';
 import { MrpService } from './mrp.service.js';
@@ -51,12 +53,14 @@ import { WorkOrderService } from './work-order.service.js';
       PurchaseOrderLineEntity,
       SalesOrderEntity,
       SalesOrderLineEntity,
+      EmployeeEntity,
     ]),
   ],
   controllers: [ManufacturingController],
   providers: [
     BomService,
     WorkCenterService,
+    CapacityService,
     RoutingService,
     WorkOrderService,
     MrpService,

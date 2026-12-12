@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { LeaveType } from '@silky/common';
 import {
+  accruedGrantThrough,
   canConsume,
+  carryoverDays,
+  defaultAccrualThroughMonth,
   isBalanceLeaveType,
+  monthlyAccrualChunk,
   remainingDays,
   resolveAnnualDays,
 } from './leave-balance.util.js';
@@ -27,5 +31,30 @@ describe('leave-balance.util', () => {
   it('checks consume against remaining', () => {
     expect(canConsume(10, 7, 3)).toBe(true);
     expect(canConsume(10, 7, 3.1)).toBe(false);
+  });
+
+  it('splits monthly accrual with month-12 remainder', () => {
+    expect(monthlyAccrualChunk(12, 1)).toBe(1);
+    expect(monthlyAccrualChunk(12, 12)).toBe(1);
+    expect(monthlyAccrualChunk(10, 1)).toBe(0.8333);
+    expect(monthlyAccrualChunk(10, 12)).toBe(0.8337);
+    expect(accruedGrantThrough(12, 0)).toBe(0);
+    expect(accruedGrantThrough(12, 3)).toBe(3);
+    expect(accruedGrantThrough(12, 12)).toBe(12);
+    expect(accruedGrantThrough(10, 12)).toBe(10);
+  });
+
+  it('caps carryover', () => {
+    expect(carryoverDays(8, 5)).toBe(5);
+    expect(carryoverDays(3, 5)).toBe(3);
+    expect(carryoverDays(8, 0)).toBe(0);
+    expect(carryoverDays(0, 5)).toBe(0);
+  });
+
+  it('picks default accrual through-month by year', () => {
+    const now = new Date(Date.UTC(2026, 5, 15)); // June
+    expect(defaultAccrualThroughMonth(2025, now)).toBe(12);
+    expect(defaultAccrualThroughMonth(2026, now)).toBe(6);
+    expect(defaultAccrualThroughMonth(2027, now)).toBe(0);
   });
 });

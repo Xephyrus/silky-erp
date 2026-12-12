@@ -78,6 +78,7 @@ export class HrEmployeeService {
     );
     const userId = await this.normalizeUserId(tenantId, input.userId);
     const status = this.parseEmployeeStatus(input.status ?? EmployeeStatus.ACTIVE);
+    const hireDate = this.normalizeOptionalDate(input.hireDate, 'hireDate');
     let terminationDate = this.normalizeOptionalDate(
       input.terminationDate,
       'terminationDate',
@@ -85,6 +86,7 @@ export class HrEmployeeService {
     if (status === EmployeeStatus.INACTIVE && !terminationDate) {
       terminationDate = businessTodayIsoDate();
     }
+    this.assertTerminationNotBeforeHire(hireDate, terminationDate);
     const saved = await this.employees.save(
       this.employees.create({
         tenantId,
@@ -93,12 +95,37 @@ export class HrEmployeeService {
         organizationId,
         userId,
         status,
-        hireDate: this.normalizeOptionalDate(input.hireDate, 'hireDate'),
+        hireDate,
         terminationDate,
         phone: this.normalizeOptionalText(input.phone, 64),
         email: this.normalizeOptionalText(input.email, 320),
         notes: this.normalizeOptionalText(input.notes, 500),
         baseSalary: this.normalizeBaseSalary(input.baseSalary),
+        pieceRate: this.normalizeNonNegativeRate(
+          input.pieceRate,
+          'hr.employee.pieceRateNonNegative',
+        ),
+        commissionRate: this.normalizeCommissionRate(input.commissionRate),
+        contributionBase: this.normalizeNonNegativeRate(
+          input.contributionBase,
+          'hr.employee.contributionBaseNonNegative',
+        ),
+        siEmployeeRate: this.normalizePercentRate(
+          input.siEmployeeRate,
+          'hr.employee.siRateRange',
+        ),
+        siEmployerRate: this.normalizePercentRate(
+          input.siEmployerRate,
+          'hr.employee.siRateRange',
+        ),
+        hfEmployeeRate: this.normalizePercentRate(
+          input.hfEmployeeRate,
+          'hr.employee.hfRateRange',
+        ),
+        hfEmployerRate: this.normalizePercentRate(
+          input.hfEmployerRate,
+          'hr.employee.hfRateRange',
+        ),
       }),
     );
     return this.toEmployeeDto(saved);
@@ -121,7 +148,14 @@ export class HrEmployeeService {
       input.phone === undefined &&
       input.email === undefined &&
       input.notes === undefined &&
-      input.baseSalary === undefined
+      input.baseSalary === undefined &&
+      input.pieceRate === undefined &&
+      input.commissionRate === undefined &&
+      input.contributionBase === undefined &&
+      input.siEmployeeRate === undefined &&
+      input.siEmployerRate === undefined &&
+      input.hfEmployeeRate === undefined &&
+      input.hfEmployerRate === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -169,6 +203,13 @@ export class HrEmployeeService {
     ) {
       row.terminationDate = businessTodayIsoDate();
     }
+    if (
+      input.status === EmployeeStatus.ACTIVE &&
+      input.terminationDate === undefined
+    ) {
+      row.terminationDate = null;
+    }
+    this.assertTerminationNotBeforeHire(row.hireDate, row.terminationDate);
     if (input.phone !== undefined) {
       row.phone = this.normalizeOptionalText(input.phone, 64);
     }
@@ -180,6 +221,45 @@ export class HrEmployeeService {
     }
     if (input.baseSalary !== undefined) {
       row.baseSalary = this.normalizeBaseSalary(input.baseSalary);
+    }
+    if (input.pieceRate !== undefined) {
+      row.pieceRate = this.normalizeNonNegativeRate(
+        input.pieceRate,
+        'hr.employee.pieceRateNonNegative',
+      );
+    }
+    if (input.commissionRate !== undefined) {
+      row.commissionRate = this.normalizeCommissionRate(input.commissionRate);
+    }
+    if (input.contributionBase !== undefined) {
+      row.contributionBase = this.normalizeNonNegativeRate(
+        input.contributionBase,
+        'hr.employee.contributionBaseNonNegative',
+      );
+    }
+    if (input.siEmployeeRate !== undefined) {
+      row.siEmployeeRate = this.normalizePercentRate(
+        input.siEmployeeRate,
+        'hr.employee.siRateRange',
+      );
+    }
+    if (input.siEmployerRate !== undefined) {
+      row.siEmployerRate = this.normalizePercentRate(
+        input.siEmployerRate,
+        'hr.employee.siRateRange',
+      );
+    }
+    if (input.hfEmployeeRate !== undefined) {
+      row.hfEmployeeRate = this.normalizePercentRate(
+        input.hfEmployeeRate,
+        'hr.employee.hfRateRange',
+      );
+    }
+    if (input.hfEmployerRate !== undefined) {
+      row.hfEmployerRate = this.normalizePercentRate(
+        input.hfEmployerRate,
+        'hr.employee.hfRateRange',
+      );
     }
     return this.toEmployeeDto(await this.employees.save(row));
   }
@@ -466,15 +546,59 @@ export class HrEmployeeService {
     return requireIsoDate(trimmed, field);
   }
 
+  private assertTerminationNotBeforeHire(
+    hireDate: string | null,
+    terminationDate: string | null,
+  ): void {
+    if (hireDate && terminationDate && terminationDate < hireDate) {
+      throw new BadRequestException('hr.employee.terminationBeforeHire');
+    }
+  }
+
   private normalizeBaseSalary(
     value: number | null | undefined,
+  ): string | null {
+    return this.normalizeNonNegativeRate(
+      value,
+      'hr.employee.baseSalaryNonNegative',
+    );
+  }
+
+  private normalizeNonNegativeRate(
+    value: number | null | undefined,
+    errorKey: string,
   ): string | null {
     if (value == null) {
       return null;
     }
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0) {
-      throw new BadRequestException('hr.employee.baseSalaryNonNegative');
+      throw new BadRequestException(errorKey);
+    }
+    return String(round4(n));
+  }
+
+  /** Commission percent 0–100; null clears. */
+  private normalizeCommissionRate(
+    value: number | null | undefined,
+  ): string | null {
+    return this.normalizePercentRate(
+      value,
+      'hr.employee.commissionRateRange',
+    );
+  }
+
+  /** Percent 0–100; null clears. */
+  private normalizePercentRate(
+    value: number | null | undefined,
+    errorKey: string,
+  ): string | null {
+    if (value == null) {
+      return null;
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      throw new BadRequestException(errorKey);
     }
     return String(round4(n));
   }
@@ -522,6 +646,19 @@ export class HrEmployeeService {
       email: row.email ?? null,
       notes: row.notes ?? null,
       baseSalary: row.baseSalary == null ? null : Number(row.baseSalary),
+      pieceRate: row.pieceRate == null ? null : Number(row.pieceRate),
+      commissionRate:
+        row.commissionRate == null ? null : Number(row.commissionRate),
+      contributionBase:
+        row.contributionBase == null ? null : Number(row.contributionBase),
+      siEmployeeRate:
+        row.siEmployeeRate == null ? null : Number(row.siEmployeeRate),
+      siEmployerRate:
+        row.siEmployerRate == null ? null : Number(row.siEmployerRate),
+      hfEmployeeRate:
+        row.hfEmployeeRate == null ? null : Number(row.hfEmployeeRate),
+      hfEmployerRate:
+        row.hfEmployerRate == null ? null : Number(row.hfEmployerRate),
     };
   }
 

@@ -4,18 +4,30 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, Repository } from 'typeorm';
+import { DataSource, In, LessThanOrEqual, type EntityManager, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   GlAccountType,
   GlJournalStatus,
   MAX_PAGE_SIZE,
+  PurchaseDebitNoteStatus,
+  PurchaseInvoiceStatus,
+  SalesCreditNoteStatus,
+  SalesInvoiceStatus,
 } from '@silky/common';
 import type {
+  CashFlowAccountMappingDto,
+  CashFlowMethod,
+  CashFlowSection,
   CashFlowStatementDto,
+  CashFlowWcRole,
+  CreateCashFlowAccountMappingRequest,
   CreateGlAccountRequest,
   CreateGlJournalRequest,
   CreateTaxRateRequest,
+  FxExposureDto,
+  FxRevaluationRequest,
   GlAccountBalanceDto,
   GlAccountBalancesQuery,
   GlAccountDto,
@@ -25,6 +37,7 @@ import type {
   PageMeta,
   ReverseGlJournalRequest,
   TaxRateDto,
+  UpdateCashFlowAccountMappingRequest,
   UpdateGlAccountRequest,
   UpdateGlJournalRequest,
   UpdateTaxRateRequest,
@@ -32,10 +45,16 @@ import type {
   YearEndPlCloseRequest,
 } from '@silky/contracts';
 import {
+  CashFlowAccountMappingEntity,
   GlAccountEntity,
   GlJournalEntity,
   GlJournalLineEntity,
+  PurchaseDebitNoteEntity,
+  PurchaseInvoiceEntity,
+  SalesCreditNoteEntity,
+  SalesInvoiceEntity,
   TaxRateEntity,
+  TenantEntity,
 } from '@silky/database';
 import { isUniqueViolation } from '../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../common/document-number.js';
@@ -46,12 +65,31 @@ import {
   requireIsoDate,
   toIsoDateOnly,
 } from './accounting-period.service.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import {
   applyCashSignedAmount,
+  buildIndirectOperatingAdjustments,
   classifyCashFlowSection,
+  computePeriodNetIncome,
+  defaultCashFlowMappingSeeds,
   emptySectionTotals,
   pickCounterpartLine,
+  signedNetToInOut,
 } from './cash-flow.util.js';
+import { buildYearEndToRetainedLines } from './pl-close.util.js';
+import {
+  assertValidCurrency,
+  buildForeignCashLine,
+  cashFxRevaluationDelta,
+  toBase,
+} from './fx.util.js';
+import {
+  type FxOpenDoc,
+  fxRevaluationDelta,
+  monthEndIsoDate,
+  parseClosingRates,
+  sumForeignExposureBase,
+} from './fx-reval.util.js';
 import {
   assertJournalBalanced,
   normalizeJournalLines as normalizeJournalLineInputs,
@@ -95,19 +133,35 @@ const SYSTEM_ACCOUNTS: Array<{
   { code: '2202', name: '应付账款', type: GlAccountType.LIABILITY },
   { code: '2221', name: '应交税费-销项', type: GlAccountType.LIABILITY },
   { code: '2222', name: '应交税费-进项', type: GlAccountType.ASSET },
-  { code: '3103', name: '未分配利润', type: GlAccountType.EQUITY },
+  { code: '3103', name: '本年利润', type: GlAccountType.EQUITY },
+  { code: '3104', name: '未分配利润', type: GlAccountType.EQUITY },
   { code: '6001', name: '主营业务收入', type: GlAccountType.REVENUE },
   { code: '6401', name: '采购/费用', type: GlAccountType.EXPENSE },
   { code: '6402', name: '主营业务成本', type: GlAccountType.EXPENSE },
   { code: '6602', name: '管理费用-职工薪酬', type: GlAccountType.EXPENSE },
+  { code: '6603', name: '财务费用-汇兑损益', type: GlAccountType.EXPENSE },
   { code: '2211', name: '应付职工薪酬', type: GlAccountType.LIABILITY },
+  { code: '2241', name: '应付社保公积金', type: GlAccountType.LIABILITY },
 ];
 
 type JournalLineInput = {
   accountId: string;
   debit?: number;
   credit?: number;
+  foreignDebit?: number | null;
+  foreignCredit?: number | null;
+  exchangeRate?: number | null;
   memo?: string | null;
+};
+
+type ResolvedJournalLine = {
+  accountId: string;
+  debit: number;
+  credit: number;
+  foreignDebit: number | null;
+  foreignCredit: number | null;
+  exchangeRate: number | null;
+  memo: string | null;
 };
 
 export type TaxSplit = {
@@ -121,6 +175,7 @@ export class GlService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly accountingPeriods: AccountingPeriodService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(GlAccountEntity)
     private readonly accounts: Repository<GlAccountEntity>,
     @InjectRepository(GlJournalEntity)
@@ -129,6 +184,8 @@ export class GlService {
     private readonly journalLines: Repository<GlJournalLineEntity>,
     @InjectRepository(TaxRateEntity)
     private readonly taxRates: Repository<TaxRateEntity>,
+    @InjectRepository(CashFlowAccountMappingEntity)
+    private readonly cashFlowMappings: Repository<CashFlowAccountMappingEntity>,
   ) {}
 
   private readonly referenceCache = createReferenceCache();
@@ -175,21 +232,33 @@ export class GlService {
     const existing = await repo.find({ where: { tenantId } });
     const byCode = new Map(existing.map((row) => [row.code, row]));
     const toCreate: GlAccountEntity[] = [];
+    const toUpdate: GlAccountEntity[] = [];
     for (const seed of SYSTEM_ACCOUNTS) {
-      if (byCode.has(seed.code)) continue;
-      toCreate.push(
-        repo.create({
-          tenantId,
-          code: seed.code,
-          name: seed.name,
-          type: seed.type,
-          isPostable: true,
-          isSystem: true,
-        }),
-      );
+      const found = byCode.get(seed.code);
+      if (!found) {
+        toCreate.push(
+          repo.create({
+            tenantId,
+            code: seed.code,
+            name: seed.name,
+            type: seed.type,
+            isPostable: true,
+            isSystem: true,
+          }),
+        );
+        continue;
+      }
+      // Keep system seed names in sync (e.g. 3103 → 本年利润).
+      if (found.isSystem && found.name !== seed.name) {
+        found.name = seed.name;
+        toUpdate.push(found);
+      }
     }
     if (toCreate.length > 0) {
       await repo.save(toCreate);
+    }
+    if (toUpdate.length > 0) {
+      await repo.save(toUpdate);
     }
   }
 
@@ -207,6 +276,234 @@ export class GlService {
       throw new BadRequestException({ message: 'finance.coa.notFoundByCode', args: { code } });
     }
     return row;
+  }
+
+  async requireAccountById(
+    tenantId: string,
+    id: string,
+    manager?: EntityManager,
+  ): Promise<GlAccountEntity> {
+    await this.ensureDefaultAccounts(tenantId, manager);
+    const repo = manager
+      ? manager.getRepository(GlAccountEntity)
+      : this.accounts;
+    const row = await repo.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new BadRequestException('finance.coa.notFound');
+    }
+    return row;
+  }
+
+  /** Seed default cash-flow mappings from former hardcoded code sets (idempotent). */
+  async ensureDefaultCashFlowMappings(
+    tenantId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    await this.ensureDefaultAccounts(tenantId, manager);
+    const mappingRepo = manager
+      ? manager.getRepository(CashFlowAccountMappingEntity)
+      : this.cashFlowMappings;
+    const accountsRepo = manager
+      ? manager.getRepository(GlAccountEntity)
+      : this.accounts;
+    const existing = await mappingRepo.find({ where: { tenantId } });
+    const byAccountId = new Set(existing.map((row) => row.accountId));
+    const seeds = defaultCashFlowMappingSeeds();
+    const codes = seeds.map((s) => s.code);
+    const accounts =
+      codes.length === 0
+        ? []
+        : await accountsRepo.find({
+            where: { tenantId, code: In(codes) },
+          });
+    const accountByCode = new Map(accounts.map((a) => [a.code, a]));
+    const toCreate: CashFlowAccountMappingEntity[] = [];
+    for (const seed of seeds) {
+      const account = accountByCode.get(seed.code);
+      if (!account || byAccountId.has(account.id)) continue;
+      toCreate.push(
+        mappingRepo.create({
+          tenantId,
+          accountId: account.id,
+          section: seed.section,
+          wcRole: seed.wcRole,
+          isSystem: true,
+        }),
+      );
+      byAccountId.add(account.id);
+    }
+    if (toCreate.length > 0) {
+      await mappingRepo.save(toCreate);
+    }
+  }
+
+  async listCashFlowAccountMappings(
+    tenantId: string,
+  ): Promise<CashFlowAccountMappingDto[]> {
+    await this.ensureDefaultCashFlowMappings(tenantId);
+    const rows = await this.cashFlowMappings.find({
+      where: { tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    return this.toCashFlowMappingDtos(tenantId, rows);
+  }
+
+  async createCashFlowAccountMapping(
+    tenantId: string,
+    input: CreateCashFlowAccountMappingRequest,
+  ): Promise<CashFlowAccountMappingDto> {
+    const section = this.requireCashFlowSection(input.section);
+    const wcRole = this.requireCashFlowWcRole(input.wcRole ?? 'none');
+    const saved = await this.dataSource.transaction(async (manager) => {
+      await this.ensureDefaultCashFlowMappings(tenantId, manager);
+      const account = await this.requireAccountById(
+        tenantId,
+        String(input.accountId || '').trim(),
+        manager,
+      );
+      if (account.code === '1001') {
+        throw new BadRequestException('finance.cashFlow.mapping.cashAccount');
+      }
+      const repo = manager.getRepository(CashFlowAccountMappingEntity);
+      const dup = await repo.findOne({
+        where: { tenantId, accountId: account.id },
+      });
+      if (dup) {
+        throw new BadRequestException({
+          message: 'finance.cashFlow.mapping.exists',
+          args: { code: account.code },
+        });
+      }
+      return repo.save(
+        repo.create({
+          tenantId,
+          accountId: account.id,
+          section,
+          wcRole,
+          isSystem: false,
+        }),
+      );
+    });
+    const [dto] = await this.toCashFlowMappingDtos(tenantId, [saved]);
+    return dto;
+  }
+
+  async updateCashFlowAccountMapping(
+    tenantId: string,
+    id: string,
+    input: UpdateCashFlowAccountMappingRequest,
+  ): Promise<CashFlowAccountMappingDto> {
+    if (input.section === undefined && input.wcRole === undefined) {
+      throw new BadRequestException('common.atLeastOneField');
+    }
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(CashFlowAccountMappingEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('finance.cashFlow.mapping.notFound');
+      }
+      if (input.section !== undefined) {
+        row.section = this.requireCashFlowSection(input.section);
+      }
+      if (input.wcRole !== undefined) {
+        row.wcRole = this.requireCashFlowWcRole(input.wcRole);
+      }
+      return repo.save(row);
+    });
+    const [dto] = await this.toCashFlowMappingDtos(tenantId, [saved]);
+    return dto;
+  }
+
+  async deleteCashFlowAccountMapping(
+    tenantId: string,
+    id: string,
+  ): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(CashFlowAccountMappingEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('finance.cashFlow.mapping.notFound');
+      }
+      if (row.isSystem) {
+        throw new BadRequestException('finance.cashFlow.mapping.systemDelete');
+      }
+      // Hard delete so unique (tenantId, accountId) allows re-create.
+      await repo.remove(row);
+    });
+  }
+
+  private async loadCashFlowClassificationMaps(
+    tenantId: string,
+  ): Promise<{
+    sectionByCode: Map<string, CashFlowSection>;
+    wcCodes: Set<string>;
+  }> {
+    await this.ensureDefaultCashFlowMappings(tenantId);
+    const rows = await this.cashFlowMappings.find({ where: { tenantId } });
+    const accountIds = [...new Set(rows.map((r) => r.accountId))];
+    const accounts =
+      accountIds.length === 0
+        ? []
+        : await this.accounts.find({
+            where: { tenantId, id: In(accountIds) },
+          });
+    const codeById = new Map(accounts.map((a) => [a.id, a.code]));
+    const sectionByCode = new Map<string, CashFlowSection>();
+    const wcCodes = new Set<string>();
+    for (const row of rows) {
+      const code = codeById.get(row.accountId);
+      if (!code) continue;
+      sectionByCode.set(code, row.section);
+      if (row.wcRole === 'asset' || row.wcRole === 'liability') {
+        wcCodes.add(code);
+      }
+    }
+    return { sectionByCode, wcCodes };
+  }
+
+  private async toCashFlowMappingDtos(
+    tenantId: string,
+    rows: CashFlowAccountMappingEntity[],
+  ): Promise<CashFlowAccountMappingDto[]> {
+    if (rows.length === 0) return [];
+    const accountIds = [...new Set(rows.map((r) => r.accountId))];
+    const accounts = await this.accounts.find({
+      where: { tenantId, id: In(accountIds) },
+    });
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    return rows
+      .map((row) => {
+        const account = byId.get(row.accountId);
+        return {
+          id: row.id,
+          tenantId: row.tenantId,
+          accountId: row.accountId,
+          accountCode: account?.code ?? '',
+          accountName: account?.name ?? '',
+          section: row.section,
+          wcRole: row.wcRole,
+          isSystem: row.isSystem,
+        };
+      })
+      .sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+  }
+
+  private requireCashFlowSection(value: string): CashFlowSection {
+    if (
+      value !== 'operating' &&
+      value !== 'investing' &&
+      value !== 'financing'
+    ) {
+      throw new BadRequestException('finance.cashFlow.mapping.invalidSection');
+    }
+    return value;
+  }
+
+  private requireCashFlowWcRole(value: string): CashFlowWcRole {
+    if (value !== 'none' && value !== 'asset' && value !== 'liability') {
+      throw new BadRequestException('finance.cashFlow.mapping.invalidWcRole');
+    }
+    return value;
   }
 
   async hasPostedJournal(
@@ -303,6 +600,9 @@ export class GlService {
           accountId: line.accountId,
           debit: line.credit,
           credit: line.debit,
+          foreignDebit: line.foreignCredit ?? null,
+          foreignCredit: line.foreignDebit ?? null,
+          exchangeRate: line.exchangeRate ?? null,
           memo: line.memo,
         }),
       ),
@@ -403,19 +703,24 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const rate = invoice.exchangeRate ?? 1;
+    const total = toBase(invoice.totalAmount, rate);
+    const net = Math.min(toBase(invoice.netAmount, rate), total);
+    const tax = round4(total - net);
     const ar = await this.requireAccountByCode(tenantId, '1122', manager);
     const revenue = await this.requireAccountByCode(tenantId, '6001', manager);
     const outputVat = await this.requireAccountByCode(tenantId, '2221', manager);
     const lines: JournalLineInput[] = [
-      { accountId: ar.id, debit: invoice.totalAmount },
-      { accountId: revenue.id, credit: invoice.netAmount },
+      { accountId: ar.id, debit: total },
+      { accountId: revenue.id, credit: net },
     ];
-    if (invoice.taxAmount > 0) {
-      lines.push({ accountId: outputVat.id, credit: invoice.taxAmount });
+    if (tax > 0) {
+      lines.push({ accountId: outputVat.id, credit: tax });
     }
     await this.postBalancedJournal(
       tenantId,
@@ -438,19 +743,24 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const rate = invoice.exchangeRate ?? 1;
+    const total = toBase(invoice.totalAmount, rate);
+    const net = Math.min(toBase(invoice.netAmount, rate), total);
+    const tax = round4(total - net);
     const ap = await this.requireAccountByCode(tenantId, '2202', manager);
     const expense = await this.requireAccountByCode(tenantId, '6401', manager);
     const inputVat = await this.requireAccountByCode(tenantId, '2222', manager);
     const lines: JournalLineInput[] = [
-      { accountId: expense.id, debit: invoice.netAmount },
-      { accountId: ap.id, credit: invoice.totalAmount },
+      { accountId: expense.id, debit: net },
+      { accountId: ap.id, credit: total },
     ];
-    if (invoice.taxAmount > 0) {
-      lines.push({ accountId: inputVat.id, debit: invoice.taxAmount });
+    if (tax > 0) {
+      lines.push({ accountId: inputVat.id, debit: tax });
     }
     await this.postBalancedJournal(
       tenantId,
@@ -473,19 +783,24 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const rate = note.exchangeRate ?? 1;
+    const total = toBase(note.totalAmount, rate);
+    const net = Math.min(toBase(note.netAmount, rate), total);
+    const tax = round4(total - net);
     const ar = await this.requireAccountByCode(tenantId, '1122', manager);
     const revenue = await this.requireAccountByCode(tenantId, '6001', manager);
     const outputVat = await this.requireAccountByCode(tenantId, '2221', manager);
     const lines: JournalLineInput[] = [
-      { accountId: revenue.id, debit: note.netAmount },
-      { accountId: ar.id, credit: note.totalAmount },
+      { accountId: revenue.id, debit: net },
+      { accountId: ar.id, credit: total },
     ];
-    if (note.taxAmount > 0) {
-      lines.push({ accountId: outputVat.id, debit: note.taxAmount });
+    if (tax > 0) {
+      lines.push({ accountId: outputVat.id, debit: tax });
     }
     await this.postBalancedJournal(
       tenantId,
@@ -508,19 +823,24 @@ export class GlService {
       totalAmount: number;
       netAmount: number;
       taxAmount: number;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const rate = note.exchangeRate ?? 1;
+    const total = toBase(note.totalAmount, rate);
+    const net = Math.min(toBase(note.netAmount, rate), total);
+    const tax = round4(total - net);
     const ap = await this.requireAccountByCode(tenantId, '2202', manager);
     const expense = await this.requireAccountByCode(tenantId, '6401', manager);
     const inputVat = await this.requireAccountByCode(tenantId, '2222', manager);
     const lines: JournalLineInput[] = [
-      { accountId: ap.id, debit: note.totalAmount },
-      { accountId: expense.id, credit: note.netAmount },
+      { accountId: ap.id, debit: total },
+      { accountId: expense.id, credit: net },
     ];
-    if (note.taxAmount > 0) {
-      lines.push({ accountId: inputVat.id, credit: note.taxAmount });
+    if (tax > 0) {
+      lines.push({ accountId: inputVat.id, credit: tax });
     }
     await this.postBalancedJournal(
       tenantId,
@@ -541,10 +861,12 @@ export class GlService {
       id: string;
       amount: number;
       invoiceNumber: string;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
     const ar = await this.requireAccountByCode(tenantId, '1122', manager);
     await this.postBalancedJournal(
@@ -555,8 +877,8 @@ export class GlService {
         memo: `AR receipt for ${payment.invoiceNumber}`,
         entryDate: payment.entryDate,
         lines: [
-          { accountId: bank.id, debit: payment.amount },
-          { accountId: ar.id, credit: payment.amount },
+          { accountId: bank.id, debit: amount },
+          { accountId: ar.id, credit: amount },
         ],
       },
       manager,
@@ -564,7 +886,10 @@ export class GlService {
   }
 
   /**
-   * Accrue payroll on run post: Dr wage expense / Cr wages payable.
+   * Accrue payroll on run post:
+   * Dr 6602 = gross + employer SI/HF
+   * Cr 2211 = netPay (take-home)
+   * Cr 2241 = employee SI/HF + employer SI/HF
    */
   async postPayrollRunAccrual(
     tenantId: string,
@@ -574,17 +899,55 @@ export class GlService {
       year: number;
       month: number;
       grossPay: number;
+      netPay: number;
+      employerContribution: number;
+      employeeWithholding: number;
+      /** Mapped expense account; default COA 6602 when omitted. */
+      expenseAccountId?: string;
+      /** Mapped wages payable; default 2211 when omitted. */
+      wagesPayableAccountId?: string;
+      /** Mapped SI/HF payable; default 2241 when omitted. */
+      socialPayableAccountId?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
     const gross = round4(Number(run.grossPay));
-    if (!(gross > 0)) {
+    const net = round4(Number(run.netPay));
+    const employer = round4(Number(run.employerContribution));
+    const employeeWithholding = round4(Number(run.employeeWithholding));
+    const expenseAmount = round4(gross + employer);
+    const socialPayable = round4(employeeWithholding + employer);
+    if (!(expenseAmount > 0)) {
       throw new BadRequestException('finance.gl.payrollGrossMustBePositive');
     }
-    const expense = await this.requireAccountByCode(tenantId, '6602', manager);
-    const payable = await this.requireAccountByCode(tenantId, '2211', manager);
+    const expense = run.expenseAccountId
+      ? await this.requireAccountById(tenantId, run.expenseAccountId, manager)
+      : await this.requireAccountByCode(tenantId, '6602', manager);
+    const wagesPayable = run.wagesPayableAccountId
+      ? await this.requireAccountById(
+          tenantId,
+          run.wagesPayableAccountId,
+          manager,
+        )
+      : await this.requireAccountByCode(tenantId, '2211', manager);
+    const social = run.socialPayableAccountId
+      ? await this.requireAccountById(
+          tenantId,
+          run.socialPayableAccountId,
+          manager,
+        )
+      : await this.requireAccountByCode(tenantId, '2241', manager);
     const lastDay = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
     const entryDate = `${run.year}-${String(run.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    const lines: JournalLineInput[] = [
+      { accountId: expense.id, debit: expenseAmount },
+    ];
+    if (net > 0) {
+      lines.push({ accountId: wagesPayable.id, credit: net });
+    }
+    if (socialPayable > 0) {
+      lines.push({ accountId: social.id, credit: socialPayable });
+    }
     await this.postBalancedJournal(
       tenantId,
       {
@@ -592,46 +955,66 @@ export class GlService {
         sourceId: run.id,
         memo: `Post payroll ${run.number}`,
         entryDate,
-        lines: [
-          { accountId: expense.id, debit: gross },
-          { accountId: payable.id, credit: gross },
-        ],
+        lines,
       },
       manager,
     );
   }
 
   /**
-   * Clear wages payable on payroll payout: Dr 2211 / Cr 1001.
+   * Clear wages payable on payroll payout: Dr 2211 / Cr bank (or 1001).
+   * `sourceId` should be unique per payout event (e.g. `${runId}#${seq}`).
    */
   async postPayrollRunPayout(
     tenantId: string,
     run: {
       id: string;
       number: string;
-      grossPay: number;
+      /** Amount of this payout event (not necessarily full gross). */
+      amount: number;
+      sourceId: string;
+      /** Debit wages payable; default GL 2211 when omitted. */
+      wagesPayableAccountId?: string;
+      /** Credit account; default GL 1001 when omitted. */
+      creditAccountId?: string;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
-    const gross = round4(Number(run.grossPay));
-    if (!(gross > 0)) {
+    const amount = round4(Number(run.amount));
+    if (!(amount > 0)) {
       throw new BadRequestException(
         'finance.gl.payrollPayoutGrossMustBePositive',
       );
     }
-    const payable = await this.requireAccountByCode(tenantId, '2211', manager);
-    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const sourceId = String(run.sourceId ?? '').trim();
+    if (!sourceId) {
+      throw new BadRequestException('finance.gl.sourceIdRequired');
+    }
+    const payable = run.wagesPayableAccountId
+      ? await this.requireAccountById(
+          tenantId,
+          run.wagesPayableAccountId,
+          manager,
+        )
+      : await this.requireAccountByCode(tenantId, '2211', manager);
+    const bank = run.creditAccountId
+      ? await this.requireAccountById(
+          tenantId,
+          run.creditAccountId,
+          manager,
+        )
+      : await this.requireAccountByCode(tenantId, '1001', manager);
     await this.postBalancedJournal(
       tenantId,
       {
         sourceType: 'payroll_run_payout',
-        sourceId: run.id,
+        sourceId,
         memo: `Payroll payout ${run.number}`,
         entryDate: run.entryDate,
         lines: [
-          { accountId: payable.id, debit: gross },
-          { accountId: bank.id, credit: gross },
+          { accountId: payable.id, debit: amount },
+          { accountId: bank.id, credit: amount },
         ],
       },
       manager,
@@ -714,8 +1097,12 @@ export class GlService {
   }
 
   /**
-   * Capitalize standard labor into WIP on operation report: Dr 1403 / Cr 2211.
-   * Skips when amount <= 0. sourceId must be unique per labor event.
+   * Capitalize standard labor into WIP on operation report: Dr 1403 / Cr 6602.
+   * Crediting 2211 here would double-count wages payable, because payroll
+   * accrual already credits 2211 for the same production labor. Crediting the
+   * wage expense reclassifies payroll cost into WIP; any difference between
+   * work-center standard labor and payroll production pay stays in 6602 as a
+   * labor variance.
    */
   async postWorkOrderLabor(
     tenantId: string,
@@ -734,7 +1121,7 @@ export class GlService {
       return;
     }
     const wip = await this.requireAccountByCode(tenantId, '1403', manager);
-    const wages = await this.requireAccountByCode(tenantId, '2211', manager);
+    const laborExpense = await this.requireAccountByCode(tenantId, '6602', manager);
     const opLabel = input.operationName?.trim()
       ? ` (${input.operationName.trim()})`
       : '';
@@ -747,7 +1134,7 @@ export class GlService {
         entryDate: input.entryDate,
         lines: [
           { accountId: wip.id, debit: amount },
-          { accountId: wages.id, credit: amount },
+          { accountId: laborExpense.id, credit: amount },
         ],
       },
       manager,
@@ -834,10 +1221,12 @@ export class GlService {
       id: string;
       amount: number;
       invoiceNumber: string;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
     const ap = await this.requireAccountByCode(tenantId, '2202', manager);
     await this.postBalancedJournal(
@@ -848,8 +1237,8 @@ export class GlService {
         memo: `AP payment for ${payment.invoiceNumber}`,
         entryDate: payment.entryDate,
         lines: [
-          { accountId: ap.id, debit: payment.amount },
-          { accountId: bank.id, credit: payment.amount },
+          { accountId: ap.id, debit: amount },
+          { accountId: bank.id, credit: amount },
         ],
       },
       manager,
@@ -862,10 +1251,12 @@ export class GlService {
       id: string;
       amount: number;
       noteNumber: string;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
     const ar = await this.requireAccountByCode(tenantId, '1122', manager);
     await this.postBalancedJournal(
@@ -876,8 +1267,8 @@ export class GlService {
         memo: `Credit note refund for ${payment.noteNumber}`,
         entryDate: payment.entryDate,
         lines: [
-          { accountId: ar.id, debit: payment.amount },
-          { accountId: bank.id, credit: payment.amount },
+          { accountId: ar.id, debit: amount },
+          { accountId: bank.id, credit: amount },
         ],
       },
       manager,
@@ -890,10 +1281,12 @@ export class GlService {
       id: string;
       amount: number;
       noteNumber: string;
+      exchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
+    const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = await this.requireAccountByCode(tenantId, '1001', manager);
     const ap = await this.requireAccountByCode(tenantId, '2202', manager);
     await this.postBalancedJournal(
@@ -904,8 +1297,8 @@ export class GlService {
         memo: `Debit note settlement for ${payment.noteNumber}`,
         entryDate: payment.entryDate,
         lines: [
-          { accountId: bank.id, debit: payment.amount },
-          { accountId: ap.id, credit: payment.amount },
+          { accountId: bank.id, debit: amount },
+          { accountId: ap.id, credit: amount },
         ],
       },
       manager,
@@ -1036,6 +1429,11 @@ export class GlService {
     const code = this.requireCode(input.code);
     const name = this.requireName(input.name);
     const type = this.requireAccountType(input.type);
+    const currency = await this.resolveAccountCurrency(
+      tenantId,
+      type,
+      input.currency,
+    );
     const dup = await this.accounts.findOne({ where: { tenantId, code } });
     if (dup) {
       throw new BadRequestException({ message: 'finance.coa.codeExists', args: { code: code } });
@@ -1048,6 +1446,7 @@ export class GlService {
         type,
         isPostable: input.isPostable !== false,
         isSystem: false,
+        currency,
       }),
     );
     this.referenceCache.deletePrefix(`gl-accounts:${tenantId}`);
@@ -1063,7 +1462,8 @@ export class GlService {
       input.code === undefined &&
       input.name === undefined &&
       input.type === undefined &&
-      input.isPostable === undefined
+      input.isPostable === undefined &&
+      input.currency === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -1088,29 +1488,23 @@ export class GlService {
     if (input.type !== undefined) {
       const nextType = this.requireAccountType(input.type);
       if (nextType !== row.type) {
-        const postedUsage = await this.journalLines
-          .createQueryBuilder('line')
-          .innerJoin(
-            GlJournalEntity,
-            'journal',
-            'journal.id = line.journalId AND journal.tenantId = line.tenantId',
-          )
-          .where('line.tenantId = :tenantId', { tenantId })
-          .andWhere('line.accountId = :accountId', { accountId: row.id })
-          .andWhere('journal.status = :status', {
-            status: GlJournalStatus.POSTED,
-          })
-          .getOne();
-        if (postedUsage) {
-          throw new BadRequestException(
-            'finance.coa.cannotChangeTypeWhenPosted',
-          );
-        }
+        await this.assertAccountHasNoPostedLines(tenantId, row.id);
       }
       row.type = nextType;
     }
     if (input.isPostable !== undefined) {
       row.isPostable = Boolean(input.isPostable);
+    }
+    if (input.currency !== undefined) {
+      const nextCurrency = await this.resolveAccountCurrency(
+        tenantId,
+        row.type,
+        input.currency,
+      );
+      if (nextCurrency !== (row.currency ?? null)) {
+        await this.assertAccountHasNoPostedLines(tenantId, row.id);
+      }
+      row.currency = nextCurrency;
     }
     const saved = await this.accounts.save(row);
     this.referenceCache.deletePrefix(`gl-accounts:${tenantId}`);
@@ -1205,9 +1599,12 @@ export class GlService {
   ): Promise<GlJournalDto> {
     await this.ensureDefaultAccounts(tenantId);
     const entryDate = requireIsoDate(input.entryDate, 'entryDate');
-    const normalized = this.normalizeLines(input.lines ?? []);
-    this.assertBalanced(normalized);
-    await this.assertPostableAccounts(tenantId, normalized);
+    const resolved = await this.resolveManualJournalLines(
+      tenantId,
+      input.lines ?? [],
+    );
+    this.assertBalanced(resolved);
+    await this.assertPostableAccounts(tenantId, resolved);
 
     return this.dataSource.transaction(async (manager) => {
       const journals = manager.getRepository(GlJournalEntity);
@@ -1226,13 +1623,19 @@ export class GlService {
         }),
       );
       await linesRepo.save(
-        normalized.map((line) =>
+        resolved.map((line) =>
           linesRepo.create({
             tenantId,
             journalId: journal.id,
             accountId: line.accountId,
             debit: String(line.debit),
             credit: String(line.credit),
+            foreignDebit:
+              line.foreignDebit == null ? null : String(line.foreignDebit),
+            foreignCredit:
+              line.foreignCredit == null ? null : String(line.foreignCredit),
+            exchangeRate:
+              line.exchangeRate == null ? null : String(line.exchangeRate),
             memo: line.memo,
           }),
         ),
@@ -1273,18 +1676,28 @@ export class GlService {
         row.memo = this.normalizeMemo(input.memo);
       }
       if (input.lines !== undefined) {
-        const normalized = this.normalizeLines(input.lines);
-        this.assertBalanced(normalized);
-        await this.assertPostableAccounts(tenantId, normalized, manager);
+        const resolved = await this.resolveManualJournalLines(
+          tenantId,
+          input.lines,
+          manager,
+        );
+        this.assertBalanced(resolved);
+        await this.assertPostableAccounts(tenantId, resolved, manager);
         await linesRepo.delete({ journalId: row.id, tenantId });
         await linesRepo.save(
-          normalized.map((line) =>
+          resolved.map((line) =>
             linesRepo.create({
               tenantId,
               journalId: row.id,
               accountId: line.accountId,
               debit: String(line.debit),
               credit: String(line.credit),
+              foreignDebit:
+                line.foreignDebit == null ? null : String(line.foreignDebit),
+              foreignCredit:
+                line.foreignCredit == null ? null : String(line.foreignCredit),
+              exchangeRate:
+                line.exchangeRate == null ? null : String(line.exchangeRate),
               memo: line.memo,
             }),
           ),
@@ -1311,7 +1724,15 @@ export class GlService {
     });
   }
 
-  async postJournal(tenantId: string, id: string): Promise<GlJournalDto> {
+  /**
+   * Manual journals must go through ApprovalRequest; posting happens on final approve.
+   * Kept for API clarity (same pattern as SO confirm → mustSubmit).
+   */
+  async postJournal(_tenantId: string, _id: string): Promise<GlJournalDto> {
+    throw new BadRequestException('finance.journal.mustSubmitForApproval');
+  }
+
+  async submitJournal(tenantId: string, id: string): Promise<GlJournalDto> {
     return this.dataSource.transaction(async (manager) => {
       const journals = manager.getRepository(GlJournalEntity);
       const linesRepo = manager.getRepository(GlJournalLineEntity);
@@ -1320,7 +1741,13 @@ export class GlService {
         throw new NotFoundException('finance.journal.notFound');
       }
       if (row.status !== GlJournalStatus.DRAFT) {
-        throw new BadRequestException({ message: 'finance.journal.cannotPostStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'finance.journal.cannotSubmitStatus',
+          args: { status: row.status },
+        });
+      }
+      if (row.sourceType) {
+        throw new BadRequestException('finance.journal.onlyManualCanSubmit');
       }
       const lines = await linesRepo.find({
         where: { journalId: row.id, tenantId },
@@ -1338,10 +1765,80 @@ export class GlService {
         row.entryDate,
         manager,
       );
-      row.status = GlJournalStatus.POSTED;
-      row.postedAt = new Date();
-      return this.toJournalDto(await journals.save(row), lines);
+      const documentAmount = round4(
+        normalized.reduce((sum, line) => sum + line.debit, 0),
+      );
+      row.status = GlJournalStatus.PENDING_APPROVAL;
+      await journals.save(row);
+      await this.approvalWriter.createPending(
+        tenantId,
+        {
+          documentType: ApprovalDocumentType.GL_JOURNAL,
+          documentId: row.id,
+          documentAmount,
+        },
+        manager,
+      );
+      return this.toJournalDto(row, lines);
     });
+  }
+
+  async applyApprovedGlJournal(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const journals = manager.getRepository(GlJournalEntity);
+    const linesRepo = manager.getRepository(GlJournalLineEntity);
+    const row = await findOneForUpdate(manager, journals, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('finance.journal.notFound');
+    }
+    if (row.status !== GlJournalStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'finance.journal.cannotPostStatus',
+        args: { status: row.status },
+      });
+    }
+    const lines = await linesRepo.find({
+      where: { journalId: row.id, tenantId },
+    });
+    const normalized = lines.map((line) => ({
+      accountId: line.accountId,
+      debit: Number(line.debit),
+      credit: Number(line.credit),
+      memo: line.memo,
+    }));
+    this.assertBalanced(normalized);
+    await this.assertPostableAccounts(tenantId, normalized, manager);
+    await this.accountingPeriods.assertOpenForDate(
+      tenantId,
+      row.entryDate,
+      manager,
+    );
+    row.status = GlJournalStatus.POSTED;
+    row.postedAt = new Date();
+    await journals.save(row);
+  }
+
+  async revertGlJournalApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const journals = manager.getRepository(GlJournalEntity);
+    const row = await findOneForUpdate(manager, journals, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('finance.journal.notFound');
+    }
+    if (row.status !== GlJournalStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'finance.journal.cannotRevertStatus',
+        args: { status: row.status },
+      });
+    }
+    row.status = GlJournalStatus.DRAFT;
+    await journals.save(row);
   }
 
   async reverseJournal(
@@ -1411,6 +1908,9 @@ export class GlService {
             accountId: line.accountId,
             debit: line.credit,
             credit: line.debit,
+            foreignDebit: line.foreignCredit ?? null,
+            foreignCredit: line.foreignDebit ?? null,
+            exchangeRate: line.exchangeRate ?? null,
             memo: line.memo,
           }),
         ),
@@ -1420,8 +1920,8 @@ export class GlService {
   }
 
   /**
-   * Year-end P/L close: zero REVENUE/EXPENSE into 3103 as of Dec 31.
-   * Idempotent on sourceType=year_end_pl_close + sourceId=year.
+   * Year-end: (1) zero REVENUE/EXPENSE into 3103 as of Dec 31 (skippable if
+   * already month-closed); (2) transfer 3103 → 3104. Idempotent.
    */
   async postYearEndPlClose(
     tenantId: string,
@@ -1431,15 +1931,38 @@ export class GlService {
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
       throw new BadRequestException('finance.yearEnd.yearRange');
     }
-    return this.postPlCloseToRetained(
-      tenantId,
-      {
-        sourceType: 'year_end_pl_close',
-        sourceId: String(year),
-        entryDate: `${year}-12-31`,
-        memo: `Year-end P&L close ${year}`,
-      },
-    );
+    const entryDate = `${year}-12-31`;
+    const sourceId = String(year);
+
+    return this.dataSource.transaction(async (manager) => {
+      await this.accountingPeriods.lockPeriodForDate(
+        tenantId,
+        entryDate,
+        manager,
+      );
+
+      const plClose = await this.postPlCloseToCurrentYearProfit(
+        tenantId,
+        {
+          sourceType: 'year_end_pl_close',
+          sourceId,
+          entryDate,
+          memo: `Year-end P&L close ${year}`,
+          allowEmptySkip: true,
+        },
+        manager,
+      );
+
+      const transfer = await this.postYearEndToRetained(
+        tenantId,
+        { year: sourceId, entryDate },
+        manager,
+      );
+
+      if (transfer) return transfer;
+      if (plClose) return plClose;
+      throw new BadRequestException('finance.yearEnd.nothingToClose');
+    });
   }
 
   /**
@@ -1462,139 +1985,481 @@ export class GlService {
     const mm = String(month).padStart(2, '0');
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const entryDate = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
-    return this.postPlCloseToRetained(
-      tenantId,
-      {
-        sourceType: 'month_end_pl_close',
-        sourceId: `${year}-${mm}`,
+    return this.dataSource.transaction(async (manager) => {
+      // Prevent closing an earlier month after a later month. Requiring every
+      // prior month would block a first-time close of the current month, so
+      // only reject backwards closes that would double-transfer P&L.
+      const laterCloses = await manager.getRepository(GlJournalEntity).find({
+        where: {
+          tenantId,
+          sourceType: 'month_end_pl_close',
+          status: GlJournalStatus.POSTED,
+        },
+        select: ['sourceId'],
+      });
+      const currentKey = `${year}-${mm}`;
+      const laterClosed = laterCloses
+        .map((row) => String(row.sourceId ?? ''))
+        .find(
+          (key) =>
+            key.startsWith(`${year}-`) &&
+            key > currentKey,
+        );
+      if (laterClosed) {
+        throw new BadRequestException({
+          message: 'finance.monthEnd.laterMonthClosed',
+          args: { month: laterClosed },
+        });
+      }
+      await this.accountingPeriods.lockPeriodForDate(
+        tenantId,
         entryDate,
-        memo: `Month-end P&L close ${year}-${mm}`,
-      },
-    );
+        manager,
+      );
+      const dto = await this.postPlCloseToCurrentYearProfit(
+        tenantId,
+        {
+          sourceType: 'month_end_pl_close',
+          sourceId: `${year}-${mm}`,
+          entryDate,
+          memo: `Month-end P&L close ${year}-${mm}`,
+          allowEmptySkip: false,
+        },
+        manager,
+      );
+      if (!dto) {
+        throw new BadRequestException('finance.plClose.nothingToClose');
+      }
+      return dto;
+    });
   }
 
-  private async postPlCloseToRetained(
+  /** Zero REVENUE/EXPENSE into 3103 (本年利润). */
+  private async postPlCloseToCurrentYearProfit(
     tenantId: string,
     opts: {
       sourceType: string;
       sourceId: string;
       entryDate: string;
       memo: string;
+      allowEmptySkip: boolean;
     },
+    manager: EntityManager,
+  ): Promise<GlJournalDto | null> {
+    const { sourceType, sourceId, entryDate, memo, allowEmptySkip } = opts;
+    const journals = manager.getRepository(GlJournalEntity);
+    const closeJournalsQb = () =>
+      journals
+        .createQueryBuilder('j')
+        .where('j.tenantId = :tenantId', { tenantId })
+        .andWhere('j.sourceType = :sourceType', { sourceType })
+        .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+        .andWhere('(j.sourceId = :sourceId OR j.sourceId LIKE :prefix)', {
+          sourceId,
+          prefix: `${sourceId}#%`,
+        });
+
+    const existing = await closeJournalsQb()
+      .orderBy('j.createdAt', 'DESC')
+      .getOne();
+
+    const balances = await this.getAccountBalances(
+      tenantId,
+      { asOf: entryDate },
+      manager,
+    );
+    const currentYearProfit = await this.requireAccountByCode(
+      tenantId,
+      '3103',
+      manager,
+    );
+    const lines: JournalLineInput[] = [];
+    let profitDebit = 0;
+    let profitCredit = 0;
+
+    for (const row of balances) {
+      if (Math.abs(row.balance) < 1e-9) continue;
+      if (row.type === GlAccountType.REVENUE) {
+        const amt = round4(Math.abs(row.balance));
+        if (row.balance < 0) {
+          lines.push({ accountId: row.accountId, debit: amt });
+          profitCredit = round4(profitCredit + amt);
+        } else {
+          lines.push({ accountId: row.accountId, credit: amt });
+          profitDebit = round4(profitDebit + amt);
+        }
+      } else if (row.type === GlAccountType.EXPENSE) {
+        const amt = round4(Math.abs(row.balance));
+        if (row.balance > 0) {
+          lines.push({ accountId: row.accountId, credit: amt });
+          profitDebit = round4(profitDebit + amt);
+        } else {
+          lines.push({ accountId: row.accountId, debit: amt });
+          profitCredit = round4(profitCredit + amt);
+        }
+      }
+    }
+
+    if (lines.length === 0) {
+      if (existing) {
+        const existingLines = await manager
+          .getRepository(GlJournalLineEntity)
+          .find({
+            where: { journalId: existing.id, tenantId },
+            order: { createdAt: 'ASC' },
+          });
+        return this.toJournalDto(existing, existingLines);
+      }
+      if (allowEmptySkip) return null;
+      throw new BadRequestException('finance.plClose.nothingToClose');
+    }
+    if (profitDebit > 1e-9) {
+      lines.push({ accountId: currentYearProfit.id, debit: profitDebit });
+    }
+    if (profitCredit > 1e-9) {
+      lines.push({ accountId: currentYearProfit.id, credit: profitCredit });
+    }
+
+    const closeCount = await closeJournalsQb().getCount();
+    const journalSourceId =
+      closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
+    return this.postCloseJournalOrRace(
+      tenantId,
+      {
+        sourceType,
+        sourceId: journalSourceId,
+        memo,
+        entryDate,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  /** Transfer 3103 balance into 3104 (未分配利润). */
+  private async postYearEndToRetained(
+    tenantId: string,
+    opts: { year: string; entryDate: string },
+    manager: EntityManager,
+  ): Promise<GlJournalDto | null> {
+    const sourceType = 'year_end_to_retained';
+    const sourceId = opts.year;
+    const journals = manager.getRepository(GlJournalEntity);
+    const transferQb = () =>
+      journals
+        .createQueryBuilder('j')
+        .where('j.tenantId = :tenantId', { tenantId })
+        .andWhere('j.sourceType = :sourceType', { sourceType })
+        .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+        .andWhere('(j.sourceId = :sourceId OR j.sourceId LIKE :prefix)', {
+          sourceId,
+          prefix: `${sourceId}#%`,
+        });
+
+    const existing = await transferQb()
+      .orderBy('j.createdAt', 'DESC')
+      .getOne();
+
+    const currentYearProfit = await this.requireAccountByCode(
+      tenantId,
+      '3103',
+      manager,
+    );
+    const retained = await this.requireAccountByCode(tenantId, '3104', manager);
+    const balances = await this.getAccountBalances(
+      tenantId,
+      { asOf: opts.entryDate },
+      manager,
+    );
+    const cyBalance =
+      balances.find((row) => row.accountId === currentYearProfit.id)?.balance ??
+      0;
+    const lines = buildYearEndToRetainedLines({
+      currentYearProfitAccountId: currentYearProfit.id,
+      retainedEarningsAccountId: retained.id,
+      currentYearProfitBalance: cyBalance,
+    });
+
+    if (lines.length === 0) {
+      if (existing) {
+        const existingLines = await manager
+          .getRepository(GlJournalLineEntity)
+          .find({
+            where: { journalId: existing.id, tenantId },
+            order: { createdAt: 'ASC' },
+          });
+        return this.toJournalDto(existing, existingLines);
+      }
+      return null;
+    }
+
+    const transferCount = await transferQb().getCount();
+    const journalSourceId =
+      transferCount === 0 ? sourceId : `${sourceId}#${transferCount}`;
+    return this.postCloseJournalOrRace(
+      tenantId,
+      {
+        sourceType,
+        sourceId: journalSourceId,
+        memo: `Year-end transfer to retained ${sourceId}`,
+        entryDate: opts.entryDate,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  private async postCloseJournalOrRace(
+    tenantId: string,
+    input: {
+      sourceType: string;
+      sourceId: string;
+      memo: string;
+      entryDate: string;
+      lines: JournalLineInput[];
+    },
+    manager: EntityManager,
   ): Promise<GlJournalDto> {
-    const { sourceType, sourceId, entryDate, memo } = opts;
+    const journals = manager.getRepository(GlJournalEntity);
+    const posted = await this.postBalancedJournal(tenantId, input, manager);
+    if (!posted) {
+      const raced = await journals.findOne({
+        where: {
+          tenantId,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          status: GlJournalStatus.POSTED,
+        },
+      });
+      if (!raced) {
+        throw new BadRequestException('finance.plClose.failed');
+      }
+      const racedLines = await manager.getRepository(GlJournalLineEntity).find({
+        where: { journalId: raced.id, tenantId },
+        order: { createdAt: 'ASC' },
+      });
+      return this.toJournalDto(raced, racedLines);
+    }
+    const postedLines = await manager.getRepository(GlJournalLineEntity).find({
+      where: { journalId: posted.id, tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    return this.toJournalDto(posted, postedLines);
+  }
+
+  /**
+   * Preview unrealized FX on open foreign AR/AP vs optional closing rates.
+   */
+  async getFxExposure(
+    tenantId: string,
+    query: {
+      asOf?: string;
+      rates?: Array<{ currency: string; rate: number | string }>;
+    } = {},
+  ): Promise<FxExposureDto> {
+    const asOf = query.asOf
+      ? requireIsoDate(query.asOf, 'asOf')
+      : toIsoDateOnly(new Date());
+    const baseCurrency = await this.requireBaseCurrency(tenantId);
+    let closingRates = new Map<string, number>();
+    try {
+      if (query.rates?.length) {
+        closingRates = parseClosingRates(query.rates);
+      }
+    } catch (err) {
+      this.rethrowUtilError(err);
+    }
+
+    const { arDocs, apDocs } = await this.loadOpenForeignMonetaryDocs(
+      tenantId,
+      baseCurrency,
+      undefined,
+      asOf,
+    );
+    const cashLines = await this.loadForeignCashExposureLines(
+      tenantId,
+      baseCurrency,
+      asOf,
+      closingRates,
+    );
+    return this.buildFxExposureDto({
+      asOf,
+      baseCurrency,
+      arDocs,
+      apDocs,
+      cashLines,
+      closingRates,
+      priorAr: await this.sumFxRevalNetOnAccount(tenantId, '1122', asOf),
+      priorAp: await this.sumFxRevalNetOnAccount(tenantId, '2202', asOf),
+    });
+  }
+
+  /**
+   * Month-end unrealized FX revaluation: adjust 1122/2202 vs 6603 to closing rates.
+   * Idempotent per YYYY-MM via sourceId suffix when re-run.
+   */
+  async postFxRevaluation(
+    tenantId: string,
+    input: FxRevaluationRequest,
+  ): Promise<GlJournalDto> {
+    let entryDate: string;
+    let closingRates: Map<string, number>;
+    try {
+      entryDate = monthEndIsoDate(input.year, input.month);
+      if (!Array.isArray(input.rates) || input.rates.length === 0) {
+        throw new Error('finance.fxReval.ratesRequired');
+      }
+      closingRates = parseClosingRates(input.rates);
+    } catch (err) {
+      this.rethrowUtilError(err);
+    }
+
+    const sourceType = 'fx_revaluation';
+    const sourceId = `${input.year}-${String(input.month).padStart(2, '0')}`;
+    const baseCurrency = await this.requireBaseCurrency(tenantId);
 
     return this.dataSource.transaction(async (manager) => {
-      // Serialize concurrent closes for this calendar month before reading balances.
       await this.accountingPeriods.lockPeriodForDate(
         tenantId,
         entryDate,
         manager,
       );
 
-      const journals = manager.getRepository(GlJournalEntity);
-      const closeJournalsQb = () =>
-        journals
-          .createQueryBuilder('j')
-          .where('j.tenantId = :tenantId', { tenantId })
-          .andWhere('j.sourceType = :sourceType', { sourceType })
-          .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
-          .andWhere('(j.sourceId = :sourceId OR j.sourceId LIKE :prefix)', {
-            sourceId,
-            prefix: `${sourceId}#%`,
-          });
-
-      const existing = await closeJournalsQb()
-        .orderBy('j.createdAt', 'DESC')
-        .getOne();
-
-      const balances = await this.getAccountBalances(
+      const { arDocs, apDocs } = await this.loadOpenForeignMonetaryDocs(
         tenantId,
-        {
-          asOf: entryDate,
-        },
+        baseCurrency,
+        manager,
+        entryDate,
+      );
+      const priorAr = await this.sumFxRevalNetOnAccount(
+        tenantId,
+        '1122',
+        entryDate,
         manager,
       );
-      const retained = await this.requireAccountByCode(tenantId, '3103', manager);
+      const priorAp = await this.sumFxRevalNetOnAccount(
+        tenantId,
+        '2202',
+        entryDate,
+        manager,
+      );
+
+      const arSum = sumForeignExposureBase(arDocs, baseCurrency, closingRates);
+      const apSum = sumForeignExposureBase(apDocs, baseCurrency, closingRates);
+      const cashLines = await this.loadForeignCashExposureLines(
+        tenantId,
+        baseCurrency,
+        entryDate,
+        closingRates,
+        manager,
+      );
+      const missing = [
+        ...new Set([
+          ...arSum.missingCurrencies,
+          ...apSum.missingCurrencies,
+          ...cashLines
+            .filter((row) => row.atClosingRateBase == null)
+            .map((row) => row.currency),
+        ]),
+      ].sort();
+      if (missing.length > 0) {
+        throw new BadRequestException({
+          message: 'finance.fxReval.missingRates',
+          args: { currencies: missing.join(', ') },
+        });
+      }
+
+      const arDelta = fxRevaluationDelta({
+        atInvoiceRate: arSum.atInvoiceRate,
+        atClosingRate: arSum.atClosingRate,
+        priorRevalNet: priorAr,
+      });
+      // AP docs use sign -1 in exposure sums (credit-balance convention via negative).
+      // Monetary liability account 2202: increasing liability → credit (negative debit−credit).
+      // apSum values are already signed negative for AP invoices; delta on 2202 book
+      // (debit−credit) equals the exposure delta directly.
+      const apDelta = fxRevaluationDelta({
+        atInvoiceRate: apSum.atInvoiceRate,
+        atClosingRate: apSum.atClosingRate,
+        priorRevalNet: priorAp,
+      });
+      const cashDeltaTotal = round4(
+        cashLines.reduce((sum, row) => sum + (row.delta ?? 0), 0),
+      );
+
+      if (
+        Math.abs(arDelta) < 1e-9 &&
+        Math.abs(apDelta) < 1e-9 &&
+        Math.abs(cashDeltaTotal) < 1e-9
+      ) {
+        throw new BadRequestException('finance.fxReval.nothingToPost');
+      }
+
+      const ar = await this.requireAccountByCode(tenantId, '1122', manager);
+      const ap = await this.requireAccountByCode(tenantId, '2202', manager);
+      const fxPl = await this.requireAccountByCode(tenantId, '6603', manager);
+
       const lines: JournalLineInput[] = [];
-      let retainedDebit = 0;
-      let retainedCredit = 0;
-
-      for (const row of balances) {
-        if (Math.abs(row.balance) < 1e-9) continue;
-        if (row.type === GlAccountType.REVENUE) {
-          const amt = round4(Math.abs(row.balance));
-          if (row.balance < 0) {
-            lines.push({ accountId: row.accountId, debit: amt });
-            retainedCredit = round4(retainedCredit + amt);
-          } else {
-            lines.push({ accountId: row.accountId, credit: amt });
-            retainedDebit = round4(retainedDebit + amt);
-          }
-        } else if (row.type === GlAccountType.EXPENSE) {
-          const amt = round4(Math.abs(row.balance));
-          if (row.balance > 0) {
-            lines.push({ accountId: row.accountId, credit: amt });
-            retainedDebit = round4(retainedDebit + amt);
-          } else {
-            lines.push({ accountId: row.accountId, debit: amt });
-            retainedCredit = round4(retainedCredit + amt);
-          }
+      // AR asset: positive delta → debit AR / credit 6603 (gain); negative → opposite (loss).
+      if (arDelta > 1e-9) {
+        lines.push({ accountId: ar.id, debit: arDelta });
+        lines.push({ accountId: fxPl.id, credit: arDelta });
+      } else if (arDelta < -1e-9) {
+        const amt = round4(Math.abs(arDelta));
+        lines.push({ accountId: ar.id, credit: amt });
+        lines.push({ accountId: fxPl.id, debit: amt });
+      }
+      // AP: apDelta is in debit−credit space. Positive apDelta means we need more
+      // debit on 2202 (less liability / gain). Negative → more credit (loss).
+      if (apDelta > 1e-9) {
+        lines.push({ accountId: ap.id, debit: apDelta });
+        lines.push({ accountId: fxPl.id, credit: apDelta });
+      } else if (apDelta < -1e-9) {
+        const amt = round4(Math.abs(apDelta));
+        lines.push({ accountId: ap.id, credit: amt });
+        lines.push({ accountId: fxPl.id, debit: amt });
+      }
+      // Foreign cash: positive delta → debit cash / credit 6603 (base-only lines).
+      for (const cash of cashLines) {
+        const delta = cash.delta ?? 0;
+        if (Math.abs(delta) < 1e-9) continue;
+        if (delta > 0) {
+          lines.push({ accountId: cash.accountId, debit: delta });
+          lines.push({ accountId: fxPl.id, credit: delta });
+        } else {
+          const amt = round4(Math.abs(delta));
+          lines.push({ accountId: cash.accountId, credit: amt });
+          lines.push({ accountId: fxPl.id, debit: amt });
         }
       }
 
-      if (lines.length === 0) {
-        if (existing) {
-          const existingLines = await manager
-            .getRepository(GlJournalLineEntity)
-            .find({
-              where: { journalId: existing.id, tenantId },
-              order: { createdAt: 'ASC' },
-            });
-          return this.toJournalDto(existing, existingLines);
-        }
-        throw new BadRequestException('finance.plClose.nothingToClose');
-      }
-      if (retainedDebit > 1e-9) {
-        lines.push({ accountId: retained.id, debit: retainedDebit });
-      }
-      if (retainedCredit > 1e-9) {
-        lines.push({ accountId: retained.id, credit: retainedCredit });
-      }
-
-      const closeCount = await closeJournalsQb().getCount();
+      const journals = manager.getRepository(GlJournalEntity);
+      const closeCount = await journals
+        .createQueryBuilder('j')
+        .where('j.tenantId = :tenantId', { tenantId })
+        .andWhere('j.sourceType = :sourceType', { sourceType })
+        .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+        .andWhere('(j.sourceId = :sourceId OR j.sourceId LIKE :prefix)', {
+          sourceId,
+          prefix: `${sourceId}#%`,
+        })
+        .getCount();
       const journalSourceId =
         closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
+
       const posted = await this.postBalancedJournal(
         tenantId,
         {
           sourceType,
           sourceId: journalSourceId,
-          memo,
+          memo: `FX revaluation ${sourceId}`,
           entryDate,
           lines,
         },
         manager,
       );
       if (!posted) {
-        const raced = await journals.findOne({
-          where: {
-            tenantId,
-            sourceType,
-            sourceId: journalSourceId,
-            status: GlJournalStatus.POSTED,
-          },
-        });
-        if (!raced) {
-          throw new BadRequestException('finance.plClose.failed');
-        }
-        const racedLines = await manager
-          .getRepository(GlJournalLineEntity)
-          .find({
-            where: { journalId: raced.id, tenantId },
-            order: { createdAt: 'ASC' },
-          });
-        return this.toJournalDto(raced, racedLines);
+        throw new BadRequestException('finance.fxReval.failed');
       }
       const postedLines = await manager.getRepository(GlJournalLineEntity).find({
         where: { journalId: posted.id, tenantId },
@@ -1604,20 +2469,329 @@ export class GlService {
     });
   }
 
+  private async requireBaseCurrency(tenantId: string): Promise<string> {
+    const tenant = await this.dataSource.getRepository(TenantEntity).findOne({
+      where: { id: tenantId },
+    });
+    if (!tenant) {
+      throw new NotFoundException('org.tenantNotFound');
+    }
+    try {
+      return assertValidCurrency(tenant.baseCurrency || 'CNY');
+    } catch (err) {
+      this.rethrowUtilError(err);
+    }
+  }
+
+  private async loadOpenForeignMonetaryDocs(
+    tenantId: string,
+    baseCurrency: string,
+    manager?: EntityManager,
+    asOf?: string,
+  ): Promise<{ arDocs: FxOpenDoc[]; apDocs: FxOpenDoc[] }> {
+    const openInvoiceStatuses = [
+      SalesInvoiceStatus.ISSUED,
+      SalesInvoiceStatus.PARTIALLY_PAID,
+    ];
+    const openBillStatuses = [
+      PurchaseInvoiceStatus.ISSUED,
+      PurchaseInvoiceStatus.PARTIALLY_PAID,
+    ];
+    const openCnStatuses = [
+      SalesCreditNoteStatus.ISSUED,
+      SalesCreditNoteStatus.PARTIALLY_PAID,
+    ];
+    const openDnStatuses = [
+      PurchaseDebitNoteStatus.ISSUED,
+      PurchaseDebitNoteStatus.PARTIALLY_PAID,
+    ];
+
+    const salesInvoices = manager
+      ? manager.getRepository(SalesInvoiceEntity)
+      : this.dataSource.getRepository(SalesInvoiceEntity);
+    const purchaseInvoices = manager
+      ? manager.getRepository(PurchaseInvoiceEntity)
+      : this.dataSource.getRepository(PurchaseInvoiceEntity);
+    const creditNotes = manager
+      ? manager.getRepository(SalesCreditNoteEntity)
+      : this.dataSource.getRepository(SalesCreditNoteEntity);
+    const debitNotes = manager
+      ? manager.getRepository(PurchaseDebitNoteEntity)
+      : this.dataSource.getRepository(PurchaseDebitNoteEntity);
+
+    const issuedOnOrBefore = asOf
+      ? { issuedAt: LessThanOrEqual(new Date(`${asOf}T23:59:59.999Z`)) }
+      : {};
+    const [si, pi, cn, dn] = await Promise.all([
+      salesInvoices.find({
+        where: {
+          tenantId,
+          status: In(openInvoiceStatuses),
+          ...issuedOnOrBefore,
+        },
+      }),
+      purchaseInvoices.find({
+        where: {
+          tenantId,
+          status: In(openBillStatuses),
+          ...issuedOnOrBefore,
+        },
+      }),
+      creditNotes.find({
+        where: {
+          tenantId,
+          status: In(openCnStatuses),
+          ...issuedOnOrBefore,
+        },
+      }),
+      debitNotes.find({
+        where: {
+          tenantId,
+          status: In(openDnStatuses),
+          ...issuedOnOrBefore,
+        },
+      }),
+    ]);
+
+    const arDocs: FxOpenDoc[] = [];
+    for (const row of si) {
+      const open = round4(Number(row.totalAmount) - Number(row.paidAmount));
+      if (open <= 1e-9) continue;
+      if ((row.currency || baseCurrency) === baseCurrency) continue;
+      arDocs.push({
+        currency: row.currency,
+        openAmount: open,
+        exchangeRate: Number(row.exchangeRate ?? 1),
+        sign: 1,
+      });
+    }
+    for (const row of cn) {
+      const open = round4(Number(row.totalAmount) - Number(row.paidAmount));
+      if (open <= 1e-9) continue;
+      if ((row.currency || baseCurrency) === baseCurrency) continue;
+      arDocs.push({
+        currency: row.currency,
+        openAmount: open,
+        exchangeRate: Number(row.exchangeRate ?? 1),
+        sign: -1,
+      });
+    }
+
+    const apDocs: FxOpenDoc[] = [];
+    for (const row of pi) {
+      const open = round4(Number(row.totalAmount) - Number(row.paidAmount));
+      if (open <= 1e-9) continue;
+      if ((row.currency || baseCurrency) === baseCurrency) continue;
+      // Liability: store as negative exposure so debit−credit deltas align with 2202.
+      apDocs.push({
+        currency: row.currency,
+        openAmount: open,
+        exchangeRate: Number(row.exchangeRate ?? 1),
+        sign: -1,
+      });
+    }
+    for (const row of dn) {
+      const open = round4(Number(row.totalAmount) - Number(row.paidAmount));
+      if (open <= 1e-9) continue;
+      if ((row.currency || baseCurrency) === baseCurrency) continue;
+      apDocs.push({
+        currency: row.currency,
+        openAmount: open,
+        exchangeRate: Number(row.exchangeRate ?? 1),
+        sign: 1,
+      });
+    }
+
+    return { arDocs, apDocs };
+  }
+
+  /** Net debit−credit of POSTED fx_revaluation lines on an account through asOf. */
+  private async sumFxRevalNetOnAccount(
+    tenantId: string,
+    accountCode: string,
+    asOf: string,
+    manager?: EntityManager,
+  ): Promise<number> {
+    await this.ensureDefaultAccounts(tenantId, manager);
+    const account = await this.requireAccountByCode(
+      tenantId,
+      accountCode,
+      manager,
+    );
+    const linesRepo = manager
+      ? manager.getRepository(GlJournalLineEntity)
+      : this.journalLines;
+    const row: { debitTotal?: string; creditTotal?: string } | undefined =
+      await linesRepo
+        .createQueryBuilder('line')
+        .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
+        .select('COALESCE(SUM(line.debit), 0)', 'debitTotal')
+        .addSelect('COALESCE(SUM(line.credit), 0)', 'creditTotal')
+        .where('line.tenantId = :tenantId', { tenantId })
+        .andWhere('line.accountId = :accountId', { accountId: account.id })
+        .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+        .andWhere('j.sourceType = :sourceType', {
+          sourceType: 'fx_revaluation',
+        })
+        .andWhere('j.entryDate <= :asOf', { asOf })
+        .getRawOne();
+    return round4(
+      (Number(row?.debitTotal) || 0) - (Number(row?.creditTotal) || 0),
+    );
+  }
+
+  private buildFxExposureDto(input: {
+    asOf: string;
+    baseCurrency: string;
+    arDocs: FxOpenDoc[];
+    apDocs: FxOpenDoc[];
+    cashLines: FxExposureDto['cash']['lines'];
+    closingRates: Map<string, number>;
+    priorAr: number;
+    priorAp: number;
+  }): FxExposureDto {
+    const hasRates = input.closingRates.size > 0;
+    const arSum = sumForeignExposureBase(
+      input.arDocs,
+      input.baseCurrency,
+      input.closingRates,
+    );
+    const apSum = sumForeignExposureBase(
+      input.apDocs,
+      input.baseCurrency,
+      input.closingRates,
+    );
+    const cashMissing = input.cashLines
+      .filter((row) => hasRates && row.atClosingRateBase == null)
+      .map((row) => row.currency);
+    const missing = [
+      ...new Set([
+        ...arSum.missingCurrencies,
+        ...apSum.missingCurrencies,
+        ...cashMissing,
+      ]),
+    ].sort();
+
+    const lineMap = (
+      docs: FxOpenDoc[],
+    ): FxExposureDto['ar']['lines'] => {
+      const byCurrency = new Map<
+        string,
+        { open: number; atInv: number; atClose: number | null }
+      >();
+      for (const doc of docs) {
+        const currency = assertValidCurrency(doc.currency);
+        if (currency === input.baseCurrency) continue;
+        const open = Number(doc.openAmount) * doc.sign;
+        if (Math.abs(open) < 1e-9) continue;
+        const bucket = byCurrency.get(currency) ?? {
+          open: 0,
+          atInv: 0,
+          atClose: hasRates ? 0 : null,
+        };
+        bucket.open = round4(bucket.open + open);
+        bucket.atInv = round4(
+          bucket.atInv + toBase(doc.openAmount, doc.exchangeRate) * doc.sign,
+        );
+        if (hasRates) {
+          const rate = input.closingRates.get(currency);
+          if (rate != null) {
+            bucket.atClose = round4(
+              (bucket.atClose ?? 0) + toBase(doc.openAmount, rate) * doc.sign,
+            );
+          }
+        }
+        byCurrency.set(currency, bucket);
+      }
+      return [...byCurrency.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([currency, row]) => ({
+          currency,
+          openDocAmount: row.open,
+          atInvoiceRateBase: row.atInv,
+          atClosingRateBase: row.atClose,
+        }));
+    };
+
+    const arDelta = hasRates
+      ? fxRevaluationDelta({
+          atInvoiceRate: arSum.atInvoiceRate,
+          atClosingRate: arSum.atClosingRate,
+          priorRevalNet: input.priorAr,
+        })
+      : null;
+    const apDelta = hasRates
+      ? fxRevaluationDelta({
+          atInvoiceRate: apSum.atInvoiceRate,
+          atClosingRate: apSum.atClosingRate,
+          priorRevalNet: input.priorAp,
+        })
+      : null;
+
+    const cashAtBook = round4(
+      input.cashLines.reduce((sum, row) => sum + row.baseBalance, 0),
+    );
+    const cashAtClose = hasRates
+      ? round4(
+          input.cashLines.reduce(
+            (sum, row) => sum + (row.atClosingRateBase ?? 0),
+            0,
+          ),
+        )
+      : null;
+    const cashDelta = hasRates
+      ? round4(input.cashLines.reduce((sum, row) => sum + (row.delta ?? 0), 0))
+      : null;
+
+    return {
+      asOf: input.asOf,
+      baseCurrency: input.baseCurrency,
+      ar: {
+        atInvoiceRate: arSum.atInvoiceRate,
+        atClosingRate: hasRates ? arSum.atClosingRate : null,
+        priorRevalNet: input.priorAr,
+        delta: arDelta,
+        lines: lineMap(input.arDocs),
+      },
+      ap: {
+        atInvoiceRate: apSum.atInvoiceRate,
+        atClosingRate: hasRates ? apSum.atClosingRate : null,
+        priorRevalNet: input.priorAp,
+        delta: apDelta,
+        lines: lineMap(input.apDocs),
+      },
+      cash: {
+        atBookBase: cashAtBook,
+        atClosingRate: cashAtClose,
+        delta: cashDelta,
+        lines: input.cashLines,
+      },
+      missingCurrencies: missing,
+    };
+  }
+
   /**
-   * Direct-method cash-flow lite from POSTED 1001 lines in [from, to].
+   * Cash-flow lite: `direct` classifies POSTED 1001 lines by counterpart;
+   * `indirect` builds operating from net income + WC Δ, investing/financing from non-operating cash counterparts.
    */
   async getCashFlowStatement(
     tenantId: string,
-    query: { from: string; to: string },
+    query: { from: string; to: string; method?: CashFlowMethod | string },
   ): Promise<CashFlowStatementDto> {
     const from = requireIsoDate(query.from, 'from');
     const to = requireIsoDate(query.to, 'to');
     if (from > to) {
       throw new BadRequestException('finance.cashFlow.fromOnOrBeforeTo');
     }
+    const methodRaw = (query.method ?? 'direct').trim().toLowerCase();
+    if (methodRaw !== 'direct' && methodRaw !== 'indirect') {
+      throw new BadRequestException('finance.cashFlow.invalidMethod');
+    }
+    const method: CashFlowMethod = methodRaw;
 
     await this.ensureDefaultAccounts(tenantId);
+    const { sectionByCode, wcCodes } =
+      await this.loadCashFlowClassificationMaps(tenantId);
     const cash = await this.requireAccountByCode(tenantId, '1001');
     const accounts = await this.accounts.find({ where: { tenantId } });
     const accountById = new Map(accounts.map((row) => [row.id, row]));
@@ -1633,10 +2807,14 @@ export class GlService {
     const closingBalances = await this.getAccountBalances(tenantId, {
       asOf: to,
     });
-    const openingCash =
-      openingBalances.find((row) => row.accountId === cash.id)?.balance ?? 0;
-    const closingCash =
-      closingBalances.find((row) => row.accountId === cash.id)?.balance ?? 0;
+    const openingById = new Map(
+      openingBalances.map((row) => [row.accountId, row]),
+    );
+    const closingById = new Map(
+      closingBalances.map((row) => [row.accountId, row]),
+    );
+    const openingCash = openingById.get(cash.id)?.balance ?? 0;
+    const closingCash = closingById.get(cash.id)?.balance ?? 0;
 
     const cashLines = await this.journalLines
       .createQueryBuilder('line')
@@ -1680,12 +2858,64 @@ export class GlService {
       const section = classifyCashFlowSection(
         counterpartAccount?.code,
         counterpartAccount?.type ?? null,
+        sectionByCode,
       );
+      // Indirect: skip operating cash lines (covered by net income + WC).
+      if (method === 'indirect' && section === 'operating') {
+        continue;
+      }
       applyCashSignedAmount(
         totals,
         section,
         round4(Number(cashLine.debit) - Number(cashLine.credit)),
       );
+    }
+
+    let operatingAdjustments: CashFlowStatementDto['operatingAdjustments'];
+    if (method === 'indirect') {
+      const plLines = await this.journalLines
+        .createQueryBuilder('line')
+        .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
+        .innerJoin(GlAccountEntity, 'a', 'a.id = line.accountId')
+        .select('a.type', 'accountType')
+        .addSelect('line.debit', 'debit')
+        .addSelect('line.credit', 'credit')
+        .addSelect('j.sourceType', 'sourceType')
+        .where('line.tenantId = :tenantId', { tenantId })
+        .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+        .andWhere('j.entryDate >= :from', { from })
+        .andWhere('j.entryDate <= :to', { to })
+        .andWhere('a.type IN (:...types)', {
+          types: [GlAccountType.REVENUE, GlAccountType.EXPENSE],
+        })
+        .getRawMany<{
+          accountType: GlAccountType;
+          debit: string;
+          credit: string;
+          sourceType: string | null;
+        }>();
+
+      const netIncome = computePeriodNetIncome(
+        plLines.map((row) => ({
+          accountType: row.accountType,
+          debit: Number(row.debit) || 0,
+          credit: Number(row.credit) || 0,
+          sourceType: row.sourceType,
+        })),
+      );
+      const { adjustments, operatingNet } = buildIndirectOperatingAdjustments({
+        netIncome,
+        balances: accounts.map((account) => ({
+          code: account.code,
+          openingBalance: openingById.get(account.id)?.balance ?? 0,
+          closingBalance: closingById.get(account.id)?.balance ?? 0,
+        })),
+        wcCodes,
+      });
+      operatingAdjustments = adjustments;
+      const op = signedNetToInOut(operatingNet);
+      totals.operating.inflow = op.inflow;
+      totals.operating.outflow = op.outflow;
     }
 
     const sections = (
@@ -1706,9 +2936,11 @@ export class GlService {
     return {
       from,
       to,
+      method,
       openingCash: round4(openingCash),
       closingCash: round4(closingCash),
       sections,
+      ...(operatingAdjustments ? { operatingAdjustments } : {}),
       netChange,
     };
   }
@@ -1748,12 +2980,16 @@ export class GlService {
       accountId: string;
       debitTotal: string;
       creditTotal: string;
+      foreignDebitTotal: string;
+      foreignCreditTotal: string;
     }> = await linesRepo
       .createQueryBuilder('line')
       .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
       .select('line.accountId', 'accountId')
       .addSelect('COALESCE(SUM(line.debit), 0)', 'debitTotal')
       .addSelect('COALESCE(SUM(line.credit), 0)', 'creditTotal')
+      .addSelect('COALESCE(SUM(line.foreignDebit), 0)', 'foreignDebitTotal')
+      .addSelect('COALESCE(SUM(line.foreignCredit), 0)', 'foreignCreditTotal')
       .where('line.tenantId = :tenantId', { tenantId })
       .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
       .andWhere('j.entryDate <= :asOfDate', { asOfDate })
@@ -1766,6 +3002,8 @@ export class GlService {
         {
           debitTotal: Number(row.debitTotal) || 0,
           creditTotal: Number(row.creditTotal) || 0,
+          foreignDebitTotal: Number(row.foreignDebitTotal) || 0,
+          foreignCreditTotal: Number(row.foreignCreditTotal) || 0,
         },
       ]),
     );
@@ -1774,7 +3012,10 @@ export class GlService {
       const totals = byAccount.get(account.id) ?? {
         debitTotal: 0,
         creditTotal: 0,
+        foreignDebitTotal: 0,
+        foreignCreditTotal: 0,
       };
+      const currency = account.currency ?? null;
       return {
         accountId: account.id,
         code: account.code,
@@ -1783,6 +3024,10 @@ export class GlService {
         debitTotal: round4(totals.debitTotal),
         creditTotal: round4(totals.creditTotal),
         balance: round4(totals.debitTotal - totals.creditTotal),
+        currency,
+        foreignBalance: currency
+          ? round4(totals.foreignDebitTotal - totals.foreignCreditTotal)
+          : null,
       };
     });
   }
@@ -1917,6 +3162,198 @@ export class GlService {
     };
   }
 
+  private async resolveAccountCurrency(
+    tenantId: string,
+    type: GlAccountType,
+    raw: string | null | undefined,
+  ): Promise<string | null> {
+    if (raw == null || String(raw).trim() === '') {
+      return null;
+    }
+    if (type !== GlAccountType.ASSET) {
+      throw new BadRequestException('finance.coa.currencyOnlyAsset');
+    }
+    const base = await this.requireBaseCurrency(tenantId);
+    let currency: string;
+    try {
+      currency = assertValidCurrency(raw);
+    } catch (err) {
+      this.rethrowUtilError(err);
+    }
+    if (currency === base) {
+      return null;
+    }
+    return currency;
+  }
+
+  private async assertAccountHasNoPostedLines(
+    tenantId: string,
+    accountId: string,
+  ): Promise<void> {
+    const postedUsage = await this.journalLines
+      .createQueryBuilder('line')
+      .innerJoin(
+        GlJournalEntity,
+        'journal',
+        'journal.id = line.journalId AND journal.tenantId = line.tenantId',
+      )
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.accountId = :accountId', { accountId })
+      .andWhere('journal.status = :status', {
+        status: GlJournalStatus.POSTED,
+      })
+      .getOne();
+    if (postedUsage) {
+      throw new BadRequestException('finance.coa.cannotChangeWhenPosted');
+    }
+  }
+
+  private async resolveManualJournalLines(
+    tenantId: string,
+    lines: CreateGlJournalRequest['lines'],
+    manager?: EntityManager,
+  ): Promise<ResolvedJournalLine[]> {
+    if (!Array.isArray(lines) || lines.length < 2) {
+      throw new BadRequestException('finance.journal.requiresAtLeastTwoLines');
+    }
+    const base = await this.requireBaseCurrency(tenantId);
+    const accountsRepo = manager
+      ? manager.getRepository(GlAccountEntity)
+      : this.accounts;
+    const resolved: ResolvedJournalLine[] = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]!;
+      const accountId = String(line.accountId || '').trim();
+      if (!accountId) {
+        throw new BadRequestException({
+          message: 'finance.journal.lineAccountIdRequired',
+          args: { line: i + 1 },
+        });
+      }
+      const account = await accountsRepo.findOne({
+        where: { id: accountId, tenantId },
+      });
+      if (!account) {
+        throw new BadRequestException({
+          message: 'finance.coa.notFoundById',
+          args: { accountId },
+        });
+      }
+      const accountCurrency = account.currency ?? null;
+      const isForeign =
+        accountCurrency != null && accountCurrency !== base;
+      const hasForeignInput =
+        line.foreignDebit != null ||
+        line.foreignCredit != null ||
+        line.exchangeRate != null;
+
+      if (isForeign) {
+        if (line.exchangeRate == null) {
+          throw new BadRequestException({
+            message: 'finance.fx.rateRequiredForForeignCash',
+            args: { line: i + 1 },
+          });
+        }
+        let built: ReturnType<typeof buildForeignCashLine>;
+        try {
+          built = buildForeignCashLine({
+            foreignDebit: line.foreignDebit,
+            foreignCredit: line.foreignCredit,
+            exchangeRate: line.exchangeRate,
+          });
+        } catch (err) {
+          this.rethrowUtilError(err);
+        }
+        resolved.push({
+          accountId,
+          debit: built.debit,
+          credit: built.credit,
+          foreignDebit: built.foreignDebit,
+          foreignCredit: built.foreignCredit,
+          exchangeRate: built.exchangeRate,
+          memo: this.normalizeMemo(line.memo),
+        });
+        continue;
+      }
+
+      if (hasForeignInput) {
+        throw new BadRequestException({
+          message: 'finance.fx.foreignNotAllowedOnBaseAccount',
+          args: { line: i + 1 },
+        });
+      }
+      const debit = round4(Number(line.debit) || 0);
+      const credit = round4(Number(line.credit) || 0);
+      if (debit < 0 || credit < 0) {
+        throw new BadRequestException({
+          message: 'finance.journal.lineAmountsNonNegative',
+          args: { line: i + 1 },
+        });
+      }
+      if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0)) {
+        throw new BadRequestException({
+          message: 'finance.journal.lineExactlyOneAmount',
+          args: { line: i + 1 },
+        });
+      }
+      resolved.push({
+        accountId,
+        debit,
+        credit,
+        foreignDebit: null,
+        foreignCredit: null,
+        exchangeRate: null,
+        memo: this.normalizeMemo(line.memo),
+      });
+    }
+    return resolved;
+  }
+
+  private async loadForeignCashExposureLines(
+    tenantId: string,
+    baseCurrency: string,
+    asOf: string,
+    closingRates: Map<string, number>,
+    manager?: EntityManager,
+  ): Promise<FxExposureDto['cash']['lines']> {
+    const balances = await this.getAccountBalances(
+      tenantId,
+      { asOf },
+      manager,
+    );
+    const hasRates = closingRates.size > 0;
+    const lines: FxExposureDto['cash']['lines'] = [];
+    for (const row of balances) {
+      if (row.type !== GlAccountType.ASSET) continue;
+      if (!row.currency || row.currency === baseCurrency) continue;
+      const foreignBalance = row.foreignBalance ?? 0;
+      if (Math.abs(foreignBalance) < 1e-9 && Math.abs(row.balance) < 1e-9) {
+        continue;
+      }
+      const rate = closingRates.get(row.currency);
+      const atClosing =
+        hasRates && rate != null ? toBase(foreignBalance, rate) : null;
+      const delta =
+        hasRates && rate != null
+          ? cashFxRevaluationDelta({
+              foreignBalance,
+              baseBalance: row.balance,
+              closingRate: rate,
+            })
+          : null;
+      lines.push({
+        accountId: row.accountId,
+        accountCode: row.code,
+        currency: row.currency,
+        foreignBalance: round4(foreignBalance),
+        baseBalance: row.balance,
+        atClosingRateBase: atClosing,
+        delta,
+      });
+    }
+    return lines.sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+  }
+
   private toAccountDto(row: GlAccountEntity): GlAccountDto {
     return {
       id: row.id,
@@ -1926,6 +3363,7 @@ export class GlService {
       type: row.type,
       isPostable: row.isPostable,
       isSystem: row.isSystem,
+      currency: row.currency ?? null,
     };
   }
 
@@ -1960,6 +3398,12 @@ export class GlService {
       accountId: row.accountId,
       debit: Number(row.debit),
       credit: Number(row.credit),
+      foreignDebit:
+        row.foreignDebit == null ? null : Number(row.foreignDebit),
+      foreignCredit:
+        row.foreignCredit == null ? null : Number(row.foreignCredit),
+      exchangeRate:
+        row.exchangeRate == null ? null : Number(row.exchangeRate),
       memo: row.memo,
     };
   }

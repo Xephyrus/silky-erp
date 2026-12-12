@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type {
+  AccrueLeaveBalancesRequest,
+  AccrueLeaveBalancesResult,
   AttendanceRecordDto,
+  CarryoverLeaveBalancesRequest,
+  CarryoverLeaveBalancesResult,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
   CreateLeavePolicyRequest,
@@ -9,6 +13,8 @@ import type {
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
   EmployeeDto,
+  ImportPunchEventsRequest,
+  ImportPunchEventsResult,
   LeaveBalanceDto,
   LeaveEntitlementDto,
   LeavePolicyDto,
@@ -20,11 +26,15 @@ import type {
   ListLeaveRequestsQuery,
   ListOvertimeRequestsQuery,
   ListPayrollRunsQuery,
+  ListPunchEventsQuery,
   OvertimeRequestDto,
   PageMeta,
   PayoutPayrollRunRequest,
+  PayrollGlMappingDto,
   PayrollRunDto,
+  PunchEventDto,
   UpdateAttendanceRecordRequest,
+  UpdatePayrollGlMappingRequest,
   UpdateEmployeeRequest,
   UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
@@ -35,15 +45,19 @@ import { HrEmployeeService } from './hr-employee.service.js';
 import { LeaveBalanceService } from './leave-balance.service.js';
 import { LeaveRequestService } from './leave-request.service.js';
 import { OvertimeRequestService } from './overtime-request.service.js';
+import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
 import { PayrollService } from './payroll.service.js';
+import { PunchIngestService } from './punch-ingest.service.js';
 
 @Injectable()
 export class HrService {
   constructor(
     private readonly employees: HrEmployeeService,
+    private readonly punches: PunchIngestService,
     private readonly leaveRequests: LeaveRequestService,
     private readonly leaveBalances: LeaveBalanceService,
     private readonly overtimeRequests: OvertimeRequestService,
+    private readonly payrollGlMappings: PayrollGlMappingService,
     private readonly payroll: PayrollService,
   ) {}
 
@@ -97,6 +111,20 @@ export class HrService {
   }
   deleteAttendanceRecord(tenantId: string, recordId: string): Promise<void> {
     return this.employees.deleteAttendanceRecord(tenantId, recordId);
+  }
+
+  listPunchEvents(
+    tenantId: string,
+    query: ListPunchEventsQuery = {},
+  ): Promise<{ items: PunchEventDto[]; meta: PageMeta }> {
+    return this.punches.listPunchEvents(tenantId, query);
+  }
+
+  importPunchEvents(
+    tenantId: string,
+    input: ImportPunchEventsRequest,
+  ): Promise<ImportPunchEventsResult> {
+    return this.punches.importPunchEvents(tenantId, input);
   }
 
   listLeaveRequests(
@@ -193,6 +221,18 @@ export class HrService {
   ): Promise<LeaveBalanceDto[]> {
     return this.leaveBalances.listBalances(tenantId, query);
   }
+  accrueLeaveBalances(
+    tenantId: string,
+    input: AccrueLeaveBalancesRequest,
+  ): Promise<AccrueLeaveBalancesResult> {
+    return this.leaveBalances.accrue(tenantId, input);
+  }
+  carryoverLeaveBalances(
+    tenantId: string,
+    input: CarryoverLeaveBalancesRequest,
+  ): Promise<CarryoverLeaveBalancesResult> {
+    return this.leaveBalances.carryover(tenantId, input);
+  }
 
   listOvertimeRequests(
     tenantId: string,
@@ -264,6 +304,16 @@ export class HrService {
       id,
       manager,
     );
+  }
+
+  getPayrollGlMapping(tenantId: string): Promise<PayrollGlMappingDto> {
+    return this.payrollGlMappings.getMapping(tenantId);
+  }
+  updatePayrollGlMapping(
+    tenantId: string,
+    input: UpdatePayrollGlMappingRequest,
+  ): Promise<PayrollGlMappingDto> {
+    return this.payrollGlMappings.updateMapping(tenantId, input);
   }
 
   listPayrollRuns(

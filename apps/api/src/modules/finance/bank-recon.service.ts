@@ -36,8 +36,10 @@ import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireIsoDate } from './accounting-period.service.js';
 import {
   BankStatementCsvError,
-  parseBankStatementCsv,
+  parseBankStatementImport,
+  type BankStatementImportFormat,
 } from './bank-statement-csv.util.js';
+import { assertValidCurrency } from './fx.util.js';
 import { round4 } from './gl-math.util.js';
 
 function requireTrimmed(value: unknown, field: string): string {
@@ -92,8 +94,12 @@ export class BankReconService {
     const code = requireTrimmed(input.code, 'code');
     const name = requireTrimmed(input.name, 'name');
     const glAccountId = requireTrimmed(input.glAccountId, 'glAccountId');
-    await this.assertBankGlAccount(tenantId, glAccountId);
+    const glAccount = await this.assertBankGlAccount(tenantId, glAccountId);
     await this.assertUniqueBankCode(tenantId, code);
+    const currency = this.resolveBankCurrency(
+      input.currency,
+      glAccount.currency,
+    );
 
     const saved = await this.bankAccounts.save(
       this.bankAccounts.create({
@@ -101,6 +107,7 @@ export class BankReconService {
         code,
         name,
         glAccountId,
+        currency,
         isActive: input.isActive === undefined ? true : Boolean(input.isActive),
       }),
     );
@@ -116,6 +123,7 @@ export class BankReconService {
       input.code === undefined &&
       input.name === undefined &&
       input.glAccountId === undefined &&
+      input.currency === undefined &&
       input.isActive === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
@@ -132,10 +140,19 @@ export class BankReconService {
     if (input.name !== undefined) {
       row.name = requireTrimmed(input.name, 'name');
     }
+    let glCurrency: string | null = null;
     if (input.glAccountId !== undefined) {
       const glAccountId = requireTrimmed(input.glAccountId, 'glAccountId');
-      await this.assertBankGlAccount(tenantId, glAccountId);
+      const glAccount = await this.assertBankGlAccount(tenantId, glAccountId);
       row.glAccountId = glAccountId;
+      glCurrency = glAccount.currency;
+    }
+    if (input.currency !== undefined || input.glAccountId !== undefined) {
+      if (input.currency !== undefined) {
+        row.currency = this.resolveBankCurrency(input.currency, glCurrency);
+      } else if (glCurrency) {
+        row.currency = assertValidCurrency(glCurrency);
+      }
     }
     if (input.isActive !== undefined) {
       row.isActive = Boolean(input.isActive);
@@ -266,6 +283,14 @@ export class BankReconService {
         );
       }
       if (input.lines !== undefined) {
+        const existing = await statementLines.find({
+          where: { statementId: row.id, tenantId },
+        });
+        if (existing.some((line) => line.matchedJournalLineId)) {
+          throw new BadRequestException(
+            'finance.bank.cannotReplaceMatchedLines',
+          );
+        }
         const lines = this.normalizeStatementLines(input.lines);
         await statementLines.delete({ statementId: row.id, tenantId });
         if (lines.length > 0) {
@@ -304,16 +329,28 @@ export class BankReconService {
   }
 
   /**
-   * Append CSV rows (header txnDate,amount,memo) to a DRAFT statement.
+   * Append CSV/TSV rows to a DRAFT statement (multi-format; see import util).
    */
   async importLines(
     tenantId: string,
     statementId: string,
     input: ImportBankStatementRequest,
   ): Promise<BankStatementDto> {
+    const formatRaw = (input.format ?? 'auto').toString().trim().toLowerCase();
+    const format: BankStatementImportFormat =
+      formatRaw === 'signed' || formatRaw === 'debit_credit'
+        ? formatRaw
+        : formatRaw === 'auto' || formatRaw === ''
+          ? 'auto'
+          : (() => {
+              throw new BadRequestException(
+                'finance.bank.csvFormatUnsupported',
+              );
+            })();
+
     let parsed;
     try {
-      parsed = parseBankStatementCsv(input.csv);
+      parsed = parseBankStatementImport(input.csv, format);
     } catch (err) {
       if (err instanceof BankStatementCsvError) {
         try {
@@ -347,8 +384,37 @@ export class BankReconService {
       }
       this.assertDraft(statement);
 
+      const existing = await statementLines.find({
+        where: { statementId: statement.id, tenantId },
+      });
+      const existingByFingerprint = new Map<string, number>();
+      for (const line of existing) {
+        const key = this.statementLineFingerprint(
+          line.txnDate,
+          Number(line.amount),
+          line.memo,
+        );
+        existingByFingerprint.set(
+          key,
+          (existingByFingerprint.get(key) ?? 0) + 1,
+        );
+      }
+      const toCreate = parsed.filter((line) => {
+        const key = this.statementLineFingerprint(
+          line.txnDate,
+          line.amount,
+          line.memo,
+        );
+        const remaining = existingByFingerprint.get(key) ?? 0;
+        if (remaining > 0) {
+          existingByFingerprint.set(key, remaining - 1);
+          return false;
+        }
+        return true;
+      });
+
       await statementLines.save(
-        parsed.map((line) =>
+        toCreate.map((line) =>
           statementLines.create({
             tenantId,
             statementId: statement.id,
@@ -619,8 +685,63 @@ export class BankReconService {
         throw new BadRequestException('finance.bank.lineNotMatched');
       }
       line.matchedJournalLineId = null;
+
+      // Merge leftover split remainders (same date/memo/sign, still unmatched).
+      const siblings = await statementLines.find({
+        where: {
+          tenantId,
+          statementId,
+          txnDate: line.txnDate,
+          matchedJournalLineId: IsNull(),
+        },
+      });
+      const lineMemo = line.memo ?? null;
+      const lineSign = Math.sign(Number(line.amount));
+      const mergeTargets = siblings.filter(
+        (row) =>
+          row.id !== line.id &&
+          (row.memo ?? null) === lineMemo &&
+          Math.sign(Number(row.amount)) === lineSign,
+      );
+      if (mergeTargets.length > 0) {
+        let total = Number(line.amount);
+        for (const sibling of mergeTargets) {
+          total = round4(total + Number(sibling.amount));
+        }
+        line.amount = String(total);
+        await statementLines.remove(mergeTargets);
+      }
+
       await statementLines.save(line);
       return this.toStatementDto(statement, statementLines);
+    });
+  }
+
+  /** Reopen a RECONCILED statement so matches can be adjusted again. */
+  async reopenStatement(
+    tenantId: string,
+    statementId: string,
+  ): Promise<BankStatementDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const statements = manager.getRepository(BankStatementEntity);
+      const statementLines = manager.getRepository(BankStatementLineEntity);
+      const statement = await findOneForUpdate(manager, statements, {
+        id: statementId,
+        tenantId,
+      });
+      if (!statement) {
+        throw new NotFoundException('finance.bank.statementNotFound');
+      }
+      if (statement.status !== BankStatementStatus.RECONCILED) {
+        throw new BadRequestException({
+          message: 'finance.bank.cannotReopenStatementStatus',
+          args: { status: statement.status },
+        });
+      }
+      statement.status = BankStatementStatus.DRAFT;
+      statement.reconciledAt = null;
+      const saved = await statements.save(statement);
+      return this.toStatementDto(saved, statementLines);
     });
   }
 
@@ -641,6 +762,12 @@ export class BankReconService {
         throw new NotFoundException('finance.bank.statementNotFound');
       }
       this.assertDraft(statement);
+      const bank = await manager.getRepository(BankAccountEntity).findOne({
+        where: { id: statement.bankAccountId, tenantId },
+      });
+      if (!bank) {
+        throw new BadRequestException('finance.bank.accountNotFound');
+      }
 
       const lines = await statementLines.find({
         where: { statementId: statement.id, tenantId },
@@ -680,6 +807,21 @@ export class BankReconService {
         if (!jl) {
           throw new BadRequestException({ message: 'finance.bank.matchedJournalLineNotFound', args: { journalLineId: jlId } });
         }
+        if (jl.accountId !== bank.glAccountId) {
+          throw new BadRequestException({
+            message: 'finance.bank.matchedJournalLineWrongAccount',
+            args: { journalLineId: jlId },
+          });
+        }
+        const journal = await manager.getRepository(GlJournalEntity).findOne({
+          where: { id: jl.journalId, tenantId },
+        });
+        if (!journal || journal.status !== GlJournalStatus.POSTED) {
+          throw new BadRequestException({
+            message: 'finance.bank.matchedJournalNotPosted',
+            args: { journalLineId: jlId },
+          });
+        }
         const jlSigned = round4(Number(jl.debit) - Number(jl.credit));
         if (Math.sign(claimed) !== Math.sign(jlSigned) && Math.abs(claimed) > 1e-9) {
           throw new BadRequestException({ message: 'finance.bank.matchedAmountsWrongSign', args: { journalLineId: jlId } });
@@ -710,6 +852,14 @@ export class BankReconService {
     if (row.status !== BankStatementStatus.DRAFT) {
       throw new BadRequestException({ message: 'finance.bank.cannotModifyStatementStatus', args: { status: row.status } });
     }
+  }
+
+  private statementLineFingerprint(
+    txnDate: string,
+    amount: number,
+    memo: string | null,
+  ): string {
+    return `${txnDate}|${round4(amount).toFixed(4)}|${String(memo ?? '').trim()}`;
   }
 
   private normalizeStatementLines(
@@ -747,7 +897,7 @@ export class BankReconService {
   private async assertBankGlAccount(
     tenantId: string,
     glAccountId: string,
-  ): Promise<void> {
+  ): Promise<GlAccountEntity> {
     const account = await this.accounts.findOne({
       where: { id: glAccountId, tenantId },
     });
@@ -759,6 +909,27 @@ export class BankReconService {
     }
     if (!account.isPostable) {
       throw new BadRequestException('finance.bank.glMustBePostable');
+    }
+    return account;
+  }
+
+  private resolveBankCurrency(
+    raw: string | null | undefined,
+    glCurrency: string | null | undefined,
+  ): string {
+    try {
+      if (raw != null && String(raw).trim() !== '') {
+        return assertValidCurrency(raw);
+      }
+      if (glCurrency != null && String(glCurrency).trim() !== '') {
+        return assertValidCurrency(glCurrency);
+      }
+      return 'CNY';
+    } catch (err) {
+      if (err instanceof Error) {
+        throw new BadRequestException(err.message);
+      }
+      throw new BadRequestException(String(err));
     }
   }
 
@@ -799,6 +970,7 @@ export class BankReconService {
       code: row.code,
       name: row.name,
       glAccountId: row.glAccountId,
+      currency: row.currency || 'CNY',
       isActive: row.isActive,
     };
   }

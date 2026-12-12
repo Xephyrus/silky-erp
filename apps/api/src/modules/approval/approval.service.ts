@@ -6,27 +6,41 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
+  ApprovalStepDecisionMode,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
 } from '@silky/common';
 import type {
+  ApprovalDecisionDto,
   ApprovalRequestDto,
   DecideApprovalRequestRequest,
   ListApprovalRequestsQuery,
   PageMeta,
 } from '@silky/contracts';
-import { ApprovalRequestEntity, RoleEntity } from '@silky/database';
+import {
+  ApprovalDecisionEntity,
+  ApprovalRequestEntity,
+  RoleEntity,
+} from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { RequestContext } from '../../common/request-context.js';
+import { FinanceService } from '../finance/finance.service.js';
+import { GlService } from '../finance/gl.service.js';
 import { HrService } from '../hr/hr.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { ManufacturingService } from '../manufacturing/manufacturing.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { SalesService } from '../sales/sales.service.js';
+import {
+  isStepComplete,
+  parseRoleIdsJson,
+  pendingRoleIds,
+  pendingUserIds,
+} from './approval-decision.util.js';
 import { ApprovalWriterService } from './approval-writer.service.js';
 
 @Injectable()
@@ -37,6 +51,8 @@ export class ApprovalService {
     private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(ApprovalRequestEntity)
     private readonly approvals: Repository<ApprovalRequestEntity>,
+    @InjectRepository(ApprovalDecisionEntity)
+    private readonly decisions: Repository<ApprovalDecisionEntity>,
     @InjectRepository(RoleEntity)
     private readonly roles: Repository<RoleEntity>,
   ) {}
@@ -74,8 +90,25 @@ export class ApprovalService {
       .skip((page - 1) * pageSize)
       .take(pageSize)
       .getMany();
+    const decisionsByRequest = await this.loadDecisionsByRequest(
+      tenantId,
+      rows.map((row) => row.id),
+    );
+    const actorUserId = RequestContext.currentUserId();
+    const actorRoleIds = await this.resolveActorRoleIds(tenantId, this.roles);
     return {
-      items: rows.map((row) => this.toDto(row)),
+      items: rows.map((row) =>
+        this.toDto(
+          row,
+          decisionsByRequest.get(row.id) ?? [],
+          this.canActorDecide(
+            row,
+            decisionsByRequest.get(row.id) ?? [],
+            actorUserId,
+            actorRoleIds,
+          ),
+        ),
+      ),
       meta: {
         page,
         pageSize,
@@ -88,7 +121,17 @@ export class ApprovalService {
   async get(tenantId: string, id: string): Promise<ApprovalRequestDto> {
     const row = await this.approvals.findOne({ where: { id, tenantId } });
     if (!row) throw new NotFoundException('approval.notFound');
-    return this.toDto(row);
+    const decisions = await this.decisions.find({
+      where: { tenantId, requestId: id },
+      order: { decidedAt: 'ASC' },
+    });
+    const actorUserId = RequestContext.currentUserId();
+    const actorRoleIds = await this.resolveActorRoleIds(tenantId, this.roles);
+    return this.toDto(
+      row,
+      decisions,
+      this.canActorDecide(row, decisions, actorUserId, actorRoleIds),
+    );
   }
 
   async approve(
@@ -98,6 +141,8 @@ export class ApprovalService {
   ): Promise<ApprovalRequestDto> {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ApprovalRequestEntity);
+      const decisionsRepo = manager.getRepository(ApprovalDecisionEntity);
+      const rolesRepo = manager.getRepository(RoleEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
       if (!row) throw new NotFoundException('approval.notFound');
       if (row.status !== ApprovalRequestStatus.PENDING) {
@@ -107,7 +152,153 @@ export class ApprovalService {
         });
       }
 
-      await this.assertApproverRole(tenantId, row.approverRoleId, manager);
+      const actorUserId = RequestContext.currentUserId();
+      const note = this.normalizeNote(input.decisionNote);
+      const requiredRoleIds = parseRoleIdsJson(row.requiredRoleIdsJson);
+      const requiredUserIds = parseRoleIdsJson(row.requiredUserIdsJson);
+      if (requiredRoleIds.length === 0 && row.approverRoleId) {
+        requiredRoleIds.push(row.approverRoleId);
+      }
+      const mode =
+        row.decisionMode === ApprovalStepDecisionMode.ALL
+          ? ApprovalStepDecisionMode.ALL
+          : ApprovalStepDecisionMode.ANY;
+
+      const existing = await decisionsRepo.find({
+        where: { tenantId, requestId: row.id },
+        order: { decidedAt: 'ASC' },
+      });
+      const satisfiedRoleIds = existing
+        .map((d) => d.roleId)
+        .filter((rid): rid is string => Boolean(rid));
+      const satisfiedUserIds = requiredUserIds.filter((uid) =>
+        existing.some((d) => d.userId === uid),
+      );
+
+      const actorRoleIds = await this.resolveActorRoleIds(
+        tenantId,
+        rolesRepo,
+      );
+
+      const now = new Date();
+      const newVotes: ApprovalDecisionEntity[] = [];
+      const unrestricted =
+        requiredRoleIds.length === 0 && requiredUserIds.length === 0;
+
+      if (unrestricted) {
+        if (existing.some((d) => d.userId === actorUserId && d.roleId == null)) {
+          throw new BadRequestException('approval.alreadyVoted');
+        }
+        newVotes.push(
+          decisionsRepo.create({
+            tenantId,
+            requestId: row.id,
+            userId: actorUserId,
+            roleId: null,
+            decidedAt: now,
+            decisionNote: note,
+          }),
+        );
+      } else {
+        const pendingRoles = requiredRoleIds.filter(
+          (roleId) =>
+            actorRoleIds.includes(roleId) && !satisfiedRoleIds.includes(roleId),
+        );
+        const canVoteAsUser =
+          requiredUserIds.includes(actorUserId) &&
+          !satisfiedUserIds.includes(actorUserId);
+
+        if (mode === ApprovalStepDecisionMode.ANY) {
+          if (pendingRoles.length > 0) {
+            newVotes.push(
+              decisionsRepo.create({
+                tenantId,
+                requestId: row.id,
+                userId: actorUserId,
+                roleId: pendingRoles[0]!,
+                decidedAt: now,
+                decisionNote: note,
+              }),
+            );
+          } else if (canVoteAsUser) {
+            newVotes.push(
+              decisionsRepo.create({
+                tenantId,
+                requestId: row.id,
+                userId: actorUserId,
+                roleId: null,
+                decidedAt: now,
+                decisionNote: note,
+              }),
+            );
+          } else {
+            throw new ForbiddenException('approval.requiresPendingParty');
+          }
+        } else {
+          // ALL: one natural person can only contribute one vote. A person who
+          // happens to hold two roles must not satisfy two-party countersign
+          // in a single request.
+          if (existing.some((decision) => decision.userId === actorUserId)) {
+            throw new BadRequestException('approval.alreadyVoted');
+          }
+          if (canVoteAsUser) {
+            newVotes.push(
+              decisionsRepo.create({
+                tenantId,
+                requestId: row.id,
+                userId: actorUserId,
+                roleId: null,
+                decidedAt: now,
+                decisionNote: note,
+              }),
+            );
+          } else if (pendingRoles.length > 0) {
+            newVotes.push(
+              decisionsRepo.create({
+                tenantId,
+                requestId: row.id,
+                userId: actorUserId,
+                roleId: pendingRoles[0]!,
+                decidedAt: now,
+                decisionNote: note,
+              }),
+            );
+          } else {
+            throw new ForbiddenException('approval.requiresPendingParty');
+          }
+        }
+      }
+
+      await decisionsRepo.save(newVotes);
+      const allDecisions = [...existing, ...newVotes];
+      const nextSatisfiedRoles = allDecisions
+        .map((d) => d.roleId)
+        .filter((rid): rid is string => Boolean(rid));
+      const nextSatisfiedUsers = requiredUserIds.filter((uid) =>
+        allDecisions.some((d) => d.userId === uid),
+      );
+      const complete = isStepComplete({
+        mode,
+        requiredRoleIds,
+        satisfiedRoleIds: nextSatisfiedRoles,
+        requiredUserIds,
+        satisfiedUserIds: nextSatisfiedUsers,
+        decisionCount: allDecisions.length,
+      });
+
+      row.decidedByUserId = actorUserId;
+      row.decidedAt = now;
+      if (note !== null) {
+        row.decisionNote = note;
+      }
+
+      if (!complete) {
+        await repo.save(row);
+        return this.toDto(row, allDecisions);
+      }
+
+      row.status = ApprovalRequestStatus.APPROVED;
+      await repo.save(row);
 
       const steps = await this.approvalWriter.resolveApplicableSteps(
         tenantId,
@@ -116,16 +307,9 @@ export class ApprovalService {
         manager,
       );
       const hasNext = steps.some((s) => s.stepOrder > row.stepOrder);
-
-      row.status = ApprovalRequestStatus.APPROVED;
-      row.decidedByUserId = RequestContext.currentUserId();
-      row.decidedAt = new Date();
-      row.decisionNote = this.normalizeNote(input.decisionNote);
-      await repo.save(row);
-
       if (hasNext) {
         await this.approvalWriter.createNextPending(tenantId, row, manager);
-        return this.toDto(row);
+        return this.toDto(row, allDecisions);
       }
 
       await this.applyApproved(
@@ -134,7 +318,7 @@ export class ApprovalService {
         row.documentId,
         manager,
       );
-      return this.toDto(row);
+      return this.toDto(row, allDecisions);
     });
   }
 
@@ -153,6 +337,12 @@ export class ApprovalService {
           args: { status: row.status },
         });
       }
+      await this.assertCanDecidePending(
+        tenantId,
+        row,
+        manager,
+        false,
+      );
 
       await this.revertDocument(
         tenantId,
@@ -166,7 +356,11 @@ export class ApprovalService {
       row.decidedAt = new Date();
       row.decisionNote = this.normalizeNote(input.decisionNote);
       await repo.save(row);
-      return this.toDto(row);
+      const decisions = await manager.getRepository(ApprovalDecisionEntity).find({
+        where: { tenantId, requestId: row.id },
+        order: { decidedAt: 'ASC' },
+      });
+      return this.toDto(row, decisions);
     });
   }
 
@@ -185,6 +379,12 @@ export class ApprovalService {
           args: { status: row.status },
         });
       }
+      await this.assertCanDecidePending(
+        tenantId,
+        row,
+        manager,
+        true,
+      );
 
       await this.revertDocument(
         tenantId,
@@ -198,29 +398,111 @@ export class ApprovalService {
       row.decidedAt = new Date();
       row.decisionNote = this.normalizeNote(input.decisionNote);
       await repo.save(row);
-      return this.toDto(row);
+      const decisions = await manager.getRepository(ApprovalDecisionEntity).find({
+        where: { tenantId, requestId: row.id },
+        order: { decidedAt: 'ASC' },
+      });
+      return this.toDto(row, decisions);
     });
   }
 
-  private async assertApproverRole(
+  private async assertCanDecidePending(
     tenantId: string,
-    approverRoleId: string | null,
+    row: ApprovalRequestEntity,
     manager: EntityManager,
+    allowSubmitter: boolean,
   ): Promise<void> {
-    if (!approverRoleId) return;
-    const role = await manager.getRepository(RoleEntity).findOne({
-      where: { id: approverRoleId, tenantId },
+    const actorUserId = RequestContext.currentUserId();
+    if (allowSubmitter && row.submittedByUserId === actorUserId) {
+      return;
+    }
+    const requiredRoleIds = parseRoleIdsJson(row.requiredRoleIdsJson);
+    const requiredUserIds = parseRoleIdsJson(row.requiredUserIdsJson);
+    if (requiredRoleIds.length === 0 && row.approverRoleId) {
+      requiredRoleIds.push(row.approverRoleId);
+    }
+    // Legacy/unconfigured requests intentionally allow any updater.
+    if (requiredRoleIds.length === 0 && requiredUserIds.length === 0) {
+      return;
+    }
+    if (requiredUserIds.includes(actorUserId)) {
+      return;
+    }
+    const actorRoleIds = await this.resolveActorRoleIds(
+      tenantId,
+      manager.getRepository(RoleEntity),
+    );
+    if (actorRoleIds.some((roleId) => requiredRoleIds.includes(roleId))) {
+      return;
+    }
+    throw new ForbiddenException('approval.notAllowedToDecide');
+  }
+
+  private canActorDecide(
+    row: ApprovalRequestEntity,
+    decisions: ApprovalDecisionEntity[],
+    actorUserId: string,
+    actorRoleIds: string[],
+  ): boolean {
+    if (row.status !== ApprovalRequestStatus.PENDING) return false;
+    const requiredRoleIds = parseRoleIdsJson(row.requiredRoleIdsJson);
+    const requiredUserIds = parseRoleIdsJson(row.requiredUserIdsJson);
+    if (requiredRoleIds.length === 0 && row.approverRoleId) {
+      requiredRoleIds.push(row.approverRoleId);
+    }
+    if (requiredRoleIds.length === 0 && requiredUserIds.length === 0) {
+      return !decisions.some((decision) => decision.userId === actorUserId);
+    }
+    const satisfiedRoleIds = decisions
+      .map((decision) => decision.roleId)
+      .filter((roleId): roleId is string => Boolean(roleId));
+    const pendingRoles = pendingRoleIds(requiredRoleIds, satisfiedRoleIds);
+    const pendingUsers = pendingUserIds(
+      requiredUserIds,
+      requiredUserIds.filter((userId) =>
+        decisions.some((decision) => decision.userId === userId),
+      ),
+    );
+    if (
+      row.decisionMode === ApprovalStepDecisionMode.ALL &&
+      decisions.some((decision) => decision.userId === actorUserId)
+    ) {
+      return false;
+    }
+    return (
+      pendingUsers.includes(actorUserId) ||
+      actorRoleIds.some((roleId) => pendingRoles.includes(roleId))
+    );
+  }
+
+  private async resolveActorRoleIds(
+    tenantId: string,
+    rolesRepo: Repository<RoleEntity>,
+  ): Promise<string[]> {
+    const codes = RequestContext.current().roles ?? [];
+    if (codes.length === 0) return [];
+    const rows = await rolesRepo.find({
+      where: { tenantId, code: In(codes) },
     });
-    if (!role) {
-      throw new BadRequestException('approval.roleMissing');
+    return rows.map((row) => row.id);
+  }
+
+  private async loadDecisionsByRequest(
+    tenantId: string,
+    requestIds: string[],
+  ): Promise<Map<string, ApprovalDecisionEntity[]>> {
+    const map = new Map<string, ApprovalDecisionEntity[]>();
+    if (requestIds.length === 0) return map;
+    const rows = await this.decisions.find({
+      where: { tenantId, requestId: In(requestIds) },
+      order: { decidedAt: 'ASC' },
+    });
+    for (const row of rows) {
+      const list = map.get(row.requestId) ?? [];
+      list.push(row);
+      map.set(row.requestId, list);
     }
-    const actorRoles = RequestContext.current().roles ?? [];
-    if (!actorRoles.includes(role.code)) {
-      throw new ForbiddenException({
-        message: 'approval.requiresRoleApi',
-        args: { code: role.code },
-      });
-    }
+    return map;
   }
 
   private purchase(): PurchaseService {
@@ -241,6 +523,14 @@ export class ApprovalService {
 
   private hr(): HrService {
     return this.moduleRef.get(HrService, { strict: false });
+  }
+
+  private finance(): FinanceService {
+    return this.moduleRef.get(FinanceService, { strict: false });
+  }
+
+  private gl(): GlService {
+    return this.moduleRef.get(GlService, { strict: false });
   }
 
   private async applyApproved(
@@ -297,6 +587,23 @@ export class ApprovalService {
         return;
       case ApprovalDocumentType.OVERTIME_REQUEST:
         await this.hr().applyApprovedOvertimeRequest(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.GL_JOURNAL:
+        await this.gl().applyApprovedGlJournal(tenantId, documentId, manager);
+        return;
+      case ApprovalDocumentType.SALES_INVOICE:
+        await this.finance().applyApprovedSalesInvoice(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.PURCHASE_INVOICE:
+        await this.finance().applyApprovedPurchaseInvoice(
           tenantId,
           documentId,
           manager,
@@ -373,6 +680,23 @@ export class ApprovalService {
           manager,
         );
         return;
+      case ApprovalDocumentType.GL_JOURNAL:
+        await this.gl().revertGlJournalApproval(tenantId, documentId, manager);
+        return;
+      case ApprovalDocumentType.SALES_INVOICE:
+        await this.finance().revertSalesInvoiceApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.PURCHASE_INVOICE:
+        await this.finance().revertPurchaseInvoiceApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
       default:
         throw new BadRequestException({
           message: 'approval.unsupportedDocumentType',
@@ -405,7 +729,33 @@ export class ApprovalService {
     return trimmed ? trimmed.slice(0, 500) : null;
   }
 
-  private toDto(row: ApprovalRequestEntity): ApprovalRequestDto {
+  private toDecisionDto(row: ApprovalDecisionEntity): ApprovalDecisionDto {
+    return {
+      id: row.id,
+      userId: row.userId,
+      roleId: row.roleId,
+      decidedAt: row.decidedAt.toISOString(),
+      decisionNote: row.decisionNote,
+    };
+  }
+
+  private toDto(
+    row: ApprovalRequestEntity,
+    decisions: ApprovalDecisionEntity[],
+    canDecide?: boolean,
+  ): ApprovalRequestDto {
+    const requiredRoleIds = parseRoleIdsJson(row.requiredRoleIdsJson);
+    const requiredUserIds = parseRoleIdsJson(row.requiredUserIdsJson);
+    const satisfiedRoles = decisions
+      .map((d) => d.roleId)
+      .filter((rid): rid is string => Boolean(rid));
+    const satisfiedUsers = requiredUserIds.filter((uid) =>
+      decisions.some((d) => d.userId === uid),
+    );
+    const mode =
+      row.decisionMode === ApprovalStepDecisionMode.ALL
+        ? ApprovalStepDecisionMode.ALL
+        : ApprovalStepDecisionMode.ANY;
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -424,6 +774,19 @@ export class ApprovalService {
       stepCount: row.stepCount,
       documentAmount: row.documentAmount,
       approverRoleId: row.approverRoleId,
+      requiredRoleIds,
+      requiredUserIds,
+      decisionMode: mode,
+      decisions: decisions.map((d) => this.toDecisionDto(d)),
+      pendingRoleIds:
+        row.status === ApprovalRequestStatus.PENDING
+          ? pendingRoleIds(requiredRoleIds, satisfiedRoles)
+          : [],
+      pendingUserIds:
+        row.status === ApprovalRequestStatus.PENDING
+          ? pendingUserIds(requiredUserIds, satisfiedUsers)
+          : [],
+      canDecide,
     };
   }
 }

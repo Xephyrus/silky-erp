@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
+  ApprovalStepDecisionMode,
 } from '@silky/common';
 import type {
   ApprovalFlowDto,
@@ -15,7 +16,13 @@ import {
   ApprovalFlowStepEntity,
   ApprovalRequestEntity,
   RoleEntity,
+  UserEntity,
 } from '@silky/database';
+import {
+  resolveStepRoleIds,
+  resolveStepUserIds,
+  serializeIdList,
+} from './approval-decision.util.js';
 
 @Injectable()
 export class ApprovalFlowService {
@@ -27,6 +34,8 @@ export class ApprovalFlowService {
     private readonly steps: Repository<ApprovalFlowStepEntity>,
     @InjectRepository(RoleEntity)
     private readonly roles: Repository<RoleEntity>,
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
   ) {}
 
   async list(
@@ -88,24 +97,83 @@ export class ApprovalFlowService {
         }
         amountMin = n.toFixed(4);
       }
-      const approverRoleId = step.approverRoleId?.trim() || null;
-      return { stepOrder, amountMin, approverRoleId };
+      const fromList = Array.isArray(step.approverRoleIds)
+        ? step.approverRoleIds
+            .map((id) => String(id ?? '').trim())
+            .filter(Boolean)
+        : [];
+      const legacy = step.approverRoleId?.trim() || null;
+      const roleIds =
+        fromList.length > 0 ? [...new Set(fromList)] : legacy ? [legacy] : [];
+      const userIds = Array.isArray(step.approverUserIds)
+        ? [
+            ...new Set(
+              step.approverUserIds
+                .map((id) => String(id ?? '').trim())
+                .filter(Boolean),
+            ),
+          ]
+        : [];
+      const rawMode = String(step.decisionMode ?? ApprovalStepDecisionMode.ANY)
+        .trim()
+        .toUpperCase();
+      if (
+        rawMode !== ApprovalStepDecisionMode.ANY &&
+        rawMode !== ApprovalStepDecisionMode.ALL
+      ) {
+        throw new BadRequestException({
+          message: 'approval.decisionModeInvalid',
+          args: { index },
+        });
+      }
+      if (
+        rawMode === ApprovalStepDecisionMode.ALL &&
+        roleIds.length + userIds.length < 2
+      ) {
+        throw new BadRequestException({
+          message: 'approval.allNeedsMultipleParties',
+          args: { index },
+        });
+      }
+      return {
+        stepOrder,
+        amountMin,
+        approverRoleId: roleIds[0] ?? null,
+        approverRoleIds: roleIds,
+        approverUserIds: userIds,
+        decisionMode: rawMode as ApprovalStepDecisionMode,
+      };
     });
     const orders = new Set(normalized.map((s) => s.stepOrder));
     if (orders.size !== normalized.length) {
       throw new BadRequestException('approval.stepOrderUnique');
     }
-    for (const step of normalized) {
-      if (step.approverRoleId) {
-        const role = await this.roles.findOne({
-          where: { id: step.approverRoleId, tenantId },
+    const allRoleIds = [
+      ...new Set(normalized.flatMap((step) => step.approverRoleIds)),
+    ];
+    for (const roleId of allRoleIds) {
+      const role = await this.roles.findOne({
+        where: { id: roleId, tenantId },
+      });
+      if (!role) {
+        throw new BadRequestException({
+          message: 'approval.approverRoleNotFound',
+          args: { roleId },
         });
-        if (!role) {
-          throw new BadRequestException({
-            message: 'approval.approverRoleNotFound',
-            args: { roleId: step.approverRoleId },
-          });
-        }
+      }
+    }
+    const allUserIds = [
+      ...new Set(normalized.flatMap((step) => step.approverUserIds)),
+    ];
+    for (const userId of allUserIds) {
+      const user = await this.users.findOne({
+        where: { id: userId, tenantId },
+      });
+      if (!user) {
+        throw new BadRequestException({
+          message: 'approval.approverUserNotFound',
+          args: { userId },
+        });
       }
     }
 
@@ -168,10 +236,24 @@ export class ApprovalFlowService {
             stepOrder: step.stepOrder,
             amountMin: step.amountMin,
             approverRoleId: step.approverRoleId,
+            approverRoleIdsJson: serializeIdList(step.approverRoleIds),
+            approverUserIdsJson: serializeIdList(step.approverUserIds),
+            decisionMode: step.decisionMode,
           }),
         ),
       );
-      return this.toDto(tenantId, flow, sorted);
+      return this.toDto(
+        tenantId,
+        flow,
+        sorted.map((step) => ({
+          stepOrder: step.stepOrder,
+          amountMin: step.amountMin,
+          approverRoleId: step.approverRoleId,
+          approverRoleIds: step.approverRoleIds,
+          approverUserIds: step.approverUserIds,
+          decisionMode: step.decisionMode,
+        })),
+      );
     });
   }
 
@@ -187,12 +269,27 @@ export class ApprovalFlowService {
           where: { tenantId, flowId: flow.id },
           order: { stepOrder: 'ASC' },
         })
-      ).map((row) => ({
-        id: row.id,
-        stepOrder: row.stepOrder,
-        amountMin: row.amountMin,
-        approverRoleId: row.approverRoleId,
-      }));
+      ).map((row) => {
+        const roleIds = resolveStepRoleIds({
+          approverRoleIdsJson: row.approverRoleIdsJson,
+          approverRoleId: row.approverRoleId,
+        });
+        const userIds = resolveStepUserIds({
+          approverUserIdsJson: row.approverUserIdsJson,
+        });
+        return {
+          id: row.id,
+          stepOrder: row.stepOrder,
+          amountMin: row.amountMin,
+          approverRoleId: roleIds[0] ?? row.approverRoleId ?? null,
+          approverRoleIds: roleIds,
+          approverUserIds: userIds,
+          decisionMode:
+            row.decisionMode === ApprovalStepDecisionMode.ALL
+              ? ApprovalStepDecisionMode.ALL
+              : ApprovalStepDecisionMode.ANY,
+        };
+      });
     return {
       id: flow.id,
       tenantId: flow.tenantId,

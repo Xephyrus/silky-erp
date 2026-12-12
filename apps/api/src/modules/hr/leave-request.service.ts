@@ -362,7 +362,11 @@ export class LeaveRequestService {
         tenantId,
         year,
         month,
-        status: In([PayrollRunStatus.POSTED, PayrollRunStatus.PAID]),
+        status: In([
+          PayrollRunStatus.POSTED,
+          PayrollRunStatus.PARTIALLY_PAID,
+          PayrollRunStatus.PAID,
+        ]),
       },
     });
     if (posted) {

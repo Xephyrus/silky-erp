@@ -6,8 +6,12 @@ import type {
   PayrollRunStatus,
 } from '@silky/common';
 import type {
+  AccrueLeaveBalancesRequest,
+  AccrueLeaveBalancesResult,
   ApiSuccess,
   AttendanceRecordDto,
+  CarryoverLeaveBalancesRequest,
+  CarryoverLeaveBalancesResult,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
   CreateLeavePolicyRequest,
@@ -15,6 +19,8 @@ import type {
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
   EmployeeDto,
+  ImportPunchEventsRequest,
+  ImportPunchEventsResult,
   LeaveBalanceDto,
   LeaveEntitlementDto,
   LeavePolicyDto,
@@ -22,8 +28,11 @@ import type {
   OvertimeRequestDto,
   PageMeta,
   PayoutPayrollRunRequest,
+  PayrollGlMappingDto,
   PayrollRunDto,
+  PunchEventDto,
   UpdateAttendanceRecordRequest,
+  UpdatePayrollGlMappingRequest,
   UpdateEmployeeRequest,
   UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
@@ -164,6 +173,41 @@ export class HrController {
       id,
     );
     return { data: { ok: true } };
+  }
+
+  @Get('attendance/punches')
+  @RequirePermissions('attendance_record:read')
+  async listPunchEvents(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('employeeId') employeeId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<{ data: PunchEventDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listPunchEvents(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        employeeId: employeeId || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Post('attendance/punches/import')
+  @RequirePermissions('attendance_record:create')
+  async importPunchEvents(
+    @Body() body: ImportPunchEventsRequest,
+  ): Promise<ApiSuccess<ImportPunchEventsResult>> {
+    return {
+      data: await this.hrService.importPunchEvents(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
   }
 
   @Get('leave-requests')
@@ -401,6 +445,32 @@ export class HrController {
     };
   }
 
+  @Post('leave-balances/accrue')
+  @RequirePermissions('leave_balance:update')
+  async accrueLeaveBalances(
+    @Body() body: AccrueLeaveBalancesRequest,
+  ): Promise<ApiSuccess<AccrueLeaveBalancesResult>> {
+    return {
+      data: await this.hrService.accrueLeaveBalances(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Post('leave-balances/carryover')
+  @RequirePermissions('leave_balance:update')
+  async carryoverLeaveBalances(
+    @Body() body: CarryoverLeaveBalancesRequest,
+  ): Promise<ApiSuccess<CarryoverLeaveBalancesResult>> {
+    return {
+      data: await this.hrService.carryoverLeaveBalances(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
   @Get('overtime-requests')
   @RequirePermissions('overtime_request:read')
   async listOvertimeRequests(
@@ -526,6 +596,29 @@ export class HrController {
       data: await this.hrService.cancelOvertimeRequest(
         RequestContext.currentTenantId(),
         id,
+      ),
+    };
+  }
+
+  @Get('payroll-gl-mapping')
+  @RequirePermissions('payroll_run:read')
+  async getPayrollGlMapping(): Promise<ApiSuccess<PayrollGlMappingDto>> {
+    return {
+      data: await this.hrService.getPayrollGlMapping(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Put('payroll-gl-mapping')
+  @RequirePermissions('payroll_run:update')
+  async updatePayrollGlMapping(
+    @Body() body: UpdatePayrollGlMappingRequest,
+  ): Promise<ApiSuccess<PayrollGlMappingDto>> {
+    return {
+      data: await this.hrService.updatePayrollGlMapping(
+        RequestContext.currentTenantId(),
+        body,
       ),
     };
   }

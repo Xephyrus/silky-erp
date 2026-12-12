@@ -3,6 +3,11 @@ import type { WorkOrderStatus } from '@silky/common';
 import type {
   ApiSuccess,
   BomDto,
+  CapacityCalendarDto,
+  CapacityLoadDto,
+  CapacityScheduleDto,
+  CapacityScheduleRequest,
+  CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
@@ -150,6 +155,61 @@ export class ManufacturingController {
       id,
     );
     return { data: { ok: true } };
+  }
+
+  @Get('capacity/load')
+  @RequirePermissions('work_center:read')
+  async loadCapacity(
+    @Query('horizonDays') horizonDays?: string,
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<ApiSuccess<CapacityLoadDto>> {
+    return {
+      data: await this.manufacturingService.loadCapacity(
+        RequestContext.currentTenantId(),
+        {
+          horizonDays:
+            horizonDays == null || horizonDays === ''
+              ? undefined
+              : Number(horizonDays),
+          warehouseId: warehouseId || undefined,
+        },
+      ),
+    };
+  }
+
+  @Get('capacity/calendar')
+  @RequirePermissions('work_center:read')
+  async capacityCalendar(
+    @Query('startDate') startDate?: string,
+    @Query('horizonDays') horizonDays?: string,
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<ApiSuccess<CapacityCalendarDto>> {
+    return {
+      data: await this.manufacturingService.calendarCapacity(
+        RequestContext.currentTenantId(),
+        {
+          startDate: startDate || undefined,
+          horizonDays:
+            horizonDays == null || horizonDays === ''
+              ? undefined
+              : Number(horizonDays),
+          warehouseId: warehouseId || undefined,
+        },
+      ),
+    };
+  }
+
+  @Post('capacity/schedule')
+  @RequirePermissions('work_order:update')
+  async scheduleCapacity(
+    @Body() body?: CapacityScheduleRequest,
+  ): Promise<ApiSuccess<CapacityScheduleDto>> {
+    return {
+      data: await this.manufacturingService.scheduleCapacity(
+        RequestContext.currentTenantId(),
+        body ?? {},
+      ),
+    };
   }
 
   @Get('routings')
@@ -362,12 +422,14 @@ export class ManufacturingController {
   async completeWorkOrderOperation(
     @Param('id') id: string,
     @Param('operationId') operationId: string,
+    @Body() body?: CompleteWorkOrderOperationRequest,
   ): Promise<ApiSuccess<WorkOrderDto>> {
     return {
       data: await this.manufacturingService.completeWorkOrderOperation(
         RequestContext.currentTenantId(),
         id,
         operationId,
+        body ?? {},
       ),
     };
   }

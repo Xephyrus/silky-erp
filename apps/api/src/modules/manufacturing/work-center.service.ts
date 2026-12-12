@@ -44,6 +44,15 @@ function requireNonNegativeRate(value: unknown, field: string): number {
   return Math.round(n * 10000) / 10000;
 }
 
+const DEFAULT_CAPACITY_MINUTES_PER_DAY = 480;
+
+function requireNonNegativeCapacity(value: unknown, field: string): number {
+  if (value === undefined || value === null || value === '') {
+    return DEFAULT_CAPACITY_MINUTES_PER_DAY;
+  }
+  return requireNonNegativeRate(value, field);
+}
+
 @Injectable()
 export class WorkCenterService {
   constructor(
@@ -76,6 +85,10 @@ export class WorkCenterService {
       input.laborRatePerHour,
       'laborRatePerHour',
     );
+    const capacityMinutesPerDay = requireNonNegativeCapacity(
+      input.capacityMinutesPerDay,
+      'capacityMinutesPerDay',
+    );
     try {
       const saved = await this.workCenters.save(
         this.workCenters.create({
@@ -84,6 +97,7 @@ export class WorkCenterService {
           name,
           isActive,
           laborRatePerHour: String(laborRatePerHour),
+          capacityMinutesPerDay: String(capacityMinutesPerDay),
         }),
       );
       return this.toDto(saved);
@@ -104,7 +118,8 @@ export class WorkCenterService {
       input.code === undefined &&
       input.name === undefined &&
       input.isActive === undefined &&
-      input.laborRatePerHour === undefined
+      input.laborRatePerHour === undefined &&
+      input.capacityMinutesPerDay === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -121,6 +136,14 @@ export class WorkCenterService {
     if (input.laborRatePerHour !== undefined) {
       row.laborRatePerHour = String(
         requireNonNegativeRate(input.laborRatePerHour, 'laborRatePerHour'),
+      );
+    }
+    if (input.capacityMinutesPerDay !== undefined) {
+      row.capacityMinutesPerDay = String(
+        requireNonNegativeRate(
+          input.capacityMinutesPerDay,
+          'capacityMinutesPerDay',
+        ),
       );
     }
     try {
@@ -158,6 +181,9 @@ export class WorkCenterService {
       name: row.name,
       isActive: row.isActive,
       laborRatePerHour: Number(row.laborRatePerHour ?? 0),
+      capacityMinutesPerDay: Number(
+        row.capacityMinutesPerDay ?? DEFAULT_CAPACITY_MINUTES_PER_DAY,
+      ),
     };
   }
 }

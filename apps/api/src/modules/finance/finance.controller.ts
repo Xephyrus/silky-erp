@@ -23,8 +23,13 @@ import type {
   BankAccountDto,
   BankReconCandidateDto,
   BankStatementDto,
+  CashFlowAccountMappingDto,
   CashFlowStatementDto,
+  CreateCashFlowAccountMappingRequest,
+  FxExposureDto,
+  FxRevaluationRequest,
   CreateBankAccountRequest,
+  UpdateCashFlowAccountMappingRequest,
   CreateBankStatementRequest,
   CreateGlAccountRequest,
   ImportBankStatementRequest,
@@ -188,6 +193,19 @@ export class FinanceController {
     };
   }
 
+  @Post('sales-invoices/:id/submit')
+  @RequirePermissions('sales_invoice:update')
+  async submitSalesInvoice(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<SalesInvoiceDto>> {
+    return {
+      data: await this.financeService.submitSalesInvoice(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Post('sales-invoices/:id/cancel')
   @RequirePermissions('sales_invoice:update')
   async cancelSalesInvoice(@Param('id') id: string): Promise<ApiSuccess<SalesInvoiceDto>> {
@@ -313,6 +331,19 @@ export class FinanceController {
   ): Promise<ApiSuccess<PurchaseInvoiceDto>> {
     return {
       data: await this.financeService.issuePurchaseInvoice(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-invoices/:id/submit')
+  @RequirePermissions('purchase_invoice:update')
+  async submitPurchaseInvoice(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PurchaseInvoiceDto>> {
+    return {
+      data: await this.financeService.submitPurchaseInvoice(
         RequestContext.currentTenantId(),
         id,
       ),
@@ -778,6 +809,19 @@ export class FinanceController {
     };
   }
 
+  @Post('gl/journals/:id/submit')
+  @RequirePermissions('gl_journal:update')
+  async submitGlJournal(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.submitJournal(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Post('gl/journals/:id/reverse')
   @RequirePermissions('gl_journal:create')
   async reverseGlJournal(
@@ -819,11 +863,52 @@ export class FinanceController {
     };
   }
 
+  @Get('gl/fx-exposure')
+  @RequirePermissions('gl_journal:read')
+  async getFxExposure(
+    @Query('asOf') asOf?: string,
+    @Query('rates') ratesJson?: string,
+  ): Promise<ApiSuccess<FxExposureDto>> {
+    let rates: FxRevaluationRequest['rates'] | undefined;
+    if (ratesJson?.trim()) {
+      try {
+        const parsed = JSON.parse(ratesJson) as unknown;
+        if (!Array.isArray(parsed)) {
+          throw new BadRequestException('finance.fxReval.ratesInvalid');
+        }
+        rates = parsed as FxRevaluationRequest['rates'];
+      } catch (err) {
+        if (err instanceof BadRequestException) throw err;
+        throw new BadRequestException('finance.fxReval.ratesInvalid');
+      }
+    }
+    return {
+      data: await this.glService.getFxExposure(
+        RequestContext.currentTenantId(),
+        { asOf, rates },
+      ),
+    };
+  }
+
+  @Post('gl/fx-revaluation')
+  @RequirePermissions('gl_journal:create')
+  async postFxRevaluation(
+    @Body() body: FxRevaluationRequest,
+  ): Promise<ApiSuccess<GlJournalDto>> {
+    return {
+      data: await this.glService.postFxRevaluation(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
   @Get('gl/cash-flow')
   @RequirePermissions('gl_journal:read')
   async getCashFlow(
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('method') method?: string,
   ): Promise<ApiSuccess<CashFlowStatementDto>> {
     if (!from || !to) {
       throw new BadRequestException('finance.cashFlow.fromAndToRequired');
@@ -831,9 +916,61 @@ export class FinanceController {
     return {
       data: await this.glService.getCashFlowStatement(
         RequestContext.currentTenantId(),
-        { from, to },
+        { from, to, method },
       ),
     };
+  }
+
+  @Get('gl/cash-flow-mappings')
+  @RequirePermissions('gl_journal:read')
+  async listCashFlowMappings(): Promise<
+    ApiSuccess<CashFlowAccountMappingDto[]>
+  > {
+    return {
+      data: await this.glService.listCashFlowAccountMappings(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Post('gl/cash-flow-mappings')
+  @RequirePermissions('gl_journal:create')
+  async createCashFlowMapping(
+    @Body() body: CreateCashFlowAccountMappingRequest,
+  ): Promise<ApiSuccess<CashFlowAccountMappingDto>> {
+    return {
+      data: await this.glService.createCashFlowAccountMapping(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('gl/cash-flow-mappings/:id')
+  @RequirePermissions('gl_journal:update')
+  async updateCashFlowMapping(
+    @Param('id') id: string,
+    @Body() body: UpdateCashFlowAccountMappingRequest,
+  ): Promise<ApiSuccess<CashFlowAccountMappingDto>> {
+    return {
+      data: await this.glService.updateCashFlowAccountMapping(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('gl/cash-flow-mappings/:id')
+  @RequirePermissions('gl_journal:delete')
+  async deleteCashFlowMapping(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ id: string }>> {
+    await this.glService.deleteCashFlowAccountMapping(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { id } };
   }
 
   @Get('accounting-periods')
@@ -1073,6 +1210,19 @@ export class FinanceController {
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
       data: await this.bankRecon.completeStatement(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('bank-statements/:id/reopen')
+  @RequirePermissions('bank_statement:update')
+  async reopenBankStatement(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.reopenStatement(
         RequestContext.currentTenantId(),
         id,
       ),

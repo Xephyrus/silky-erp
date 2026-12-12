@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   SalesCreditNoteStatus,
@@ -37,12 +38,16 @@ import {
   SalesPaymentEntity,
   SalesReturnEntity,
   SalesReturnLineEntity,
+  TenantEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { toIsoDateOnly } from './accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
+import { resolveDocFx } from './fx.util.js';
+import { round4 } from './gl-math.util.js';
 import { GlService } from './gl.service.js';
 
 @Injectable()
@@ -50,6 +55,7 @@ export class ArDocumentService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly glService: GlService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(SalesInvoiceEntity)
     private readonly salesInvoices: Repository<SalesInvoiceEntity>,
     @InjectRepository(SalesPaymentEntity)
@@ -184,8 +190,8 @@ export class ArDocumentService {
         tenantId,
         order.id,
       );
-      const totalAmount = computeUninvoicedAmount(shippedAmount, invoicedAmount);
-      if (totalAmount <= 0) {
+      const totalBase = computeUninvoicedAmount(shippedAmount, invoicedAmount);
+      if (totalBase <= 0) {
         throw new BadRequestException(
           'sales.invoice.noUninvoicedAmount',
         );
@@ -196,6 +202,19 @@ export class ArDocumentService {
       // their amounts stay in open AR.
       await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
 
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        input.currency,
+        input.exchangeRate,
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency
+          ? totalBase
+          : round4(totalBase / fx.exchangeRate);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('sales.invoice.noUninvoicedAmount');
+      }
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
         totalAmount,
@@ -216,6 +235,8 @@ export class ArDocumentService {
           taxRateId: tax.taxRateId,
           taxAmount: String(tax.taxAmount),
           netAmount: String(tax.netAmount),
+          currency: fx.currency,
+          exchangeRate: String(fx.exchangeRate),
           notes: normalizeNotes(input.notes),
           issuedAt: null,
         }),
@@ -229,7 +250,12 @@ export class ArDocumentService {
     id: string,
     input: UpdateSalesInvoiceRequest,
   ): Promise<SalesInvoiceDto> {
-    if (input.notes === undefined && input.taxRateId === undefined) {
+    if (
+      input.notes === undefined &&
+      input.taxRateId === undefined &&
+      input.currency === undefined &&
+      input.exchangeRate === undefined
+    ) {
       throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
@@ -255,6 +281,16 @@ export class ArDocumentService {
         row.taxAmount = String(tax.taxAmount);
         row.netAmount = String(tax.netAmount);
       }
+      if (input.currency !== undefined || input.exchangeRate !== undefined) {
+        const fx = await this.resolveFx(
+          manager,
+          tenantId,
+          input.currency ?? row.currency,
+          input.exchangeRate ?? Number(row.exchangeRate),
+        );
+        row.currency = fx.currency;
+        row.exchangeRate = String(fx.exchangeRate);
+      }
       return this.toSalesInvoiceDto(await invoices.save(row));
     });
   }
@@ -275,7 +311,12 @@ export class ArDocumentService {
     });
   }
 
-  async issueSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
+  /** Kept for API clarity — issue runs on final approval. */
+  async issueSalesInvoice(_tenantId: string, _id: string): Promise<SalesInvoiceDto> {
+    throw new BadRequestException('sales.invoice.mustSubmitForApproval');
+  }
+
+  async submitSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
     return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(SalesInvoiceEntity);
       const orders = manager.getRepository(SalesOrderEntity);
@@ -286,10 +327,16 @@ export class ArDocumentService {
         throw new NotFoundException('sales.invoice.notFound');
       }
       if (row.status !== SalesInvoiceStatus.DRAFT) {
-        throw new BadRequestException({ message: 'sales.invoice.cannotIssueStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotSubmitStatus',
+          args: { status: row.status },
+        });
       }
 
-      const order = await findOneForUpdate(manager, orders, { id: row.salesOrderId, tenantId });
+      const order = await findOneForUpdate(manager, orders, {
+        id: row.salesOrderId,
+        tenantId,
+      });
       if (!order) {
         throw new NotFoundException('sales.order.notFound');
       }
@@ -305,11 +352,25 @@ export class ArDocumentService {
         order.id,
         row.id,
       );
-      const totalAmount = computeUninvoicedAmount(shippedAmount, invoicedAmount);
-      if (totalAmount <= 0) {
+      const totalBase = computeUninvoicedAmount(shippedAmount, invoicedAmount);
+      if (totalBase <= 0) {
         throw new BadRequestException(
           'sales.invoice.noUninvoicedAmountToIssue',
         );
+      }
+
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        row.currency,
+        row.exchangeRate,
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency
+          ? totalBase
+          : round4(totalBase / fx.exchangeRate);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
       }
 
       row.totalAmount = String(totalAmount);
@@ -322,25 +383,127 @@ export class ArDocumentService {
       row.taxRateId = tax.taxRateId;
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
-      row.status = SalesInvoiceStatus.ISSUED;
-      await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
-      row.activeSourceKey = order.id;
-      row.issuedAt = new Date();
+      row.status = SalesInvoiceStatus.PENDING_APPROVAL;
       const saved = await invoices.save(row);
-      await this.glService.postSalesInvoiceIssue(
+      await this.approvalWriter.createPending(
         tenantId,
         {
-          id: saved.id,
-          number: saved.number,
-          totalAmount: Number(saved.totalAmount),
-          netAmount: Number(saved.netAmount),
-          taxAmount: Number(saved.taxAmount),
-          entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+          documentType: ApprovalDocumentType.SALES_INVOICE,
+          documentId: saved.id,
+          documentAmount: totalBase,
         },
         manager,
       );
       return this.toSalesInvoiceDto(saved);
     });
+  }
+
+  async applyApprovedSalesInvoice(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const invoices = manager.getRepository(SalesInvoiceEntity);
+    const orders = manager.getRepository(SalesOrderEntity);
+    const orderLines = manager.getRepository(SalesOrderLineEntity);
+
+    const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('sales.invoice.notFound');
+    }
+    if (row.status !== SalesInvoiceStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'sales.invoice.cannotIssueStatus',
+        args: { status: row.status },
+      });
+    }
+
+    const order = await findOneForUpdate(manager, orders, {
+      id: row.salesOrderId,
+      tenantId,
+    });
+    if (!order) {
+      throw new NotFoundException('sales.order.notFound');
+    }
+    this.assertSalesOrderBillable(order);
+
+    const lines = await orderLines.find({
+      where: { salesOrderId: order.id, tenantId },
+    });
+    const shippedAmount = this.sumSalesShippedAmount(lines);
+    const invoicedAmount = await this.sumIssuedSalesInvoiceAmount(
+      manager,
+      tenantId,
+      order.id,
+      row.id,
+    );
+    const totalBase = computeUninvoicedAmount(shippedAmount, invoicedAmount);
+    if (totalBase <= 0) {
+      throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
+    }
+
+    const fx = await this.resolveFx(
+      manager,
+      tenantId,
+      row.currency,
+      row.exchangeRate,
+    );
+    const totalAmount =
+      fx.currency === fx.baseCurrency
+        ? totalBase
+        : round4(totalBase / fx.exchangeRate);
+    if (totalAmount <= 0) {
+      throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
+    }
+
+    row.totalAmount = String(totalAmount);
+    const tax = await this.glService.resolveTaxSplit(
+      tenantId,
+      totalAmount,
+      row.taxRateId,
+      manager,
+    );
+    row.taxRateId = tax.taxRateId;
+    row.taxAmount = String(tax.taxAmount);
+    row.netAmount = String(tax.netAmount);
+    row.status = SalesInvoiceStatus.ISSUED;
+    await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
+    row.activeSourceKey = order.id;
+    row.issuedAt = new Date();
+    const saved = await invoices.save(row);
+    await this.glService.postSalesInvoiceIssue(
+      tenantId,
+      {
+        id: saved.id,
+        number: saved.number,
+        totalAmount: Number(saved.totalAmount),
+        netAmount: Number(saved.netAmount),
+        taxAmount: Number(saved.taxAmount),
+        exchangeRate: Number(saved.exchangeRate ?? 1),
+        entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+      },
+      manager,
+    );
+  }
+
+  async revertSalesInvoiceApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const invoices = manager.getRepository(SalesInvoiceEntity);
+    const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('sales.invoice.notFound');
+    }
+    if (row.status !== SalesInvoiceStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'sales.invoice.cannotRevertStatus',
+        args: { status: row.status },
+      });
+    }
+    row.status = SalesInvoiceStatus.DRAFT;
+    await invoices.save(row);
   }
 
   /**
@@ -375,7 +538,8 @@ export class ArDocumentService {
     });
   }
 
-  async cancelSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {    return this.dataSource.transaction(async (manager) => {
+  async cancelSalesInvoice(tenantId: string, id: string): Promise<SalesInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(SalesInvoiceEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
       if (!row) {
@@ -383,12 +547,24 @@ export class ArDocumentService {
       }
       if (
         row.status !== SalesInvoiceStatus.DRAFT &&
+        row.status !== SalesInvoiceStatus.PENDING_APPROVAL &&
         row.status !== SalesInvoiceStatus.ISSUED
       ) {
-        throw new BadRequestException({ message: 'sales.invoice.cannotCancelStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotCancelStatus',
+          args: { status: row.status },
+        });
       }
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('sales.invoice.cannotCancelWithPayments');
+      }
+      if (row.status === SalesInvoiceStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.SALES_INVOICE,
+          row.id,
+          manager,
+        );
       }
       await this.glService.assertCancelAllowed(
         tenantId,
@@ -438,6 +614,8 @@ export class ArDocumentService {
           tenantId,
           salesInvoiceId: row.id,
           amount: String(input.amount),
+          currency: row.currency ?? 'CNY',
+          exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
         }),
@@ -452,6 +630,7 @@ export class ArDocumentService {
           id: payment.id,
           amount: Number(payment.amount),
           invoiceNumber: saved.number,
+          exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
         },
         manager,
@@ -566,7 +745,21 @@ export class ArDocumentService {
       const lines = await returnLines.find({
         where: { salesReturnId: doc.id, tenantId },
       });
-      const totalAmount = this.sumSalesReturnReceivedAmount(lines);
+      const totalBase = this.sumSalesReturnReceivedAmount(lines);
+      if (totalBase <= 0) {
+        throw new BadRequestException('sales.creditNote.noReceivedAmount');
+      }
+
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        input.currency,
+        input.exchangeRate,
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency
+          ? totalBase
+          : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
@@ -575,7 +768,7 @@ export class ArDocumentService {
         manager,
         tenantId,
         doc,
-        totalAmount,
+        totalBase,
       );
 
       const tax = await this.glService.resolveTaxSplit(
@@ -600,6 +793,8 @@ export class ArDocumentService {
           taxRateId: tax.taxRateId,
           taxAmount: String(tax.taxAmount),
           netAmount: String(tax.netAmount),
+          currency: fx.currency,
+          exchangeRate: String(fx.exchangeRate),
           notes: normalizeNotes(input.notes),
           issuedAt: null,
         }),
@@ -613,7 +808,12 @@ export class ArDocumentService {
     id: string,
     input: UpdateSalesCreditNoteRequest,
   ): Promise<SalesCreditNoteDto> {
-    if (input.notes === undefined && input.taxRateId === undefined) {
+    if (
+      input.notes === undefined &&
+      input.taxRateId === undefined &&
+      input.currency === undefined &&
+      input.exchangeRate === undefined
+    ) {
       throw new BadRequestException('common.atLeastOneField');
     }
     const row = await this.salesCreditNotes.findOne({ where: { id, tenantId } });
@@ -635,6 +835,16 @@ export class ArDocumentService {
       row.taxRateId = tax.taxRateId;
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
+    }
+    if (input.currency !== undefined || input.exchangeRate !== undefined) {
+      const fx = await this.resolveFx(
+        this.dataSource.manager,
+        tenantId,
+        input.currency ?? row.currency,
+        input.exchangeRate ?? Number(row.exchangeRate),
+      );
+      row.currency = fx.currency;
+      row.exchangeRate = String(fx.exchangeRate);
     }
     return this.toSalesCreditNoteDto(await this.salesCreditNotes.save(row));
   }
@@ -681,7 +891,21 @@ export class ArDocumentService {
       const lines = await returnLines.find({
         where: { salesReturnId: doc.id, tenantId },
       });
-      const totalAmount = this.sumSalesReturnReceivedAmount(lines);
+      const totalBase = this.sumSalesReturnReceivedAmount(lines);
+      if (totalBase <= 0) {
+        throw new BadRequestException('sales.creditNote.noReceivedAmount');
+      }
+
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        row.currency,
+        row.exchangeRate,
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency
+          ? totalBase
+          : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
@@ -690,7 +914,7 @@ export class ArDocumentService {
         manager,
         tenantId,
         doc,
-        totalAmount,
+        totalBase,
         row.id,
       );
       row.salesInvoiceId = creditLimit.salesInvoiceId;
@@ -717,6 +941,7 @@ export class ArDocumentService {
           totalAmount: Number(saved.totalAmount),
           netAmount: Number(saved.netAmount),
           taxAmount: Number(saved.taxAmount),
+          exchangeRate: Number(saved.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
         },
         manager,
@@ -794,6 +1019,8 @@ export class ArDocumentService {
           tenantId,
           salesCreditNoteId: row.id,
           amount: String(input.amount),
+          currency: row.currency ?? 'CNY',
+          exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
         }),
@@ -808,6 +1035,7 @@ export class ArDocumentService {
           id: payment.id,
           amount: Number(payment.amount),
           noteNumber: saved.number,
+          exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
         },
         manager,
@@ -849,9 +1077,15 @@ export class ArDocumentService {
         status: In(this.issuedInvoiceStatuses),
         ...(excludeInvoiceId ? { id: Not(excludeInvoiceId) } : {}),
       },
-      select: ['totalAmount'],
+      select: ['totalAmount', 'exchangeRate'],
     });
-    return rows.reduce((sum, row) => sum + Number(row.totalAmount), 0);
+    return round4(
+      rows.reduce(
+        (sum, row) =>
+          sum + Number(row.totalAmount) * Number(row.exchangeRate ?? 1),
+        0,
+      ),
+    );
   }
 
   /**
@@ -894,15 +1128,19 @@ export class ArDocumentService {
         status: In(this.issuedInvoiceStatuses),
       },
       order: { issuedAt: 'DESC', createdAt: 'DESC' },
-      select: ['id', 'totalAmount'],
+      select: ['id', 'totalAmount', 'exchangeRate'],
     });
     if (invoices.length === 0) {
       throw new BadRequestException('sales.creditNote.noIssuedInvoice');
     }
 
-    const issuedTotal = invoices.reduce(
-      (sum, invoice) => sum + Number(invoice.totalAmount),
-      0,
+    const issuedTotal = round4(
+      invoices.reduce(
+        (sum, invoice) =>
+          sum +
+          Number(invoice.totalAmount) * Number(invoice.exchangeRate ?? 1),
+        0,
+      ),
     );
     const existingNotes = await manager.getRepository(SalesCreditNoteEntity).find({
       where: {
@@ -911,11 +1149,14 @@ export class ArDocumentService {
         status: Not(SalesCreditNoteStatus.CANCELLED),
         ...(excludeNoteId ? { id: Not(excludeNoteId) } : {}),
       },
-      select: ['totalAmount'],
+      select: ['totalAmount', 'exchangeRate'],
     });
-    const creditedTotal = existingNotes.reduce(
-      (sum, note) => sum + Number(note.totalAmount),
-      0,
+    const creditedTotal = round4(
+      existingNotes.reduce(
+        (sum, note) =>
+          sum + Number(note.totalAmount) * Number(note.exchangeRate ?? 1),
+        0,
+      ),
     );
     const available = Math.max(0, issuedTotal - creditedTotal);
     if (amount > available + 1e-9) {
@@ -1004,6 +1245,8 @@ export class ArDocumentService {
       taxRateId: row.taxRateId ?? null,
       taxAmount: Number(row.taxAmount ?? 0),
       netAmount: Number(row.netAmount ?? row.totalAmount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toSalesPaymentDto(payment)),
@@ -1016,6 +1259,8 @@ export class ArDocumentService {
       tenantId: row.tenantId,
       salesInvoiceId: row.salesInvoiceId,
       amount: Number(row.amount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };
@@ -1045,6 +1290,8 @@ export class ArDocumentService {
       taxRateId: row.taxRateId ?? null,
       taxAmount: Number(row.taxAmount ?? 0),
       netAmount: Number(row.netAmount ?? row.totalAmount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toSalesCreditNotePaymentDto(payment)),
@@ -1059,8 +1306,40 @@ export class ArDocumentService {
       tenantId: row.tenantId,
       salesCreditNoteId: row.salesCreditNoteId,
       amount: Number(row.amount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };
+  }
+
+  private async resolveFx(
+    manager: EntityManager,
+    tenantId: string,
+    currency?: string | null,
+    exchangeRate?: number | string | null,
+  ): Promise<{ currency: string; exchangeRate: number; baseCurrency: string }> {
+    const tenant = await manager.getRepository(TenantEntity).findOne({
+      where: { id: tenantId },
+    });
+    if (!tenant) {
+      throw new NotFoundException('org.tenantNotFound');
+    }
+    const baseCurrency = tenant.baseCurrency || 'CNY';
+    try {
+      return {
+        ...resolveDocFx({
+          baseCurrency,
+          currency,
+          exchangeRate,
+        }),
+        baseCurrency,
+      };
+    } catch (err) {
+      if (err instanceof Error) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
   }
 }

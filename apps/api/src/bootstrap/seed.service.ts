@@ -2,7 +2,12 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
-import { LeaveType, PermissionAction, PermissionResource } from '@silky/common';
+import {
+  LeaveAccrualMode,
+  LeaveType,
+  PermissionAction,
+  PermissionResource,
+} from '@silky/common';
 import { loadEnv } from '@silky/config';
 import {
   LeavePolicyEntity,
@@ -353,6 +358,8 @@ export class SeedService implements OnModuleInit {
         tenantId,
         leaveType: LeaveType.ANNUAL,
         annualDays: String(DEMO_ANNUAL_LEAVE_DAYS),
+        accrualMode: LeaveAccrualMode.FULL,
+        carryoverMaxDays: '0',
       }),
     );
     this.logger.log(

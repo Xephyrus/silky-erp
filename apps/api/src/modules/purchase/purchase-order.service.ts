@@ -23,14 +23,17 @@ import type {
   UpdatePurchaseOrderRequest,
 } from '@silky/contracts';
 import {
+  ItemEntity,
   PurchaseInvoiceEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
+  StockLevelEntity,
   VendorEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireFiniteNumber } from '../../common/number-guard.js';
+import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { sumLineAmount } from '../approval/document-amount.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
@@ -556,6 +559,18 @@ export class PurchaseOrderService {
       if (order.warehouseId && order.warehouseId !== input.warehouseId) {
         throw new BadRequestException('purchase.order.receiveWarehouseMismatch');
       }
+      const pendingInvoice = await manager
+        .getRepository(PurchaseInvoiceEntity)
+        .findOne({
+          where: {
+            tenantId,
+            purchaseOrderId: order.id,
+            status: PurchaseInvoiceStatus.PENDING_APPROVAL,
+          },
+        });
+      if (pendingInvoice) {
+        throw new BadRequestException('purchase.invoice.pendingBlocksReceive');
+      }
 
       const lines = await linesRepo.find({ where: { purchaseOrderId: order.id, tenantId } });
       const lineById = new Map(lines.map((line) => [line.id, line]));
@@ -610,6 +625,13 @@ export class PurchaseOrderService {
           referenceId: order.id,
           manager,
         });
+        await this.blendReceivedUnitCost(
+          tenantId,
+          line.itemId,
+          qty,
+          Number(line.unitPrice),
+          manager,
+        );
       }
 
       if (!order.warehouseId) {
@@ -773,6 +795,43 @@ export class PurchaseOrderService {
       : anyReceived
         ? PurchaseOrderStatus.PARTIALLY_RECEIVED
         : PurchaseOrderStatus.SUBMITTED;
+  }
+
+  /**
+   * Blend received purchase price into the item's moving-average unit cost.
+   * Without this, purchased/traded items keep unitCost=0 and ship-time COGS
+   * is silently skipped.
+   */
+  private async blendReceivedUnitCost(
+    tenantId: string,
+    itemId: string,
+    receivedQty: number,
+    unitPrice: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!(receivedQty > 0) || !Number.isFinite(unitPrice) || unitPrice < 0) {
+      return;
+    }
+    const items = manager.getRepository(ItemEntity);
+    const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
+    if (!item) return;
+    const levels = await manager.getRepository(StockLevelEntity).find({
+      where: { tenantId, itemId },
+      select: ['quantity'],
+    });
+    const onHandAfter = roundUnitCost(
+      levels.reduce((sum, row) => sum + Number(row.quantity), 0),
+    );
+    const priorQty = roundUnitCost(Math.max(0, onHandAfter - receivedQty));
+    item.unitCost = String(
+      blendUnitCost({
+        priorQty,
+        priorUnitCost: Number(item.unitCost ?? 0),
+        addQty: receivedQty,
+        addAmount: roundUnitCost(receivedQty * unitPrice),
+      }),
+    );
+    await items.save(item);
   }
 
   async toPurchaseOrderDto(

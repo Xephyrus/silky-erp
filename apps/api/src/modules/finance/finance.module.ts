@@ -1,10 +1,11 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   AccountingPeriodEntity,
   BankAccountEntity,
   BankStatementEntity,
   BankStatementLineEntity,
+  CashFlowAccountMappingEntity,
   GlAccountEntity,
   GlJournalEntity,
   GlJournalLineEntity,
@@ -25,7 +26,9 @@ import {
   SalesReturnEntity,
   SalesReturnLineEntity,
   TaxRateEntity,
+  TenantEntity,
 } from '@silky/database';
+import { ApprovalModule } from '../approval/approval.module.js';
 import { AccountingPeriodService } from './accounting-period.service.js';
 import { AgingService } from './aging.service.js';
 import { ApDocumentService } from './ap-document.service.js';
@@ -37,6 +40,7 @@ import { GlService } from './gl.service.js';
 
 @Module({
   imports: [
+    forwardRef(() => ApprovalModule),
     TypeOrmModule.forFeature([
       SalesInvoiceEntity,
       SalesPaymentEntity,
@@ -57,11 +61,13 @@ import { GlService } from './gl.service.js';
       GlAccountEntity,
       GlJournalEntity,
       GlJournalLineEntity,
+      CashFlowAccountMappingEntity,
       TaxRateEntity,
       AccountingPeriodEntity,
       BankAccountEntity,
       BankStatementEntity,
       BankStatementLineEntity,
+      TenantEntity,
     ]),
   ],
   controllers: [FinanceController],

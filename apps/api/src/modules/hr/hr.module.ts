@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   AttendanceRecordEntity,
+  BankAccountEntity,
   EmployeeEntity,
   LeaveBalanceEntity,
   LeaveEntitlementEntity,
@@ -9,9 +10,12 @@ import {
   LeaveRequestEntity,
   OrganizationEntity,
   OvertimeRequestEntity,
+  PayrollGlMappingEntity,
   PayrollLineEntity,
   PayrollRunEntity,
+  PunchEventEntity,
   UserEntity,
+  WorkOrderOperationEntity,
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
@@ -21,7 +25,9 @@ import { HrService } from './hr.service.js';
 import { LeaveBalanceService } from './leave-balance.service.js';
 import { LeaveRequestService } from './leave-request.service.js';
 import { OvertimeRequestService } from './overtime-request.service.js';
+import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
 import { PayrollService } from './payroll.service.js';
+import { PunchIngestService } from './punch-ingest.service.js';
 
 @Module({
   imports: [
@@ -30,6 +36,7 @@ import { PayrollService } from './payroll.service.js';
     TypeOrmModule.forFeature([
       EmployeeEntity,
       AttendanceRecordEntity,
+      PunchEventEntity,
       LeaveRequestEntity,
       LeavePolicyEntity,
       LeaveEntitlementEntity,
@@ -37,16 +44,21 @@ import { PayrollService } from './payroll.service.js';
       OvertimeRequestEntity,
       PayrollRunEntity,
       PayrollLineEntity,
+      PayrollGlMappingEntity,
       OrganizationEntity,
       UserEntity,
+      WorkOrderOperationEntity,
+      BankAccountEntity,
     ]),
   ],
   controllers: [HrController],
   providers: [
     HrEmployeeService,
+    PunchIngestService,
     LeaveBalanceService,
     LeaveRequestService,
     OvertimeRequestService,
+    PayrollGlMappingService,
     PayrollService,
     HrService,
   ],

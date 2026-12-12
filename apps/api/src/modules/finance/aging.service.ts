@@ -69,13 +69,15 @@ export class AgingService {
 
     let net = 0;
     for (const row of invoices) {
-      const open = Number(row.totalAmount) - Number(row.paidAmount);
+      const rate = Number(row.exchangeRate ?? 1);
+      const open = (Number(row.totalAmount) - Number(row.paidAmount)) * rate;
       if (open > 1e-9) {
         net += open;
       }
     }
     for (const row of creditNotes) {
-      const open = Number(row.totalAmount) - Number(row.paidAmount);
+      const rate = Number(row.exchangeRate ?? 1);
+      const open = (Number(row.totalAmount) - Number(row.paidAmount)) * rate;
       if (open > 1e-9) {
         net -= open;
       }
@@ -160,6 +162,7 @@ export class AgingService {
         totalAmount: Number(row.totalAmount),
         paidAmount:
           paidInvoiceByInvoice.get(row.id) ?? 0,
+        exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
       if (line) lines.push(line);
@@ -175,6 +178,7 @@ export class AgingService {
         totalAmount: Number(row.totalAmount),
         paidAmount:
           paidCreditNoteById.get(row.id) ?? 0,
+        exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
       if (line) lines.push(line);
@@ -260,6 +264,7 @@ export class AgingService {
         totalAmount: Number(row.totalAmount),
         paidAmount:
           paidInvoiceById.get(row.id) ?? 0,
+        exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
       if (line) lines.push(line);
@@ -275,6 +280,7 @@ export class AgingService {
         totalAmount: Number(row.totalAmount),
         paidAmount:
           paidDebitNoteById.get(row.id) ?? 0,
+        exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
       if (line) lines.push(line);
@@ -319,10 +325,12 @@ export class AgingService {
     issuedAt: Date | null;
     totalAmount: number;
     paidAmount: number;
+    exchangeRate?: number;
     asOf: Date;
   }): FinanceAgingLineDto | null {
     if (!input.issuedAt) return null;
-    const rawOpen = input.totalAmount - input.paidAmount;
+    const rate = Number(input.exchangeRate ?? 1);
+    const rawOpen = (input.totalAmount - input.paidAmount) * rate;
     if (rawOpen <= 1e-9) return null;
     const isNote =
       input.docType === 'sales_credit_note' ||

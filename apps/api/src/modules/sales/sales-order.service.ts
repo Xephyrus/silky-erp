@@ -48,10 +48,7 @@ import { sumLineAmount } from '../approval/document-amount.util.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { GlService } from '../finance/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
-import {
-  lineCogsAmount,
-  roundUnitCost,
-} from '../inventory/unit-cost.util.js';
+import { roundUnitCost } from '../inventory/unit-cost.util.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { PriceListService } from './price-list.service.js';
 
@@ -529,6 +526,18 @@ export class SalesOrderService {
       if (input.warehouseId !== order.warehouseId) {
         throw new BadRequestException('sales.order.shipWarehouseMismatch');
       }
+      const pendingInvoice = await manager
+        .getRepository(SalesInvoiceEntity)
+        .findOne({
+          where: {
+            tenantId,
+            salesOrderId: order.id,
+            status: SalesInvoiceStatus.PENDING_APPROVAL,
+          },
+        });
+      if (pendingInvoice) {
+        throw new BadRequestException('sales.invoice.pendingBlocksShip');
+      }
 
       const lines = await linesRepo.find({ where: { salesOrderId: order.id, tenantId } });
       const lineById = new Map(lines.map((line) => [line.id, line]));
@@ -544,7 +553,7 @@ export class SalesOrderService {
           quantity: Number(line.quantity) - Number(line.shippedQuantity),
         }));
 
-      const shippedPairs: Array<{ itemId: string; quantity: number }> = [];
+      let cogsTotal = 0;
       for (const plan of shipPlan) {
         const qty = requireFiniteNumber(
           plan.quantity,
@@ -594,12 +603,17 @@ export class SalesOrderService {
           manager,
         });
 
+        const unitCost = await this.itemUnitCost(tenantId, line.itemId, manager);
+        const lineCogs = roundUnitCost(unitCost * qty);
+        line.cogsAmount = String(
+          roundUnitCost(Number(line.cogsAmount ?? 0) + lineCogs),
+        );
         line.shippedQuantity = String(Number(line.shippedQuantity) + qty);
         await linesRepo.save(line);
-        shippedPairs.push({ itemId: line.itemId, quantity: qty });
+        cogsTotal = roundUnitCost(cogsTotal + lineCogs);
       }
 
-      await this.postShipCogs(tenantId, order, shippedPairs, manager);
+      await this.postShipCogs(tenantId, order, cogsTotal, manager);
 
       const refreshed = await linesRepo.find({
         where: { salesOrderId: order.id, tenantId },
@@ -667,7 +681,7 @@ export class SalesOrderService {
           quantity: Number(line.shippedQuantity),
         }));
 
-      const unshippedPairs: Array<{ itemId: string; quantity: number }> = [];
+      let unshipCogsTotal = 0;
       for (const plan of unshipPlan) {
         const qty = plan.quantity;
         if (qty == null || qty <= 0) {
@@ -720,12 +734,20 @@ export class SalesOrderService {
           });
         }
 
+        const priorCogs = Number(line.cogsAmount ?? 0);
+        const cogs =
+          shipped > 0 && priorCogs > 0
+            ? roundUnitCost(priorCogs * (qty / shipped))
+            : 0;
+        line.cogsAmount = String(
+          roundUnitCost(Math.max(0, priorCogs - cogs)),
+        );
         line.shippedQuantity = String(shipped - qty);
         await linesRepo.save(line);
-        unshippedPairs.push({ itemId: line.itemId, quantity: qty });
+        unshipCogsTotal = roundUnitCost(unshipCogsTotal + cogs);
       }
 
-      await this.postUnshipCogs(tenantId, order, unshippedPairs, manager);
+      await this.postUnshipCogs(tenantId, order, unshipCogsTotal, manager);
 
       const refreshed = await linesRepo.find({
         where: { salesOrderId: order.id, tenantId },
@@ -1057,10 +1079,9 @@ export class SalesOrderService {
   private async postShipCogs(
     tenantId: string,
     order: SalesOrderEntity,
-    pairs: Array<{ itemId: string; quantity: number }>,
+    amount: number,
     manager: EntityManager,
   ): Promise<void> {
-    const amount = await this.sumCogsAmount(tenantId, pairs, manager);
     if (!(amount > 0)) return;
     const nextSeq = Number(order.glEventSeq ?? 0) + 1;
     await this.glService.postSalesOrderShip(
@@ -1077,15 +1098,14 @@ export class SalesOrderService {
   }
 
   /**
-   * Reverse COGS on unship: Dr 1405 / Cr 6402 at current item.unitCost × qty.
+   * Reverse the original line-snapshotted COGS on unship.
    */
   private async postUnshipCogs(
     tenantId: string,
     order: SalesOrderEntity,
-    pairs: Array<{ itemId: string; quantity: number }>,
+    amount: number,
     manager: EntityManager,
   ): Promise<void> {
-    const amount = await this.sumCogsAmount(tenantId, pairs, manager);
     if (!(amount > 0)) return;
     const nextSeq = Number(order.glEventSeq ?? 0) + 1;
     await this.glService.postSalesOrderUnship(
@@ -1101,27 +1121,16 @@ export class SalesOrderService {
     order.glEventSeq = nextSeq;
   }
 
-  private async sumCogsAmount(
+  private async itemUnitCost(
     tenantId: string,
-    pairs: Array<{ itemId: string; quantity: number }>,
+    itemId: string,
     manager: EntityManager,
   ): Promise<number> {
-    if (pairs.length === 0) return 0;
-    const itemIds = [...new Set(pairs.map((row) => row.itemId))];
-    const items = await manager.getRepository(ItemEntity).find({
-      where: { tenantId, id: In(itemIds) },
-      select: ['id', 'unitCost'],
+    const item = await manager.getRepository(ItemEntity).findOne({
+      where: { tenantId, id: itemId },
+      select: ['unitCost'],
     });
-    const costByItem = new Map(
-      items.map((row) => [row.id, Number(row.unitCost ?? 0)]),
-    );
-    let total = 0;
-    for (const row of pairs) {
-      total = roundUnitCost(
-        total + lineCogsAmount(row.quantity, costByItem.get(row.itemId) ?? 0),
-      );
-    }
-    return total;
+    return Number(item?.unitCost ?? 0);
   }
 
   private applyShipStatus(order: SalesOrderEntity, lines: SalesOrderLineEntity[]): void {

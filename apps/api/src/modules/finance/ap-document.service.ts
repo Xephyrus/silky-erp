@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
+  ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   PurchaseDebitNoteStatus,
@@ -37,12 +38,16 @@ import {
   PurchasePaymentEntity,
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
+  TenantEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
+import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { toIsoDateOnly } from './accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
+import { resolveDocFx } from './fx.util.js';
+import { round4 } from './gl-math.util.js';
 import { GlService } from './gl.service.js';
 
 @Injectable()
@@ -50,6 +55,7 @@ export class ApDocumentService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly glService: GlService,
+    private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(PurchaseInvoiceEntity)
     private readonly purchaseInvoices: Repository<PurchaseInvoiceEntity>,
     @InjectRepository(PurchasePaymentEntity)
@@ -175,13 +181,28 @@ export class ApDocumentService {
         tenantId,
         order.id,
       );
-      const totalAmount = computeUninvoicedAmount(receivedAmount, issuedAmount);
-      if (totalAmount <= 0) {
+      const totalBase = computeUninvoicedAmount(receivedAmount, issuedAmount);
+      if (totalBase <= 0) {
         throw new BadRequestException(
           'purchase.invoice.noUninvoicedAmountToIssue',
         );
       }
 
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        input.currency,
+        input.exchangeRate,
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency
+          ? totalBase
+          : round4(totalBase / fx.exchangeRate);
+      if (totalAmount <= 0) {
+        throw new BadRequestException(
+          'purchase.invoice.noUninvoicedAmountToIssue',
+        );
+      }
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
         totalAmount,
@@ -202,6 +223,8 @@ export class ApDocumentService {
           taxRateId: tax.taxRateId,
           taxAmount: String(tax.taxAmount),
           netAmount: String(tax.netAmount),
+          currency: fx.currency,
+          exchangeRate: String(fx.exchangeRate),
           notes: normalizeNotes(input.notes),
           issuedAt: null,
         }),
@@ -215,7 +238,12 @@ export class ApDocumentService {
     id: string,
     input: UpdatePurchaseInvoiceRequest,
   ): Promise<PurchaseInvoiceDto> {
-    if (input.notes === undefined && input.taxRateId === undefined) {
+    if (
+      input.notes === undefined &&
+      input.taxRateId === undefined &&
+      input.currency === undefined &&
+      input.exchangeRate === undefined
+    ) {
       throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
@@ -241,6 +269,16 @@ export class ApDocumentService {
         row.taxAmount = String(tax.taxAmount);
         row.netAmount = String(tax.netAmount);
       }
+      if (input.currency !== undefined || input.exchangeRate !== undefined) {
+        const fx = await this.resolveFx(
+          manager,
+          tenantId,
+          input.currency ?? row.currency,
+          input.exchangeRate ?? Number(row.exchangeRate),
+        );
+        row.currency = fx.currency;
+        row.exchangeRate = String(fx.exchangeRate);
+      }
       return this.toPurchaseInvoiceDto(await invoices.save(row));
     });
   }
@@ -261,7 +299,18 @@ export class ApDocumentService {
     });
   }
 
-  async issuePurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
+  /** Kept for API clarity — issue runs on final approval. */
+  async issuePurchaseInvoice(
+    _tenantId: string,
+    _id: string,
+  ): Promise<PurchaseInvoiceDto> {
+    throw new BadRequestException('purchase.invoice.mustSubmitForApproval');
+  }
+
+  async submitPurchaseInvoice(
+    tenantId: string,
+    id: string,
+  ): Promise<PurchaseInvoiceDto> {
     return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(PurchaseInvoiceEntity);
       const orders = manager.getRepository(PurchaseOrderEntity);
@@ -272,10 +321,16 @@ export class ApDocumentService {
         throw new NotFoundException('purchase.invoice.notFound');
       }
       if (row.status !== PurchaseInvoiceStatus.DRAFT) {
-        throw new BadRequestException({ message: 'purchase.invoice.cannotIssueStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotSubmitStatus',
+          args: { status: row.status },
+        });
       }
 
-      const order = await findOneForUpdate(manager, orders, { id: row.purchaseOrderId, tenantId });
+      const order = await findOneForUpdate(manager, orders, {
+        id: row.purchaseOrderId,
+        tenantId,
+      });
       if (!order) {
         throw new NotFoundException('purchase.order.notFound');
       }
@@ -291,7 +346,23 @@ export class ApDocumentService {
         order.id,
         row.id,
       );
-      const totalAmount = computeUninvoicedAmount(receivedAmount, issuedAmount);
+      const totalBase = computeUninvoicedAmount(receivedAmount, issuedAmount);
+      if (totalBase <= 0) {
+        throw new BadRequestException(
+          'purchase.invoice.noUninvoicedAmountToIssue',
+        );
+      }
+
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        row.currency,
+        row.exchangeRate,
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency
+          ? totalBase
+          : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException(
           'purchase.invoice.noUninvoicedAmountToIssue',
@@ -308,25 +379,131 @@ export class ApDocumentService {
       row.taxRateId = tax.taxRateId;
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
-      row.status = PurchaseInvoiceStatus.ISSUED;
-      await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
-      row.activeSourceKey = order.id;
-      row.issuedAt = new Date();
+      row.status = PurchaseInvoiceStatus.PENDING_APPROVAL;
       const saved = await invoices.save(row);
-      await this.glService.postPurchaseInvoiceIssue(
+      await this.approvalWriter.createPending(
         tenantId,
         {
-          id: saved.id,
-          number: saved.number,
-          totalAmount: Number(saved.totalAmount),
-          netAmount: Number(saved.netAmount),
-          taxAmount: Number(saved.taxAmount),
-          entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+          documentType: ApprovalDocumentType.PURCHASE_INVOICE,
+          documentId: saved.id,
+          documentAmount: totalBase,
         },
         manager,
       );
       return this.toPurchaseInvoiceDto(saved);
     });
+  }
+
+  async applyApprovedPurchaseInvoice(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const invoices = manager.getRepository(PurchaseInvoiceEntity);
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const orderLines = manager.getRepository(PurchaseOrderLineEntity);
+
+    const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('purchase.invoice.notFound');
+    }
+    if (row.status !== PurchaseInvoiceStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'purchase.invoice.cannotIssueStatus',
+        args: { status: row.status },
+      });
+    }
+
+    const order = await findOneForUpdate(manager, orders, {
+      id: row.purchaseOrderId,
+      tenantId,
+    });
+    if (!order) {
+      throw new NotFoundException('purchase.order.notFound');
+    }
+    this.assertPurchaseOrderBillable(order);
+
+    const lines = await orderLines.find({
+      where: { purchaseOrderId: order.id, tenantId },
+    });
+    const receivedAmount = this.sumPurchaseReceivedAmount(lines);
+    const issuedAmount = await this.sumIssuedPurchaseInvoiceAmount(
+      manager,
+      tenantId,
+      order.id,
+      row.id,
+    );
+    const totalBase = computeUninvoicedAmount(receivedAmount, issuedAmount);
+    if (totalBase <= 0) {
+      throw new BadRequestException(
+        'purchase.invoice.noUninvoicedAmountToIssue',
+      );
+    }
+
+    const fx = await this.resolveFx(
+      manager,
+      tenantId,
+      row.currency,
+      row.exchangeRate,
+    );
+    const totalAmount =
+      fx.currency === fx.baseCurrency
+        ? totalBase
+        : round4(totalBase / fx.exchangeRate);
+    if (totalAmount <= 0) {
+      throw new BadRequestException(
+        'purchase.invoice.noUninvoicedAmountToIssue',
+      );
+    }
+
+    row.totalAmount = String(totalAmount);
+    const tax = await this.glService.resolveTaxSplit(
+      tenantId,
+      totalAmount,
+      row.taxRateId,
+      manager,
+    );
+    row.taxRateId = tax.taxRateId;
+    row.taxAmount = String(tax.taxAmount);
+    row.netAmount = String(tax.netAmount);
+    row.status = PurchaseInvoiceStatus.ISSUED;
+    await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
+    row.activeSourceKey = order.id;
+    row.issuedAt = new Date();
+    const saved = await invoices.save(row);
+    await this.glService.postPurchaseInvoiceIssue(
+      tenantId,
+      {
+        id: saved.id,
+        number: saved.number,
+        totalAmount: Number(saved.totalAmount),
+        netAmount: Number(saved.netAmount),
+        taxAmount: Number(saved.taxAmount),
+        exchangeRate: Number(saved.exchangeRate ?? 1),
+        entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+      },
+      manager,
+    );
+  }
+
+  async revertPurchaseInvoiceApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const invoices = manager.getRepository(PurchaseInvoiceEntity);
+    const row = await findOneForUpdate(manager, invoices, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('purchase.invoice.notFound');
+    }
+    if (row.status !== PurchaseInvoiceStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'purchase.invoice.cannotRevertStatus',
+        args: { status: row.status },
+      });
+    }
+    row.status = PurchaseInvoiceStatus.DRAFT;
+    await invoices.save(row);
   }
 
   async voidPurchaseInvoice(
@@ -372,12 +549,24 @@ export class ApDocumentService {
       }
       if (
         row.status !== PurchaseInvoiceStatus.DRAFT &&
+        row.status !== PurchaseInvoiceStatus.PENDING_APPROVAL &&
         row.status !== PurchaseInvoiceStatus.ISSUED
       ) {
-        throw new BadRequestException({ message: 'purchase.invoice.cannotCancelStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotCancelStatus',
+          args: { status: row.status },
+        });
       }
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('purchase.invoice.cannotCancelWithPayments');
+      }
+      if (row.status === PurchaseInvoiceStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.PURCHASE_INVOICE,
+          row.id,
+          manager,
+        );
       }
       await this.glService.assertCancelAllowed(
         tenantId,
@@ -427,6 +616,8 @@ export class ApDocumentService {
           tenantId,
           purchaseInvoiceId: row.id,
           amount: String(input.amount),
+          currency: row.currency ?? 'CNY',
+          exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
         }),
@@ -441,6 +632,7 @@ export class ApDocumentService {
           id: payment.id,
           amount: Number(payment.amount),
           invoiceNumber: saved.number,
+          exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
         },
         manager,
@@ -582,6 +774,12 @@ export class ApDocumentService {
         input.taxRateId,
         manager,
       );
+      const fx = await this.resolveFx(
+        manager,
+        tenantId,
+        input.currency,
+        input.exchangeRate,
+      );
 
       const saved = await notes.save(
         notes.create({
@@ -598,6 +796,8 @@ export class ApDocumentService {
           taxRateId: tax.taxRateId,
           taxAmount: String(tax.taxAmount),
           netAmount: String(tax.netAmount),
+          currency: fx.currency,
+          exchangeRate: String(fx.exchangeRate),
           notes: normalizeNotes(input.notes),
           issuedAt: null,
         }),
@@ -611,30 +811,52 @@ export class ApDocumentService {
     id: string,
     input: UpdatePurchaseDebitNoteRequest,
   ): Promise<PurchaseDebitNoteDto> {
-    if (input.notes === undefined && input.taxRateId === undefined) {
+    if (
+      input.notes === undefined &&
+      input.taxRateId === undefined &&
+      input.currency === undefined &&
+      input.exchangeRate === undefined
+    ) {
       throw new BadRequestException('common.atLeastOneField');
     }
-    const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
-    if (!row) {
-      throw new NotFoundException('purchase.debitNote.notFound');
-    }
-    if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
-      throw new BadRequestException({ message: 'purchase.debitNote.cannotUpdateStatus', args: { status: row.status } });
-    }
-    if (input.notes !== undefined) {
-      row.notes = normalizeNotes(input.notes);
-    }
-    if (input.taxRateId !== undefined) {
-      const tax = await this.glService.resolveTaxSplit(
-        tenantId,
-        Number(row.totalAmount),
-        input.taxRateId,
-      );
-      row.taxRateId = tax.taxRateId;
-      row.taxAmount = String(tax.taxAmount);
-      row.netAmount = String(tax.netAmount);
-    }
-    return this.toPurchaseDebitNoteDto(await this.purchaseDebitNotes.save(row));
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const row = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('purchase.debitNote.notFound');
+      }
+      if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
+        throw new BadRequestException({
+          message: 'purchase.debitNote.cannotUpdateStatus',
+          args: { status: row.status },
+        });
+      }
+      if (input.notes !== undefined) {
+        row.notes = normalizeNotes(input.notes);
+      }
+      if (input.taxRateId !== undefined) {
+        const tax = await this.glService.resolveTaxSplit(
+          tenantId,
+          Number(row.totalAmount),
+          input.taxRateId,
+          manager,
+        );
+        row.taxRateId = tax.taxRateId;
+        row.taxAmount = String(tax.taxAmount);
+        row.netAmount = String(tax.netAmount);
+      }
+      if (input.currency !== undefined || input.exchangeRate !== undefined) {
+        const fx = await this.resolveFx(
+          manager,
+          tenantId,
+          input.currency ?? row.currency,
+          input.exchangeRate ?? Number(row.exchangeRate),
+        );
+        row.currency = fx.currency;
+        row.exchangeRate = String(fx.exchangeRate);
+      }
+      return this.toPurchaseDebitNoteDto(await notes.save(row));
+    });
   }
 
   async deletePurchaseDebitNote(tenantId: string, id: string): Promise<void> {
@@ -709,6 +931,7 @@ export class ApDocumentService {
           totalAmount: Number(saved.totalAmount),
           netAmount: Number(saved.netAmount),
           taxAmount: Number(saved.taxAmount),
+          exchangeRate: Number(saved.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
         },
         manager,
@@ -786,6 +1009,8 @@ export class ApDocumentService {
           tenantId,
           purchaseDebitNoteId: row.id,
           amount: String(input.amount),
+          currency: row.currency ?? 'CNY',
+          exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
         }),
@@ -800,6 +1025,7 @@ export class ApDocumentService {
           id: payment.id,
           amount: Number(payment.amount),
           noteNumber: saved.number,
+          exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
         },
         manager,
@@ -837,9 +1063,15 @@ export class ApDocumentService {
         status: In(this.issuedInvoiceStatuses),
         ...(excludeInvoiceId ? { id: Not(excludeInvoiceId) } : {}),
       },
-      select: ['totalAmount'],
+      select: ['totalAmount', 'exchangeRate'],
     });
-    return rows.reduce((sum, row) => sum + Number(row.totalAmount), 0);
+    return round4(
+      rows.reduce(
+        (sum, row) =>
+          sum + Number(row.totalAmount) * Number(row.exchangeRate ?? 1),
+        0,
+      ),
+    );
   }
 
   private async releaseOrderInvoiceSourceKey(
@@ -934,6 +1166,8 @@ export class ApDocumentService {
       taxRateId: row.taxRateId ?? null,
       taxAmount: Number(row.taxAmount ?? 0),
       netAmount: Number(row.netAmount ?? row.totalAmount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toPurchasePaymentDto(payment)),
@@ -946,6 +1180,8 @@ export class ApDocumentService {
       tenantId: row.tenantId,
       purchaseInvoiceId: row.purchaseInvoiceId,
       amount: Number(row.amount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };
@@ -975,6 +1211,8 @@ export class ApDocumentService {
       taxRateId: row.taxRateId ?? null,
       taxAmount: Number(row.taxAmount ?? 0),
       netAmount: Number(row.netAmount ?? row.totalAmount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toPurchaseDebitNotePaymentDto(payment)),
@@ -989,8 +1227,40 @@ export class ApDocumentService {
       tenantId: row.tenantId,
       purchaseDebitNoteId: row.purchaseDebitNoteId,
       amount: Number(row.amount),
+      currency: row.currency ?? 'CNY',
+      exchangeRate: Number(row.exchangeRate ?? 1),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };
+  }
+
+  private async resolveFx(
+    manager: EntityManager,
+    tenantId: string,
+    currency?: string | null,
+    exchangeRate?: number | string | null,
+  ): Promise<{ currency: string; exchangeRate: number; baseCurrency: string }> {
+    const tenant = await manager.getRepository(TenantEntity).findOne({
+      where: { id: tenantId },
+    });
+    if (!tenant) {
+      throw new NotFoundException('org.tenantNotFound');
+    }
+    const baseCurrency = tenant.baseCurrency || 'CNY';
+    try {
+      return {
+        ...resolveDocFx({
+          baseCurrency,
+          currency,
+          exchangeRate,
+        }),
+        baseCurrency,
+      };
+    } catch (err) {
+      if (err instanceof Error) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
   }
 }

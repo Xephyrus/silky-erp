@@ -13,6 +13,7 @@ import type {
   OrganizationDto,
   OrganizationType,
   TenantDto,
+  UpdateTenantRequest,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
@@ -32,6 +33,19 @@ export class OrganizationController {
     const tenants = await this.organizationService.listTenants();
     const tenantId = RequestContext.currentTenantId();
     return { data: tenants.find((tenant) => tenant.id === tenantId) ?? null };
+  }
+
+  @Put('tenants/current')
+  @RequirePermissions('organization:update')
+  async updateCurrentTenant(
+    @Body() body: UpdateTenantRequest,
+  ): Promise<ApiSuccess<TenantDto>> {
+    return {
+      data: await this.organizationService.updateCurrentTenant(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
   }
 
   @Get('organizations')

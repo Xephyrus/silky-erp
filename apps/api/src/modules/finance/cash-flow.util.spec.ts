@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { GlAccountType } from '@silky/common';
 import {
   applyCashSignedAmount,
+  buildIndirectOperatingAdjustments,
   classifyCashFlowSection,
+  computePeriodNetIncome,
   emptySectionTotals,
   pickCounterpartLine,
+  signedNetToInOut,
+  workingCapitalCashAdjustment,
 } from './cash-flow.util.js';
 
 describe('classifyCashFlowSection', () => {
@@ -31,6 +35,20 @@ describe('classifyCashFlowSection', () => {
   it('defaults unknown to operating', () => {
     expect(classifyCashFlowSection(null, null)).toBe('operating');
   });
+
+  it('prefers section overrides over heuristics', () => {
+    const overrides = new Map([['1601', 'operating' as const]]);
+    expect(
+      classifyCashFlowSection('1601', GlAccountType.ASSET, overrides),
+    ).toBe('operating');
+    expect(
+      classifyCashFlowSection(
+        '1122',
+        GlAccountType.ASSET,
+        new Map([['1122', 'investing']]),
+      ),
+    ).toBe('investing');
+  });
 });
 
 describe('pickCounterpartLine', () => {
@@ -51,5 +69,88 @@ describe('applyCashSignedAmount', () => {
     applyCashSignedAmount(totals, 'operating', 5);
     applyCashSignedAmount(totals, 'operating', -2);
     expect(totals.operating).toEqual({ inflow: 5, outflow: 2 });
+  });
+});
+
+describe('signedNetToInOut', () => {
+  it('maps positive and negative nets', () => {
+    expect(signedNetToInOut(12)).toEqual({ inflow: 12, outflow: 0, net: 12 });
+    expect(signedNetToInOut(-4)).toEqual({ inflow: 0, outflow: 4, net: -4 });
+    expect(signedNetToInOut(0)).toEqual({ inflow: 0, outflow: 0, net: 0 });
+  });
+});
+
+describe('computePeriodNetIncome', () => {
+  it('sums revenue and expense and skips P&L close', () => {
+    const net = computePeriodNetIncome([
+      {
+        accountType: GlAccountType.REVENUE,
+        debit: 0,
+        credit: 100,
+      },
+      {
+        accountType: GlAccountType.EXPENSE,
+        debit: 40,
+        credit: 0,
+      },
+      {
+        accountType: GlAccountType.REVENUE,
+        debit: 100,
+        credit: 0,
+        sourceType: 'year_end_pl_close',
+      },
+      {
+        accountType: GlAccountType.EXPENSE,
+        debit: 0,
+        credit: 40,
+        sourceType: 'year_end_pl_close',
+      },
+    ]);
+    expect(net).toBe(60);
+  });
+});
+
+describe('workingCapitalCashAdjustment', () => {
+  it('AR increase uses cash', () => {
+    expect(workingCapitalCashAdjustment(10, 30)).toBe(-20);
+  });
+
+  it('AP increase (more negative debit−credit) provides cash', () => {
+    expect(workingCapitalCashAdjustment(-5, -25)).toBe(20);
+  });
+});
+
+describe('buildIndirectOperatingAdjustments', () => {
+  it('bridges net income with WC deltas', () => {
+    const { adjustments, operatingNet } = buildIndirectOperatingAdjustments({
+      netIncome: 60,
+      balances: [
+        { code: '1122', openingBalance: 0, closingBalance: 20 },
+        { code: '2202', openingBalance: 0, closingBalance: -15 },
+        { code: '1001', openingBalance: 0, closingBalance: 100 },
+      ],
+    });
+    expect(adjustments).toEqual([
+      { key: 'netIncome', accountCode: null, amount: 60 },
+      { key: 'delta:1122', accountCode: '1122', amount: -20 },
+      { key: 'delta:2202', accountCode: '2202', amount: 15 },
+    ]);
+    expect(operatingNet).toBe(55);
+  });
+
+  it('uses custom wcCodes when provided', () => {
+    const { adjustments, operatingNet } = buildIndirectOperatingAdjustments({
+      netIncome: 10,
+      balances: [
+        { code: '1122', openingBalance: 0, closingBalance: 5 },
+        { code: '1601', openingBalance: 0, closingBalance: 8 },
+      ],
+      wcCodes: new Set(['1601']),
+    });
+    expect(adjustments).toEqual([
+      { key: 'netIncome', accountCode: null, amount: 10 },
+      { key: 'delta:1601', accountCode: '1601', amount: -8 },
+    ]);
+    expect(operatingNet).toBe(2);
   });
 });

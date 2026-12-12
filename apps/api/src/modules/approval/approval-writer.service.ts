@@ -3,6 +3,7 @@ import { EntityManager } from 'typeorm';
 import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
+  ApprovalStepDecisionMode,
 } from '@silky/common';
 import {
   ApprovalFlowEntity,
@@ -11,6 +12,11 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { RequestContext } from '../../common/request-context.js';
+import {
+  resolveStepRoleIds,
+  resolveStepUserIds,
+  serializeIdList,
+} from './approval-decision.util.js';
 
 export interface CreatePendingApprovalInput {
   documentType: ApprovalDocumentType;
@@ -27,6 +33,9 @@ interface ResolvedStep {
   stepCount: number;
   documentAmount: string | null;
   approverRoleId: string | null;
+  requiredRoleIds: string[];
+  requiredUserIds: string[];
+  decisionMode: ApprovalStepDecisionMode;
 }
 
 /**
@@ -90,6 +99,9 @@ export class ApprovalWriterService {
         stepCount: steps.length,
         documentAmount: prior.documentAmount,
         approverRoleId: next.approverRoleId,
+        requiredRoleIds: next.requiredRoleIds,
+        requiredUserIds: next.requiredUserIds,
+        decisionMode: next.decisionMode,
       },
       manager,
     );
@@ -131,11 +143,14 @@ export class ApprovalWriterService {
       stepOrder: number;
       amountMin: string | null;
       approverRoleId: string | null;
+      requiredRoleIds: string[];
+      requiredUserIds: string[];
+      decisionMode: ApprovalStepDecisionMode;
     }>
   > {
     const flows = manager.getRepository(ApprovalFlowEntity);
     const flow = await flows.findOne({
-      where: { tenantId, documentType, isActive: true },
+      where: { tenantId, documentType },
     });
     if (!flow) {
       return [
@@ -144,8 +159,16 @@ export class ApprovalWriterService {
           stepOrder: 1,
           amountMin: null,
           approverRoleId: null,
+          requiredRoleIds: [],
+          requiredUserIds: [],
+          decisionMode: ApprovalStepDecisionMode.ANY,
         },
       ];
+    }
+    if (!flow.isActive) {
+      // A disabled flow must not silently become an unrestricted one-step
+      // approval that any user holding approval_request:update can pass.
+      throw new BadRequestException('approval.flowInactive');
     }
     const stepRepo = manager.getRepository(ApprovalFlowStepEntity);
     const rows = await stepRepo.find({
@@ -164,12 +187,27 @@ export class ApprovalWriterService {
     if (filtered.length === 0) {
       throw new BadRequestException('approval.noApplicableStep');
     }
-    return filtered.map((step) => ({
-      flowId: flow.id,
-      stepOrder: step.stepOrder,
-      amountMin: step.amountMin,
-      approverRoleId: step.approverRoleId,
-    }));
+    return filtered.map((step) => {
+      const requiredRoleIds = resolveStepRoleIds({
+        approverRoleIdsJson: step.approverRoleIdsJson,
+        approverRoleId: step.approverRoleId,
+      });
+      const requiredUserIds = resolveStepUserIds({
+        approverUserIdsJson: step.approverUserIdsJson,
+      });
+      return {
+        flowId: flow.id,
+        stepOrder: step.stepOrder,
+        amountMin: step.amountMin,
+        approverRoleId: requiredRoleIds[0] ?? step.approverRoleId ?? null,
+        requiredRoleIds,
+        requiredUserIds,
+        decisionMode:
+          step.decisionMode === ApprovalStepDecisionMode.ALL
+            ? ApprovalStepDecisionMode.ALL
+            : ApprovalStepDecisionMode.ANY,
+      };
+    });
   }
 
   private async resolveFirstStep(
@@ -191,6 +229,9 @@ export class ApprovalWriterService {
       stepCount: steps.length,
       documentAmount: documentAmount == null ? null : String(documentAmount),
       approverRoleId: first.approverRoleId,
+      requiredRoleIds: first.requiredRoleIds,
+      requiredUserIds: first.requiredUserIds,
+      decisionMode: first.decisionMode,
     };
   }
 
@@ -240,6 +281,9 @@ export class ApprovalWriterService {
       stepCount: resolved.stepCount,
       documentAmount: amountStr,
       approverRoleId: resolved.approverRoleId,
+      requiredRoleIdsJson: serializeIdList(resolved.requiredRoleIds),
+      requiredUserIdsJson: serializeIdList(resolved.requiredUserIds),
+      decisionMode: resolved.decisionMode,
     });
     return repo.save(row);
   }

@@ -237,7 +237,11 @@ export class OvertimeRequestService {
         tenantId,
         year,
         month,
-        status: In([PayrollRunStatus.POSTED, PayrollRunStatus.PAID]),
+        status: In([
+          PayrollRunStatus.POSTED,
+          PayrollRunStatus.PARTIALLY_PAID,
+          PayrollRunStatus.PAID,
+        ]),
       },
     });
     if (posted) {
@@ -296,7 +300,11 @@ export class OvertimeRequestService {
             tenantId,
             year,
             month,
-            status: In([PayrollRunStatus.POSTED, PayrollRunStatus.PAID]),
+            status: In([
+          PayrollRunStatus.POSTED,
+          PayrollRunStatus.PARTIALLY_PAID,
+          PayrollRunStatus.PAID,
+        ]),
           },
         });
         if (posted) {

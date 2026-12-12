@@ -228,7 +228,12 @@ export class MrpService {
       .filter((row) => row.quantity > 1e-9)
       .sort((a, b) => a.itemId.localeCompare(b.itemId));
 
-    const baseLines = await this.buildNetLines(tenantId, warehouseId, leaves);
+    const baseLines = await this.buildNetLines(
+      tenantId,
+      warehouseId,
+      leaves,
+      true,
+    );
     const activeBomItemIds = await this.activeBomItemIdSet(
       tenantId,
       baseLines.map((line) => line.itemId),
@@ -457,6 +462,7 @@ export class MrpService {
       tenantId,
       warehouseId,
       collectGraphItemIds(graph),
+      true,
     );
     for (const line of lines) {
       const rawOpen = Number(line.quantity) - Number(line.shippedQuantity);
@@ -506,6 +512,7 @@ export class MrpService {
     tenantId: string,
     warehouseId: string,
     itemIds: string[],
+    ignoreReserved = false,
   ): Promise<Map<string, number>> {
     const supply = new Map<string, number>();
     if (itemIds.length === 0) return supply;
@@ -513,6 +520,7 @@ export class MrpService {
       tenantId,
       warehouseId,
       itemIds,
+      ignoreReserved,
     );
     const openPoByItem = await this.sumOpenPurchaseByItem(
       tenantId,
@@ -568,6 +576,7 @@ export class MrpService {
     tenantId: string,
     warehouseId: string,
     leaves: Array<{ itemId: string; quantity: number }>,
+    ignoreReserved = false,
   ) {
     if (leaves.length === 0) {
       return [];
@@ -581,6 +590,7 @@ export class MrpService {
       tenantId,
       warehouseId,
       itemIds,
+      ignoreReserved,
     );
     const openPoByItem = await this.sumOpenPurchaseByItem(
       tenantId,
@@ -663,6 +673,7 @@ export class MrpService {
     tenantId: string,
     warehouseId: string,
     itemIds: string[],
+    ignoreReserved = false,
   ): Promise<Map<string, number>> {
     const map = new Map<string, number>();
     if (itemIds.length === 0) return map;
@@ -692,7 +703,8 @@ export class MrpService {
         continue;
       }
       const available =
-        Number(level.quantity) - Number(level.reservedQuantity ?? 0);
+        Number(level.quantity) -
+        (ignoreReserved ? 0 : Number(level.reservedQuantity ?? 0));
       map.set(
         level.itemId,
         roundBomQty((map.get(level.itemId) ?? 0) + available),

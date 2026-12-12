@@ -11,9 +11,21 @@ import type {
   OrganizationType,
   TenantDto,
   UpdateOrganizationRequest,
+  UpdateTenantRequest,
 } from '@silky/contracts';
-import { OrganizationEntity, TenantEntity, UserEntity } from '@silky/database';
+import { GlJournalStatus } from '@silky/common';
+import {
+  GlJournalEntity,
+  OrganizationEntity,
+  PurchaseDebitNoteEntity,
+  PurchaseInvoiceEntity,
+  SalesCreditNoteEntity,
+  SalesInvoiceEntity,
+  TenantEntity,
+  UserEntity,
+} from '@silky/database';
 import { createReferenceCache } from '../../common/ttl-cache.js';
+import { assertValidCurrency } from '../finance/fx.util.js';
 
 const ORGANIZATION_TYPES = new Set<OrganizationType>(['ORGANIZATION', 'DEPARTMENT']);
 
@@ -43,18 +55,96 @@ export class OrganizationService {
     private readonly organizations: Repository<OrganizationEntity>,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @InjectRepository(GlJournalEntity)
+    private readonly journals: Repository<GlJournalEntity>,
+    @InjectRepository(SalesInvoiceEntity)
+    private readonly salesInvoices: Repository<SalesInvoiceEntity>,
+    @InjectRepository(PurchaseInvoiceEntity)
+    private readonly purchaseInvoices: Repository<PurchaseInvoiceEntity>,
+    @InjectRepository(SalesCreditNoteEntity)
+    private readonly salesCreditNotes: Repository<SalesCreditNoteEntity>,
+    @InjectRepository(PurchaseDebitNoteEntity)
+    private readonly purchaseDebitNotes: Repository<PurchaseDebitNoteEntity>,
   ) {}
 
   private readonly referenceCache = createReferenceCache();
 
   async listTenants(): Promise<TenantDto[]> {
     const rows = await this.tenants.find();
-    return rows.map((row) => ({
+    return rows.map((row) => this.toTenantDto(row));
+  }
+
+  async updateCurrentTenant(
+    tenantId: string,
+    input: UpdateTenantRequest,
+  ): Promise<TenantDto> {
+    const tenant = await this.tenants.findOne({ where: { id: tenantId } });
+    if (!tenant) {
+      throw new NotFoundException('org.tenantNotFound');
+    }
+    let nextCurrency: string;
+    try {
+      nextCurrency = assertValidCurrency(input.baseCurrency);
+    } catch (err) {
+      if (err instanceof Error) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
+    const current = assertValidCurrency(tenant.baseCurrency || 'CNY');
+    if (nextCurrency === current) {
+      return this.toTenantDto(tenant);
+    }
+    if (await this.hasForeignCurrencyDocs(tenantId, current)) {
+      throw new BadRequestException('org.baseCurrency.blockedByForeignDocs');
+    }
+    if (await this.hasPostedJournals(tenantId)) {
+      throw new BadRequestException('org.baseCurrency.blockedByPostedJournals');
+    }
+    tenant.baseCurrency = nextCurrency;
+    const saved = await this.tenants.save(tenant);
+    return this.toTenantDto(saved);
+  }
+
+  private toTenantDto(row: TenantEntity): TenantDto {
+    return {
       id: row.id,
       name: row.name,
       slug: row.slug,
+      baseCurrency: row.baseCurrency || 'CNY',
       createdAt: row.createdAt.toISOString(),
-    }));
+    };
+  }
+
+  /** True when any AR/AP doc uses a currency other than the current base. */
+  private async hasForeignCurrencyDocs(
+    tenantId: string,
+    baseCurrency: string,
+  ): Promise<boolean> {
+    const repos = [
+      this.salesInvoices,
+      this.purchaseInvoices,
+      this.salesCreditNotes,
+      this.purchaseDebitNotes,
+    ];
+    for (const repo of repos) {
+      const count = await repo
+        .createQueryBuilder('doc')
+        .where('doc.tenantId = :tenantId', { tenantId })
+        .andWhere('UPPER(doc.currency) <> :base', { base: baseCurrency })
+        .getCount();
+      if (count > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async hasPostedJournals(tenantId: string): Promise<boolean> {
+    const count = await this.journals.count({
+      where: { tenantId, status: GlJournalStatus.POSTED },
+    });
+    return count > 0;
   }
 
   async listOrganizations(

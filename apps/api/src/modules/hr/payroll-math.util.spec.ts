@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  capEmployeeContributions,
+  commissionPay,
+  contributionAmount,
   dailyRate,
   grossPay,
   hourlyRate,
   inclusiveCalendarDays,
   isEmployedInMonth,
   isPayrollEligible,
+  minutesToPayrollHours,
+  netPay,
   overtimePay,
+  piecePay,
+  productionPay,
   prorateBaseSalaryForMonth,
+  resolveContributionBase,
   unpaidLeaveDeduction,
 } from './payroll-math.util.js';
 
@@ -23,11 +31,64 @@ describe('payroll-math', () => {
 
   it('deducts unpaid leave by daily rate', () => {
     expect(unpaidLeaveDeduction(2175, 2)).toBe(200);
+    // Payroll passes the actual calendar month length so the deduction uses
+    // the same basis as the calendar-day prorated base salary.
+    expect(unpaidLeaveDeduction(3100, 1, 31)).toBe(100);
+    expect(unpaidLeaveDeduction(3000, 1, 30)).toBe(100);
   });
 
   it('floors gross at zero', () => {
     expect(grossPay(100, 0, 200)).toBe(0);
     expect(grossPay(2175, 150, 200)).toBe(2125);
+    expect(grossPay(2175, 150, 200, 100)).toBe(2225);
+    expect(grossPay(2175, 150, 200, 100, 50, 10)).toBe(2285);
+  });
+
+  it('productionPay is regular hourly rate', () => {
+    // hourly = 2175/21.75/8 = 12.5 → 8h = 100
+    expect(productionPay(2175, 8)).toBe(100);
+  });
+
+  it('piecePay multiplies rate by DONE op count', () => {
+    expect(piecePay(12.5, 4)).toBe(50);
+    expect(piecePay(0, 10)).toBe(0);
+  });
+
+  it('commissionPay is percent of productionPay', () => {
+    expect(commissionPay(200, 10)).toBe(20);
+    expect(commissionPay(100, 0)).toBe(0);
+  });
+
+  it('resolves contribution base and SI/HF amounts', () => {
+    expect(resolveContributionBase(null, 2175)).toBe(2175);
+    expect(resolveContributionBase(3000, 2175)).toBe(3000);
+    expect(contributionAmount(2175, 8)).toBe(174);
+    expect(contributionAmount(2175, 7)).toBe(152.25);
+    expect(netPay(2148.75, 174, 152.25)).toBe(1822.5);
+    expect(netPay(100, 60, 50)).toBe(0);
+  });
+
+  it('caps employee contributions at gross so payroll stays balanced', () => {
+    expect(capEmployeeContributions(100, 60, 50)).toEqual({
+      employeeSi: 54.5455,
+      employeeHf: 45.4545,
+    });
+    expect(capEmployeeContributions(0, 60, 50)).toEqual({
+      employeeSi: 0,
+      employeeHf: 0,
+    });
+    expect(capEmployeeContributions(1000, 60, 50)).toEqual({
+      employeeSi: 60,
+      employeeHf: 50,
+    });
+    const capped = capEmployeeContributions(100, 60, 50);
+    expect(capped.employeeSi + capped.employeeHf).toBeCloseTo(100, 4);
+    expect(netPay(100, capped.employeeSi, capped.employeeHf)).toBe(0);
+  });
+
+  it('minutesToPayrollHours divides by 60', () => {
+    expect(minutesToPayrollHours(90)).toBe(1.5);
+    expect(minutesToPayrollHours(0)).toBe(0);
   });
 
   it('counts inclusive calendar days', () => {

@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type {
+  CapacityCalendarQuery,
+  CapacityLoadQuery,
+  CapacityScheduleRequest,
+  CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
@@ -17,6 +21,7 @@ import type {
   UpdateWorkOrderRequest,
 } from '@silky/contracts';
 import { BomService } from './bom.service.js';
+import { CapacityService } from './capacity.service.js';
 import { MrpService } from './mrp.service.js';
 import { RoutingService } from './routing.service.js';
 import { WorkCenterService } from './work-center.service.js';
@@ -27,6 +32,7 @@ export class ManufacturingService {
   constructor(
     private readonly boms: BomService,
     private readonly workCenters: WorkCenterService,
+    private readonly capacity: CapacityService,
     private readonly routings: RoutingService,
     private readonly workOrders: WorkOrderService,
     private readonly mrp: MrpService,
@@ -66,6 +72,16 @@ export class ManufacturingService {
   }
   deleteWorkCenter(tenantId: string, id: string) {
     return this.workCenters.deleteWorkCenter(tenantId, id);
+  }
+
+  loadCapacity(tenantId: string, query: CapacityLoadQuery = {}) {
+    return this.capacity.loadCapacity(tenantId, query);
+  }
+  scheduleCapacity(tenantId: string, input: CapacityScheduleRequest = {}) {
+    return this.capacity.scheduleCapacity(tenantId, input);
+  }
+  calendarCapacity(tenantId: string, query: CapacityCalendarQuery = {}) {
+    return this.capacity.calendarCapacity(tenantId, query);
   }
 
   listRoutings(tenantId: string) {
@@ -144,11 +160,13 @@ export class ManufacturingService {
     tenantId: string,
     workOrderId: string,
     operationId: string,
+    input: CompleteWorkOrderOperationRequest = {},
   ) {
     return this.workOrders.completeWorkOrderOperation(
       tenantId,
       workOrderId,
       operationId,
+      input,
     );
   }
 

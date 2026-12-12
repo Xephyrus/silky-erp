@@ -73,6 +73,29 @@ export class FinanceService {
     return this.arDocuments.issueSalesInvoice(tenantId, id);
   }
 
+  submitSalesInvoice(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ArDocumentService['submitSalesInvoice']> {
+    return this.arDocuments.submitSalesInvoice(tenantId, id);
+  }
+
+  applyApprovedSalesInvoice(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ArDocumentService['applyApprovedSalesInvoice']>[2],
+  ): ReturnType<ArDocumentService['applyApprovedSalesInvoice']> {
+    return this.arDocuments.applyApprovedSalesInvoice(tenantId, id, manager);
+  }
+
+  revertSalesInvoiceApproval(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ArDocumentService['revertSalesInvoiceApproval']>[2],
+  ): ReturnType<ArDocumentService['revertSalesInvoiceApproval']> {
+    return this.arDocuments.revertSalesInvoiceApproval(tenantId, id, manager);
+  }
+
   cancelSalesInvoice(
     tenantId: string,
     id: string,
@@ -194,6 +217,33 @@ export class FinanceService {
     id: string,
   ): ReturnType<ApDocumentService['issuePurchaseInvoice']> {
     return this.apDocuments.issuePurchaseInvoice(tenantId, id);
+  }
+
+  submitPurchaseInvoice(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ApDocumentService['submitPurchaseInvoice']> {
+    return this.apDocuments.submitPurchaseInvoice(tenantId, id);
+  }
+
+  applyApprovedPurchaseInvoice(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ApDocumentService['applyApprovedPurchaseInvoice']>[2],
+  ): ReturnType<ApDocumentService['applyApprovedPurchaseInvoice']> {
+    return this.apDocuments.applyApprovedPurchaseInvoice(tenantId, id, manager);
+  }
+
+  revertPurchaseInvoiceApproval(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ApDocumentService['revertPurchaseInvoiceApproval']>[2],
+  ): ReturnType<ApDocumentService['revertPurchaseInvoiceApproval']> {
+    return this.apDocuments.revertPurchaseInvoiceApproval(
+      tenantId,
+      id,
+      manager,
+    );
   }
 
   cancelPurchaseInvoice(

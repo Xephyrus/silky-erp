@@ -16,6 +16,7 @@ import {
   WorkOrderStatus,
 } from '@silky/common';
 import type {
+  CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
@@ -28,6 +29,7 @@ import type {
 } from '@silky/contracts';
 import {
   BomEntity,
+  EmployeeEntity,
   ItemEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
@@ -39,6 +41,7 @@ import {
   WorkOrderLineEntity,
   WorkOrderOperationEntity,
 } from '@silky/database';
+import { businessTodayIsoDate } from '../../common/business-date.js';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
@@ -123,6 +126,8 @@ export class WorkOrderService {
     private readonly salesOrders: Repository<SalesOrderEntity>,
     @InjectRepository(SalesOrderLineEntity)
     private readonly salesOrderLines: Repository<SalesOrderLineEntity>,
+    @InjectRepository(EmployeeEntity)
+    private readonly employees: Repository<EmployeeEntity>,
   ) {}
 
   async listWorkOrders(
@@ -434,12 +439,14 @@ export class WorkOrderService {
   }
 
   /**
-   * Mark a snapshot routing step DONE (posts standard labor). FG complete requires all ops DONE.
+   * Mark a snapshot routing step DONE (posts labor at actual minutes).
+   * FG complete requires all ops DONE. Optional employeeId feeds payroll hours.
    */
   async completeWorkOrderOperation(
     tenantId: string,
     workOrderId: string,
     operationId: string,
+    input: CompleteWorkOrderOperationRequest = {},
   ): Promise<WorkOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
@@ -469,18 +476,49 @@ export class WorkOrderService {
         throw new NotFoundException('manufacturing.workOrder.operationNotFound');
       }
       if (op.status === WorkOrderOperationStatus.DONE) {
-        return this.toWorkOrderDto(row);
+        return this.toWorkOrderDto(
+          row,
+          manager.getRepository(WorkOrderLineEntity),
+          undefined,
+          manager.getRepository(WorkOrderOperationEntity),
+        );
       }
-      op.status = WorkOrderOperationStatus.DONE;
-      await workOrderOps.save(op);
 
       const plannedMinutes = plannedOperationMinutes({
         setupMinutes: Number(op.setupMinutes),
         runMinutesPerUnit: Number(op.runMinutesPerUnit),
         plannedQuantity: Number(row.plannedQuantity),
       });
+      let actualMinutes = plannedMinutes;
+      if (input.actualMinutes !== undefined && input.actualMinutes !== null) {
+        const raw = Number(input.actualMinutes);
+        if (!Number.isFinite(raw) || raw < 0) {
+          throw new BadRequestException({
+            message: 'manufacturing.workCenter.rateNonNegative',
+            args: { field: 'actualMinutes' },
+          });
+        }
+        actualMinutes = round4(raw);
+      }
+      let employeeId: string | null = null;
+      if (input.employeeId != null && String(input.employeeId).trim()) {
+        employeeId = String(input.employeeId).trim();
+        const emp = await this.employees.findOne({
+          where: { id: employeeId, tenantId },
+        });
+        if (!emp) {
+          throw new NotFoundException('hr.employee.notFound');
+        }
+      }
+
+      op.status = WorkOrderOperationStatus.DONE;
+      op.actualMinutes = String(actualMinutes);
+      op.employeeId = employeeId;
+      op.completedAt = businessTodayIsoDate();
+      await workOrderOps.save(op);
+
       const laborAmount = laborCostAmount({
-        plannedMinutes,
+        plannedMinutes: actualMinutes,
         laborRatePerHour: Number(op.laborRatePerHour ?? 0),
       });
       if (laborAmount > 0) {
@@ -507,7 +545,12 @@ export class WorkOrderService {
         row.status = WorkOrderStatus.IN_PROGRESS;
       }
       await workOrders.save(row);
-      return this.toWorkOrderDto(row);
+      return this.toWorkOrderDto(
+        row,
+        manager.getRepository(WorkOrderLineEntity),
+        undefined,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -545,7 +588,12 @@ export class WorkOrderService {
         },
         manager,
       );
-      return this.toWorkOrderDto(saved, workOrderLines, lines);
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -678,7 +726,12 @@ export class WorkOrderService {
       await this.postIssueWipGl(tenantId, row, issueQtys, manager);
       row.status = WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
-      return this.toWorkOrderDto(saved, workOrderLines, lines);
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -813,7 +866,12 @@ export class WorkOrderService {
           ? WorkOrderStatus.COMPLETED
           : WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
-      return this.toWorkOrderDto(saved, workOrderLines, lines);
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -861,7 +919,12 @@ export class WorkOrderService {
       }
       row.status = WorkOrderStatus.CANCELLED;
       const saved = await workOrders.save(row);
-      return this.toWorkOrderDto(saved, workOrderLines, lines);
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
     });
   }
 
@@ -1293,6 +1356,14 @@ export class WorkOrderService {
       runMinutesPerUnit,
       plannedQuantity,
     });
+    const actualMinutes =
+      op.actualMinutes == null || op.actualMinutes === ''
+        ? null
+        : Number(op.actualMinutes);
+    const billableMinutes =
+      actualMinutes != null && Number.isFinite(actualMinutes)
+        ? actualMinutes
+        : plannedMinutes;
     return {
       id: op.id,
       sequence: op.sequence,
@@ -1303,8 +1374,15 @@ export class WorkOrderService {
       runMinutesPerUnit,
       laborRatePerHour,
       plannedMinutes,
+      actualMinutes:
+        actualMinutes != null && Number.isFinite(actualMinutes)
+          ? actualMinutes
+          : null,
+      employeeId: op.employeeId ?? null,
+      completedAt: op.completedAt ?? null,
+      scheduledDate: op.scheduledDate ?? null,
       laborAmount: laborCostAmount({
-        plannedMinutes,
+        plannedMinutes: billableMinutes,
         laborRatePerHour,
       }),
       status: op.status,
