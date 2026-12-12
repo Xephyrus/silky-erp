@@ -150,4 +150,19 @@ export async function runCashFlowSuite({
     investingNet: investingAfter?.net,
   });
 
+  let baseCurrencyChangeBlocked = false;
+  try {
+    await req('/tenants/current', {
+      method: 'PUT',
+      token,
+      body: { baseCurrency: 'USD' },
+    });
+  } catch (error) {
+    baseCurrencyChangeBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'tenant-base-currency-blocked-after-posted-journals',
+    ok: baseCurrencyChangeBlocked,
+  });
+
 }
