@@ -55,6 +55,14 @@ export interface WorkOrderLineDto {
   componentItemId: string;
   requiredQuantity: number;
   issuedQuantity: number;
+  /** Soft kit-lock reservation against warehouse ATP. */
+  reservedQuantity: number;
+}
+
+/** One calendar-day slice of a capacity-scheduled operation. */
+export interface CapacityScheduleSegmentDto {
+  date: string;
+  minutes: number;
 }
 
 export interface WorkOrderOperationDto {
@@ -75,8 +83,12 @@ export interface WorkOrderOperationDto {
   employeeId: string | null;
   /** Business date when reported DONE. */
   completedAt: string | null;
-  /** Capacity-schedule planned date; null if unscheduled. */
+  /** Capacity-schedule first segment date; null if unscheduled. */
   scheduledDate: string | null;
+  /** Last segment date when split across days; null if unscheduled. */
+  scheduledEndDate: string | null;
+  /** Day slices when scheduled (null if unscheduled). */
+  scheduledSegments: CapacityScheduleSegmentDto[] | null;
   /**
    * Labor amount capitalized on report:
    * ((actualMinutes ?? plannedMinutes)/60) × laborRatePerHour.
@@ -107,6 +119,8 @@ export interface WorkOrderDto extends TenantScoped {
   /** Capitalized material cost currently in WIP (1403). */
   wipAmount: number;
   notes: string | null;
+  /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
+  dueDate: string | null;
   lines: WorkOrderLineDto[];
   /** Snapshot from active routing for the FG (may be empty). */
   operations: WorkOrderOperationDto[];
@@ -121,6 +135,8 @@ export interface WorkCenterDto extends TenantScoped {
   laborRatePerHour: number;
   /** Available capacity minutes per calendar day (default 480). */
   capacityMinutesPerDay: number;
+  /** Extra minutes between consecutive different-WO ops when scheduling. */
+  changeoverMinutes: number;
 }
 
 export interface CreateWorkCenterRequest {
@@ -129,6 +145,7 @@ export interface CreateWorkCenterRequest {
   isActive?: boolean;
   laborRatePerHour?: number;
   capacityMinutesPerDay?: number;
+  changeoverMinutes?: number;
 }
 
 /** At least one field required. */
@@ -138,6 +155,58 @@ export interface UpdateWorkCenterRequest {
   isActive?: boolean;
   laborRatePerHour?: number;
   capacityMinutesPerDay?: number;
+  changeoverMinutes?: number;
+}
+
+/** Literal `*` means any finished good (changeover matrix wildcard). */
+export type ChangeoverItemKey = string;
+
+export interface WorkCenterChangeoverRuleDto extends TenantScoped {
+  id: string;
+  workCenterId: string;
+  /** Previous WO FG item id, or `*`. */
+  fromItemId: ChangeoverItemKey;
+  /** Next WO FG item id, or `*`. */
+  toItemId: ChangeoverItemKey;
+  minutes: number;
+}
+
+export interface CreateWorkCenterChangeoverRuleRequest {
+  fromItemId: ChangeoverItemKey;
+  toItemId: ChangeoverItemKey;
+  minutes: number;
+}
+
+/** At least one field required. */
+export interface UpdateWorkCenterChangeoverRuleRequest {
+  fromItemId?: ChangeoverItemKey;
+  toItemId?: ChangeoverItemKey;
+  minutes?: number;
+}
+
+export interface WorkOrderKitLineDto {
+  workOrderLineId: string;
+  componentItemId: string;
+  requiredQuantity: number;
+  issuedQuantity: number;
+  remainingQuantity: number;
+  /** Soft kit-lock reservation on this line. */
+  reservedQuantity: number;
+  /**
+   * Covering qty for readiness: warehouse free ATP + this line's reserved.
+   */
+  availableQuantity: number;
+  shortfallQuantity: number;
+  ready: boolean;
+}
+
+export interface WorkOrderKitStatusDto {
+  workOrderId: string;
+  warehouseId: string;
+  ready: boolean;
+  /** True when any line has reservedQuantity > 0. */
+  locked: boolean;
+  lines: WorkOrderKitLineDto[];
 }
 
 export interface CapacityLoadQuery {
@@ -155,6 +224,8 @@ export interface CapacityLoadOperationDto {
   name: string;
   plannedMinutes: number;
   scheduledDate: string | null;
+  scheduledEndDate: string | null;
+  scheduledSegments: CapacityScheduleSegmentDto[] | null;
 }
 
 export interface CapacityScheduleRequest {
@@ -164,6 +235,27 @@ export interface CapacityScheduleRequest {
   horizonDays?: number;
   /** When set, only firm WOs in this warehouse are scheduled. */
   warehouseId?: string;
+  /** FORWARD (default) or BACKWARD from WO dueDate / horizon end. */
+  mode?: 'FORWARD' | 'BACKWARD';
+  /** Split ops across days (default true). false = whole-op / overload day. */
+  allowSplit?: boolean;
+  /**
+   * WO packing order heuristic (default SEQUENCE).
+   * Ignored when optimizeBest is true (all three are tried).
+   */
+  objective?: 'SEQUENCE' | 'DUE_DATE' | 'MIN_CHANGEOVER';
+  /**
+   * Try SEQUENCE/DUE_DATE/MIN_CHANGEOVER and keep the lowest score
+   * (unscheduled×1e6 + tardinessDays×1e3 + changeoverMinutes).
+   */
+  optimizeBest?: boolean;
+}
+
+export interface CapacityScheduleMetricsDto {
+  unscheduledCount: number;
+  tardinessDays: number;
+  changeoverMinutes: number;
+  score: number;
 }
 
 export interface CapacityScheduleOperationDto {
@@ -176,15 +268,25 @@ export interface CapacityScheduleOperationDto {
   name: string;
   plannedMinutes: number;
   scheduledDate: string | null;
+  scheduledEndDate: string | null;
+  scheduledSegments: CapacityScheduleSegmentDto[] | null;
+  /** Minutes added when packing after a different WO on the same WC. */
+  changeoverMinutesApplied: number;
 }
 
 export interface CapacityScheduleDto {
   startDate: string;
   horizonDays: number;
   warehouseId: string | null;
+  mode: 'FORWARD' | 'BACKWARD';
+  allowSplit: boolean;
+  /** Winning / requested WO-order objective. */
+  objective: 'SEQUENCE' | 'DUE_DATE' | 'MIN_CHANGEOVER';
+  optimizeBest: boolean;
   scheduledCount: number;
   /** PENDING firm ops that did not fit in the horizon. */
   unscheduledCount: number;
+  metrics: CapacityScheduleMetricsDto;
   operations: CapacityScheduleOperationDto[];
 }
 
@@ -201,8 +303,13 @@ export interface CapacityCalendarOperationDto {
   operationId: string;
   sequence: number;
   name: string;
+  /** Full planned minutes for the operation. */
   plannedMinutes: number;
+  /** Minutes of this op assigned to the calendar day (segment). */
+  minutesOnDay: number;
   scheduledDate: string | null;
+  scheduledEndDate: string | null;
+  scheduledSegments: CapacityScheduleSegmentDto[] | null;
 }
 
 export interface CapacityCalendarCenterDto {
@@ -304,6 +411,8 @@ export interface CreateWorkOrderRequest {
   salesOrderId?: string | null;
   salesOrderLineId?: string | null;
   notes?: string;
+  /** Optional promised finish date (YYYY-MM-DD). */
+  dueDate?: string | null;
 }
 
 /** At least one field required. Only DRAFT. */
@@ -314,6 +423,7 @@ export interface UpdateWorkOrderRequest {
   salesOrderId?: string | null;
   salesOrderLineId?: string | null;
   notes?: string | null;
+  dueDate?: string | null;
 }
 
 export interface IssueWorkOrderLineRequest {
@@ -323,6 +433,11 @@ export interface IssueWorkOrderLineRequest {
 
 export interface IssueWorkOrderRequest {
   lines: IssueWorkOrderLineRequest[];
+  /**
+   * When true, reject if warehouse ATP cannot cover remaining-to-issue
+   * for all component lines (kit gate).
+   */
+  requireKit?: boolean;
 }
 
 export interface CompleteWorkOrderRequest {

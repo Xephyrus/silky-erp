@@ -2,6 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
+  CapacityScheduleMode,
+  CapacityScheduleObjective,
   WorkOrderOperationStatus,
   WorkOrderStatus,
 } from '@silky/common';
@@ -15,8 +17,10 @@ import type {
   CapacityScheduleDto,
   CapacityScheduleOperationDto,
   CapacityScheduleRequest,
+  CapacityScheduleSegmentDto,
 } from '@silky/contracts';
 import {
+  WorkCenterChangeoverRuleEntity,
   WorkCenterEntity,
   WorkOrderEntity,
   WorkOrderOperationEntity,
@@ -29,9 +33,18 @@ import {
   DEFAULT_CAPACITY_MINUTES_PER_DAY,
   isoDateRange,
   normalizeHorizonDays,
+  normalizeScheduleMode,
+  normalizeScheduleObjective,
+  orderWorkOrdersForSchedule,
+  parseScheduledSegments,
   requireIsoDate,
-  scheduleOperationsOntoDays,
+  scheduleCapacityOperations,
+  scoreCapacitySchedule,
+  serializeScheduledSegments,
+  type ScheduleOpResult,
+  type ScheduleSegment,
 } from './capacity.util.js';
+import type { ChangeoverRuleInput } from './changeover.util.js';
 import { plannedOperationMinutes, roundMinutes } from './routing-time.util.js';
 
 const FIRM_WORK_ORDER_STATUSES: WorkOrderStatus[] = [
@@ -50,6 +63,8 @@ export class CapacityService {
   constructor(
     @InjectRepository(WorkCenterEntity)
     private readonly workCenters: Repository<WorkCenterEntity>,
+    @InjectRepository(WorkCenterChangeoverRuleEntity)
+    private readonly changeoverRules: Repository<WorkCenterChangeoverRuleEntity>,
     @InjectRepository(WorkOrderEntity)
     private readonly workOrders: Repository<WorkOrderEntity>,
     @InjectRepository(WorkOrderOperationEntity)
@@ -79,15 +94,7 @@ export class CapacityService {
         horizonDays,
       );
       const centerOps = opsByCenter.get(center.id) ?? [];
-      const operations = centerOps.map((row) => ({
-        workOrderId: row.wo.id,
-        workOrderNumber: row.wo.number,
-        operationId: row.op.id,
-        sequence: row.op.sequence,
-        name: row.op.name,
-        plannedMinutes: row.plannedMinutes,
-        scheduledDate: row.op.scheduledDate ?? null,
-      }));
+      const operations = centerOps.map((row) => this.toLoadOp(row));
       const loadMinutes = roundMinutes(
         operations.reduce((sum, item) => sum + item.plannedMinutes, 0),
       );
@@ -117,6 +124,20 @@ export class CapacityService {
   ): Promise<CapacityScheduleDto> {
     const startDate = this.resolveStartDate(input.startDate);
     const horizonDays = normalizeHorizonDays(input.horizonDays);
+    let mode: CapacityScheduleMode;
+    try {
+      mode = normalizeScheduleMode(input.mode);
+    } catch {
+      throw new BadRequestException('manufacturing.capacity.invalidMode');
+    }
+    let objective: CapacityScheduleObjective;
+    try {
+      objective = normalizeScheduleObjective(input.objective);
+    } catch {
+      throw new BadRequestException('manufacturing.capacity.invalidObjective');
+    }
+    const optimizeBest = input.optimizeBest === true;
+    const allowSplit = input.allowSplit !== false;
     const warehouseId = await this.resolveWarehouseId(
       tenantId,
       input.warehouseId,
@@ -126,56 +147,131 @@ export class CapacityService {
       warehouseId,
     );
     const centerById = new Map(centers.map((row) => [row.id, row]));
-    const opsByCenter = this.groupOpsByCenter(firmOps);
+    const capacityByCenter = new Map(
+      centers.map((center) => [
+        center.id,
+        this.centerCapacityMinutes(center),
+      ]),
+    );
+    const changeoverByCenter = new Map(
+      centers.map((center) => [
+        center.id,
+        this.centerChangeoverMinutes(center),
+      ]),
+    );
+    const changeoverRulesByCenter = await this.loadChangeoverRulesByCenter(
+      tenantId,
+      centers.map((center) => center.id),
+    );
+
+    // Exclude ops whose work center is missing (soft-deleted) so they do not
+    // ghost-consume capacity inside the packer before results are cleared.
+    const packableOps = firmOps.filter((row) =>
+      centerById.has(row.op.workCenterId),
+    );
+    const scheduleOps = packableOps.map((row) => ({
+      id: row.op.id,
+      plannedMinutes: row.plannedMinutes,
+      workOrderId: row.wo.id,
+      itemId: row.wo.itemId ?? null,
+      sequence: row.op.sequence,
+      workCenterId: row.op.workCenterId,
+      dueDate: row.wo.dueDate ?? null,
+    }));
+
+    const primaryCenterByWorkOrder = new Map<string, string>();
+    for (const row of packableOps) {
+      if (!primaryCenterByWorkOrder.has(row.wo.id)) {
+        primaryCenterByWorkOrder.set(row.wo.id, row.op.workCenterId);
+      }
+    }
+    const workOrderMetas = [
+      ...new Map(
+        packableOps.map((row) => [
+          row.wo.id,
+          {
+            workOrderId: row.wo.id,
+            itemId: row.wo.itemId ?? null,
+            dueDate: row.wo.dueDate ?? null,
+          },
+        ]),
+      ).values(),
+    ];
+
+    const objectivesToTry = optimizeBest
+      ? [
+          CapacityScheduleObjective.SEQUENCE,
+          CapacityScheduleObjective.DUE_DATE,
+          CapacityScheduleObjective.MIN_CHANGEOVER,
+        ]
+      : [objective];
+
+    let bestObjective = objective;
+    let bestPacked: ScheduleOpResult[] = [];
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    for (const candidate of objectivesToTry) {
+      const workOrderOrder = orderWorkOrdersForSchedule({
+        workOrders: workOrderMetas,
+        objective: candidate,
+        changeoverByCenter,
+        changeoverRulesByCenter,
+        primaryCenterByWorkOrder,
+      });
+      const packed = scheduleCapacityOperations({
+        operations: scheduleOps,
+        capacityByCenter,
+        changeoverByCenter,
+        changeoverRulesByCenter,
+        startDate,
+        horizonDays,
+        mode,
+        allowSplit,
+        workOrderOrder,
+      });
+      const metrics = scoreCapacitySchedule({
+        operations: scheduleOps,
+        results: packed,
+      });
+      if (metrics.score < bestScore - 1e-9) {
+        bestScore = metrics.score;
+        bestPacked = packed;
+        bestObjective = candidate;
+      }
+    }
+
+    const packedById = new Map(bestPacked.map((row) => [row.id, row]));
+    const metrics = scoreCapacitySchedule({
+      operations: scheduleOps,
+      results: bestPacked,
+    });
 
     const results: CapacityScheduleOperationDto[] = [];
     const toSave: WorkOrderOperationEntity[] = [];
 
-    for (const center of centers) {
-      const packed = scheduleOperationsOntoDays({
-        operations: (opsByCenter.get(center.id) ?? []).map((row) => ({
-          id: row.op.id,
-          plannedMinutes: row.plannedMinutes,
-        })),
-        capacityMinutesPerDay: this.centerCapacityMinutes(center),
-        startDate,
-        horizonDays,
-      });
-      const packedById = new Map(packed.map((row) => [row.id, row]));
-      for (const row of opsByCenter.get(center.id) ?? []) {
-        const scheduledDate = packedById.get(row.op.id)?.scheduledDate ?? null;
-        row.op.scheduledDate = scheduledDate;
-        toSave.push(row.op);
-        results.push({
-          workOrderId: row.wo.id,
-          workOrderNumber: row.wo.number,
-          operationId: row.op.id,
-          workCenterId: center.id,
-          workCenterCode: center.code,
-          sequence: row.op.sequence,
-          name: row.op.name,
-          plannedMinutes: row.plannedMinutes,
-          scheduledDate,
-        });
-      }
-    }
-
-    // Ops whose work center was deleted still get cleared.
     for (const row of firmOps) {
-      if (centerById.has(row.op.workCenterId)) continue;
-      row.op.scheduledDate = null;
+      if (!centerById.has(row.op.workCenterId)) {
+        row.op.scheduledDate = null;
+        row.op.scheduledSegments = null;
+        toSave.push(row.op);
+        results.push(this.toScheduleOp(row, null, null, null, 0));
+        continue;
+      }
+      const pack = packedById.get(row.op.id);
+      const segments = pack?.segments ?? null;
+      const scheduledDate = pack?.scheduledDate ?? null;
+      row.op.scheduledDate = scheduledDate;
+      row.op.scheduledSegments = serializeScheduledSegments(segments);
       toSave.push(row.op);
-      results.push({
-        workOrderId: row.wo.id,
-        workOrderNumber: row.wo.number,
-        operationId: row.op.id,
-        workCenterId: row.op.workCenterId,
-        workCenterCode: row.op.workCenterCode,
-        sequence: row.op.sequence,
-        name: row.op.name,
-        plannedMinutes: row.plannedMinutes,
-        scheduledDate: null,
-      });
+      results.push(
+        this.toScheduleOp(
+          row,
+          segments,
+          scheduledDate,
+          pack?.scheduledEndDate ?? null,
+          pack?.changeoverMinutesApplied ?? 0,
+        ),
+      );
     }
 
     if (toSave.length > 0) {
@@ -187,8 +283,18 @@ export class CapacityService {
       startDate,
       horizonDays,
       warehouseId,
+      mode,
+      allowSplit,
+      objective: bestObjective,
+      optimizeBest,
       scheduledCount,
       unscheduledCount: results.length - scheduledCount,
+      metrics: {
+        unscheduledCount: metrics.unscheduledCount,
+        tardinessDays: metrics.tardinessDays,
+        changeoverMinutes: metrics.changeoverMinutes,
+        score: metrics.score,
+      },
       operations: results,
     };
   }
@@ -216,10 +322,15 @@ export class CapacityService {
       centers: centers.map((center) => {
         const capacityMinutesPerDay = this.centerCapacityMinutes(center);
         const operations = (opsByCenter.get(center.id) ?? [])
-          .filter((row) => row.op.scheduledDate === date)
-          .map((row) => this.toCalendarOp(row));
+          .map((row) => {
+            const segments = this.segmentsFor(row.op, row.plannedMinutes);
+            const onDay = segments?.find((seg) => seg.date === date);
+            if (!onDay) return null;
+            return this.toCalendarOp(row, segments, onDay.minutes);
+          })
+          .filter((row): row is CapacityCalendarOperationDto => row != null);
         const loadMinutes = roundMinutes(
-          operations.reduce((sum, item) => sum + item.plannedMinutes, 0),
+          operations.reduce((sum, item) => sum + item.minutesOnDay, 0),
         );
         return {
           workCenterId: center.id,
@@ -241,10 +352,12 @@ export class CapacityService {
       workCenterCode: string;
     })[] = [];
     for (const row of firmOps) {
-      const scheduled = row.op.scheduledDate;
-      if (scheduled && dateSet.has(scheduled)) continue;
+      const segments = this.segmentsFor(row.op, row.plannedMinutes);
+      const touchesWindow =
+        segments != null && segments.some((seg) => dateSet.has(seg.date));
+      if (touchesWindow) continue;
       unscheduled.push({
-        ...this.toCalendarOp(row),
+        ...this.toCalendarOp(row, segments, 0),
         workCenterId: row.op.workCenterId,
         workCenterCode: row.op.workCenterCode,
       });
@@ -259,7 +372,20 @@ export class CapacityService {
     };
   }
 
-  private toCalendarOp(row: FirmOpContext): CapacityCalendarOperationDto {
+  private segmentsFor(
+    op: WorkOrderOperationEntity,
+    plannedMinutes = 0,
+  ): ScheduleSegment[] | null {
+    const parsed = parseScheduledSegments(op.scheduledSegments);
+    if (parsed) return parsed;
+    if (op.scheduledDate) {
+      return [{ date: op.scheduledDate, minutes: plannedMinutes }];
+    }
+    return null;
+  }
+
+  private toLoadOp(row: FirmOpContext) {
+    const segments = this.segmentsFor(row.op, row.plannedMinutes);
     return {
       workOrderId: row.wo.id,
       workOrderNumber: row.wo.number,
@@ -268,6 +394,56 @@ export class CapacityService {
       name: row.op.name,
       plannedMinutes: row.plannedMinutes,
       scheduledDate: row.op.scheduledDate ?? null,
+      scheduledEndDate: segments?.length
+        ? segments[segments.length - 1]!.date
+        : null,
+      scheduledSegments: segments as CapacityScheduleSegmentDto[] | null,
+    };
+  }
+
+  private toScheduleOp(
+    row: FirmOpContext,
+    segments: ScheduleSegment[] | null,
+    scheduledDate: string | null,
+    scheduledEndDate: string | null,
+    changeoverMinutesApplied: number,
+  ): CapacityScheduleOperationDto {
+    return {
+      workOrderId: row.wo.id,
+      workOrderNumber: row.wo.number,
+      operationId: row.op.id,
+      workCenterId: row.op.workCenterId,
+      workCenterCode: row.op.workCenterCode,
+      sequence: row.op.sequence,
+      name: row.op.name,
+      plannedMinutes: row.plannedMinutes,
+      scheduledDate,
+      scheduledEndDate,
+      scheduledSegments: segments,
+      changeoverMinutesApplied: roundMinutes(
+        Math.max(0, Number(changeoverMinutesApplied) || 0),
+      ),
+    };
+  }
+
+  private toCalendarOp(
+    row: FirmOpContext,
+    segments: ScheduleSegment[] | null,
+    minutesOnDay: number,
+  ): CapacityCalendarOperationDto {
+    return {
+      workOrderId: row.wo.id,
+      workOrderNumber: row.wo.number,
+      operationId: row.op.id,
+      sequence: row.op.sequence,
+      name: row.op.name,
+      plannedMinutes: row.plannedMinutes,
+      minutesOnDay,
+      scheduledDate: row.op.scheduledDate ?? null,
+      scheduledEndDate: segments?.length
+        ? segments[segments.length - 1]!.date
+        : null,
+      scheduledSegments: segments,
     };
   }
 
@@ -310,6 +486,38 @@ export class CapacityService {
     return capacityMinutesPerDay;
   }
 
+  private centerChangeoverMinutes(center: WorkCenterEntity): number {
+    const changeover = Number(center.changeoverMinutes ?? 0);
+    if (!Number.isFinite(changeover) || changeover < 0) {
+      return 0;
+    }
+    return changeover;
+  }
+
+  private async loadChangeoverRulesByCenter(
+    tenantId: string,
+    workCenterIds: string[],
+  ): Promise<Map<string, ChangeoverRuleInput[]>> {
+    const byCenter = new Map<string, ChangeoverRuleInput[]>();
+    for (const id of workCenterIds) {
+      byCenter.set(id, []);
+    }
+    if (workCenterIds.length === 0) return byCenter;
+    const rows = await this.changeoverRules.find({
+      where: { tenantId, workCenterId: In(workCenterIds) },
+    });
+    for (const row of rows) {
+      const list = byCenter.get(row.workCenterId) ?? [];
+      list.push({
+        fromItemId: row.fromItemId,
+        toItemId: row.toItemId,
+        minutes: Number(row.minutes ?? 0),
+      });
+      byCenter.set(row.workCenterId, list);
+    }
+    return byCenter;
+  }
+
   private async loadFirmPendingOps(
     tenantId: string,
     warehouseId: string | null,
@@ -328,7 +536,14 @@ export class CapacityService {
         status: In(FIRM_WORK_ORDER_STATUSES),
         ...(warehouseId ? { warehouseId } : {}),
       },
-      select: ['id', 'number', 'plannedQuantity', 'warehouseId'],
+      select: [
+        'id',
+        'number',
+        'plannedQuantity',
+        'warehouseId',
+        'dueDate',
+        'itemId',
+      ],
       order: { number: 'ASC' },
     });
     const orderById = new Map(firmOrders.map((row) => [row.id, row]));

@@ -102,6 +102,7 @@ export async function runManufacturingSuite({
       isActive: true,
       laborRatePerHour: 60,
       capacityMinutesPerDay: 480,
+      changeoverMinutes: 0,
     },
   });
   results.push({
@@ -110,10 +111,12 @@ export async function runManufacturingSuite({
       workCenter.code === `WC-${stamp}` &&
       workCenter.isActive === true &&
       Number(workCenter.laborRatePerHour) === 60 &&
-      Number(workCenter.capacityMinutesPerDay) === 480,
+      Number(workCenter.capacityMinutesPerDay) === 480 &&
+      Number(workCenter.changeoverMinutes ?? 0) === 0,
     id: workCenter?.id,
     laborRatePerHour: workCenter?.laborRatePerHour,
     capacityMinutesPerDay: workCenter?.capacityMinutesPerDay,
+    changeoverMinutes: workCenter?.changeoverMinutes,
   });
 
   const routing = await req('/routings', {
@@ -238,6 +241,406 @@ export async function runManufacturingSuite({
     scheduledCount: capacitySchedule.scheduledCount,
     unscheduledCount: capacitySchedule.unscheduledCount,
     dates: scheduledOps.map((op) => op.scheduledDate),
+  });
+
+  // APS lite: tiny daily capacity + dueDate → BACKWARD split across days.
+  const apsWc = await req('/work-centers', {
+    method: 'POST',
+    token,
+    body: {
+      code: `WC-APS-${stamp}`,
+      name: 'Smoke APS WC',
+      isActive: true,
+      laborRatePerHour: 0,
+      capacityMinutesPerDay: 100,
+    },
+  });
+  const apsRouting = await req('/routings', {
+    method: 'POST',
+    token,
+    body: {
+      code: `RT-APS-${stamp}`,
+      name: 'Smoke APS Routing',
+      itemId: fgItem.id,
+      isActive: true,
+      operations: [
+        {
+          sequence: 10,
+          workCenterId: apsWc.id,
+          name: 'APS Cut',
+          setupMinutes: 0,
+          runMinutesPerUnit: 20,
+        },
+        {
+          sequence: 20,
+          workCenterId: apsWc.id,
+          name: 'APS Finish',
+          setupMinutes: 0,
+          runMinutesPerUnit: 15,
+        },
+      ],
+    },
+  });
+  const apsWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 10,
+      dueDate: '2026-12-14',
+      notes: 'smoke aps',
+    },
+  });
+  // Op10: 200m, Op20: 150m with 100/day → must span days.
+  const apsReleased = await submitAndApproveWorkOrder(token, apsWo.id);
+  const apsSchedule = await req('/capacity/schedule', {
+    method: 'POST',
+    token,
+    body: {
+      startDate: '2026-12-11',
+      horizonDays: 5,
+      warehouseId: warehouse.id,
+      mode: 'BACKWARD',
+      allowSplit: true,
+    },
+  });
+  const apsOps = (apsSchedule.operations ?? []).filter(
+    (op) => op.workOrderId === apsReleased.id,
+  );
+  const apsOp10 = apsOps.find((op) => op.sequence === 10);
+  const apsOp20 = apsOps.find((op) => op.sequence === 20);
+  const apsCalendar = await req(
+    `/capacity/calendar?startDate=2026-12-11&horizonDays=5&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const daysWithApsLoad = (apsCalendar.days ?? []).filter((day) =>
+    (day.centers ?? []).some(
+      (c) =>
+        c.workCenterId === apsWc.id &&
+        Number(c.loadMinutes) > 0 &&
+        (c.operations ?? []).some((op) => op.workOrderId === apsReleased.id),
+    ),
+  );
+  results.push({
+    step: 'capacity-aps-backward-split',
+    ok:
+      apsRouting?.isActive === true &&
+      apsReleased.status === 'RELEASED' &&
+      apsReleased.dueDate === '2026-12-14' &&
+      apsSchedule.mode === 'BACKWARD' &&
+      apsSchedule.allowSplit === true &&
+      (apsSchedule.objective == null ||
+        apsSchedule.objective === 'SEQUENCE') &&
+      Number(apsSchedule.metrics?.score) >= 0 &&
+      Number(apsSchedule.scheduledCount) >= 2 &&
+      (apsOp10?.scheduledSegments?.length ?? 0) >= 2 &&
+      (apsOp20?.scheduledSegments?.length ?? 0) >= 1 &&
+      apsOp10?.scheduledEndDate <= apsOp20?.scheduledDate &&
+      daysWithApsLoad.length >= 2,
+    dueDate: apsReleased?.dueDate,
+    op10Segments: apsOp10?.scheduledSegments?.length,
+    op20Segments: apsOp20?.scheduledSegments?.length,
+    daysWithLoad: daysWithApsLoad.length,
+    objective: apsSchedule?.objective,
+    score: apsSchedule?.metrics?.score,
+  });
+
+  const apsOptSchedule = await req('/capacity/schedule', {
+    method: 'POST',
+    token,
+    body: {
+      startDate: '2026-12-11',
+      horizonDays: 5,
+      warehouseId: warehouse.id,
+      mode: 'FORWARD',
+      allowSplit: true,
+      optimizeBest: true,
+    },
+  });
+  results.push({
+    step: 'capacity-aps-optimize-best',
+    ok:
+      apsOptSchedule.optimizeBest === true &&
+      ['SEQUENCE', 'DUE_DATE', 'MIN_CHANGEOVER'].includes(
+        apsOptSchedule.objective,
+      ) &&
+      Number(apsOptSchedule.metrics?.unscheduledCount) ===
+        Number(apsOptSchedule.unscheduledCount) &&
+      Number(apsOptSchedule.metrics?.score) >= 0 &&
+      Number(apsOptSchedule.scheduledCount) >= 1,
+    objective: apsOptSchedule?.objective,
+    score: apsOptSchedule?.metrics?.score,
+    changeover: apsOptSchedule?.metrics?.changeoverMinutes,
+  });
+
+  // Kit readiness + WC changeover lite.
+  const kitStatusReady = await req(
+    `/work-orders/${workOrder.id}/kit-status`,
+    { token },
+  );
+  results.push({
+    step: 'work-order-kit-status-ready',
+    ok:
+      kitStatusReady.workOrderId === workOrder.id &&
+      kitStatusReady.ready === true &&
+      (kitStatusReady.lines ?? []).every((line) => line.ready === true),
+    ready: kitStatusReady?.ready,
+    lineCount: kitStatusReady?.lines?.length,
+  });
+
+  const kitShortWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 50,
+      notes: 'smoke kit short',
+    },
+  });
+  const kitShortReleased = await submitAndApproveWorkOrder(
+    token,
+    kitShortWo.id,
+  );
+  const kitStatusShort = await req(
+    `/work-orders/${kitShortReleased.id}/kit-status`,
+    { token },
+  );
+  let kitIssueBlocked = false;
+  try {
+    await req(`/work-orders/${kitShortReleased.id}/issue`, {
+      method: 'POST',
+      token,
+      body: {
+        requireKit: true,
+        lines: (kitShortReleased.lines ?? [])
+          .map((line) => ({
+            workOrderLineId: line.id,
+            quantity: Math.max(
+              0,
+              Number(line.requiredQuantity) - Number(line.issuedQuantity),
+            ),
+          }))
+          .filter((line) => line.quantity > 0),
+      },
+    });
+  } catch (error) {
+    kitIssueBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'work-order-kit-require-gate',
+    ok:
+      kitShortReleased.status === 'RELEASED' &&
+      kitStatusShort.ready === false &&
+      kitIssueBlocked === true,
+    ready: kitStatusShort?.ready,
+    blocked: kitIssueBlocked,
+  });
+
+  let kitLockShortBlocked = false;
+  try {
+    await req(`/work-orders/${kitShortReleased.id}/kit-lock`, {
+      method: 'POST',
+      token,
+      body: {},
+    });
+  } catch (error) {
+    kitLockShortBlocked =
+      error.status === 409 ||
+      error.status === 400 ||
+      error.code === 'INSUFFICIENT_STOCK';
+  }
+  const kitLockWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke kit lock',
+    },
+  });
+  const kitLockReleased = await submitAndApproveWorkOrder(token, kitLockWo.id);
+  const kitLocked = await req(`/work-orders/${kitLockReleased.id}/kit-lock`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const kitLockedStatus = await req(
+    `/work-orders/${kitLockReleased.id}/kit-status`,
+    { token },
+  );
+  const kitLockedLine = (kitLocked.lines ?? [])[0];
+  const levelsAfterKitLock = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&itemId=${encodeURIComponent(componentItem.id)}`,
+    { token },
+  );
+  const reservedAfterLock = (levelsAfterKitLock ?? []).reduce(
+    (sum, row) => sum + Number(row.reservedQuantity ?? 0),
+    0,
+  );
+  const kitIssued = await req(`/work-orders/${kitLockReleased.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: (kitLocked.lines ?? [])
+        .map((line) => ({
+          workOrderLineId: line.id,
+          quantity: Math.max(
+            0,
+            Number(line.requiredQuantity) - Number(line.issuedQuantity),
+          ),
+        }))
+        .filter((line) => line.quantity > 0),
+    },
+  });
+  const kitIssuedLine = (kitIssued.lines ?? [])[0];
+  results.push({
+    step: 'work-order-kit-lock',
+    ok:
+      kitLockShortBlocked === true &&
+      kitLockedStatus.locked === true &&
+      kitLockedStatus.ready === true &&
+      Number(kitLockedLine?.reservedQuantity ?? 0) ===
+        Number(kitLockedLine?.requiredQuantity ?? 0) &&
+      reservedAfterLock >= Number(kitLockedLine?.requiredQuantity ?? 0) &&
+      Number(kitIssuedLine?.reservedQuantity ?? 0) === 0 &&
+      Number(kitIssuedLine?.issuedQuantity ?? 0) ===
+        Number(kitIssuedLine?.requiredQuantity ?? 0),
+    shortBlocked: kitLockShortBlocked,
+    locked: kitLockedStatus?.locked,
+    reservedBeforeIssue: kitLockedLine?.reservedQuantity,
+    reservedAfterIssue: kitIssuedLine?.reservedQuantity,
+    stockReserved: reservedAfterLock,
+  });
+
+  const coWc = await req('/work-centers', {
+    method: 'POST',
+    token,
+    body: {
+      code: `WC-CO-${stamp}`,
+      name: 'Smoke Changeover WC',
+      isActive: true,
+      laborRatePerHour: 0,
+      capacityMinutesPerDay: 480,
+      changeoverMinutes: 30,
+    },
+  });
+  const coRouting = await req('/routings', {
+    method: 'POST',
+    token,
+    body: {
+      code: `RT-CO-${stamp}`,
+      name: 'Smoke Changeover Routing',
+      itemId: fgItem.id,
+      isActive: true,
+      operations: [
+        {
+          sequence: 10,
+          workCenterId: coWc.id,
+          name: 'CO Op',
+          setupMinutes: 0,
+          runMinutesPerUnit: 10,
+        },
+      ],
+    },
+  });
+  const coWoA = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke changeover A',
+    },
+  });
+  const coWoB = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke changeover B',
+    },
+  });
+  const coReleasedA = await submitAndApproveWorkOrder(token, coWoA.id);
+  const coReleasedB = await submitAndApproveWorkOrder(token, coWoB.id);
+  const coSchedule = await req('/capacity/schedule', {
+    method: 'POST',
+    token,
+    body: {
+      startDate: '2026-12-11',
+      horizonDays: 3,
+      warehouseId: warehouse.id,
+      mode: 'FORWARD',
+      allowSplit: true,
+    },
+  });
+  const coOps = (coSchedule.operations ?? []).filter(
+    (op) =>
+      op.workOrderId === coReleasedA.id || op.workOrderId === coReleasedB.id,
+  );
+  const coApplied = coOps.some(
+    (op) => Number(op.changeoverMinutesApplied ?? 0) === 30,
+  );
+  results.push({
+    step: 'capacity-changeover-minutes',
+    ok:
+      Number(coWc.changeoverMinutes) === 30 &&
+      coRouting?.isActive === true &&
+      coReleasedA.status === 'RELEASED' &&
+      coReleasedB.status === 'RELEASED' &&
+      coApplied === true,
+    changeoverMinutes: coWc?.changeoverMinutes,
+    applied: coApplied,
+    opCount: coOps.length,
+  });
+
+  const coMatrixRule = await req(`/work-centers/${coWc.id}/changeover-rules`, {
+    method: 'POST',
+    token,
+    body: {
+      fromItemId: '*',
+      toItemId: '*',
+      minutes: 45,
+    },
+  });
+  const coMatrixList = await req(`/work-centers/${coWc.id}/changeover-rules`, {
+    token,
+  });
+  const coMatrixSchedule = await req('/capacity/schedule', {
+    method: 'POST',
+    token,
+    body: {
+      startDate: '2026-12-11',
+      horizonDays: 3,
+      warehouseId: warehouse.id,
+      mode: 'FORWARD',
+      allowSplit: true,
+    },
+  });
+  const coMatrixOps = (coMatrixSchedule.operations ?? []).filter(
+    (op) =>
+      op.workOrderId === coReleasedA.id || op.workOrderId === coReleasedB.id,
+  );
+  const coMatrixApplied = coMatrixOps.some(
+    (op) => Number(op.changeoverMinutesApplied ?? 0) === 45,
+  );
+  results.push({
+    step: 'capacity-changeover-matrix',
+    ok:
+      Number(coMatrixRule.minutes) === 45 &&
+      coMatrixRule.fromItemId === '*' &&
+      coMatrixRule.toItemId === '*' &&
+      Array.isArray(coMatrixList) &&
+      coMatrixList.some((row) => row.id === coMatrixRule.id) &&
+      coMatrixApplied === true,
+    minutes: coMatrixRule?.minutes,
+    applied: coMatrixApplied,
+    listCount: coMatrixList?.length,
   });
 
   const capacityCalendar = await req(

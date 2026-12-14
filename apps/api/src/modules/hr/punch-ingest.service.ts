@@ -6,6 +6,7 @@ import {
   DEFAULT_PAGE_SIZE,
   EmployeeStatus,
   MAX_PAGE_SIZE,
+  PunchVendorFormat,
 } from '@silky/common';
 import type {
   ImportPunchEventsRequest,
@@ -19,12 +20,17 @@ import {
   EmployeeEntity,
   PunchEventEntity,
 } from '@silky/database';
+import { isUniqueViolation } from '../../common/db-error.util.js';
 import {
-  parsePunchCsv,
-  parsePunchRowInput,
   uniqueEmployeeWorkDates,
   type ParsedPunchRow,
 } from './punch-ingest.util.js';
+import { PunchDeviceService } from './punch-device.service.js';
+import {
+  devicePunchSource,
+  normalizeVendorFormat,
+  parseVendorPunchPayload,
+} from './punch-vendor.util.js';
 
 @Injectable()
 export class PunchIngestService {
@@ -35,6 +41,7 @@ export class PunchIngestService {
     private readonly employees: Repository<EmployeeEntity>,
     @InjectRepository(AttendanceRecordEntity)
     private readonly attendanceRecords: Repository<AttendanceRecordEntity>,
+    private readonly devices: PunchDeviceService,
   ) {}
 
   async listPunchEvents(
@@ -82,36 +89,97 @@ export class PunchIngestService {
     tenantId: string,
     input: ImportPunchEventsRequest,
   ): Promise<ImportPunchEventsResult> {
+    let format: PunchVendorFormat;
+    try {
+      format = normalizeVendorFormat(
+        input.format ?? PunchVendorFormat.GENERIC,
+      );
+    } catch {
+      throw new BadRequestException('hr.punch.invalidVendorFormat');
+    }
     const hasRows = Array.isArray(input.rows) && input.rows.length > 0;
     const hasCsv = typeof input.csv === 'string' && input.csv.trim().length > 0;
-    if (!hasRows && !hasCsv) {
+    const hasText =
+      typeof input.text === 'string' && input.text.trim().length > 0;
+    const hasPayload = input.payload !== undefined && input.payload !== null;
+    if (!hasRows && !hasCsv && !hasText && !hasPayload) {
       throw new BadRequestException('hr.punch.rowsOrCsvRequired');
     }
 
-    const errors: Array<{ line: number; message: string }> = [];
-    const parsed: ParsedPunchRow[] = [];
+    const parsed = parseVendorPunchPayload(format, {
+      rows: input.rows,
+      csv: input.csv,
+      text: input.text,
+      payload: input.payload,
+    });
 
-    if (hasCsv) {
-      const fromCsv = parsePunchCsv(input.csv!);
-      parsed.push(...fromCsv.rows);
-      errors.push(...fromCsv.errors);
+    return this.persistParsed(
+      tenantId,
+      parsed.rows,
+      parsed.errors,
+      'IMPORT',
+      'punch_import',
+    );
+  }
+
+  /**
+   * Public device push: authenticate via X-Punch-Device-Token, parse by device format.
+   */
+  async deviceIngest(
+    plainToken: string,
+    body: unknown,
+  ): Promise<ImportPunchEventsResult> {
+    const device = await this.devices.requireActiveByToken(plainToken);
+    const format = normalizeVendorFormat(device.vendorFormat);
+    const envelope =
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : null;
+
+    const parsed = parseVendorPunchPayload(format, {
+      rows: Array.isArray(envelope?.rows)
+        ? (envelope!.rows as ImportPunchEventsRequest['rows'])
+        : undefined,
+      csv: typeof envelope?.csv === 'string' ? envelope.csv : undefined,
+      text:
+        typeof envelope?.text === 'string'
+          ? envelope.text
+          : typeof body === 'string'
+            ? body
+            : undefined,
+      payload:
+        envelope?.payload !== undefined
+          ? envelope.payload
+          : format === PunchVendorFormat.HIK_JSON
+            ? body
+            : undefined,
+      body,
+    });
+
+    if (
+      parsed.rows.length === 0 &&
+      parsed.errors.length === 0 &&
+      format === PunchVendorFormat.GENERIC
+    ) {
+      throw new BadRequestException('hr.punch.rowsOrCsvRequired');
     }
 
-    if (hasRows) {
-      input.rows!.forEach((row, index) => {
-        const line = index + 1;
-        try {
-          parsed.push(parsePunchRowInput(row, line));
-        } catch (err) {
-          errors.push({
-            line,
-            message:
-              err instanceof Error ? err.message : 'hr.punch.parseFailed',
-          });
-        }
-      });
-    }
+    return this.persistParsed(
+      device.tenantId,
+      parsed.rows,
+      parsed.errors,
+      devicePunchSource(device.code),
+      'punch_device',
+    );
+  }
 
+  private async persistParsed(
+    tenantId: string,
+    parsed: ParsedPunchRow[],
+    errors: Array<{ line: number; message: string }>,
+    source: string,
+    attendanceNotes: string,
+  ): Promise<ImportPunchEventsResult> {
     if (parsed.length === 0) {
       return {
         imported: 0,
@@ -180,7 +248,7 @@ export class PunchIngestService {
             employeeId: employee.id,
             punchedAt: row.punchedAt,
             workDate: row.workDate,
-            source: 'IMPORT',
+            source,
             externalKey: row.externalKey,
           }),
         );
@@ -189,9 +257,15 @@ export class PunchIngestService {
         }
         imported += 1;
         importedForAttendance.push(row);
-      } catch {
-        // Race on unique externalKey
-        skipped += 1;
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          skipped += 1;
+          continue;
+        }
+        errors.push({
+          line: row.line,
+          message: 'hr.punch.saveFailed',
+        });
       }
     }
 
@@ -199,6 +273,7 @@ export class PunchIngestService {
       tenantId,
       importedForAttendance,
       byCode,
+      attendanceNotes,
     );
 
     return { imported, skipped, attendanceUpserted, errors };
@@ -208,6 +283,7 @@ export class PunchIngestService {
     tenantId: string,
     rows: ParsedPunchRow[],
     byCode: Map<string, EmployeeEntity>,
+    notes: string,
   ): Promise<number> {
     const pairs = uniqueEmployeeWorkDates(rows);
     let upserted = 0;
@@ -229,7 +305,7 @@ export class PunchIngestService {
           workDate: pair.workDate,
           status: AttendanceStatus.PRESENT,
           hours: null,
-          notes: 'punch_import',
+          notes,
         }),
       );
       upserted += 1;

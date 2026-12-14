@@ -176,6 +176,23 @@ export enum WorkOrderOperationStatus {
   DONE = 'DONE',
 }
 
+/** Capacity APS packing direction. */
+export enum CapacityScheduleMode {
+  FORWARD = 'FORWARD',
+  BACKWARD = 'BACKWARD',
+}
+
+/**
+ * Work-order packing order heuristic for capacity schedule (APS lite).
+ * SEQUENCE = stable WO id order; DUE_DATE = earlier due first;
+ * MIN_CHANGEOVER = greedy FG nearest-neighbor to cut changeover.
+ */
+export enum CapacityScheduleObjective {
+  SEQUENCE = 'SEQUENCE',
+  DUE_DATE = 'DUE_DATE',
+  MIN_CHANGEOVER = 'MIN_CHANGEOVER',
+}
+
 /** Docs gated by shared ApprovalRequest (trading + leave/OT + finance). */
 export enum ApprovalDocumentType {
   PURCHASE_ORDER = 'PURCHASE_ORDER',
@@ -218,6 +235,13 @@ export enum AttendanceStatus {
   ABSENT = 'ABSENT',
   HALF_DAY = 'HALF_DAY',
   REMOTE = 'REMOTE',
+}
+
+/** Punch-clock vendor payload formats (device ingest lite). */
+export enum PunchVendorFormat {
+  GENERIC = 'GENERIC',
+  ATTLOG = 'ATTLOG',
+  HIK_JSON = 'HIK_JSON',
 }
 
 export enum LeaveType {

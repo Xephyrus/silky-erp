@@ -132,4 +132,8 @@ export class EmployeeEntity extends TenantBaseEntity {
     nullable: true,
   })
   hfEmployerRate!: string | null;
+
+  /** Optional default work shift for attendance compare (lite). */
+  @Column({ name: 'default_shift_id', type: 'varchar', length: 36, nullable: true })
+  defaultShiftId!: string | null;
 }

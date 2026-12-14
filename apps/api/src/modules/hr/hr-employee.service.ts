@@ -27,6 +27,7 @@ import {
   EmployeeEntity,
   OrganizationEntity,
   UserEntity,
+  WorkShiftEntity,
 } from '@silky/database';
 import { businessTodayIsoDate } from '../../common/business-date.js';
 import { requireIsoDate, round4 } from './hr-date.util.js';
@@ -42,6 +43,8 @@ export class HrEmployeeService {
     private readonly organizations: Repository<OrganizationEntity>,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @InjectRepository(WorkShiftEntity)
+    private readonly workShifts: Repository<WorkShiftEntity>,
   ) {}
 
   async listEmployees(
@@ -126,6 +129,10 @@ export class HrEmployeeService {
           input.hfEmployerRate,
           'hr.employee.hfRateRange',
         ),
+        defaultShiftId: await this.normalizeDefaultShiftId(
+          tenantId,
+          input.defaultShiftId,
+        ),
       }),
     );
     return this.toEmployeeDto(saved);
@@ -155,7 +162,8 @@ export class HrEmployeeService {
       input.siEmployeeRate === undefined &&
       input.siEmployerRate === undefined &&
       input.hfEmployeeRate === undefined &&
-      input.hfEmployerRate === undefined
+      input.hfEmployerRate === undefined &&
+      input.defaultShiftId === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -259,6 +267,12 @@ export class HrEmployeeService {
       row.hfEmployerRate = this.normalizePercentRate(
         input.hfEmployerRate,
         'hr.employee.hfRateRange',
+      );
+    }
+    if (input.defaultShiftId !== undefined) {
+      row.defaultShiftId = await this.normalizeDefaultShiftId(
+        tenantId,
+        input.defaultShiftId,
       );
     }
     return this.toEmployeeDto(await this.employees.save(row));
@@ -659,7 +673,22 @@ export class HrEmployeeService {
         row.hfEmployeeRate == null ? null : Number(row.hfEmployeeRate),
       hfEmployerRate:
         row.hfEmployerRate == null ? null : Number(row.hfEmployerRate),
+      defaultShiftId: row.defaultShiftId ?? null,
     };
+  }
+
+  private async normalizeDefaultShiftId(
+    tenantId: string,
+    value: string | null | undefined,
+  ): Promise<string | null> {
+    if (value == null) return null;
+    const id = String(value).trim();
+    if (!id) return null;
+    const shift = await this.workShifts.findOne({ where: { id, tenantId } });
+    if (!shift) {
+      throw new BadRequestException('hr.shift.notFound');
+    }
+    return shift.id;
   }
 
   private toAttendanceDto(row: AttendanceRecordEntity): AttendanceRecordDto {

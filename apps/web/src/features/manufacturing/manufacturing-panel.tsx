@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   BomExplosionMode,
+  CapacityScheduleMode,
+  CapacityScheduleObjective,
   EmployeeStatus,
   SalesOrderStatus,
   WorkOrderOperationStatus,
@@ -36,8 +38,10 @@ import type {
   SalesOrderDto,
   VendorDto,
   WarehouseDto,
+  WorkCenterChangeoverRuleDto,
   WorkCenterDto,
   WorkOrderDto,
+  WorkOrderKitStatusDto,
 } from '@silky/contracts';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
@@ -102,10 +106,26 @@ export function ManufacturingPanel() {
   const [wcActive, setWcActive] = useState(true);
   const [wcLaborRate, setWcLaborRate] = useState('0');
   const [wcCapacityMinutes, setWcCapacityMinutes] = useState('480');
+  const [wcChangeoverMinutes, setWcChangeoverMinutes] = useState('0');
   const [editingWcId, setEditingWcId] = useState<string | null>(null);
+  const [coMatrixWcId, setCoMatrixWcId] = useState('');
+  const [coMatrixRules, setCoMatrixRules] = useState<
+    WorkCenterChangeoverRuleDto[]
+  >([]);
+  const [coFromItemId, setCoFromItemId] = useState('*');
+  const [coToItemId, setCoToItemId] = useState('*');
+  const [coMinutes, setCoMinutes] = useState('0');
+  const [editingCoRuleId, setEditingCoRuleId] = useState<string | null>(null);
   const [capacityHorizonDays, setCapacityHorizonDays] = useState('7');
   const [capacityStartDate, setCapacityStartDate] = useState('');
   const [capacityWarehouseId, setCapacityWarehouseId] = useState('');
+  const [capacityMode, setCapacityMode] = useState<CapacityScheduleMode>(
+    CapacityScheduleMode.FORWARD,
+  );
+  const [capacityObjective, setCapacityObjective] =
+    useState<CapacityScheduleObjective>(CapacityScheduleObjective.SEQUENCE);
+  const [capacityOptimizeBest, setCapacityOptimizeBest] = useState(false);
+  const [capacityAllowSplit, setCapacityAllowSplit] = useState(true);
   const [capacityLoad, setCapacityLoad] = useState<CapacityLoadDto | null>(null);
   const [capacityCalendar, setCapacityCalendar] =
     useState<CapacityCalendarDto | null>(null);
@@ -126,6 +146,7 @@ export function ManufacturingPanel() {
   const [editingRtId, setEditingRtId] = useState<string | null>(null);
 
   const [woBomId, setWoBomId] = useState('');
+  const [woDueDate, setWoDueDate] = useState('');
   const [woWarehouseId, setWoWarehouseId] = useState('');
   const [woPlannedQty, setWoPlannedQty] = useState('1');
   const [woNotes, setWoNotes] = useState('');
@@ -134,6 +155,12 @@ export function ManufacturingPanel() {
   const [firmSalesOrders, setFirmSalesOrders] = useState<SalesOrderDto[]>([]);
   const [completeQtyById, setCompleteQtyById] = useState<Record<string, string>>({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
+  const [requireKitById, setRequireKitById] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [kitStatusById, setKitStatusById] = useState<
+    Record<string, WorkOrderKitStatusDto>
+  >({});
   const [employees, setEmployees] = useState<EmployeeDto[]>([]);
   const [opActualMinutesById, setOpActualMinutesById] = useState<
     Record<string, string>
@@ -377,6 +404,7 @@ export function ManufacturingPanel() {
     setWcActive(true);
     setWcLaborRate('0');
     setWcCapacityMinutes('480');
+    setWcChangeoverMinutes('0');
     setEditingWcId(null);
   }
 
@@ -387,6 +415,7 @@ export function ManufacturingPanel() {
     setWcActive(row.isActive);
     setWcLaborRate(String(row.laborRatePerHour ?? 0));
     setWcCapacityMinutes(String(row.capacityMinutesPerDay ?? 480));
+    setWcChangeoverMinutes(String(row.changeoverMinutes ?? 0));
   }
 
   async function onSubmitWorkCenter(event: SubmitEvent) {
@@ -401,6 +430,7 @@ export function ManufacturingPanel() {
         isActive: wcActive,
         laborRatePerHour: Number(wcLaborRate) || 0,
         capacityMinutesPerDay: Number(wcCapacityMinutes) || 0,
+        changeoverMinutes: Number(wcChangeoverMinutes) || 0,
       };
       if (editingWcId) {
         await workCenterApi.update(editingWcId, body);
@@ -433,6 +463,11 @@ export function ManufacturingPanel() {
       await workCenterApi.delete(row.id);
       setMessage(t('manufacturing.workCenter.deleted', { code: row.code }));
       if (editingWcId === row.id) resetWcForm();
+      if (coMatrixWcId === row.id) {
+        setCoMatrixWcId('');
+        setCoMatrixRules([]);
+        resetCoRuleForm();
+      }
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -441,7 +476,104 @@ export function ManufacturingPanel() {
     }
   }
 
-  function capacityParams() {
+  function resetCoRuleForm() {
+    setCoFromItemId('*');
+    setCoToItemId('*');
+    setCoMinutes('0');
+    setEditingCoRuleId(null);
+  }
+
+  async function loadChangeoverRules(workCenterId: string) {
+    if (!workCenterId) {
+      setCoMatrixRules([]);
+      return;
+    }
+    const rows = await workCenterApi.listChangeoverRules(workCenterId);
+    setCoMatrixRules(rows);
+  }
+
+  async function onSelectCoMatrixWc(workCenterId: string) {
+    setCoMatrixWcId(workCenterId);
+    resetCoRuleForm();
+    setError(null);
+    try {
+      await loadChangeoverRules(workCenterId);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+      setCoMatrixRules([]);
+    }
+  }
+
+  function startEditCoRule(row: WorkCenterChangeoverRuleDto) {
+    setEditingCoRuleId(row.id);
+    setCoFromItemId(row.fromItemId);
+    setCoToItemId(row.toItemId);
+    setCoMinutes(String(row.minutes ?? 0));
+  }
+
+  async function onSubmitChangeoverRule(event: SubmitEvent) {
+    event.preventDefault();
+    if (!coMatrixWcId) return;
+    setBusyId(
+      editingCoRuleId ? `co-edit-${editingCoRuleId}` : 'create-co-rule',
+    );
+    setError(null);
+    setMessage(null);
+    try {
+      const body = {
+        fromItemId: coFromItemId.trim() || '*',
+        toItemId: coToItemId.trim() || '*',
+        minutes: Number(coMinutes) || 0,
+      };
+      if (editingCoRuleId) {
+        await workCenterApi.updateChangeoverRule(
+          coMatrixWcId,
+          editingCoRuleId,
+          body,
+        );
+        setMessage(t('manufacturing.workCenter.changeoverRuleUpdated'));
+      } else {
+        await workCenterApi.createChangeoverRule(coMatrixWcId, body);
+        setMessage(t('manufacturing.workCenter.changeoverRuleCreated'));
+      }
+      resetCoRuleForm();
+      await loadChangeoverRules(coMatrixWcId);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteChangeoverRule(row: WorkCenterChangeoverRuleDto) {
+    if (!coMatrixWcId) return;
+    if (
+      !window.confirm(t('manufacturing.workCenter.changeoverRuleConfirmDelete'))
+    ) {
+      return;
+    }
+    setBusyId(`co-del-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await workCenterApi.deleteChangeoverRule(coMatrixWcId, row.id);
+      setMessage(t('manufacturing.workCenter.changeoverRuleDeleted'));
+      if (editingCoRuleId === row.id) resetCoRuleForm();
+      await loadChangeoverRules(coMatrixWcId);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function formatChangeoverItem(itemId: string): string {
+    if (itemId === '*') return t('manufacturing.workCenter.changeoverAnyItem');
+    const item = itemMap.get(itemId);
+    return item ? `${item.sku} · ${item.name}` : itemId;
+  }
+
+  function capacityWindowParams() {
     const horizon = Number(capacityHorizonDays);
     return {
       startDate: capacityStartDate.trim() || undefined,
@@ -450,12 +582,22 @@ export function ManufacturingPanel() {
     };
   }
 
+  function capacityScheduleParams() {
+    return {
+      ...capacityWindowParams(),
+      mode: capacityMode,
+      allowSplit: capacityAllowSplit,
+      objective: capacityObjective,
+      optimizeBest: capacityOptimizeBest,
+    };
+  }
+
   async function onLoadCapacity() {
     setBusyId('capacity-load');
     setError(null);
     setMessage(null);
     try {
-      const data = await capacityApi.load(capacityParams());
+      const data = await capacityApi.load(capacityWindowParams());
       setCapacityLoad(data);
       setMessage(
         t('manufacturing.capacity.loaded', {
@@ -475,13 +617,17 @@ export function ManufacturingPanel() {
     setError(null);
     setMessage(null);
     try {
-      const data = await capacityApi.schedule(capacityParams());
+      const data = await capacityApi.schedule(capacityScheduleParams());
       setMessage(
-        t('manufacturing.capacity.scheduled', {
+        t('manufacturing.capacity.scheduledWithMetrics', {
           scheduled: data.scheduledCount,
           unscheduled: data.unscheduledCount,
           start: data.startDate,
           horizon: data.horizonDays,
+          objective: data.objective,
+          score: data.metrics?.score ?? 0,
+          changeover: data.metrics?.changeoverMinutes ?? 0,
+          tardiness: data.metrics?.tardinessDays ?? 0,
         }),
       );
       const calendar = await capacityApi.calendar({
@@ -509,7 +655,7 @@ export function ManufacturingPanel() {
     setError(null);
     setMessage(null);
     try {
-      const data = await capacityApi.calendar(capacityParams());
+      const data = await capacityApi.calendar(capacityWindowParams());
       setCapacityCalendar(data);
       if (!capacityStartDate.trim()) setCapacityStartDate(data.startDate);
       setMessage(
@@ -681,6 +827,7 @@ export function ManufacturingPanel() {
         warehouseId: woWarehouseId,
         plannedQuantity: Number(woPlannedQty),
         notes: woNotes.trim() || undefined,
+        dueDate: woDueDate.trim() || undefined,
         salesOrderId,
         salesOrderLineId,
       });
@@ -688,6 +835,7 @@ export function ManufacturingPanel() {
       setWoBomId('');
       setWoPlannedQty('1');
       setWoNotes('');
+      setWoDueDate('');
       setWoPegKey('');
       await refresh();
     } catch (err) {
@@ -864,7 +1012,10 @@ export function ManufacturingPanel() {
         if (lines.length === 0) {
           throw new Error(t('manufacturing.workOrder.noIssuable'));
         }
-        const updated = await workOrderApi.issue(id, { lines });
+        const updated = await workOrderApi.issue(id, {
+          lines,
+          requireKit: requireKitById[id] === true,
+        });
         setMessage(t('manufacturing.workOrder.issued', { number: updated.number }));
       } else if (action === 'complete') {
         const raw = completeQtyById[id] ?? '';
@@ -900,6 +1051,61 @@ export function ManufacturingPanel() {
         await workOrderApi.delete(id);
         setMessage(t('manufacturing.workOrder.draftDeleted'));
       }
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function checkKitStatus(id: string) {
+    setBusyId(`kit-${id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const status = await workOrderApi.kitStatus(id);
+      setKitStatusById((prev) => ({ ...prev, [id]: status }));
+      setMessage(
+        status.ready
+          ? t('manufacturing.workOrder.kitReady')
+          : t('manufacturing.workOrder.kitShort', {
+              count: status.lines.filter((line) => !line.ready).length,
+            }),
+      );
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function lockKit(id: string) {
+    setBusyId(`kit-lock-${id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await workOrderApi.lockKit(id);
+      const status = await workOrderApi.kitStatus(id);
+      setKitStatusById((prev) => ({ ...prev, [id]: status }));
+      setMessage(t('manufacturing.workOrder.kitLocked'));
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function unlockKit(id: string) {
+    setBusyId(`kit-unlock-${id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await workOrderApi.unlockKit(id);
+      const status = await workOrderApi.kitStatus(id);
+      setKitStatusById((prev) => ({ ...prev, [id]: status }));
+      setMessage(t('manufacturing.workOrder.kitUnlocked'));
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1241,6 +1447,18 @@ export function ManufacturingPanel() {
               onChange={(e) => setWcCapacityMinutes(e.target.value)}
             />
           </Field>
+          <Field>
+            <FieldLabel>
+              {t('manufacturing.workCenter.changeoverMinutes')}
+            </FieldLabel>
+            <Input
+              type="number"
+              min={0}
+              step="0.0001"
+              value={wcChangeoverMinutes}
+              onChange={(e) => setWcChangeoverMinutes(e.target.value)}
+            />
+          </Field>
           <label className="flex items-center gap-2">
             <Checkbox
               checked={wcActive}
@@ -1275,6 +1493,9 @@ export function ManufacturingPanel() {
                 <TableHead className="num">
                   {t('manufacturing.workCenter.capacityMinutes')}
                 </TableHead>
+                <TableHead className="num">
+                  {t('manufacturing.workCenter.changeoverMinutes')}
+                </TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
@@ -1289,6 +1510,9 @@ export function ManufacturingPanel() {
                   </TableCell>
                   <TableCell className="num">
                     {Number(row.capacityMinutesPerDay ?? 480)}
+                  </TableCell>
+                  <TableCell className="num">
+                    {Number(row.changeoverMinutes ?? 0)}
                   </TableCell>
                   <TableCell>
                     {row.isActive ? t('common.active') : t('common.inactive')}
@@ -1318,6 +1542,158 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-toolbar">
+          <h2>{t('manufacturing.workCenter.changeoverMatrixTitle')}</h2>
+        </div>
+        <p className="status-msg mb-3">
+          {t('manufacturing.workCenter.changeoverMatrixLede')}
+        </p>
+        <div className="form-grid mb-4">
+          <Field>
+            <FieldLabel>
+              {t('manufacturing.workCenter.changeoverMatrixWc')}
+            </FieldLabel>
+            <NativeSelect
+              value={coMatrixWcId}
+              onChange={(e) => void onSelectCoMatrixWc(e.target.value)}
+            >
+              <NativeSelectOption value="">
+                {t('manufacturing.workCenter.changeoverMatrixPickWc')}
+              </NativeSelectOption>
+              {workCenters.map((row) => (
+                <NativeSelectOption key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+        {coMatrixWcId ? (
+          <>
+            <form className="form-grid mb-4" onSubmit={onSubmitChangeoverRule}>
+              <Field>
+                <FieldLabel>
+                  {t('manufacturing.workCenter.changeoverFromItem')}
+                </FieldLabel>
+                <NativeSelect
+                  value={coFromItemId}
+                  onChange={(e) => setCoFromItemId(e.target.value)}
+                >
+                  <NativeSelectOption value="*">
+                    {t('manufacturing.workCenter.changeoverAnyItem')}
+                  </NativeSelectOption>
+                  {items.map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.sku} · {item.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  {t('manufacturing.workCenter.changeoverToItem')}
+                </FieldLabel>
+                <NativeSelect
+                  value={coToItemId}
+                  onChange={(e) => setCoToItemId(e.target.value)}
+                >
+                  <NativeSelectOption value="*">
+                    {t('manufacturing.workCenter.changeoverAnyItem')}
+                  </NativeSelectOption>
+                  {items.map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.sku} · {item.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  {t('manufacturing.workCenter.changeoverRuleMinutes')}
+                </FieldLabel>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.0001"
+                  value={coMinutes}
+                  onChange={(e) => setCoMinutes(e.target.value)}
+                />
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busyId != null}>
+                  {editingCoRuleId
+                    ? t('manufacturing.workCenter.changeoverRuleSave')
+                    : t('manufacturing.workCenter.changeoverRuleCreate')}
+                </Button>
+                {editingCoRuleId ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={resetCoRuleForm}
+                  >
+                    {t('common.cancel')}
+                  </Button>
+                ) : null}
+              </div>
+            </form>
+            {coMatrixRules.length === 0 ? (
+              <p className="status-msg">
+                {t('manufacturing.workCenter.changeoverRuleEmpty')}
+              </p>
+            ) : (
+              <Table className="table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>
+                      {t('manufacturing.workCenter.changeoverFromItem')}
+                    </TableHead>
+                    <TableHead>
+                      {t('manufacturing.workCenter.changeoverToItem')}
+                    </TableHead>
+                    <TableHead className="num">
+                      {t('manufacturing.workCenter.changeoverRuleMinutes')}
+                    </TableHead>
+                    <TableHead>{t('common.actions')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {coMatrixRules.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>{formatChangeoverItem(row.fromItemId)}</TableCell>
+                      <TableCell>{formatChangeoverItem(row.toItemId)}</TableCell>
+                      <TableCell className="num">
+                        {Number(row.minutes ?? 0)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busyId != null}
+                            onClick={() => startEditCoRule(row)}
+                          >
+                            {t('common.edit')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busyId === `co-del-${row.id}`}
+                            onClick={() => void onDeleteChangeoverRule(row)}
+                          >
+                            {t('common.delete')}
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </>
+        ) : null}
       </div>
 
       <div className="panel">
@@ -1361,6 +1737,64 @@ export function ManufacturingPanel() {
               ))}
             </NativeSelect>
           </Field>
+          <Field>
+            <FieldLabel>{t('manufacturing.capacity.mode')}</FieldLabel>
+            <NativeSelect
+              value={capacityMode}
+              onChange={(e) =>
+                setCapacityMode(e.target.value as CapacityScheduleMode)
+              }
+            >
+              <NativeSelectOption value={CapacityScheduleMode.FORWARD}>
+                {t('manufacturing.capacity.mode.FORWARD')}
+              </NativeSelectOption>
+              <NativeSelectOption value={CapacityScheduleMode.BACKWARD}>
+                {t('manufacturing.capacity.mode.BACKWARD')}
+              </NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <Field>
+            <FieldLabel>{t('manufacturing.capacity.objective')}</FieldLabel>
+            <NativeSelect
+              value={capacityObjective}
+              disabled={capacityOptimizeBest}
+              onChange={(e) =>
+                setCapacityObjective(
+                  e.target.value as CapacityScheduleObjective,
+                )
+              }
+            >
+              <NativeSelectOption value={CapacityScheduleObjective.SEQUENCE}>
+                {t('manufacturing.capacity.objective.SEQUENCE')}
+              </NativeSelectOption>
+              <NativeSelectOption value={CapacityScheduleObjective.DUE_DATE}>
+                {t('manufacturing.capacity.objective.DUE_DATE')}
+              </NativeSelectOption>
+              <NativeSelectOption
+                value={CapacityScheduleObjective.MIN_CHANGEOVER}
+              >
+                {t('manufacturing.capacity.objective.MIN_CHANGEOVER')}
+              </NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={capacityAllowSplit}
+              onCheckedChange={(checked) =>
+                setCapacityAllowSplit(checked === true)
+              }
+            />
+            {t('manufacturing.capacity.allowSplit')}
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={capacityOptimizeBest}
+              onCheckedChange={(checked) =>
+                setCapacityOptimizeBest(checked === true)
+              }
+            />
+            {t('manufacturing.capacity.optimizeBest')}
+          </label>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -1470,7 +1904,7 @@ export function ManufacturingPanel() {
                             {c.operations
                               .map(
                                 (op) =>
-                                  `${op.workOrderNumber}#${op.sequence}(${op.plannedMinutes})`,
+                                  `${op.workOrderNumber}#${op.sequence}(${op.minutesOnDay}/${op.plannedMinutes})`,
                               )
                               .join(' · ')}
                           </TableCell>
@@ -2060,6 +2494,15 @@ export function ManufacturingPanel() {
             />
           </label>
           <label>
+            {t('manufacturing.workOrder.dueDate')}
+            <Input
+              className="field"
+              type="date"
+              value={woDueDate}
+              onChange={(e) => setWoDueDate(e.target.value)}
+            />
+          </label>
+          <label>
             {t('manufacturing.workOrder.pegSoLine')}
             <NativeSelect
               className="w-full"
@@ -2180,7 +2623,13 @@ export function ManufacturingPanel() {
                                   {op.plannedMinutes}m / {op.laborAmount} [
                                   {op.status}]
                                   {op.scheduledDate
-                                    ? ` · ${t('manufacturing.workOrder.scheduledShort', { date: op.scheduledDate })}`
+                                    ? ` · ${t('manufacturing.workOrder.scheduledShort', {
+                                        date:
+                                          op.scheduledEndDate &&
+                                          op.scheduledEndDate !== op.scheduledDate
+                                            ? `${op.scheduledDate}→${op.scheduledEndDate}`
+                                            : op.scheduledDate,
+                                      })}`
                                     : null}
                                   {op.status ===
                                     WorkOrderOperationStatus.DONE &&
@@ -2301,16 +2750,74 @@ export function ManufacturingPanel() {
                             </Button>
                           ) : null}
                           {canIssue ? (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              disabled={busyId === `issue-${wo.id}`}
-                              onClick={() => void runWoAction(wo.id, 'issue', wo)}
-                            >
-                              {t('manufacturing.workOrder.issueRemaining')}
-                            </Button>
+                            <>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busyId === `kit-${wo.id}`}
+                                onClick={() => void checkKitStatus(wo.id)}
+                              >
+                                {t('manufacturing.workOrder.checkKit')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busyId === `kit-lock-${wo.id}`}
+                                onClick={() => void lockKit(wo.id)}
+                              >
+                                {t('manufacturing.workOrder.lockKit')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busyId === `kit-unlock-${wo.id}`}
+                                onClick={() => void unlockKit(wo.id)}
+                              >
+                                {t('manufacturing.workOrder.unlockKit')}
+                              </Button>
+                              <label className="flex items-center gap-2 text-sm">
+                                <Checkbox
+                                  checked={requireKitById[wo.id] === true}
+                                  onCheckedChange={(v) =>
+                                    setRequireKitById((prev) => ({
+                                      ...prev,
+                                      [wo.id]: v === true,
+                                    }))
+                                  }
+                                />
+                                {t('manufacturing.workOrder.requireKit')}
+                              </label>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busyId === `issue-${wo.id}`}
+                                onClick={() =>
+                                  void runWoAction(wo.id, 'issue', wo)
+                                }
+                              >
+                                {t('manufacturing.workOrder.issueRemaining')}
+                              </Button>
+                            </>
                           ) : null}
                         </div>
+                        {kitStatusById[wo.id] ? (
+                          <p className="text-muted-foreground text-sm">
+                            {kitStatusById[wo.id]!.locked
+                              ? `${t('manufacturing.workOrder.kitLockedBadge')} · `
+                              : ''}
+                            {kitStatusById[wo.id]!.ready
+                              ? t('manufacturing.workOrder.kitReady')
+                              : t('manufacturing.workOrder.kitShortDetail', {
+                                  detail: kitStatusById[wo.id]!.lines
+                                    .filter((line) => !line.ready)
+                                    .map(
+                                      (line) =>
+                                        `${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId} −${line.shortfallQuantity}`,
+                                    )
+                                    .join(', '),
+                                })}
+                          </p>
+                        ) : null}
                         {canComplete && remaining > 0 ? (
                           <div className="flex flex-col gap-2">
                             {pendingOps > 0 ? (

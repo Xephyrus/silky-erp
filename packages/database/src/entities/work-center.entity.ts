@@ -32,4 +32,17 @@ export class WorkCenterEntity extends TenantBaseEntity {
     default: 480,
   })
   capacityMinutesPerDay!: string;
+
+  /**
+   * Extra minutes consumed when packing consecutive ops for different WOs
+   * on this work center (changeover lite; default 0).
+   */
+  @Column({
+    name: 'changeover_minutes',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  changeoverMinutes!: string;
 }

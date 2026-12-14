@@ -287,6 +287,7 @@ export class InventoryMasterService {
     if (!row.deletedAt) {
       throw new BadRequestException('inventory.item.notDeleted');
     }
+    await this.assertUniqueItemSku(tenantId, row.sku, itemId);
     await this.items.recover(row);
     this.referenceCache.deletePrefix(`items:${tenantId}:`);
     return this.toItemDto(row);
@@ -581,13 +582,23 @@ export class InventoryMasterService {
     const lots = manager ? manager.getRepository(LotEntity) : this.lots;
     let row = await lots.findOne({
       where: { tenantId, itemId, code: lotCode },
-      withDeleted: true,
     });
-    if (row?.deletedAt) {
-      await lots.recover(row);
-      row = await lots.findOneOrFail({
-        where: { id: row.id, tenantId },
+    if (!row) {
+      const deleted = await lots.findOne({
+        where: {
+          tenantId,
+          itemId,
+          code: lotCode,
+          deletedAt: Not(IsNull()),
+        },
+        withDeleted: true,
       });
+      if (deleted) {
+        await lots.recover(deleted);
+        row = await lots.findOneOrFail({
+          where: { id: deleted.id, tenantId },
+        });
+      }
     }
     if (!row) {
       row = lots.create({
@@ -681,6 +692,7 @@ export class InventoryMasterService {
     if (!row.deletedAt) {
       throw new BadRequestException('inventory.warehouse.notDeleted');
     }
+    await this.assertUniqueWarehouseCode(tenantId, row.code, warehouseId);
     await this.warehouses.recover(row);
     this.referenceCache.deletePrefix(`warehouses:${tenantId}:`);
     return this.toWarehouseDto(row);
@@ -841,15 +853,12 @@ export class InventoryMasterService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.lots.findOne({
-      where: { tenantId, itemId, code },
-      withDeleted: true,
+      where: excludeId
+        ? { tenantId, itemId, code, id: Not(excludeId) }
+        : { tenantId, itemId, code },
     });
-    if (existing && existing.id !== excludeId) {
-      throw new BadRequestException(
-        existing.deletedAt
-          ? 'inventory.lot.codeUsedByDeleted'
-          : 'inventory.lot.codeExists',
-      );
+    if (existing) {
+      throw new BadRequestException('inventory.lot.codeExists');
     }
   }
 
@@ -903,10 +912,12 @@ export class InventoryMasterService {
       where: excludeId
         ? { tenantId, warehouseId, code, id: Not(excludeId) }
         : { tenantId, warehouseId, code },
-      withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException({ message: 'inventory.bin.codeExists', args: { code } });
+      throw new BadRequestException({
+        message: 'inventory.bin.codeExists',
+        args: { code },
+      });
     }
   }
 
@@ -919,10 +930,12 @@ export class InventoryMasterService {
       where: excludeId
         ? { tenantId, sku, id: Not(excludeId) }
         : { tenantId, sku },
-      withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException({ message: 'inventory.item.skuExists', args: { sku } });
+      throw new BadRequestException({
+        message: 'inventory.item.skuExists',
+        args: { sku },
+      });
     }
   }
 
@@ -935,10 +948,12 @@ export class InventoryMasterService {
       where: excludeId
         ? { tenantId, code, id: Not(excludeId) }
         : { tenantId, code },
-      withDeleted: true,
     });
     if (existing) {
-      throw new BadRequestException({ message: 'inventory.warehouse.codeExists', args: { code } });
+      throw new BadRequestException({
+        message: 'inventory.warehouse.codeExists',
+        args: { code },
+      });
     }
   }
 

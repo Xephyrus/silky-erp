@@ -34,6 +34,9 @@ export * from './bank-statement.entity.js';
 export * from './employee.entity.js';
 export * from './attendance-record.entity.js';
 export * from './punch-event.entity.js';
+export * from './punch-device.entity.js';
+export * from './work-shift.entity.js';
+export * from './shift-roster-entry.entity.js';
 export * from './leave-request.entity.js';
 export * from './leave-balance.entity.js';
 export * from './overtime-request.entity.js';
@@ -42,6 +45,7 @@ export * from './payroll-gl-mapping.entity.js';
 export * from './bom.entity.js';
 export * from './work-order.entity.js';
 export * from './work-center.entity.js';
+export * from './work-center-changeover-rule.entity.js';
 export * from './routing.entity.js';
 export * from './work-order-operation.entity.js';
 export * from './work-order-action-request.entity.js';
@@ -104,6 +108,9 @@ import {
 import { EmployeeEntity } from './employee.entity.js';
 import { AttendanceRecordEntity } from './attendance-record.entity.js';
 import { PunchEventEntity } from './punch-event.entity.js';
+import { PunchDeviceEntity } from './punch-device.entity.js';
+import { WorkShiftEntity } from './work-shift.entity.js';
+import { ShiftRosterEntryEntity } from './shift-roster-entry.entity.js';
 import { LeaveRequestEntity } from './leave-request.entity.js';
 import {
   LeaveBalanceEntity,
@@ -122,6 +129,7 @@ import {
   WorkOrderLineEntity,
 } from './work-order.entity.js';
 import { WorkCenterEntity } from './work-center.entity.js';
+import { WorkCenterChangeoverRuleEntity } from './work-center-changeover-rule.entity.js';
 import {
   RoutingEntity,
   RoutingOperationEntity,
@@ -188,6 +196,9 @@ export const ALL_ENTITIES = [
   EmployeeEntity,
   AttendanceRecordEntity,
   PunchEventEntity,
+  PunchDeviceEntity,
+  WorkShiftEntity,
+  ShiftRosterEntryEntity,
   LeaveRequestEntity,
   LeavePolicyEntity,
   LeaveEntitlementEntity,
@@ -201,6 +212,7 @@ export const ALL_ENTITIES = [
   WorkOrderEntity,
   WorkOrderLineEntity,
   WorkCenterEntity,
+  WorkCenterChangeoverRuleEntity,
   RoutingEntity,
   RoutingOperationEntity,
   WorkOrderOperationEntity,

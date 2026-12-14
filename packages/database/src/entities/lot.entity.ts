@@ -3,7 +3,10 @@ import type { LotStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'lots' })
-@Index(['tenantId', 'itemId', 'code'], { unique: true })
+@Index('UQ_lots_tenant_item_code_alive', ['tenantId', 'itemId', 'code'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class LotEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   code!: string;

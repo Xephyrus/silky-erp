@@ -9,6 +9,7 @@ import type {
   CreateBomRequest,
   CreateMrpPurchaseOrderRequest,
   CreateRoutingRequest,
+  CreateWorkCenterChangeoverRuleRequest,
   CreateWorkCenterRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
@@ -17,8 +18,10 @@ import type {
   MrpNetRequirementsRequest,
   UpdateBomRequest,
   UpdateRoutingRequest,
+  UpdateWorkCenterChangeoverRuleRequest,
   UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
+  WorkOrderKitStatusDto,
 } from '@silky/contracts';
 import { BomService } from './bom.service.js';
 import { CapacityService } from './capacity.service.js';
@@ -72,6 +75,44 @@ export class ManufacturingService {
   }
   deleteWorkCenter(tenantId: string, id: string) {
     return this.workCenters.deleteWorkCenter(tenantId, id);
+  }
+  listChangeoverRules(tenantId: string, workCenterId: string) {
+    return this.workCenters.listChangeoverRules(tenantId, workCenterId);
+  }
+  createChangeoverRule(
+    tenantId: string,
+    workCenterId: string,
+    input: CreateWorkCenterChangeoverRuleRequest,
+  ) {
+    return this.workCenters.createChangeoverRule(
+      tenantId,
+      workCenterId,
+      input,
+    );
+  }
+  updateChangeoverRule(
+    tenantId: string,
+    workCenterId: string,
+    ruleId: string,
+    input: UpdateWorkCenterChangeoverRuleRequest,
+  ) {
+    return this.workCenters.updateChangeoverRule(
+      tenantId,
+      workCenterId,
+      ruleId,
+      input,
+    );
+  }
+  deleteChangeoverRule(
+    tenantId: string,
+    workCenterId: string,
+    ruleId: string,
+  ) {
+    return this.workCenters.deleteChangeoverRule(
+      tenantId,
+      workCenterId,
+      ruleId,
+    );
   }
 
   loadCapacity(tenantId: string, query: CapacityLoadQuery = {}) {
@@ -138,6 +179,18 @@ export class ManufacturingService {
     manager: EntityManager,
   ) {
     return this.workOrders.revertWorkOrderApproval(tenantId, workOrderId, manager);
+  }
+  getWorkOrderKitStatus(
+    tenantId: string,
+    workOrderId: string,
+  ): Promise<WorkOrderKitStatusDto> {
+    return this.workOrders.getKitStatus(tenantId, workOrderId);
+  }
+  lockKit(tenantId: string, workOrderId: string) {
+    return this.workOrders.lockKit(tenantId, workOrderId);
+  }
+  unlockKit(tenantId: string, workOrderId: string) {
+    return this.workOrders.unlockKit(tenantId, workOrderId);
   }
   issueWorkOrder(
     tenantId: string,

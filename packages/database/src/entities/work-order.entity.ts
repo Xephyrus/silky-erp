@@ -69,6 +69,10 @@ export class WorkOrderEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 200, nullable: true })
   notes!: string | null;
+
+  /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
+  @Column({ name: 'due_date', type: 'varchar', length: 10, nullable: true })
+  dueDate!: string | null;
 }
 
 @Entity({ name: 'work_order_lines' })
@@ -84,4 +88,17 @@ export class WorkOrderLineEntity extends TenantBaseEntity {
 
   @Column({ name: 'issued_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
   issuedQuantity!: string;
+
+  /**
+   * Soft-reserved ATP for kit lock (warehouse FIFO on stock_levels.reserved).
+   * Decremented on issue; cleared on unlock/cancel.
+   */
+  @Column({
+    name: 'reserved_quantity',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  reservedQuantity!: string;
 }

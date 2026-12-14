@@ -37,6 +37,8 @@ export interface EmployeeDto extends TenantScoped {
   hfEmployeeRate: number | null;
   /** Employer housing-fund rate percent 0–100. */
   hfEmployerRate: number | null;
+  /** Default work shift for shift-attendance compare. */
+  defaultShiftId: string | null;
 }
 
 export interface CreateEmployeeRequest {
@@ -58,6 +60,7 @@ export interface CreateEmployeeRequest {
   siEmployerRate?: number | null;
   hfEmployeeRate?: number | null;
   hfEmployerRate?: number | null;
+  defaultShiftId?: string | null;
 }
 
 /** At least one field required. code must stay unique within tenant. */
@@ -80,6 +83,7 @@ export interface UpdateEmployeeRequest {
   siEmployerRate?: number | null;
   hfEmployeeRate?: number | null;
   hfEmployerRate?: number | null;
+  defaultShiftId?: string | null;
 }
 
 export type ListEmployeesQuery = ListMasterQuery;
@@ -133,12 +137,18 @@ export interface ImportPunchEventRow {
 }
 
 /**
- * Import punches: provide `rows` and/or `csv`
- * (`employeeCode,punchedAt[,externalKey]` per line; header optional).
+ * Import punches: provide `rows` and/or `csv`/`text`/`payload`
+ * (`employeeCode,punchedAt[,externalKey]` for GENERIC; ATTLOG/HIK_JSON via format).
  */
 export interface ImportPunchEventsRequest {
   rows?: ImportPunchEventRow[];
   csv?: string;
+  /** Raw ATTLOG / CSV text when format is ATTLOG or GENERIC. */
+  text?: string;
+  /** Vendor JSON body when format is HIK_JSON (or GENERIC object). */
+  payload?: unknown;
+  /** Defaults to GENERIC. */
+  format?: 'GENERIC' | 'ATTLOG' | 'HIK_JSON';
 }
 
 export interface ImportPunchEventsResult {
@@ -148,10 +158,146 @@ export interface ImportPunchEventsResult {
   errors: Array<{ line: number; message: string }>;
 }
 
+/** Punch-clock device registry (token shown only on create/rotate). */
+export interface PunchDeviceDto extends TenantScoped {
+  id: string;
+  code: string;
+  name: string;
+  vendorFormat: 'GENERIC' | 'ATTLOG' | 'HIK_JSON';
+  isActive: boolean;
+}
+
+export interface PunchDeviceWithTokenDto extends PunchDeviceDto {
+  /** Plaintext token — returned once on create / rotate-token. */
+  plainToken: string;
+}
+
+export interface CreatePunchDeviceRequest {
+  code: string;
+  name: string;
+  vendorFormat?: 'GENERIC' | 'ATTLOG' | 'HIK_JSON';
+  isActive?: boolean;
+}
+
+export interface UpdatePunchDeviceRequest {
+  code?: string;
+  name?: string;
+  vendorFormat?: 'GENERIC' | 'ATTLOG' | 'HIK_JSON';
+  isActive?: boolean;
+}
+
 export interface ListPunchEventsQuery extends PageQuery {
   employeeId?: string;
   from?: string;
   to?: string;
+}
+
+/** Work-shift template (attendance compare lite). */
+export interface WorkShiftDto extends TenantScoped {
+  id: string;
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  lateGraceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+  /** bit0=Mon … bit6=Sun; default Mon–Fri = 31. */
+  workWeekdays: number;
+  isActive: boolean;
+}
+
+export interface CreateWorkShiftRequest {
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes?: number;
+  lateGraceMinutes?: number;
+  earlyLeaveGraceMinutes?: number;
+  workWeekdays?: number;
+  isActive?: boolean;
+}
+
+export interface UpdateWorkShiftRequest {
+  code?: string;
+  name?: string;
+  startTime?: string;
+  endTime?: string;
+  breakMinutes?: number;
+  lateGraceMinutes?: number;
+  earlyLeaveGraceMinutes?: number;
+  workWeekdays?: number;
+  isActive?: boolean;
+}
+
+export type ShiftAttendanceKind =
+  | 'OFF'
+  | 'NO_PUNCH'
+  | 'OK'
+  | 'LATE'
+  | 'EARLY_LEAVE'
+  | 'LATE_AND_EARLY'
+  | 'MISSING_OUT'
+  | 'NO_SHIFT';
+
+/** How the compare day resolved its shift window. */
+export type ShiftResolveSource = 'ROSTER' | 'DEFAULT' | 'OFF' | 'NO_SHIFT';
+
+export interface ShiftAttendanceReportRowDto {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  workDate: string;
+  shiftId: string | null;
+  shiftCode: string | null;
+  /** ROSTER override, DEFAULT employee shift, OFF rest, or NO_SHIFT. */
+  source: ShiftResolveSource;
+  kind: ShiftAttendanceKind;
+  firstPunchAt: string | null;
+  lastPunchAt: string | null;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  workedMinutes: number;
+  expectedMinutes: number;
+}
+
+export interface ShiftRosterEntryDto extends TenantScoped {
+  id: string;
+  employeeId: string;
+  workDate: string;
+  /** Null = explicit rest day. */
+  shiftId: string | null;
+  shiftCode: string | null;
+}
+
+export interface ListShiftRosterQuery {
+  from: string;
+  to: string;
+  employeeId?: string;
+}
+
+export interface UpsertShiftRosterEntryInput {
+  employeeId: string;
+  workDate: string;
+  /** Null or omit-as-null = explicit OFF; string = shift id. */
+  shiftId: string | null;
+}
+
+export interface UpsertShiftRosterRequest {
+  entries: UpsertShiftRosterEntryInput[];
+}
+
+export interface ClearShiftRosterRequest {
+  from: string;
+  to: string;
+  employeeId?: string;
+}
+
+export interface ListShiftAttendanceReportQuery {
+  from: string;
+  to: string;
+  employeeId?: string;
 }
 
 export interface LeaveRequestDto extends TenantScoped {

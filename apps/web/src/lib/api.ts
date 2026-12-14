@@ -21,11 +21,21 @@ import type {
   PunchEventDto,
   CreateBomRequest,
   CreateRoutingRequest,
+  CreateWorkCenterChangeoverRuleRequest,
   CreateWorkCenterRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
   CreateCustomerRequest,
   CreateEmployeeRequest,
+  ClearShiftRosterRequest,
+  CreatePunchDeviceRequest,
+  CreateWorkShiftRequest,
+  ListShiftRosterQuery,
+  PunchDeviceDto,
+  PunchDeviceWithTokenDto,
+  ShiftRosterEntryDto,
+  UpdatePunchDeviceRequest,
+  UpsertShiftRosterRequest,
   AccrueLeaveBalancesRequest,
   AccrueLeaveBalancesResult,
   CarryoverLeaveBalancesRequest,
@@ -108,6 +118,7 @@ import type {
   GlJournalDto,
   IssueWorkOrderRequest,
   ListAttendanceRecordsQuery,
+  ListShiftAttendanceReportQuery,
   ListGlJournalsQuery,
   ListWorkOrdersQuery,
   MrpDemandNetRequirementsDto,
@@ -146,13 +157,19 @@ import type {
   UpdateAttendanceRecordRequest,
   UpdateBomRequest,
   UpdateEmployeeRequest,
+  UpdateWorkShiftRequest,
+  ShiftAttendanceReportRowDto,
+  WorkShiftDto,
   UpdateRoutingRequest,
   UpdateTaxRateRequest,
+  UpdateWorkCenterChangeoverRuleRequest,
   UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
   RoutingDto,
+  WorkCenterChangeoverRuleDto,
   WorkCenterDto,
   WorkOrderDto,
+  WorkOrderKitStatusDto,
   CreateVendorRequest,
   CreateLotRequest,
   CreateWarehouseBinRequest,
@@ -1427,6 +1444,59 @@ export const punchApi = {
     apiPost<ImportPunchEventsResult>('/attendance/punches/import', body),
 };
 
+export const punchDeviceApi = {
+  list: () => apiGet<PunchDeviceDto[]>('/punch-devices'),
+  create: (body: CreatePunchDeviceRequest) =>
+    apiPost<PunchDeviceWithTokenDto>('/punch-devices', body),
+  update: (id: string, body: UpdatePunchDeviceRequest) =>
+    apiPut<PunchDeviceDto>(`/punch-devices/${id}`, body),
+  delete: (id: string) => apiDelete(`/punch-devices/${id}`),
+  rotateToken: (id: string) =>
+    apiPost<PunchDeviceWithTokenDto>(`/punch-devices/${id}/rotate-token`, {}),
+};
+
+function shiftReportQuery(params?: ListShiftAttendanceReportQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const workShiftApi = {
+  list: () => apiGet<WorkShiftDto[]>('/work-shifts'),
+  create: (body: CreateWorkShiftRequest) =>
+    apiPost<WorkShiftDto>('/work-shifts', body),
+  update: (id: string, body: UpdateWorkShiftRequest) =>
+    apiPut<WorkShiftDto>(`/work-shifts/${id}`, body),
+  delete: (id: string) => apiDelete(`/work-shifts/${id}`),
+  report: (params: ListShiftAttendanceReportQuery) =>
+    apiGet<ShiftAttendanceReportRowDto[]>(
+      `/attendance/shift-report${shiftReportQuery(params)}`,
+    ),
+};
+
+function shiftRosterQuery(params?: ListShiftRosterQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const shiftRosterApi = {
+  list: (params: ListShiftRosterQuery) =>
+    apiGet<ShiftRosterEntryDto[]>(`/shift-roster${shiftRosterQuery(params)}`),
+  upsert: (body: UpsertShiftRosterRequest) =>
+    apiPut<ShiftRosterEntryDto[]>('/shift-roster', body),
+  clear: (body: ClearShiftRosterRequest) =>
+    apiPost<{ deleted: number }>('/shift-roster/clear', body),
+};
+
 function leaveListQuery(params?: ListLeaveRequestsQuery): string {
   if (!params) return '';
   const q = new URLSearchParams();
@@ -1603,6 +1673,29 @@ export const workCenterApi = {
   update: (id: string, body: UpdateWorkCenterRequest) =>
     apiPut<WorkCenterDto>(`/work-centers/${id}`, body),
   delete: (id: string) => apiDelete(`/work-centers/${id}`),
+  listChangeoverRules: (id: string) =>
+    apiGet<WorkCenterChangeoverRuleDto[]>(
+      `/work-centers/${id}/changeover-rules`,
+    ),
+  createChangeoverRule: (
+    id: string,
+    body: CreateWorkCenterChangeoverRuleRequest,
+  ) =>
+    apiPost<WorkCenterChangeoverRuleDto>(
+      `/work-centers/${id}/changeover-rules`,
+      body,
+    ),
+  updateChangeoverRule: (
+    id: string,
+    ruleId: string,
+    body: UpdateWorkCenterChangeoverRuleRequest,
+  ) =>
+    apiPut<WorkCenterChangeoverRuleDto>(
+      `/work-centers/${id}/changeover-rules/${ruleId}`,
+      body,
+    ),
+  deleteChangeoverRule: (id: string, ruleId: string) =>
+    apiDelete(`/work-centers/${id}/changeover-rules/${ruleId}`),
 };
 
 function capacityQuery(
@@ -1651,6 +1744,12 @@ export const workOrderApi = {
   release: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/release`, {}),
   issue: (id: string, body: IssueWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/issue`, body),
+  kitStatus: (id: string) =>
+    apiGet<WorkOrderKitStatusDto>(`/work-orders/${id}/kit-status`),
+  lockKit: (id: string) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/kit-lock`, {}),
+  unlockKit: (id: string) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/kit-unlock`, {}),
   complete: (id: string, body: CompleteWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/complete`, body),
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),

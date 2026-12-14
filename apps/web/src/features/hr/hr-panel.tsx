@@ -10,6 +10,7 @@ import {
   LeaveType,
   OvertimeRequestStatus,
   PayrollRunStatus,
+  PunchVendorFormat,
 } from '@silky/common';
 import {
   Button,
@@ -44,8 +45,14 @@ import type {
   PageMeta,
   PayrollGlMappingDto,
   PayrollRunDto,
+  PunchDeviceDto,
   PunchEventDto,
+  ShiftAttendanceKind,
+  ShiftAttendanceReportRowDto,
+  ShiftResolveSource,
+  ShiftRosterEntryDto,
   UserDto,
+  WorkShiftDto,
 } from '@silky/contracts';
 import type { MessageKey } from '@silky/i18n';
 import {
@@ -61,7 +68,10 @@ import {
   payrollGlMappingApi,
   payrollRunApi,
   punchApi,
+  punchDeviceApi,
+  shiftRosterApi,
   usersApi,
+  workShiftApi,
 } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
@@ -95,9 +105,35 @@ const ACCRUAL_MODE_KEYS: Record<LeaveAccrualMode, MessageKey> = {
   [LeaveAccrualMode.MONTHLY]: 'hr.accrualMode.MONTHLY',
 };
 
+const VENDOR_FORMAT_KEYS: Record<PunchVendorFormat, MessageKey> = {
+  [PunchVendorFormat.GENERIC]: 'hr.punch.device.format.GENERIC',
+  [PunchVendorFormat.ATTLOG]: 'hr.punch.device.format.ATTLOG',
+  [PunchVendorFormat.HIK_JSON]: 'hr.punch.device.format.HIK_JSON',
+};
+
+const VENDOR_FORMATS = Object.values(PunchVendorFormat);
+
 const EMPLOYEE_STATUS_KEYS: Record<EmployeeStatus, MessageKey> = {
   [EmployeeStatus.ACTIVE]: 'hr.employee.status.ACTIVE',
   [EmployeeStatus.INACTIVE]: 'hr.employee.status.INACTIVE',
+};
+
+const SHIFT_KIND_KEYS: Record<ShiftAttendanceKind, MessageKey> = {
+  OFF: 'hr.shift.kind.OFF',
+  NO_PUNCH: 'hr.shift.kind.NO_PUNCH',
+  OK: 'hr.shift.kind.OK',
+  LATE: 'hr.shift.kind.LATE',
+  EARLY_LEAVE: 'hr.shift.kind.EARLY_LEAVE',
+  LATE_AND_EARLY: 'hr.shift.kind.LATE_AND_EARLY',
+  MISSING_OUT: 'hr.shift.kind.MISSING_OUT',
+  NO_SHIFT: 'hr.shift.kind.NO_SHIFT',
+};
+
+const SHIFT_SOURCE_KEYS: Record<ShiftResolveSource, MessageKey> = {
+  ROSTER: 'hr.roster.source.ROSTER',
+  DEFAULT: 'hr.roster.source.DEFAULT',
+  OFF: 'hr.roster.source.OFF',
+  NO_SHIFT: 'hr.roster.source.NO_SHIFT',
 };
 
 function todayIsoDate(): string {
@@ -129,6 +165,10 @@ export function HrPanel() {
   );
   const employeeStatusLabel = useCallback(
     (status: EmployeeStatus) => t(EMPLOYEE_STATUS_KEYS[status]),
+    [t],
+  );
+  const shiftKindLabel = useCallback(
+    (kind: ShiftAttendanceKind) => t(SHIFT_KIND_KEYS[kind]),
     [t],
   );
 
@@ -190,6 +230,40 @@ export function HrPanel() {
     'employeeCode,punchedAt,externalKey\n',
   );
   const [punches, setPunches] = useState<PunchEventDto[]>([]);
+  const [punchDevices, setPunchDevices] = useState<PunchDeviceDto[]>([]);
+  const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
+  const [deviceCode, setDeviceCode] = useState('');
+  const [deviceName, setDeviceName] = useState('');
+  const [deviceFormat, setDeviceFormat] = useState<PunchVendorFormat>(
+    PunchVendorFormat.GENERIC,
+  );
+  const [deviceActive, setDeviceActive] = useState(true);
+  const [lastDeviceToken, setLastDeviceToken] = useState<string | null>(null);
+
+  const [workShifts, setWorkShifts] = useState<WorkShiftDto[]>([]);
+  const [editingShiftId, setEditingShiftId] = useState<string | null>(null);
+  const [shiftCode, setShiftCode] = useState('');
+  const [shiftName, setShiftName] = useState('');
+  const [shiftStart, setShiftStart] = useState('09:00');
+  const [shiftEnd, setShiftEnd] = useState('18:00');
+  const [shiftBreak, setShiftBreak] = useState('60');
+  const [shiftLateGrace, setShiftLateGrace] = useState('0');
+  const [shiftEarlyGrace, setShiftEarlyGrace] = useState('0');
+  const [shiftWeekdays, setShiftWeekdays] = useState('31');
+  const [shiftActive, setShiftActive] = useState(true);
+  const [empDefaultShiftId, setEmpDefaultShiftId] = useState('');
+  const [shiftReportFrom, setShiftReportFrom] = useState(() => todayIsoDate());
+  const [shiftReportTo, setShiftReportTo] = useState(() => todayIsoDate());
+  const [shiftReportEmployeeId, setShiftReportEmployeeId] = useState('');
+  const [shiftReportRows, setShiftReportRows] = useState<
+    ShiftAttendanceReportRowDto[]
+  >([]);
+  const [rosterFrom, setRosterFrom] = useState(() => todayIsoDate());
+  const [rosterTo, setRosterTo] = useState(() => todayIsoDate());
+  const [rosterEmployeeId, setRosterEmployeeId] = useState('');
+  const [rosterWorkDate, setRosterWorkDate] = useState(() => todayIsoDate());
+  const [rosterShiftId, setRosterShiftId] = useState('');
+  const [rosterEntries, setRosterEntries] = useState<ShiftRosterEntryDto[]>([]);
 
   const [leaveEmployeeId, setLeaveEmployeeId] = useState('');
   const [leaveType, setLeaveType] = useState<LeaveType>(LeaveType.ANNUAL);
@@ -275,6 +349,8 @@ export function HrPanel() {
         nextEmployees,
         pagedAttendance,
         pagedPunches,
+        nextDevices,
+        nextShifts,
         pagedLeave,
         nextPolicies,
         pagedOt,
@@ -297,6 +373,8 @@ export function HrPanel() {
           to: attTo || undefined,
         }),
         punchApi.list({ page: 1, pageSize: 20 }),
+        punchDeviceApi.list().catch(() => [] as PunchDeviceDto[]),
+        workShiftApi.list().catch(() => [] as WorkShiftDto[]),
         leaveRequestApi.list({ page: 1, pageSize: 30 }),
         leavePolicyApi.list(),
         overtimeRequestApi.list({ page: 1, pageSize: 30 }),
@@ -311,6 +389,8 @@ export function HrPanel() {
       setEmployees(showDeletedEmployees ? (nextEmployees ?? []) : nextLiveEmployees);
       setRecords(pagedAttendance.items);
       setPunches(pagedPunches.items);
+      setPunchDevices(nextDevices);
+      setWorkShifts(nextShifts);
       setLeaveRequests(pagedLeave.items);
       setLeavePage(1);
       setLeaveMeta(pagedLeave.meta);
@@ -449,7 +529,34 @@ export function HrPanel() {
     setEmpSiEmployerRate('');
     setEmpHfEmployeeRate('');
     setEmpHfEmployerRate('');
+    setEmpDefaultShiftId('');
     setEmpOrgId(orgs[0]?.id || '');
+  }
+
+  function resetShiftForm() {
+    setEditingShiftId(null);
+    setShiftCode('');
+    setShiftName('');
+    setShiftStart('09:00');
+    setShiftEnd('18:00');
+    setShiftBreak('60');
+    setShiftLateGrace('0');
+    setShiftEarlyGrace('0');
+    setShiftWeekdays('31');
+    setShiftActive(true);
+  }
+
+  function startEditShift(row: WorkShiftDto) {
+    setEditingShiftId(row.id);
+    setShiftCode(row.code);
+    setShiftName(row.name);
+    setShiftStart(row.startTime);
+    setShiftEnd(row.endTime);
+    setShiftBreak(String(row.breakMinutes));
+    setShiftLateGrace(String(row.lateGraceMinutes));
+    setShiftEarlyGrace(String(row.earlyLeaveGraceMinutes));
+    setShiftWeekdays(String(row.workWeekdays));
+    setShiftActive(row.isActive);
   }
 
   function startEditEmployee(row: EmployeeDto) {
@@ -486,6 +593,7 @@ export function HrPanel() {
     setEmpHfEmployerRate(
       row.hfEmployerRate == null ? '' : String(row.hfEmployerRate),
     );
+    setEmpDefaultShiftId(row.defaultShiftId ?? '');
   }
 
   async function onSubmitEmployee(event: SubmitEvent) {
@@ -593,6 +701,7 @@ export function HrPanel() {
         siEmployerRate,
         hfEmployeeRate,
         hfEmployerRate,
+        defaultShiftId: empDefaultShiftId || null,
       };
       if (editingEmployeeId) {
         const updated = await employeeApi.update(editingEmployeeId, body);
@@ -603,6 +712,172 @@ export function HrPanel() {
       }
       resetEmployeeForm();
       await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onSubmitShift(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!shiftCode.trim() || !shiftStart.trim() || !shiftEnd.trim()) {
+      setError(t('hr.shift.codeTimeRequired'));
+      return;
+    }
+    const breakMinutes = Number(shiftBreak || '0');
+    const lateGraceMinutes = Number(shiftLateGrace || '0');
+    const earlyLeaveGraceMinutes = Number(shiftEarlyGrace || '0');
+    const workWeekdays = Number(shiftWeekdays || '31');
+    if (
+      ![breakMinutes, lateGraceMinutes, earlyLeaveGraceMinutes, workWeekdays].every(
+        (n) => Number.isInteger(n) && n >= 0,
+      ) ||
+      workWeekdays > 127
+    ) {
+      setError(t('hr.shift.invalidWeekdays'));
+      return;
+    }
+    setBusyId(editingShiftId ? `shift-edit-${editingShiftId}` : 'create-shift');
+    try {
+      const body = {
+        code: shiftCode.trim(),
+        name: shiftName.trim() || shiftCode.trim(),
+        startTime: shiftStart.trim(),
+        endTime: shiftEnd.trim(),
+        breakMinutes,
+        lateGraceMinutes,
+        earlyLeaveGraceMinutes,
+        workWeekdays,
+        isActive: shiftActive,
+      };
+      if (editingShiftId) {
+        const updated = await workShiftApi.update(editingShiftId, body);
+        setMessage(t('hr.shift.updated', { code: updated.code }));
+      } else {
+        const created = await workShiftApi.create(body);
+        setMessage(t('hr.shift.created', { code: created.code }));
+      }
+      resetShiftForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteShift(row: WorkShiftDto) {
+    if (!window.confirm(t('hr.shift.confirmDelete', { code: row.code }))) return;
+    setBusyId(`shift-del-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await workShiftApi.delete(row.id);
+      setMessage(t('hr.shift.deleted'));
+      if (editingShiftId === row.id) resetShiftForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onQueryShiftReport(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!shiftReportFrom || !shiftReportTo) {
+      setError(t('hr.shift.reportRangeRequired'));
+      return;
+    }
+    setBusyId('shift-report');
+    try {
+      const rows = await workShiftApi.report({
+        from: shiftReportFrom,
+        to: shiftReportTo,
+        employeeId: shiftReportEmployeeId || undefined,
+      });
+      setShiftReportRows(rows);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onLoadRoster(event?: SubmitEvent) {
+    event?.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!rosterFrom || !rosterTo) {
+      setError(t('hr.roster.rangeRequired'));
+      return;
+    }
+    setBusyId('roster-load');
+    try {
+      const rows = await shiftRosterApi.list({
+        from: rosterFrom,
+        to: rosterTo,
+        employeeId: rosterEmployeeId || undefined,
+      });
+      setRosterEntries(rows);
+      setMessage(t('hr.roster.loaded', { count: rows.length }));
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onSaveRosterDay(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!rosterEmployeeId || !rosterWorkDate) {
+      setError(t('hr.roster.employeeDateRequired'));
+      return;
+    }
+    setBusyId('roster-save');
+    try {
+      await shiftRosterApi.upsert({
+        entries: [
+          {
+            employeeId: rosterEmployeeId,
+            workDate: rosterWorkDate,
+            shiftId: rosterShiftId.trim() ? rosterShiftId : null,
+          },
+        ],
+      });
+      setMessage(t('hr.roster.saved'));
+      await onLoadRoster();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onClearRoster() {
+    if (!rosterFrom || !rosterTo) {
+      setError(t('hr.roster.rangeRequired'));
+      return;
+    }
+    if (!window.confirm(t('hr.roster.confirmClear'))) return;
+    setError(null);
+    setMessage(null);
+    setBusyId('roster-clear');
+    try {
+      const result = await shiftRosterApi.clear({
+        from: rosterFrom,
+        to: rosterTo,
+        employeeId: rosterEmployeeId || undefined,
+      });
+      setMessage(t('hr.roster.cleared', { deleted: result.deleted }));
+      await onLoadRoster();
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -718,6 +993,92 @@ export function HrPanel() {
           errors: result.errors.length,
         }),
       );
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function resetDeviceForm() {
+    setEditingDeviceId(null);
+    setDeviceCode('');
+    setDeviceName('');
+    setDeviceFormat(PunchVendorFormat.GENERIC);
+    setDeviceActive(true);
+  }
+
+  function startEditDevice(row: PunchDeviceDto) {
+    setEditingDeviceId(row.id);
+    setDeviceCode(row.code);
+    setDeviceName(row.name);
+    setDeviceFormat(row.vendorFormat as PunchVendorFormat);
+    setDeviceActive(row.isActive);
+    setLastDeviceToken(null);
+  }
+
+  async function onSubmitDevice(event: SubmitEvent) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (!deviceCode.trim() || !deviceName.trim()) {
+      setError(t('hr.punch.device.codeNameRequired'));
+      return;
+    }
+    setBusyId('save-device');
+    try {
+      const body = {
+        code: deviceCode.trim(),
+        name: deviceName.trim(),
+        vendorFormat: deviceFormat,
+        isActive: deviceActive,
+      };
+      if (editingDeviceId) {
+        const updated = await punchDeviceApi.update(editingDeviceId, body);
+        setMessage(t('hr.punch.device.updated', { code: updated.code }));
+        setLastDeviceToken(null);
+      } else {
+        const created = await punchDeviceApi.create(body);
+        setMessage(t('hr.punch.device.created', { code: created.code }));
+        setLastDeviceToken(created.plainToken);
+      }
+      resetDeviceForm();
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onRotateDeviceToken(row: PunchDeviceDto) {
+    setError(null);
+    setMessage(null);
+    setBusyId(`rotate-${row.id}`);
+    try {
+      const rotated = await punchDeviceApi.rotateToken(row.id);
+      setLastDeviceToken(rotated.plainToken);
+      setMessage(t('hr.punch.device.tokenRotated', { code: rotated.code }));
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onDeleteDevice(row: PunchDeviceDto) {
+    if (!window.confirm(t('hr.punch.device.confirmDelete', { code: row.code }))) {
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    setBusyId(row.id);
+    try {
+      await punchDeviceApi.delete(row.id);
+      setMessage(t('hr.punch.device.deleted'));
+      if (editingDeviceId === row.id) resetDeviceForm();
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1376,6 +1737,21 @@ export function HrPanel() {
                 onChange={(e) => setEmpHfEmployerRate(e.target.value)}
               />
             </label>
+            <label>{t('hr.shift.defaultShift')}
+              <NativeSelect
+                className="w-full"
+                value={empDefaultShiftId}
+                onChange={(e) => setEmpDefaultShiftId(e.target.value)}
+              >
+                <NativeSelectOption value="">{t('hr.shift.none')}</NativeSelectOption>
+                {workShifts.map((row) => (
+                  <NativeSelectOption key={row.id} value={row.id}>
+                    {row.code} · {row.name}
+                    {row.isActive ? '' : ` (${t('common.inactive')})`}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
             <label>{t('common.phone')}
               <Input
                 className="field"
@@ -1676,6 +2052,127 @@ export function HrPanel() {
       </div>
 
       <div className="panel">
+        <h2>{t('hr.punch.device.title')}</h2>
+        <p className="status-msg mt-0">{t('hr.punch.device.lede')}</p>
+        <form className="form-grid mb-4" onSubmit={(e) => void onSubmitDevice(e)}>
+          <label>
+            {t('hr.punch.device.code')}
+            <Input
+              className="field"
+              value={deviceCode}
+              onChange={(e) => setDeviceCode(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t('hr.punch.device.name')}
+            <Input
+              className="field"
+              value={deviceName}
+              onChange={(e) => setDeviceName(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t('hr.punch.device.format')}
+            <NativeSelect
+              className="field"
+              value={deviceFormat}
+              onChange={(e) =>
+                setDeviceFormat(e.target.value as PunchVendorFormat)
+              }
+            >
+              {VENDOR_FORMATS.map((fmt) => (
+                <NativeSelectOption key={fmt} value={fmt}>
+                  {t(VENDOR_FORMAT_KEYS[fmt])}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={deviceActive}
+              onCheckedChange={(checked) => setDeviceActive(checked === true)}
+            />
+            {t('hr.punch.device.active')}
+          </label>
+          <div className="form-actions col-span-full">
+            <Button type="submit" disabled={busyId === 'save-device'}>
+              {editingDeviceId
+                ? t('hr.punch.device.save')
+                : t('hr.punch.device.create')}
+            </Button>
+            {editingDeviceId ? (
+              <Button type="button" variant="ghost" onClick={resetDeviceForm}>
+                {t('common.cancel')}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+        {lastDeviceToken ? (
+          <p className="status-msg mono">
+            {t('hr.punch.device.tokenOnce', { token: lastDeviceToken })}
+          </p>
+        ) : null}
+        <p className="status-msg mt-0">{t('hr.punch.device.ingestHint')}</p>
+        {punchDevices.length === 0 ? (
+          <p className="status-msg">{t('hr.punch.device.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('hr.punch.device.code')}</TableHead>
+                <TableHead>{t('hr.punch.device.name')}</TableHead>
+                <TableHead>{t('hr.punch.device.format')}</TableHead>
+                <TableHead>{t('hr.punch.device.active')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {punchDevices.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell className="mono">{row.code}</TableCell>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>
+                    {t(VENDOR_FORMAT_KEYS[row.vendorFormat as PunchVendorFormat])}
+                  </TableCell>
+                  <TableCell>
+                    {row.isActive ? t('common.yes') : t('common.no')}
+                  </TableCell>
+                  <TableCell className="flex flex-wrap gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busyId === row.id}
+                      onClick={() => startEditDevice(row)}
+                    >
+                      {t('common.edit')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busyId === `rotate-${row.id}`}
+                      onClick={() => void onRotateDeviceToken(row)}
+                    >
+                      {t('hr.punch.device.rotateToken')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busyId === row.id}
+                      onClick={() => void onDeleteDevice(row)}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
         <h2>{t('hr.punch.title')}</h2>
         <p className="status-msg mt-0">{t('hr.punch.lede')}</p>
         <form className="form-grid mb-4" onSubmit={(e) => void onImportPunches(e)}>
@@ -1704,6 +2201,7 @@ export function HrPanel() {
                 <TableHead>{t('hr.punch.punchedAt')}</TableHead>
                 <TableHead>{t('hr.workDate')}</TableHead>
                 <TableHead>{t('common.employee')}</TableHead>
+                <TableHead>{t('hr.punch.source')}</TableHead>
                 <TableHead>{t('hr.punch.externalKey')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -1717,10 +2215,401 @@ export function HrPanel() {
                     <TableCell>
                       {emp ? `${emp.code} · ${emp.name}` : row.employeeId.slice(0, 8)}
                     </TableCell>
+                    <TableCell className="mono">{row.source}</TableCell>
                     <TableCell className="mono">{row.externalKey ?? '—'}</TableCell>
                   </TableRow>
                 );
               })}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2>{t('hr.shift.title')}</h2>
+        <p className="status-msg mt-0">{t('hr.shift.lede')}</p>
+        <form className="form-grid mb-4" onSubmit={(e) => void onSubmitShift(e)}>
+          <label>{t('hr.shift.code')}
+            <Input
+              className="field"
+              value={shiftCode}
+              onChange={(e) => setShiftCode(e.target.value)}
+              required
+            />
+          </label>
+          <label>{t('hr.shift.name')}
+            <Input
+              className="field"
+              value={shiftName}
+              onChange={(e) => setShiftName(e.target.value)}
+            />
+          </label>
+          <label>{t('hr.shift.startTime')}
+            <Input
+              className="field mono"
+              value={shiftStart}
+              onChange={(e) => setShiftStart(e.target.value)}
+              placeholder="09:00"
+              required
+            />
+          </label>
+          <label>{t('hr.shift.endTime')}
+            <Input
+              className="field mono"
+              value={shiftEnd}
+              onChange={(e) => setShiftEnd(e.target.value)}
+              placeholder="18:00"
+              required
+            />
+          </label>
+          <label>{t('hr.shift.breakMinutes')}
+            <Input
+              className="field num"
+              type="number"
+              min="0"
+              step="1"
+              value={shiftBreak}
+              onChange={(e) => setShiftBreak(e.target.value)}
+            />
+          </label>
+          <label>{t('hr.shift.lateGrace')}
+            <Input
+              className="field num"
+              type="number"
+              min="0"
+              step="1"
+              value={shiftLateGrace}
+              onChange={(e) => setShiftLateGrace(e.target.value)}
+            />
+          </label>
+          <label>{t('hr.shift.earlyGrace')}
+            <Input
+              className="field num"
+              type="number"
+              min="0"
+              step="1"
+              value={shiftEarlyGrace}
+              onChange={(e) => setShiftEarlyGrace(e.target.value)}
+            />
+          </label>
+          <label>{t('hr.shift.workWeekdays')}
+            <Input
+              className="field num"
+              type="number"
+              min="0"
+              max="127"
+              step="1"
+              value={shiftWeekdays}
+              onChange={(e) => setShiftWeekdays(e.target.value)}
+            />
+            <span className="status-msg">{t('hr.shift.workWeekdaysHint')}</span>
+          </label>
+          <Field className="flex items-center gap-2">
+            <Checkbox
+              checked={shiftActive}
+              onCheckedChange={(v) => setShiftActive(v === true)}
+            />
+            <FieldLabel>{t('hr.shift.active')}</FieldLabel>
+          </Field>
+          <div className="form-actions">
+            <Button
+              type="submit"
+              disabled={
+                busyId === 'create-shift' ||
+                Boolean(editingShiftId && busyId === `shift-edit-${editingShiftId}`)
+              }
+            >
+              {t('hr.shift.save')}
+            </Button>
+            {editingShiftId ? (
+              <Button type="button" variant="secondary" onClick={resetShiftForm}>
+                {t('common.cancel')}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+        {workShifts.length === 0 ? (
+          <p className="status-msg">{t('hr.shift.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('hr.shift.code')}</TableHead>
+                <TableHead>{t('hr.shift.name')}</TableHead>
+                <TableHead>{t('hr.shift.startTime')}</TableHead>
+                <TableHead>{t('hr.shift.endTime')}</TableHead>
+                <TableHead className="num">{t('hr.shift.lateGrace')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('common.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {workShifts.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell className="mono">{row.code}</TableCell>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell className="mono">{row.startTime}</TableCell>
+                  <TableCell className="mono">{row.endTime}</TableCell>
+                  <TableCell className="num">{row.lateGraceMinutes}</TableCell>
+                  <TableCell>
+                    {row.isActive ? t('common.active') : t('common.inactive')}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => startEditShift(row)}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={busyId === `shift-del-${row.id}`}
+                        onClick={() => void onDeleteShift(row)}
+                      >
+                        {t('common.delete')}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2>{t('hr.roster.title')}</h2>
+        <p className="status-msg mt-0">{t('hr.roster.lede')}</p>
+        <form className="form-grid mb-4" onSubmit={(e) => void onLoadRoster(e)}>
+          <label>
+            {t('common.from')}
+            <Input
+              className="field"
+              type="date"
+              value={rosterFrom}
+              onChange={(e) => setRosterFrom(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t('common.to')}
+            <Input
+              className="field"
+              type="date"
+              value={rosterTo}
+              onChange={(e) => setRosterTo(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t('hr.filterEmployee')}
+            <NativeSelect
+              className="w-full"
+              value={rosterEmployeeId}
+              onChange={(e) => setRosterEmployeeId(e.target.value)}
+            >
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
+              {activeEmployees.map((row) => (
+                <NativeSelectOption key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'roster-load'}>
+              {t('hr.roster.load')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busyId === 'roster-clear'}
+              onClick={() => void onClearRoster()}
+            >
+              {t('hr.roster.clear')}
+            </Button>
+          </div>
+        </form>
+        <form className="form-grid mb-4" onSubmit={(e) => void onSaveRosterDay(e)}>
+          <label>
+            {t('common.employee')}
+            <NativeSelect
+              className="w-full"
+              value={rosterEmployeeId}
+              onChange={(e) => setRosterEmployeeId(e.target.value)}
+              required
+            >
+              <NativeSelectOption value="">
+                {t('common.employee')}
+              </NativeSelectOption>
+              {activeEmployees.map((row) => (
+                <NativeSelectOption key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <label>
+            {t('hr.workDate')}
+            <Input
+              className="field"
+              type="date"
+              value={rosterWorkDate}
+              onChange={(e) => setRosterWorkDate(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t('hr.shift.code')}
+            <NativeSelect
+              className="w-full"
+              value={rosterShiftId}
+              onChange={(e) => setRosterShiftId(e.target.value)}
+            >
+              <NativeSelectOption value="">
+                {t('hr.roster.restDay')}
+              </NativeSelectOption>
+              {workShifts
+                .filter((s) => s.isActive)
+                .map((row) => (
+                  <NativeSelectOption key={row.id} value={row.id}>
+                    {row.code} · {row.name}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'roster-save'}>
+              {t('hr.roster.saveDay')}
+            </Button>
+          </div>
+        </form>
+        {rosterEntries.length === 0 ? (
+          <p className="status-msg">{t('hr.roster.empty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('hr.workDate')}</TableHead>
+                <TableHead>{t('common.employee')}</TableHead>
+                <TableHead>{t('hr.shift.code')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rosterEntries.map((row) => {
+                const emp = employeeMap.get(row.employeeId);
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell className="mono">{row.workDate}</TableCell>
+                    <TableCell>
+                      {emp
+                        ? `${emp.code} · ${emp.name}`
+                        : row.employeeId.slice(0, 8)}
+                    </TableCell>
+                    <TableCell className="mono">
+                      {row.shiftId == null
+                        ? t('hr.roster.restDay')
+                        : (row.shiftCode ?? row.shiftId.slice(0, 8))}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2>{t('hr.shift.reportTitle')}</h2>
+        <p className="status-msg mt-0">{t('hr.shift.reportLede')}</p>
+        <form
+          className="form-grid mb-4"
+          onSubmit={(e) => void onQueryShiftReport(e)}
+        >
+          <label>{t('common.from')}
+            <Input
+              className="field"
+              type="date"
+              value={shiftReportFrom}
+              onChange={(e) => setShiftReportFrom(e.target.value)}
+              required
+            />
+          </label>
+          <label>{t('common.to')}
+            <Input
+              className="field"
+              type="date"
+              value={shiftReportTo}
+              onChange={(e) => setShiftReportTo(e.target.value)}
+              required
+            />
+          </label>
+          <label>{t('hr.filterEmployee')}
+            <NativeSelect
+              className="w-full"
+              value={shiftReportEmployeeId}
+              onChange={(e) => setShiftReportEmployeeId(e.target.value)}
+            >
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
+              {activeEmployees.map((row) => (
+                <NativeSelectOption key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </label>
+          <div className="form-actions">
+            <Button type="submit" disabled={busyId === 'shift-report'}>
+              {t('hr.shift.reportQuery')}
+            </Button>
+          </div>
+        </form>
+        {shiftReportRows.length === 0 ? (
+          <p className="status-msg">{t('hr.shift.reportEmpty')}</p>
+        ) : (
+          <Table className="table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('hr.workDate')}</TableHead>
+                <TableHead>{t('common.employee')}</TableHead>
+                <TableHead>{t('hr.shift.code')}</TableHead>
+                <TableHead>{t('hr.roster.source')}</TableHead>
+                <TableHead>{t('hr.shift.kind')}</TableHead>
+                <TableHead>{t('hr.shift.firstPunch')}</TableHead>
+                <TableHead>{t('hr.shift.lastPunch')}</TableHead>
+                <TableHead className="num">{t('hr.shift.lateMinutes')}</TableHead>
+                <TableHead className="num">{t('hr.shift.earlyMinutes')}</TableHead>
+                <TableHead className="num">{t('hr.shift.workedMinutes')}</TableHead>
+                <TableHead className="num">{t('hr.shift.expectedMinutes')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shiftReportRows.map((row) => (
+                <TableRow key={`${row.employeeId}-${row.workDate}`}>
+                  <TableCell className="mono">{row.workDate}</TableCell>
+                  <TableCell>
+                    {row.employeeCode} · {row.employeeName}
+                  </TableCell>
+                  <TableCell className="mono">{row.shiftCode ?? '—'}</TableCell>
+                  <TableCell>
+                    {t(SHIFT_SOURCE_KEYS[row.source ?? 'DEFAULT'])}
+                  </TableCell>
+                  <TableCell>{shiftKindLabel(row.kind)}</TableCell>
+                  <TableCell className="mono">
+                    {row.firstPunchAt ?? '—'}
+                  </TableCell>
+                  <TableCell className="mono">
+                    {row.lastPunchAt ?? '—'}
+                  </TableCell>
+                  <TableCell className="num">{row.lateMinutes}</TableCell>
+                  <TableCell className="num">{row.earlyLeaveMinutes}</TableCell>
+                  <TableCell className="num">{row.workedMinutes}</TableCell>
+                  <TableCell className="num">{row.expectedMinutes}</TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         )}

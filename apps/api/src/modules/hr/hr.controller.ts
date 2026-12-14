@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import type {
   LeaveRequestStatus,
   LeaveType,
@@ -18,6 +28,9 @@ import type {
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
+  ClearShiftRosterRequest,
+  CreatePunchDeviceRequest,
+  CreateWorkShiftRequest,
   EmployeeDto,
   ImportPunchEventsRequest,
   ImportPunchEventsResult,
@@ -30,15 +43,24 @@ import type {
   PayoutPayrollRunRequest,
   PayrollGlMappingDto,
   PayrollRunDto,
+  PunchDeviceDto,
+  PunchDeviceWithTokenDto,
   PunchEventDto,
+  ShiftAttendanceReportRowDto,
+  ShiftRosterEntryDto,
   UpdateAttendanceRecordRequest,
   UpdatePayrollGlMappingRequest,
   UpdateEmployeeRequest,
   UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
   UpdateOvertimeRequestRequest,
+  UpdatePunchDeviceRequest,
+  UpdateWorkShiftRequest,
   UpsertLeaveEntitlementRequest,
+  UpsertShiftRosterRequest,
+  WorkShiftDto,
 } from '@silky/contracts';
+import { Public } from '../../common/public.decorator.js';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
 import { HrService } from './hr.service.js';
@@ -204,6 +226,197 @@ export class HrController {
   ): Promise<ApiSuccess<ImportPunchEventsResult>> {
     return {
       data: await this.hrService.importPunchEvents(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Public()
+  @Post('attendance/punches/device-ingest')
+  async deviceIngestPunchEvents(
+    @Headers('x-punch-device-token') deviceToken: string | undefined,
+    @Body() body: unknown,
+  ): Promise<ApiSuccess<ImportPunchEventsResult>> {
+    return {
+      data: await this.hrService.deviceIngestPunchEvents(
+        deviceToken ?? '',
+        body,
+      ),
+    };
+  }
+
+  @Get('punch-devices')
+  @RequirePermissions('attendance_record:read')
+  async listPunchDevices(): Promise<ApiSuccess<PunchDeviceDto[]>> {
+    return {
+      data: await this.hrService.listPunchDevices(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Post('punch-devices')
+  @RequirePermissions('attendance_record:create')
+  async createPunchDevice(
+    @Body() body: CreatePunchDeviceRequest,
+  ): Promise<ApiSuccess<PunchDeviceWithTokenDto>> {
+    return {
+      data: await this.hrService.createPunchDevice(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('punch-devices/:id')
+  @RequirePermissions('attendance_record:update')
+  async updatePunchDevice(
+    @Param('id') id: string,
+    @Body() body: UpdatePunchDeviceRequest,
+  ): Promise<ApiSuccess<PunchDeviceDto>> {
+    return {
+      data: await this.hrService.updatePunchDevice(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('punch-devices/:id')
+  @RequirePermissions('attendance_record:delete')
+  async deletePunchDevice(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deletePunchDevice(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('punch-devices/:id/rotate-token')
+  @RequirePermissions('attendance_record:update')
+  async rotatePunchDeviceToken(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PunchDeviceWithTokenDto>> {
+    return {
+      data: await this.hrService.rotatePunchDeviceToken(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Get('work-shifts')
+  @RequirePermissions('attendance_record:read')
+  async listWorkShifts(): Promise<ApiSuccess<WorkShiftDto[]>> {
+    return {
+      data: await this.hrService.listWorkShifts(
+        RequestContext.currentTenantId(),
+      ),
+    };
+  }
+
+  @Post('work-shifts')
+  @RequirePermissions('attendance_record:create')
+  async createWorkShift(
+    @Body() body: CreateWorkShiftRequest,
+  ): Promise<ApiSuccess<WorkShiftDto>> {
+    return {
+      data: await this.hrService.createWorkShift(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('work-shifts/:id')
+  @RequirePermissions('attendance_record:update')
+  async updateWorkShift(
+    @Param('id') id: string,
+    @Body() body: UpdateWorkShiftRequest,
+  ): Promise<ApiSuccess<WorkShiftDto>> {
+    return {
+      data: await this.hrService.updateWorkShift(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('work-shifts/:id')
+  @RequirePermissions('attendance_record:delete')
+  async deleteWorkShift(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteWorkShift(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('attendance/shift-report')
+  @RequirePermissions('attendance_record:read')
+  async shiftAttendanceReport(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('employeeId') employeeId?: string,
+  ): Promise<ApiSuccess<ShiftAttendanceReportRowDto[]>> {
+    return {
+      data: await this.hrService.shiftAttendanceReport(
+        RequestContext.currentTenantId(),
+        {
+          from: from ?? '',
+          to: to ?? '',
+          employeeId: employeeId || undefined,
+        },
+      ),
+    };
+  }
+
+  @Get('shift-roster')
+  @RequirePermissions('attendance_record:read')
+  async listShiftRoster(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('employeeId') employeeId?: string,
+  ): Promise<ApiSuccess<ShiftRosterEntryDto[]>> {
+    return {
+      data: await this.hrService.listShiftRoster(
+        RequestContext.currentTenantId(),
+        {
+          from: from ?? '',
+          to: to ?? '',
+          employeeId: employeeId || undefined,
+        },
+      ),
+    };
+  }
+
+  @Put('shift-roster')
+  @RequirePermissions('attendance_record:update')
+  async upsertShiftRoster(
+    @Body() body: UpsertShiftRosterRequest,
+  ): Promise<ApiSuccess<ShiftRosterEntryDto[]>> {
+    return {
+      data: await this.hrService.upsertShiftRoster(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Post('shift-roster/clear')
+  @RequirePermissions('attendance_record:delete')
+  async clearShiftRoster(
+    @Body() body: ClearShiftRosterRequest,
+  ): Promise<ApiSuccess<{ deleted: number }>> {
+    return {
+      data: await this.hrService.clearShiftRoster(
         RequestContext.currentTenantId(),
         body,
       ),

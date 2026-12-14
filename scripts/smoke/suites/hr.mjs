@@ -171,6 +171,277 @@ export async function runHrSuite({
     punchCount: punchesListed.items?.length,
   });
 
+  const dayShift = await req('/work-shifts', {
+    method: 'POST',
+    token,
+    body: {
+      code: `SH-DAY-${Date.now().toString(36)}`,
+      name: 'Smoke Day Shift',
+      startTime: '09:00',
+      endTime: '18:00',
+      breakMinutes: 60,
+      lateGraceMinutes: 0,
+      earlyLeaveGraceMinutes: 0,
+      workWeekdays: 31,
+      isActive: true,
+    },
+  });
+  results.push({
+    step: 'create-work-shift',
+    ok:
+      Boolean(dayShift?.id) &&
+      dayShift.startTime === '09:00' &&
+      dayShift.endTime === '18:00' &&
+      Number(dayShift.workWeekdays) === 31,
+    id: dayShift?.id,
+    code: dayShift?.code,
+  });
+
+  const employeeWithShift = await req(`/employees/${smokeEmployee.id}`, {
+    method: 'PUT',
+    token,
+    body: { defaultShiftId: dayShift.id },
+  });
+  results.push({
+    step: 'employee-default-shift',
+    ok: employeeWithShift.defaultShiftId === dayShift.id,
+    defaultShiftId: employeeWithShift?.defaultShiftId,
+  });
+
+  // Thursday 2026-12-03: late in at 09:30 UTC, on-time out at 18:00 UTC.
+  const lateShiftDate = '2026-12-03';
+  const latePunchImport = await req('/attendance/punches/import', {
+    method: 'POST',
+    token,
+    body: {
+      rows: [
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${lateShiftDate}T09:30:00.000Z`,
+          externalKey: `smoke-shift-late-${smokeEmployee.id}-in`,
+        },
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${lateShiftDate}T18:00:00.000Z`,
+          externalKey: `smoke-shift-late-${smokeEmployee.id}-out`,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'punch-import-late-for-shift-report',
+    ok:
+      Number(latePunchImport.imported) === 2 &&
+      Number(latePunchImport.skipped) === 0,
+    imported: latePunchImport?.imported,
+  });
+
+  const shiftReport = await req(
+    `/attendance/shift-report?from=${lateShiftDate}&to=${lateShiftDate}&employeeId=${encodeURIComponent(smokeEmployee.id)}`,
+    { token },
+  );
+  const lateRow = (Array.isArray(shiftReport) ? shiftReport : []).find(
+    (row) =>
+      row.employeeId === smokeEmployee.id && row.workDate === lateShiftDate,
+  );
+  results.push({
+    step: 'shift-report-late',
+    ok:
+      lateRow?.kind === 'LATE' &&
+      lateRow?.shiftId === dayShift.id &&
+      lateRow?.source === 'DEFAULT' &&
+      Number(lateRow?.lateMinutes) === 30 &&
+      Number(lateRow?.earlyLeaveMinutes) === 0,
+    kind: lateRow?.kind,
+    lateMinutes: lateRow?.lateMinutes,
+    shiftCode: lateRow?.shiftCode,
+    source: lateRow?.source,
+  });
+
+  const rosterOverrideDate = '2026-12-05'; // Saturday — default Mon–Fri mask alone → OFF
+  await req('/shift-roster', {
+    method: 'PUT',
+    token,
+    body: {
+      entries: [
+        {
+          employeeId: smokeEmployee.id,
+          workDate: rosterOverrideDate,
+          shiftId: dayShift.id,
+        },
+      ],
+    },
+  });
+  await req('/attendance/punches/import', {
+    method: 'POST',
+    token,
+    body: {
+      rows: [
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${rosterOverrideDate}T09:00:00.000Z`,
+          externalKey: `smoke-roster-wknd-${smokeEmployee.id}-in`,
+        },
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: `${rosterOverrideDate}T18:00:00.000Z`,
+          externalKey: `smoke-roster-wknd-${smokeEmployee.id}-out`,
+        },
+      ],
+    },
+  });
+  const rosterReport = await req(
+    `/attendance/shift-report?from=${rosterOverrideDate}&to=${rosterOverrideDate}&employeeId=${encodeURIComponent(smokeEmployee.id)}`,
+    { token },
+  );
+  const rosterRow = (Array.isArray(rosterReport) ? rosterReport : []).find(
+    (row) =>
+      row.employeeId === smokeEmployee.id &&
+      row.workDate === rosterOverrideDate,
+  );
+  results.push({
+    step: 'shift-roster-override-weekend',
+    ok:
+      rosterRow?.source === 'ROSTER' &&
+      rosterRow?.shiftId === dayShift.id &&
+      rosterRow?.kind === 'OK',
+    source: rosterRow?.source,
+    kind: rosterRow?.kind,
+    shiftCode: rosterRow?.shiftCode,
+  });
+
+  const rosterOffDate = '2026-12-07'; // Monday — default would be workday
+  await req('/shift-roster', {
+    method: 'PUT',
+    token,
+    body: {
+      entries: [
+        {
+          employeeId: smokeEmployee.id,
+          workDate: rosterOffDate,
+          shiftId: null,
+        },
+      ],
+    },
+  });
+  const offReport = await req(
+    `/attendance/shift-report?from=${rosterOffDate}&to=${rosterOffDate}&employeeId=${encodeURIComponent(smokeEmployee.id)}`,
+    { token },
+  );
+  const offRow = (Array.isArray(offReport) ? offReport : []).find(
+    (row) =>
+      row.employeeId === smokeEmployee.id && row.workDate === rosterOffDate,
+  );
+  results.push({
+    step: 'shift-roster-explicit-off',
+    ok: offRow?.source === 'OFF' && offRow?.kind === 'OFF',
+    source: offRow?.source,
+    kind: offRow?.kind,
+  });
+
+  const cleared = await req('/shift-roster/clear', {
+    method: 'POST',
+    token,
+    body: {
+      from: rosterOffDate,
+      to: rosterOffDate,
+      employeeId: smokeEmployee.id,
+    },
+  });
+  const afterClear = await req(
+    `/attendance/shift-report?from=${rosterOffDate}&to=${rosterOffDate}&employeeId=${encodeURIComponent(smokeEmployee.id)}`,
+    { token },
+  );
+  const clearedRow = (Array.isArray(afterClear) ? afterClear : []).find(
+    (row) =>
+      row.employeeId === smokeEmployee.id && row.workDate === rosterOffDate,
+  );
+  results.push({
+    step: 'shift-roster-clear-fallback-default',
+    ok:
+      Number(cleared?.deleted) >= 1 &&
+      clearedRow?.source === 'DEFAULT' &&
+      clearedRow?.shiftId === dayShift.id,
+    deleted: cleared?.deleted,
+    source: clearedRow?.source,
+  });
+
+  const punchDevice = await req('/punch-devices', {
+    method: 'POST',
+    token,
+    body: {
+      code: `DEV-ATT-${Date.now().toString(36)}`,
+      name: 'Smoke ATTLOG Gate',
+      vendorFormat: 'ATTLOG',
+      isActive: true,
+    },
+  });
+  results.push({
+    step: 'punch-device-create',
+    ok:
+      Boolean(punchDevice?.id) &&
+      punchDevice?.vendorFormat === 'ATTLOG' &&
+      typeof punchDevice?.plainToken === 'string' &&
+      punchDevice.plainToken.length > 10,
+    code: punchDevice?.code,
+  });
+
+  let deviceTokenRejected = false;
+  try {
+    await req('/attendance/punches/device-ingest', {
+      method: 'POST',
+      headers: { 'x-punch-device-token': 'not-a-real-token' },
+      body: { text: `${smokeEmployee.code} 2026-12-04 09:30:00` },
+    });
+  } catch (error) {
+    deviceTokenRejected = error.status === 401;
+  }
+  results.push({
+    step: 'punch-device-ingest-bad-token',
+    ok: deviceTokenRejected,
+  });
+
+  // Friday 2026-12-04: ATTLOG device push late in / on-time out.
+  const deviceLateDate = '2026-12-04';
+  const deviceIngest = await req('/attendance/punches/device-ingest', {
+    method: 'POST',
+    headers: { 'x-punch-device-token': punchDevice.plainToken },
+    body: {
+      text: [
+        `${smokeEmployee.code} ${deviceLateDate} 09:30:00 1 0 0 0`,
+        `${smokeEmployee.code} ${deviceLateDate} 18:00:00 1 0 0 0`,
+      ].join('\n'),
+    },
+  });
+  results.push({
+    step: 'punch-device-ingest-attlog',
+    ok:
+      Number(deviceIngest.imported) === 2 &&
+      Number(deviceIngest.skipped) === 0 &&
+      Number(deviceIngest.attendanceUpserted) === 1,
+    imported: deviceIngest?.imported,
+    attendanceUpserted: deviceIngest?.attendanceUpserted,
+  });
+
+  const deviceShiftReport = await req(
+    `/attendance/shift-report?from=${deviceLateDate}&to=${deviceLateDate}&employeeId=${encodeURIComponent(smokeEmployee.id)}`,
+    { token },
+  );
+  const deviceLateRow = (
+    Array.isArray(deviceShiftReport) ? deviceShiftReport : []
+  ).find(
+    (row) =>
+      row.employeeId === smokeEmployee.id && row.workDate === deviceLateDate,
+  );
+  results.push({
+    step: 'punch-device-shift-report-late',
+    ok:
+      deviceLateRow?.kind === 'LATE' &&
+      Number(deviceLateRow?.lateMinutes) === 30,
+    kind: deviceLateRow?.kind,
+    lateMinutes: deviceLateRow?.lateMinutes,
+  });
+
   const leavePolicies = await req('/leave-policies', { token });
   const annualPolicy = (Array.isArray(leavePolicies) ? leavePolicies : []).find(
     (row) => row.leaveType === 'ANNUAL',

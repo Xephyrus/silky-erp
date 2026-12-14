@@ -99,6 +99,48 @@ try {
     ok: itemReorderInvalidBlocked,
   });
 
+  // Soft-delete partial unique: recreate same SKU after delete; restore blocked when live.
+  const softSku = `SOFT-SKU-${Date.now()}`;
+  const softItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: softSku, name: 'Soft Delete SKU', unit: 'kg' },
+  });
+  await req(`/items/${softItem.id}`, { method: 'DELETE', token });
+  const softItemRecreated = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: softSku, name: 'Recreated SKU', unit: 'kg' },
+  });
+  let softSkuDupBlocked = false;
+  try {
+    await req('/items', {
+      method: 'POST',
+      token,
+      body: { sku: softSku, name: 'Dup live SKU', unit: 'kg' },
+    });
+  } catch (error) {
+    softSkuDupBlocked = error.status === 400;
+  }
+  let softRestoreBlocked = false;
+  try {
+    await req(`/items/${softItem.id}/restore`, { method: 'POST', token });
+  } catch (error) {
+    softRestoreBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'item-soft-delete-recreate-sku',
+    ok:
+      Boolean(softItemRecreated?.id) &&
+      softItemRecreated.id !== softItem.id &&
+      softItemRecreated.sku === softSku &&
+      softSkuDupBlocked &&
+      softRestoreBlocked,
+    recreatedId: softItemRecreated?.id,
+    dupBlocked: softSkuDupBlocked,
+    restoreBlocked: softRestoreBlocked,
+  });
+
   const warehouses = await req('/warehouses', { token });
   const fulfillmentWarehouses = (Array.isArray(warehouses) ? warehouses : []).filter(
     (w) => !w.isTransit && w.code !== 'IN_TRANSIT',
@@ -131,6 +173,30 @@ try {
     binId: mainDefaultBin?.id,
     bins: Array.isArray(mainBins) ? mainBins.length : 0,
   });
+  const softBinCode = `SOFT-BIN-${Date.now()}`;
+  const softBin = await req(`/warehouses/${warehouse.id}/bins`, {
+    method: 'POST',
+    token,
+    body: { code: softBinCode, name: 'Soft Delete Bin' },
+  });
+  await req(`/warehouses/${warehouse.id}/bins/${softBin.id}`, {
+    method: 'DELETE',
+    token,
+  });
+  const softBinRecreated = await req(`/warehouses/${warehouse.id}/bins`, {
+    method: 'POST',
+    token,
+    body: { code: softBinCode, name: 'Recreated Bin' },
+  });
+  results.push({
+    step: 'bin-soft-delete-recreate-code',
+    ok:
+      Boolean(softBinRecreated?.id) &&
+      softBinRecreated.id !== softBin.id &&
+      softBinRecreated.code === softBinCode,
+    recreatedId: softBinRecreated?.id,
+  });
+
   const extraBin = await req(`/warehouses/${warehouse.id}/bins`, {
     method: 'POST',
     token,

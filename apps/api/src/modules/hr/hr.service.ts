@@ -12,6 +12,9 @@ import type {
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
   CreatePayrollRunRequest,
+  CreatePunchDeviceRequest,
+  ClearShiftRosterRequest,
+  CreateWorkShiftRequest,
   EmployeeDto,
   ImportPunchEventsRequest,
   ImportPunchEventsResult,
@@ -27,19 +30,29 @@ import type {
   ListOvertimeRequestsQuery,
   ListPayrollRunsQuery,
   ListPunchEventsQuery,
+  ListShiftAttendanceReportQuery,
+  ListShiftRosterQuery,
   OvertimeRequestDto,
   PageMeta,
   PayoutPayrollRunRequest,
   PayrollGlMappingDto,
   PayrollRunDto,
+  PunchDeviceDto,
+  PunchDeviceWithTokenDto,
   PunchEventDto,
+  ShiftAttendanceReportRowDto,
+  ShiftRosterEntryDto,
   UpdateAttendanceRecordRequest,
   UpdatePayrollGlMappingRequest,
   UpdateEmployeeRequest,
   UpdateLeavePolicyRequest,
   UpdateLeaveRequestRequest,
   UpdateOvertimeRequestRequest,
+  UpdatePunchDeviceRequest,
+  UpdateWorkShiftRequest,
   UpsertLeaveEntitlementRequest,
+  UpsertShiftRosterRequest,
+  WorkShiftDto,
 } from '@silky/contracts';
 import { HrEmployeeService } from './hr-employee.service.js';
 import { LeaveBalanceService } from './leave-balance.service.js';
@@ -47,13 +60,19 @@ import { LeaveRequestService } from './leave-request.service.js';
 import { OvertimeRequestService } from './overtime-request.service.js';
 import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
 import { PayrollService } from './payroll.service.js';
+import { PunchDeviceService } from './punch-device.service.js';
 import { PunchIngestService } from './punch-ingest.service.js';
+import { ShiftRosterService } from './shift-roster.service.js';
+import { WorkShiftService } from './work-shift.service.js';
 
 @Injectable()
 export class HrService {
   constructor(
     private readonly employees: HrEmployeeService,
     private readonly punches: PunchIngestService,
+    private readonly punchDevices: PunchDeviceService,
+    private readonly workShifts: WorkShiftService,
+    private readonly shiftRoster: ShiftRosterService,
     private readonly leaveRequests: LeaveRequestService,
     private readonly leaveBalances: LeaveBalanceService,
     private readonly overtimeRequests: OvertimeRequestService,
@@ -125,6 +144,84 @@ export class HrService {
     input: ImportPunchEventsRequest,
   ): Promise<ImportPunchEventsResult> {
     return this.punches.importPunchEvents(tenantId, input);
+  }
+
+  deviceIngestPunchEvents(
+    plainToken: string,
+    body: unknown,
+  ): Promise<ImportPunchEventsResult> {
+    return this.punches.deviceIngest(plainToken, body);
+  }
+
+  listPunchDevices(tenantId: string): Promise<PunchDeviceDto[]> {
+    return this.punchDevices.list(tenantId);
+  }
+  createPunchDevice(
+    tenantId: string,
+    input: CreatePunchDeviceRequest,
+  ): Promise<PunchDeviceWithTokenDto> {
+    return this.punchDevices.create(tenantId, input);
+  }
+  updatePunchDevice(
+    tenantId: string,
+    id: string,
+    input: UpdatePunchDeviceRequest,
+  ): Promise<PunchDeviceDto> {
+    return this.punchDevices.update(tenantId, id, input);
+  }
+  deletePunchDevice(tenantId: string, id: string): Promise<void> {
+    return this.punchDevices.delete(tenantId, id);
+  }
+  rotatePunchDeviceToken(
+    tenantId: string,
+    id: string,
+  ): Promise<PunchDeviceWithTokenDto> {
+    return this.punchDevices.rotateToken(tenantId, id);
+  }
+
+  listWorkShifts(tenantId: string): Promise<WorkShiftDto[]> {
+    return this.workShifts.list(tenantId);
+  }
+  createWorkShift(
+    tenantId: string,
+    input: CreateWorkShiftRequest,
+  ): Promise<WorkShiftDto> {
+    return this.workShifts.create(tenantId, input);
+  }
+  updateWorkShift(
+    tenantId: string,
+    id: string,
+    input: UpdateWorkShiftRequest,
+  ): Promise<WorkShiftDto> {
+    return this.workShifts.update(tenantId, id, input);
+  }
+  deleteWorkShift(tenantId: string, id: string): Promise<void> {
+    return this.workShifts.delete(tenantId, id);
+  }
+  shiftAttendanceReport(
+    tenantId: string,
+    query: ListShiftAttendanceReportQuery,
+  ): Promise<ShiftAttendanceReportRowDto[]> {
+    return this.workShifts.shiftReport(tenantId, query);
+  }
+
+  listShiftRoster(
+    tenantId: string,
+    query: ListShiftRosterQuery,
+  ): Promise<ShiftRosterEntryDto[]> {
+    return this.shiftRoster.list(tenantId, query);
+  }
+  upsertShiftRoster(
+    tenantId: string,
+    input: UpsertShiftRosterRequest,
+  ): Promise<ShiftRosterEntryDto[]> {
+    return this.shiftRoster.upsert(tenantId, input);
+  }
+  clearShiftRoster(
+    tenantId: string,
+    input: ClearShiftRosterRequest,
+  ): Promise<{ deleted: number }> {
+    return this.shiftRoster.clear(tenantId, input);
   }
 
   listLeaveRequests(

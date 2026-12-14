@@ -13,9 +13,12 @@ import {
   PayrollGlMappingEntity,
   PayrollLineEntity,
   PayrollRunEntity,
+  PunchDeviceEntity,
   PunchEventEntity,
   UserEntity,
   WorkOrderOperationEntity,
+  WorkShiftEntity,
+  ShiftRosterEntryEntity,
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
@@ -27,7 +30,10 @@ import { LeaveRequestService } from './leave-request.service.js';
 import { OvertimeRequestService } from './overtime-request.service.js';
 import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
 import { PayrollService } from './payroll.service.js';
+import { PunchDeviceService } from './punch-device.service.js';
 import { PunchIngestService } from './punch-ingest.service.js';
+import { ShiftRosterService } from './shift-roster.service.js';
+import { WorkShiftService } from './work-shift.service.js';
 
 @Module({
   imports: [
@@ -37,6 +43,9 @@ import { PunchIngestService } from './punch-ingest.service.js';
       EmployeeEntity,
       AttendanceRecordEntity,
       PunchEventEntity,
+      PunchDeviceEntity,
+      WorkShiftEntity,
+      ShiftRosterEntryEntity,
       LeaveRequestEntity,
       LeavePolicyEntity,
       LeaveEntitlementEntity,
@@ -54,7 +63,10 @@ import { PunchIngestService } from './punch-ingest.service.js';
   controllers: [HrController],
   providers: [
     HrEmployeeService,
+    PunchDeviceService,
     PunchIngestService,
+    ShiftRosterService,
+    WorkShiftService,
     LeaveBalanceService,
     LeaveRequestService,
     OvertimeRequestService,

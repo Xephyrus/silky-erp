@@ -9,6 +9,7 @@ import {
   ApprovalDocumentType,
   BomExplosionMode,
   DEFAULT_PAGE_SIZE,
+  LotStatus,
   MAX_PAGE_SIZE,
   SalesOrderStatus,
   StockMovementType,
@@ -24,6 +25,7 @@ import type {
   PageMeta,
   UpdateWorkOrderRequest,
   WorkOrderDto,
+  WorkOrderKitStatusDto,
   WorkOrderLineDto,
   WorkOrderOperationDto,
 } from '@silky/contracts';
@@ -31,6 +33,7 @@ import {
   BomEntity,
   EmployeeEntity,
   ItemEntity,
+  LotEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
   SalesOrderEntity,
@@ -55,6 +58,8 @@ import {
   explodeBomToLeaves,
 } from './bom-explode.util.js';
 import { backflushIssueQuantity } from './backflush.util.js';
+import { parseScheduledSegments } from './capacity.util.js';
+import { evaluateKitStatus } from './kit-status.util.js';
 import { RoutingService } from './routing.service.js';
 import {
   countPendingOperations,
@@ -129,7 +134,116 @@ export class WorkOrderService {
     private readonly salesOrderLines: Repository<SalesOrderLineEntity>,
     @InjectRepository(EmployeeEntity)
     private readonly employees: Repository<EmployeeEntity>,
+    @InjectRepository(StockLevelEntity)
+    private readonly stockLevels: Repository<StockLevelEntity>,
+    @InjectRepository(LotEntity)
+    private readonly lots: Repository<LotEntity>,
   ) {}
+
+  async getKitStatus(
+    tenantId: string,
+    workOrderId: string,
+  ): Promise<WorkOrderKitStatusDto> {
+    const row = await this.workOrders.findOne({
+      where: { id: workOrderId, tenantId },
+    });
+    if (!row) {
+      throw new NotFoundException('manufacturing.workOrder.notFound');
+    }
+    const lines = await this.workOrderLines.find({
+      where: { workOrderId: row.id, tenantId },
+      order: { id: 'ASC' },
+    });
+    return this.buildKitStatusDto(tenantId, row, lines);
+  }
+
+  async lockKit(
+    tenantId: string,
+    workOrderId: string,
+  ): Promise<WorkOrderDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotLockKitStatus',
+          args: { status: row.status },
+        });
+      }
+      const lines = await workOrderLines.find({
+        where: { workOrderId: row.id, tenantId },
+      });
+      for (const line of lines) {
+        const required = Number(line.requiredQuantity);
+        const issued = Number(line.issuedQuantity);
+        const reserved = Number(line.reservedQuantity ?? 0);
+        const need = round4(Math.max(0, required - issued - reserved));
+        if (!(need > 0)) continue;
+        await this.inventoryService.reserveStock({
+          tenantId,
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: need,
+          manager,
+        });
+        line.reservedQuantity = String(round4(reserved + need));
+      }
+      await workOrderLines.save(lines);
+      return this.toWorkOrderDto(
+        row,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
+    });
+  }
+
+  async unlockKit(
+    tenantId: string,
+    workOrderId: string,
+  ): Promise<WorkOrderDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotUnlockKitStatus',
+          args: { status: row.status },
+        });
+      }
+      const lines = await workOrderLines.find({
+        where: { workOrderId: row.id, tenantId },
+      });
+      await this.releaseAllLineReservations(tenantId, row, lines, manager);
+      await workOrderLines.save(lines);
+      return this.toWorkOrderDto(
+        row,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
+    });
+  }
 
   async listWorkOrders(
     tenantId: string,
@@ -216,6 +330,7 @@ export class WorkOrderService {
     }
     await this.inventoryService.assertItem(tenantId, bom.itemId);
     const notes = this.normalizeNotes(input.notes);
+    const dueDate = this.normalizeDueDate(input.dueDate);
 
     return this.dataSource.transaction(async (manager) => {
       const peg = await this.resolveSalesPeg(
@@ -251,6 +366,7 @@ export class WorkOrderService {
           plannedQuantity: String(plannedQuantity),
           completedQuantity: '0',
           notes,
+          dueDate,
         }),
       );
       await workOrderLines.save(
@@ -261,6 +377,7 @@ export class WorkOrderService {
             componentItemId: line.itemId,
             requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
+            reservedQuantity: '0',
           }),
         ),
       );
@@ -289,6 +406,7 @@ export class WorkOrderService {
       input.warehouseId === undefined &&
       input.plannedQuantity === undefined &&
       input.notes === undefined &&
+      input.dueDate === undefined &&
       input.salesOrderId === undefined &&
       input.salesOrderLineId === undefined
     ) {
@@ -358,6 +476,10 @@ export class WorkOrderService {
         row.notes = this.normalizeNotes(input.notes);
       }
 
+      if (input.dueDate !== undefined) {
+        row.dueDate = this.normalizeDueDate(input.dueDate);
+      }
+
       const pegInputSalesOrderId =
         input.salesOrderId !== undefined
           ? input.salesOrderId
@@ -398,6 +520,7 @@ export class WorkOrderService {
             componentItemId: line.itemId,
             requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
+            reservedQuantity: '0',
           }),
         ),
       );
@@ -701,6 +824,17 @@ export class WorkOrderService {
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
+      if (input.requireKit) {
+        const kit = await this.buildKitStatusDto(
+          tenantId,
+          row,
+          lines,
+          manager,
+        );
+        if (!kit.ready) {
+          throw new BadRequestException('manufacturing.workOrder.kitNotReady');
+        }
+      }
       const lineMap = new Map(lines.map((line) => [line.id, line]));
       const seen = new Set<string>();
       const issueQtys: Array<{ itemId: string; quantity: number }> = [];
@@ -727,6 +861,13 @@ export class WorkOrderService {
           throw new BadRequestException({ message: 'manufacturing.workOrder.issueExceedsRemaining', args: { qty, remaining, workOrderLineId } });
         }
 
+        await this.consumeLineReservation(
+          tenantId,
+          row,
+          line,
+          qty,
+          manager,
+        );
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.componentItemId,
@@ -844,6 +985,13 @@ export class WorkOrderService {
             completedAfter,
           });
           if (shortfall <= 0) continue;
+          await this.consumeLineReservation(
+            tenantId,
+            row,
+            line,
+            shortfall,
+            manager,
+          );
           await this.inventoryService.adjustStock({
             tenantId,
             itemId: line.componentItemId,
@@ -913,6 +1061,12 @@ export class WorkOrderService {
         completedAfter + 1e-9 >= planned
           ? WorkOrderStatus.COMPLETED
           : WorkOrderStatus.IN_PROGRESS;
+      // Drop leftover kit locks so COMPLETED WOs cannot pin ATP forever
+      // (unlockKit only allows RELEASED/IN_PROGRESS).
+      if (row.status === WorkOrderStatus.COMPLETED) {
+        await this.releaseAllLineReservations(tenantId, row, lines, manager);
+      }
+      await workOrderLines.save(lines);
       const saved = await workOrders.save(row);
       if (requestKey) {
         await this.recordActionRequest(
@@ -970,6 +1124,7 @@ export class WorkOrderService {
           manager,
         );
       }
+      await this.releaseAllLineReservations(tenantId, row, lines, manager);
       for (const line of lines) {
         const issued = Number(line.issuedQuantity);
         if (!(issued > 0)) continue;
@@ -1071,6 +1226,31 @@ export class WorkOrderService {
     if (!trimmed) return null;
     if (trimmed.length > 200) {
       throw new BadRequestException('manufacturing.workOrder.notesMax');
+    }
+    return trimmed;
+  }
+
+  private normalizeDueDate(value: string | null | undefined): string | null {
+    if (value == null) return null;
+    const trimmed = String(value).trim();
+    if (!trimmed) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      throw new BadRequestException({
+        message: 'manufacturing.workOrder.invalidDueDate',
+        args: { field: 'dueDate' },
+      });
+    }
+    const [y, m, d] = trimmed.split('-').map((part) => Number(part));
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (
+      dt.getUTCFullYear() !== y ||
+      dt.getUTCMonth() !== m - 1 ||
+      dt.getUTCDate() !== d
+    ) {
+      throw new BadRequestException({
+        message: 'manufacturing.workOrder.invalidDueDate',
+        args: { field: 'dueDate' },
+      });
     }
     return trimmed;
   }
@@ -1442,6 +1622,141 @@ export class WorkOrderService {
     );
   }
 
+  private async consumeLineReservation(
+    tenantId: string,
+    row: WorkOrderEntity,
+    line: WorkOrderLineEntity,
+    quantity: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    const reserved = Number(line.reservedQuantity ?? 0);
+    const releaseQty = round4(Math.min(quantity, Math.max(0, reserved)));
+    if (!(releaseQty > 0)) return;
+    await this.inventoryService.releaseReservation({
+      tenantId,
+      itemId: line.componentItemId,
+      warehouseId: row.warehouseId,
+      quantity: releaseQty,
+      manager,
+    });
+    line.reservedQuantity = String(round4(reserved - releaseQty));
+  }
+
+  private async releaseAllLineReservations(
+    tenantId: string,
+    row: WorkOrderEntity,
+    lines: WorkOrderLineEntity[],
+    manager: EntityManager,
+  ): Promise<void> {
+    for (const line of lines) {
+      const reserved = Number(line.reservedQuantity ?? 0);
+      if (!(reserved > 0)) {
+        line.reservedQuantity = '0';
+        continue;
+      }
+      await this.inventoryService.releaseReservation({
+        tenantId,
+        itemId: line.componentItemId,
+        warehouseId: row.warehouseId,
+        quantity: reserved,
+        manager,
+      });
+      line.reservedQuantity = '0';
+    }
+  }
+
+  private async buildKitStatusDto(
+    tenantId: string,
+    row: WorkOrderEntity,
+    lines: WorkOrderLineEntity[],
+    manager?: EntityManager,
+  ): Promise<WorkOrderKitStatusDto> {
+    const itemIds = [...new Set(lines.map((line) => line.componentItemId))];
+    const availableByItem = await this.sumAvailableByItem(
+      tenantId,
+      row.warehouseId,
+      itemIds,
+      manager,
+    );
+    const evaluated = evaluateKitStatus(
+      lines.map((line) => {
+        const reserved = Math.max(0, Number(line.reservedQuantity ?? 0));
+        const free = availableByItem.get(line.componentItemId) ?? 0;
+        return {
+          workOrderLineId: line.id,
+          componentItemId: line.componentItemId,
+          requiredQuantity: Number(line.requiredQuantity),
+          issuedQuantity: Number(line.issuedQuantity),
+          freeAvailableQuantity: free,
+          reservedQuantity: reserved,
+        };
+      }),
+    );
+    const locked = lines.some(
+      (line) => Number(line.reservedQuantity ?? 0) > 1e-9,
+    );
+    return {
+      workOrderId: row.id,
+      warehouseId: row.warehouseId,
+      ready: evaluated.ready,
+      locked,
+      lines: evaluated.lines.map((line, index) => ({
+        ...line,
+        reservedQuantity: round4(
+          Number(lines[index]?.reservedQuantity ?? 0),
+        ),
+      })),
+    };
+  }
+
+  private async sumAvailableByItem(
+    tenantId: string,
+    warehouseId: string,
+    itemIds: string[],
+    manager?: EntityManager,
+  ): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    if (itemIds.length === 0) return map;
+    const stockLevels = manager
+      ? manager.getRepository(StockLevelEntity)
+      : this.stockLevels;
+    const lots = manager ? manager.getRepository(LotEntity) : this.lots;
+    const levels = await stockLevels.find({
+      where: {
+        tenantId,
+        warehouseId,
+        itemId: In(itemIds),
+      },
+    });
+    const closedLots = await lots.find({
+      where: {
+        tenantId,
+        itemId: In(itemIds),
+        status: LotStatus.CLOSED,
+      },
+      select: ['itemId', 'code'],
+    });
+    const closedKeys = new Set(
+      closedLots.map((lot) => `${lot.itemId}::${lot.code}`),
+    );
+    for (const level of levels) {
+      if (
+        level.lotCode &&
+        closedKeys.has(`${level.itemId}::${level.lotCode}`)
+      ) {
+        continue;
+      }
+      const available =
+        Number(level.quantity) - Number(level.reservedQuantity ?? 0);
+      if (!(available > 0)) continue;
+      map.set(
+        level.itemId,
+        round4((map.get(level.itemId) ?? 0) + available),
+      );
+    }
+    return map;
+  }
+
   private async toWorkOrderDto(
     row: WorkOrderEntity,
     linesRepo?: Repository<WorkOrderLineEntity>,
@@ -1473,6 +1788,7 @@ export class WorkOrderService {
       completedQuantity: Number(row.completedQuantity),
       wipAmount: Number(row.wipAmount ?? 0),
       notes: row.notes,
+      dueDate: row.dueDate ?? null,
       lines: resolved.map((line) => this.toWorkOrderLineDto(line)),
       operations: ops.map((op) =>
         this.toWorkOrderOperationDto(op, plannedQuantity),
@@ -1486,6 +1802,7 @@ export class WorkOrderService {
       componentItemId: line.componentItemId,
       requiredQuantity: Number(line.requiredQuantity),
       issuedQuantity: Number(line.issuedQuantity),
+      reservedQuantity: Number(line.reservedQuantity ?? 0),
     };
   }
 
@@ -1526,6 +1843,12 @@ export class WorkOrderService {
       employeeId: op.employeeId ?? null,
       completedAt: op.completedAt ?? null,
       scheduledDate: op.scheduledDate ?? null,
+      scheduledEndDate: (() => {
+        const segments = parseScheduledSegments(op.scheduledSegments);
+        if (segments?.length) return segments[segments.length - 1]!.date;
+        return op.scheduledDate ?? null;
+      })(),
+      scheduledSegments: parseScheduledSegments(op.scheduledSegments),
       laborAmount: laborCostAmount({
         plannedMinutes: billableMinutes,
         laborRatePerHour,

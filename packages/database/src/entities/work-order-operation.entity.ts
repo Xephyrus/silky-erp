@@ -74,4 +74,12 @@ export class WorkOrderOperationEntity extends TenantBaseEntity {
   /** Planned calendar date from capacity schedule; null if unscheduled. */
   @Column({ name: 'scheduled_date', type: 'varchar', length: 10, nullable: true })
   scheduledDate!: string | null;
+
+  /**
+   * JSON array of `{ date, minutes }` when an op spans multiple days.
+   * Stored as text for sqlite/postgres portability; null when unscheduled
+   * or single-day (optional single-element array also allowed).
+   */
+  @Column({ name: 'scheduled_segments', type: 'text', nullable: true })
+  scheduledSegments!: string | null;
 }

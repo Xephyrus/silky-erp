@@ -23,6 +23,7 @@ import type {
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
   CreateRoutingRequest,
+  CreateWorkCenterChangeoverRuleRequest,
   CreateWorkCenterRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
@@ -34,10 +35,13 @@ import type {
   RoutingDto,
   UpdateBomRequest,
   UpdateRoutingRequest,
+  UpdateWorkCenterChangeoverRuleRequest,
   UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
+  WorkCenterChangeoverRuleDto,
   WorkCenterDto,
   WorkOrderDto,
+  WorkOrderKitStatusDto,
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
@@ -163,6 +167,65 @@ export class ManufacturingController {
     await this.manufacturingService.deleteWorkCenter(
       RequestContext.currentTenantId(),
       id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Get('work-centers/:id/changeover-rules')
+  @RequirePermissions('work_center:read')
+  async listChangeoverRules(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkCenterChangeoverRuleDto[]>> {
+    return {
+      data: await this.manufacturingService.listChangeoverRules(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-centers/:id/changeover-rules')
+  @RequirePermissions('work_center:update')
+  async createChangeoverRule(
+    @Param('id') id: string,
+    @Body() body: CreateWorkCenterChangeoverRuleRequest,
+  ): Promise<ApiSuccess<WorkCenterChangeoverRuleDto>> {
+    return {
+      data: await this.manufacturingService.createChangeoverRule(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Put('work-centers/:id/changeover-rules/:ruleId')
+  @RequirePermissions('work_center:update')
+  async updateChangeoverRule(
+    @Param('id') id: string,
+    @Param('ruleId') ruleId: string,
+    @Body() body: UpdateWorkCenterChangeoverRuleRequest,
+  ): Promise<ApiSuccess<WorkCenterChangeoverRuleDto>> {
+    return {
+      data: await this.manufacturingService.updateChangeoverRule(
+        RequestContext.currentTenantId(),
+        id,
+        ruleId,
+        body,
+      ),
+    };
+  }
+
+  @Delete('work-centers/:id/changeover-rules/:ruleId')
+  @RequirePermissions('work_center:update')
+  async deleteChangeoverRule(
+    @Param('id') id: string,
+    @Param('ruleId') ruleId: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteChangeoverRule(
+      RequestContext.currentTenantId(),
+      id,
+      ruleId,
     );
     return { data: { ok: true } };
   }
@@ -312,6 +375,45 @@ export class ManufacturingController {
   async getWorkOrder(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
       data: await this.manufacturingService.getWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Get('work-orders/:id/kit-status')
+  @RequirePermissions('work_order:read')
+  async getWorkOrderKitStatus(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkOrderKitStatusDto>> {
+    return {
+      data: await this.manufacturingService.getWorkOrderKitStatus(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/kit-lock')
+  @RequirePermissions('work_order:update')
+  async lockWorkOrderKit(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.lockKit(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/kit-unlock')
+  @RequirePermissions('work_order:update')
+  async unlockWorkOrderKit(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.unlockKit(
         RequestContext.currentTenantId(),
         id,
       ),

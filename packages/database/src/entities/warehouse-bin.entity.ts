@@ -3,7 +3,10 @@ import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { WarehouseEntity } from './warehouse.entity.js';
 
 @Entity({ name: 'warehouse_bins' })
-@Index(['tenantId', 'warehouseId', 'code'], { unique: true })
+@Index('UQ_warehouse_bins_tenant_wh_code_alive', ['tenantId', 'warehouseId', 'code'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class WarehouseBinEntity extends TenantBaseEntity {
   @Column({ name: 'warehouse_id', type: 'varchar', length: 36 })
   @ForeignKey(() => WarehouseEntity, {

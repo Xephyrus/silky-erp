@@ -3,7 +3,7 @@ import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
 
 /**
- * Raw punch-clock events (generic import placeholder — no vendor protocol).
+ * Raw punch-clock events (manual import or device vendor ingest).
  */
 @Entity({ name: 'punch_events' })
 @Index(['tenantId', 'externalKey'], { unique: true })
@@ -19,8 +19,8 @@ export class PunchEventEntity extends TenantBaseEntity {
   @Column({ name: 'work_date', type: 'varchar', length: 10 })
   workDate!: string;
 
-  /** Ingest channel; Phase-1 placeholder only supports IMPORT. */
-  @Column({ type: 'varchar', length: 32, default: 'IMPORT' })
+  /** Ingest channel: IMPORT or DEVICE:<deviceCode>. */
+  @Column({ type: 'varchar', length: 96, default: 'IMPORT' })
   source!: string;
 
   /** Optional idempotency key from the device/file (unique per tenant when set). */
