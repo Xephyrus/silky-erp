@@ -1,5 +1,5 @@
 import type { BankStatementStatus } from '@silky/common';
-import type { TenantScoped } from './common.js';
+import type { PageQuery, TenantScoped } from './common.js';
 
 export interface BankAccountDto extends TenantScoped {
   id: string;
@@ -9,6 +9,8 @@ export interface BankAccountDto extends TenantScoped {
   currency: string;
   isActive: boolean;
 }
+
+export type ListBankAccountsQuery = PageQuery;
 
 export interface CreateBankAccountRequest {
   code: string;
@@ -57,6 +59,10 @@ export interface CreateBankStatementRequest {
   openingBalance: number;
   closingBalance: number;
   lines?: BankStatementLineInput[];
+}
+
+export interface ListBankStatementsQuery extends PageQuery {
+  bankAccountId?: string;
 }
 
 export interface UpdateBankStatementRequest {

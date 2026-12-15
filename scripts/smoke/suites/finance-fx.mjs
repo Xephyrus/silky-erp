@@ -132,7 +132,7 @@ export async function runFinanceFxSuite({
     arDelta: fxExposurePreview.ar?.delta,
   });
 
-  const fxAccounts = await req('/gl/accounts', { token });
+  const fxAccounts = await req('/gl/accounts?pageSize=100', { token });
   const fxAcctByCode = new Map(
     (Array.isArray(fxAccounts) ? fxAccounts : fxAccounts?.items ?? []).map(
       (row) => [row.code, row.id],
@@ -181,7 +181,7 @@ export async function runFinanceFxSuite({
       currency: 'USD',
     },
   });
-  const revenueForForeignCash = (await req('/gl/accounts', { token })).find(
+  const revenueForForeignCash = (await req('/gl/accounts?pageSize=100', { token })).find(
     (row) => row.code === '6001',
   );
   const foreignCashJournalDraft = await req('/gl/journals', {
@@ -205,7 +205,7 @@ export async function runFinanceFxSuite({
   });
   await submitAndApproveGlJournal(token, foreignCashJournalDraft.id);
   const balancesForeignCash = await req(
-    '/gl/account-balances?asOf=2026-11-15',
+    '/gl/account-balances?asOf=2026-11-15&pageSize=100',
     { token },
   );
   const usdCashBal = (Array.isArray(balancesForeignCash)

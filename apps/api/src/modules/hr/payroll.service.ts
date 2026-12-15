@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   LeaveRequestStatus,
@@ -119,8 +119,27 @@ export class PayrollService {
       .skip((page - 1) * pageSize)
       .take(pageSize)
       .getMany();
+    const runIds = rows.map((row) => row.id);
+    const allLines =
+      runIds.length === 0
+        ? []
+        : await this.payrollLines.find({
+            where: { tenantId, payrollRunId: In(runIds) },
+            order: { createdAt: 'ASC' },
+          });
+    const linesByRunId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByRunId.get(line.payrollRunId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByRunId.set(line.payrollRunId, [line]);
+      }
+    }
     const items = await Promise.all(
-      rows.map((row) => this.toDto(row, this.payrollLines)),
+      rows.map((row) =>
+        this.toDto(row, this.payrollLines, linesByRunId.get(row.id) ?? []),
+      ),
     );
     return {
       items,

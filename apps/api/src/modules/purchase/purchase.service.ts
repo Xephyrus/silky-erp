@@ -167,6 +167,15 @@ export class PurchaseService {
   ): ReturnType<PurchaseOrderService['listLinkedPurchaseOrderIds']> {
     return this.orders.listLinkedPurchaseOrderIds(tenantId, salesOrderId);
   }
+  listLinkedPurchaseOrderIdsBySalesOrders(
+    tenantId: string,
+    salesOrderIds: string[],
+  ): ReturnType<PurchaseOrderService['listLinkedPurchaseOrderIdsBySalesOrders']> {
+    return this.orders.listLinkedPurchaseOrderIdsBySalesOrders(
+      tenantId,
+      salesOrderIds,
+    );
+  }
   hasActiveLinkedPurchaseOrders(
     tenantId: string,
     salesOrderId: string,

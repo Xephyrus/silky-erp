@@ -7,8 +7,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import {
   BankStatementStatus,
+  DEFAULT_PAGE_SIZE,
   GlAccountType,
   GlJournalStatus,
+  MAX_PAGE_SIZE,
 } from '@silky/common';
 import type {
   BankAccountDto,
@@ -19,8 +21,11 @@ import type {
   CreateBankAccountRequest,
   CreateBankStatementRequest,
   ImportBankStatementRequest,
+  ListBankAccountsQuery,
   ListBankReconCandidatesQuery,
+  ListBankStatementsQuery,
   MatchBankStatementLineRequest,
+  Paginated,
   UpdateBankAccountRequest,
   UpdateBankStatementRequest,
 } from '@silky/contracts';
@@ -79,12 +84,30 @@ export class BankReconService {
     private readonly journalLines: Repository<GlJournalLineEntity>,
   ) {}
 
-  async listBankAccounts(tenantId: string): Promise<BankAccountDto[]> {
-    const rows = await this.bankAccounts.find({
+  async listBankAccounts(
+    tenantId: string,
+    query: ListBankAccountsQuery = {},
+  ): Promise<Paginated<BankAccountDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.bankAccounts.findAndCount({
       where: { tenantId },
       order: { code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return rows.map((row) => this.toBankAccountDto(row));
+    return {
+      items: rows.map((row) => this.toBankAccountDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async createBankAccount(
@@ -176,17 +199,58 @@ export class BankReconService {
 
   async listStatements(
     tenantId: string,
-    bankAccountId?: string,
-  ): Promise<BankStatementDto[]> {
+    query: ListBankStatementsQuery = {},
+  ): Promise<Paginated<BankStatementDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const where: { tenantId: string; bankAccountId?: string } = { tenantId };
-    if (bankAccountId) {
-      where.bankAccountId = bankAccountId;
+    if (query.bankAccountId) {
+      where.bankAccountId = query.bankAccountId;
     }
-    const rows = await this.statements.find({
+    const [rows, total] = await this.statements.findAndCount({
       where,
       order: { statementDate: 'DESC', createdAt: 'DESC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return Promise.all(rows.map((row) => this.toStatementDto(row)));
+    const statementIds = rows.map((row) => row.id);
+    const allLines =
+      statementIds.length === 0
+        ? []
+        : await this.statementLines.find({
+            where: { tenantId, statementId: In(statementIds) },
+            order: { createdAt: 'ASC' },
+          });
+    const linesByStatementId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByStatementId.get(line.statementId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByStatementId.set(line.statementId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toStatementDto(
+          row,
+          undefined,
+          linesByStatementId.get(row.id) ?? [],
+        ),
+      ),
+    );
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async getStatement(tenantId: string, id: string): Promise<BankStatementDto> {

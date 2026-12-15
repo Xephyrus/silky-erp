@@ -340,10 +340,24 @@ export class FinanceService {
     return this.aging.getArAging(tenantId, query);
   }
 
+  getArAgingTotals(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): ReturnType<AgingService['getArAgingTotals']> {
+    return this.aging.getArAgingTotals(tenantId, query);
+  }
+
   getApAging(
     tenantId: string,
     query: FinanceAgingQuery = {},
   ): ReturnType<AgingService['getApAging']> {
     return this.aging.getApAging(tenantId, query);
+  }
+
+  getApAgingTotals(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): ReturnType<AgingService['getApAgingTotals']> {
+    return this.aging.getApAgingTotals(tenantId, query);
   }
 }

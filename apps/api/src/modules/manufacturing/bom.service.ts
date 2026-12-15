@@ -4,13 +4,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
-import { BomExplosionMode } from '@silky/common';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { BomExplosionMode, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   BomDto,
   BomLineDto,
   BomLineInput,
   CreateBomRequest,
+  ListBomsQuery,
+  Paginated,
   UpdateBomRequest,
 } from '@silky/contracts';
 import { BomEntity, BomLineEntity, ItemEntity } from '@silky/database';
@@ -90,12 +92,52 @@ export class BomService {
     private readonly bomLines: Repository<BomLineEntity>,
   ) {}
 
-  async listBoms(tenantId: string): Promise<BomDto[]> {
-    const rows = await this.boms.find({
+  async listBoms(
+    tenantId: string,
+    query: ListBomsQuery = {},
+  ): Promise<Paginated<BomDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.boms.findAndCount({
       where: { tenantId },
       order: { code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return Promise.all(rows.map((row) => this.toBomDto(row)));
+    const bomIds = rows.map((row) => row.id);
+    const allLines =
+      bomIds.length === 0
+        ? []
+        : await this.bomLines.find({
+            where: { tenantId, bomId: In(bomIds) },
+            order: { createdAt: 'ASC' },
+          });
+    const linesByBomId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByBomId.get(line.bomId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByBomId.set(line.bomId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toBomDto(row, undefined, linesByBomId.get(row.id) ?? []),
+      ),
+    );
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async getBom(tenantId: string, bomId: string): Promise<BomDto> {
@@ -416,12 +458,14 @@ export class BomService {
   private async toBomDto(
     row: BomEntity,
     linesRepo?: Repository<BomLineEntity>,
+    lines?: BomLineEntity[],
   ): Promise<BomDto> {
-    const repo = linesRepo ?? this.bomLines;
-    const lines = await repo.find({
-      where: { bomId: row.id, tenantId: row.tenantId },
-      order: { createdAt: 'ASC' },
-    });
+    const resolved =
+      lines ??
+      (await (linesRepo ?? this.bomLines).find({
+        where: { bomId: row.id, tenantId: row.tenantId },
+        order: { createdAt: 'ASC' },
+      }));
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -431,7 +475,7 @@ export class BomService {
       outputQuantity: Number(row.outputQuantity),
       isActive: row.isActive,
       explosionMode: row.explosionMode ?? BomExplosionMode.LEAF,
-      lines: lines.map((line) => this.toBomLineDto(line)),
+      lines: resolved.map((line) => this.toBomLineDto(line)),
     };
   }
 

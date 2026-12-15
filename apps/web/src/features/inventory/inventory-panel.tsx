@@ -24,6 +24,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import { Button } from '@silky/ui';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { StatusBanner } from '../../components/status-banner';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import type {
@@ -91,8 +92,16 @@ function dayEndIso(date: string): string | undefined {
 export function InventoryPanel() {
   const t = useT();
   const [items, setItems] = useState<ItemDto[]>([]);
+  const [itemPage, setItemPage] = useState(1);
+  const [itemMeta, setItemMeta] = useState<PageMeta | null>(null);
+  const [liveItems, setLiveItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
+  const [warehousePage, setWarehousePage] = useState(1);
+  const [warehouseMeta, setWarehouseMeta] = useState<PageMeta | null>(null);
+  const [liveWarehouses, setLiveWarehouses] = useState<WarehouseDto[]>([]);
   const [levels, setLevels] = useState<StockLevelDto[]>([]);
+  const [levelPage, setLevelPage] = useState(1);
+  const [levelMeta, setLevelMeta] = useState<PageMeta | null>(null);
   const [movements, setMovements] = useState<StockMovementDto[]>([]);
   const [movementMeta, setMovementMeta] = useState<PageMeta | null>(null);
   const [movementPage, setMovementPage] = useState(1);
@@ -148,6 +157,8 @@ export function InventoryPanel() {
   const [levelWarehouseId, setLevelWarehouseId] = useState('');
 
   const [reorderSuggestions, setReorderSuggestions] = useState<ReorderSuggestionDto[]>([]);
+  const [reorderPage, setReorderPage] = useState(1);
+  const [reorderMeta, setReorderMeta] = useState<PageMeta | null>(null);
   const [reorderWarehouseId, setReorderWarehouseId] = useState('');
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [reorderVendorId, setReorderVendorId] = useState('');
@@ -169,6 +180,8 @@ export function InventoryPanel() {
   const [binName, setBinName] = useState('');
 
   const [lots, setLots] = useState<LotDto[]>([]);
+  const [lotPage, setLotPage] = useState(1);
+  const [lotMeta, setLotMeta] = useState<PageMeta | null>(null);
   const [showDeletedLots, setShowDeletedLots] = useState(false);
   const [lotFilterItemId, setLotFilterItemId] = useState('');
   const [lotItemId, setLotItemId] = useState('');
@@ -213,15 +226,21 @@ export function InventoryPanel() {
     if (pendingInitialLoads.current.size === 0) setInitialLoadComplete(true);
   }, []);
 
-  const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
-  const fulfillmentWarehouses = useMemo(
-    () => warehouses.filter((warehouse) => !warehouse.isTransit),
-    [warehouses],
+  const activeItems = useMemo(
+    () => liveItems.filter((item) => item.isActive),
+    [liveItems],
   );
-  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const fulfillmentWarehouses = useMemo(
+    () => liveWarehouses.filter((warehouse) => !warehouse.isTransit),
+    [liveWarehouses],
+  );
+  const itemMap = useMemo(
+    () => new Map(liveItems.map((item) => [item.id, item])),
+    [liveItems],
+  );
   const warehouseMap = useMemo(
-    () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
-    [warehouses],
+    () => new Map(liveWarehouses.map((warehouse) => [warehouse.id, warehouse])),
+    [liveWarehouses],
   );
   const binMap = useMemo(() => {
     const map = new Map<string, WarehouseBinDto>();
@@ -279,73 +298,117 @@ export function InventoryPanel() {
     t,
   ]);
 
-  const loadLevels = useCallback(async () => {
-    try {
-      const nextLevels = await inventoryApi.listStockLevels({
-        itemId: levelItemId || undefined,
-        warehouseId: levelWarehouseId || undefined,
-      });
-      setLevels(nextLevels);
-    } catch (err) {
-      setError(formatPanelError(err, t));
-    } finally {
-      completeInitialLoad('levels');
-    }
-  }, [completeInitialLoad, levelItemId, levelWarehouseId, t]);
+  const loadLevels = useCallback(
+    async (page = 1) => {
+      setPageBusy('levels');
+      try {
+        const paged = await inventoryApi.listStockLevels({
+          page,
+          pageSize: 20,
+          itemId: levelItemId || undefined,
+          warehouseId: levelWarehouseId || undefined,
+        });
+        setLevels(paged.items);
+        setLevelPage(page);
+        setLevelMeta(paged.meta);
+      } catch (err) {
+        setError(formatPanelError(err, t));
+      } finally {
+        setPageBusy(null);
+        completeInitialLoad('levels');
+      }
+    },
+    [completeInitialLoad, levelItemId, levelWarehouseId, t],
+  );
 
-  const loadReorderSuggestions = useCallback(async () => {
-    try {
-      const next = await inventoryApi.listReorderSuggestions({
-        warehouseId: reorderWarehouseId || undefined,
-      });
-      setReorderSuggestions(next);
-      setSelectedReorderIds((prev) => {
-        const keep: Record<string, boolean> = {};
-        for (const row of next) {
-          if (prev[row.itemId]) keep[row.itemId] = true;
-        }
-        return keep;
-      });
-      setReorderQtyByItem((prev) => {
-        const nextMap: Record<string, string> = {};
-        for (const row of next) {
-          nextMap[row.itemId] = prev[row.itemId] ?? String(row.suggestedQuantity);
-        }
-        return nextMap;
-      });
-      setReorderPriceByItem((prev) => {
-        const nextMap: Record<string, string> = {};
-        for (const row of next) {
-          nextMap[row.itemId] = prev[row.itemId] ?? '0';
-        }
-        return nextMap;
-      });
-    } catch (err) {
-      setError(formatPanelError(err, t));
-    } finally {
-      completeInitialLoad('reorder');
-    }
-  }, [completeInitialLoad, reorderWarehouseId, t]);
+  const loadReorderSuggestions = useCallback(
+    async (page = 1) => {
+      setPageBusy('reorder');
+      try {
+        const paged = await inventoryApi.listReorderSuggestions({
+          page,
+          pageSize: 20,
+          warehouseId: reorderWarehouseId || undefined,
+        });
+        setReorderSuggestions(paged.items);
+        setReorderPage(page);
+        setReorderMeta(paged.meta);
+        setSelectedReorderIds((prev) => {
+          const keep: Record<string, boolean> = {};
+          for (const row of paged.items) {
+            if (prev[row.itemId]) keep[row.itemId] = true;
+          }
+          return keep;
+        });
+        setReorderQtyByItem((prev) => {
+          const nextMap: Record<string, string> = {};
+          for (const row of paged.items) {
+            nextMap[row.itemId] =
+              prev[row.itemId] ?? String(row.suggestedQuantity);
+          }
+          return nextMap;
+        });
+        setReorderPriceByItem((prev) => {
+          const nextMap: Record<string, string> = {};
+          for (const row of paged.items) {
+            nextMap[row.itemId] = prev[row.itemId] ?? '0';
+          }
+          return nextMap;
+        });
+      } catch (err) {
+        setError(formatPanelError(err, t));
+      } finally {
+        setPageBusy(null);
+        completeInitialLoad('reorder');
+      }
+    },
+    [completeInitialLoad, reorderWarehouseId, t],
+  );
 
   const refreshMasters = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, nextVendors] = await Promise.all([
-        inventoryApi.listItems({ deletedOnly: showDeletedItems || undefined }),
-        inventoryApi.listWarehouses({ deletedOnly: showDeletedWarehouses || undefined }),
-        purchaseApi.listVendors(),
+      const [
+        pagedItems,
+        liveItemPage,
+        pagedWarehouses,
+        liveWarehousePage,
+        nextVendors,
+      ] = await Promise.all([
+        inventoryApi.listItems({
+          page: 1,
+          pageSize: 20,
+          deletedOnly: showDeletedItems || undefined,
+        }),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }),
+        inventoryApi.listWarehouses({
+          page: 1,
+          pageSize: 20,
+          deletedOnly: showDeletedWarehouses || undefined,
+        }),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
       ]);
-      setItems(nextItems);
-      setWarehouses(nextWarehouses);
+      setItems(pagedItems.items);
+      setItemPage(1);
+      setItemMeta(pagedItems.meta);
+      setLiveItems(liveItemPage.items);
+      setWarehouses(pagedWarehouses.items);
+      setWarehousePage(1);
+      setWarehouseMeta(pagedWarehouses.meta);
+      setLiveWarehouses(liveWarehousePage.items);
       setVendors(nextVendors);
       setReorderVendorId((value) => value || nextVendors[0]?.id || '');
-      const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
+      const firstActive =
+        liveItemPage.items.find((item) => item.isActive) ?? liveItemPage.items[0];
       setAdjustItemId((value) => value || firstActive?.id || '');
       setTransferItemId((value) => value || firstActive?.id || '');
       setInstantItemId((value) => value || firstActive?.id || '');
       setLotItemId((value) => value || firstActive?.id || '');
-      const operable = nextWarehouses.filter((warehouse) => !warehouse.isTransit);
+      const operable = liveWarehousePage.items.filter(
+        (warehouse) => !warehouse.isTransit,
+      );
       setAdjustWarehouseId((value) => value || operable[0]?.id || '');
       setStkWarehouseId((value) => value || operable[0]?.id || '');
       setStkItemId((value) => value || firstActive?.id || '');
@@ -366,6 +429,44 @@ export function InventoryPanel() {
     showDeletedWarehouses,
     t,
   ]);
+
+  async function loadItemsPage(page: number) {
+    setPageBusy('items');
+    setError(null);
+    try {
+      const paged = await inventoryApi.listItems({
+        page,
+        pageSize: 20,
+        deletedOnly: showDeletedItems || undefined,
+      });
+      setItems(paged.items);
+      setItemPage(page);
+      setItemMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadWarehousesPage(page: number) {
+    setPageBusy('warehouses');
+    setError(null);
+    try {
+      const paged = await inventoryApi.listWarehouses({
+        page,
+        pageSize: 20,
+        deletedOnly: showDeletedWarehouses || undefined,
+      });
+      setWarehouses(paged.items);
+      setWarehousePage(page);
+      setWarehouseMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   const loadStocktakes = useCallback(async (page = 1) => {
     setPageBusy('stocktakes');
@@ -397,19 +498,28 @@ export function InventoryPanel() {
     }
   }, [completeInitialLoad, t]);
 
-  const loadLots = useCallback(async () => {
-    try {
-      const next = await inventoryApi.listLots({
-        itemId: lotFilterItemId || undefined,
-        deletedOnly: showDeletedLots || undefined,
-      });
-      setLots(next);
-    } catch (err) {
-      setError(formatPanelError(err, t));
-    } finally {
-      completeInitialLoad('lots');
-    }
-  }, [completeInitialLoad, lotFilterItemId, showDeletedLots, t]);
+  const loadLots = useCallback(
+    async (page = 1) => {
+      setPageBusy('lots');
+      try {
+        const paged = await inventoryApi.listLots({
+          page,
+          pageSize: 20,
+          itemId: lotFilterItemId || undefined,
+          deletedOnly: showDeletedLots || undefined,
+        });
+        setLots(paged.items);
+        setLotPage(page);
+        setLotMeta(paged.meta);
+      } catch (err) {
+        setError(formatPanelError(err, t));
+      } finally {
+        setPageBusy(null);
+        completeInitialLoad('lots');
+      }
+    },
+    [completeInitialLoad, lotFilterItemId, showDeletedLots, t],
+  );
 
   const refresh = useCallback(async () => {
     await Promise.all([
@@ -1072,7 +1182,9 @@ export function InventoryPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>{t('inventory.pageTitle')}</h1>
+            <PageHeaderHeading href="/inventory">
+              {t('inventory.pageTitle')}
+            </PageHeaderHeading>
             <p className="lede">
               {t('inventory.pageLede')}
             </p>
@@ -1088,7 +1200,9 @@ export function InventoryPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('inventory.pageTitle')}</h1>
+          <PageHeaderHeading href="/inventory">
+            {t('inventory.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">
             {t('inventory.pageLede')}
           </p>
@@ -1104,7 +1218,10 @@ export function InventoryPanel() {
               id="show-deleted-items"
               name="showDeletedItems"
               checked={showDeletedItems}
-              onCheckedChange={(checked) => setShowDeletedItems(checked === true)}
+              onCheckedChange={(checked) => {
+                setItemPage(1);
+                setShowDeletedItems(checked === true);
+              }}
             />
             <FieldLabel htmlFor="show-deleted-items">{t('common.showDeleted')}</FieldLabel>
           </Field>
@@ -1294,6 +1411,13 @@ export function InventoryPanel() {
         ) : null}
           </>
         ) : null}
+        <Pager
+          page={itemPage}
+          totalPages={itemMeta?.totalPages ?? 1}
+          total={itemMeta?.total ?? items.length}
+          busy={pageBusy === 'items'}
+          onChange={(page) => void loadItemsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1304,7 +1428,10 @@ export function InventoryPanel() {
               id="show-deleted-warehouses"
               name="showDeletedWarehouses"
               checked={showDeletedWarehouses}
-              onCheckedChange={(checked) => setShowDeletedWarehouses(checked === true)}
+              onCheckedChange={(checked) => {
+                setWarehousePage(1);
+                setShowDeletedWarehouses(checked === true);
+              }}
             />
             <FieldLabel htmlFor="show-deleted-warehouses">{t('common.showDeleted')}</FieldLabel>
           </Field>
@@ -1410,6 +1537,13 @@ export function InventoryPanel() {
         ) : null}
           </>
         ) : null}
+        <Pager
+          page={warehousePage}
+          totalPages={warehouseMeta?.totalPages ?? 1}
+          total={warehouseMeta?.total ?? warehouses.length}
+          busy={pageBusy === 'warehouses'}
+          onChange={(page) => void loadWarehousesPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1512,7 +1646,10 @@ export function InventoryPanel() {
               id="show-deleted-lots"
               name="showDeletedLots"
               checked={showDeletedLots}
-              onCheckedChange={(checked) => setShowDeletedLots(checked === true)}
+              onCheckedChange={(checked) => {
+                setLotPage(1);
+                setShowDeletedLots(checked === true);
+              }}
             />
             <FieldLabel htmlFor="show-deleted-lots">{t('common.showDeleted')}</FieldLabel>
           </label>
@@ -1527,7 +1664,10 @@ export function InventoryPanel() {
               name="lotFilterItemId"
               className="w-full"
               value={lotFilterItemId}
-              onChange={(e) => setLotFilterItemId(e.target.value)}
+              onChange={(e) => {
+                setLotPage(1);
+                setLotFilterItemId(e.target.value);
+              }}
             >
               <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {items.map((item) => (
@@ -1718,6 +1858,13 @@ export function InventoryPanel() {
             </div>
           </form>
         ) : null}
+        <Pager
+          page={lotPage}
+          totalPages={lotMeta?.totalPages ?? 1}
+          total={lotMeta?.total ?? lots.length}
+          busy={pageBusy === 'lots'}
+          onChange={(page) => void loadLots(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1728,7 +1875,10 @@ export function InventoryPanel() {
             <NativeSelect name="levelItemId"
               className="w-full"
               value={levelItemId}
-              onChange={(e) => setLevelItemId(e.target.value)}
+              onChange={(e) => {
+                setLevelPage(1);
+                setLevelItemId(e.target.value);
+              }}
             >
               <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {items.map((item) => (
@@ -1743,7 +1893,10 @@ export function InventoryPanel() {
             <NativeSelect name="levelWarehouseId"
               className="w-full"
               value={levelWarehouseId}
-              onChange={(e) => setLevelWarehouseId(e.target.value)}
+              onChange={(e) => {
+                setLevelPage(1);
+                setLevelWarehouseId(e.target.value);
+              }}
             >
               <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {warehouses.map((warehouse) => (
@@ -1809,6 +1962,13 @@ export function InventoryPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={levelPage}
+          totalPages={levelMeta?.totalPages ?? 1}
+          total={levelMeta?.total ?? levels.length}
+          busy={pageBusy === 'levels'}
+          onChange={(page) => void loadLevels(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1822,7 +1982,10 @@ export function InventoryPanel() {
             <NativeSelect name="reorderWarehouseId"
               className="w-full"
               value={reorderWarehouseId}
-              onChange={(e) => setReorderWarehouseId(e.target.value)}
+              onChange={(e) => {
+                setReorderPage(1);
+                setReorderWarehouseId(e.target.value);
+              }}
             >
               <NativeSelectOption value="">{t('inventory.reorder.allWarehouses')}</NativeSelectOption>
               {fulfillmentWarehouses.map((warehouse) => (
@@ -1955,6 +2118,13 @@ export function InventoryPanel() {
             </div>
           </>
         )}
+        <Pager
+          page={reorderPage}
+          totalPages={reorderMeta?.totalPages ?? 1}
+          total={reorderMeta?.total ?? reorderSuggestions.length}
+          busy={pageBusy === 'reorder'}
+          onChange={(page) => void loadReorderSuggestions(page)}
+        />
       </div>
 
       <div className="panel">

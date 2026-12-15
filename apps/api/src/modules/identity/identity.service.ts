@@ -6,8 +6,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreateUserRequest,
+  ListUsersQuery,
+  Paginated,
   SetUserPasswordRequest,
   UpdateUserRequest,
   UserDto,
@@ -32,54 +35,84 @@ export class IdentityService {
 
   private readonly referenceCache = createReferenceCache();
 
-  async listUsers(tenantId: string): Promise<UserDto[]> {
-    return this.referenceCache.getOrLoad(`users:${tenantId}`, async () => {
-      const rows = await this.users
-        .createQueryBuilder('user')
-        .leftJoin('user.roles', 'role')
-        .select('user.id', 'id')
-        .addSelect('user.tenantId', 'tenantId')
-        .addSelect('user.email', 'email')
-        .addSelect('user.displayName', 'displayName')
-        .addSelect('user.isActive', 'isActive')
-        .addSelect('user.organizationId', 'organizationId')
-        .addSelect('role.code', 'roleCode')
-        .where('user.tenantId = :tenantId', { tenantId })
-        .orderBy('user.email', 'ASC')
-        .getRawMany<{
-          id: string;
-          tenantId: string;
-          email: string;
-          displayName: string;
-          isActive: boolean | number;
-          organizationId: string | null;
-          roleCode: string | null;
-        }>();
+  async listUsers(
+    tenantId: string,
+    query: ListUsersQuery = {},
+  ): Promise<Paginated<UserDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    return this.referenceCache.getOrLoad(
+      `users:${tenantId}:p${page}:s${pageSize}`,
+      async () => {
+        const [pageUsers, total] = await this.users.findAndCount({
+          where: { tenantId },
+          order: { email: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        const meta = {
+          page,
+          pageSize,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / pageSize)),
+        };
+        if (pageUsers.length === 0) {
+          return { items: [], meta };
+        }
+        const ids = pageUsers.map((row) => row.id);
+        const rows = await this.users
+          .createQueryBuilder('user')
+          .leftJoin('user.roles', 'role')
+          .select('user.id', 'id')
+          .addSelect('user.tenantId', 'tenantId')
+          .addSelect('user.email', 'email')
+          .addSelect('user.displayName', 'displayName')
+          .addSelect('user.isActive', 'isActive')
+          .addSelect('user.organizationId', 'organizationId')
+          .addSelect('role.code', 'roleCode')
+          .where('user.id IN (:...ids)', { ids })
+          .orderBy('user.email', 'ASC')
+          .getRawMany<{
+            id: string;
+            tenantId: string;
+            email: string;
+            displayName: string;
+            isActive: boolean | number;
+            organizationId: string | null;
+            roleCode: string | null;
+          }>();
 
-      const byUser = new Map<string, UserDto>();
-      for (const row of rows) {
-        let user = byUser.get(row.id);
-        if (!user) {
-          user = {
-            id: row.id,
-            tenantId: row.tenantId,
-            email: row.email,
-            displayName: row.displayName,
-            isActive: Boolean(row.isActive),
-            organizationId: row.organizationId,
-            roles: [],
-          };
-          byUser.set(row.id, user);
+        const byUser = new Map<string, UserDto>();
+        for (const row of rows) {
+          let user = byUser.get(row.id);
+          if (!user) {
+            user = {
+              id: row.id,
+              tenantId: row.tenantId,
+              email: row.email,
+              displayName: row.displayName,
+              isActive: Boolean(row.isActive),
+              organizationId: row.organizationId,
+              roles: [],
+            };
+            byUser.set(row.id, user);
+          }
+          if (row.roleCode && !user.roles.includes(row.roleCode)) {
+            user.roles.push(row.roleCode);
+          }
         }
-        if (row.roleCode && !user.roles.includes(row.roleCode)) {
-          user.roles.push(row.roleCode);
+        for (const user of byUser.values()) {
+          user.roles.sort();
         }
-      }
-      for (const user of byUser.values()) {
-        user.roles.sort();
-      }
-      return [...byUser.values()];
-    });
+        const items = ids
+          .map((id) => byUser.get(id))
+          .filter((user): user is UserDto => user != null);
+        return { items, meta };
+      },
+    );
   }
 
   async createUser(tenantId: string, input: CreateUserRequest): Promise<UserDto> {

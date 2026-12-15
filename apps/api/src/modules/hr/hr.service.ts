@@ -34,6 +34,7 @@ import type {
   ListShiftRosterQuery,
   OvertimeRequestDto,
   PageMeta,
+  Paginated,
   PayoutPayrollRunRequest,
   PayrollGlMappingDto,
   PayrollRunDto,
@@ -83,7 +84,7 @@ export class HrService {
   listEmployees(
     tenantId: string,
     query: ListEmployeesQuery = {},
-  ): Promise<EmployeeDto[]> {
+  ): Promise<Paginated<EmployeeDto>> {
     return this.employees.listEmployees(tenantId, query);
   }
   getEmployee(tenantId: string, employeeId: string): Promise<EmployeeDto> {
@@ -153,8 +154,11 @@ export class HrService {
     return this.punches.deviceIngest(plainToken, body);
   }
 
-  listPunchDevices(tenantId: string): Promise<PunchDeviceDto[]> {
-    return this.punchDevices.list(tenantId);
+  listPunchDevices(
+    tenantId: string,
+    query?: Parameters<PunchDeviceService['list']>[1],
+  ) {
+    return this.punchDevices.list(tenantId, query);
   }
   createPunchDevice(
     tenantId: string,
@@ -179,8 +183,11 @@ export class HrService {
     return this.punchDevices.rotateToken(tenantId, id);
   }
 
-  listWorkShifts(tenantId: string): Promise<WorkShiftDto[]> {
-    return this.workShifts.list(tenantId);
+  listWorkShifts(
+    tenantId: string,
+    query?: Parameters<WorkShiftService['list']>[1],
+  ) {
+    return this.workShifts.list(tenantId, query);
   }
   createWorkShift(
     tenantId: string,
@@ -276,8 +283,11 @@ export class HrService {
     return this.leaveRequests.revertLeaveRequestApproval(tenantId, id, manager);
   }
 
-  listLeavePolicies(tenantId: string): Promise<LeavePolicyDto[]> {
-    return this.leaveBalances.listPolicies(tenantId);
+  listLeavePolicies(
+    tenantId: string,
+    query?: Parameters<LeaveBalanceService['listPolicies']>[1],
+  ) {
+    return this.leaveBalances.listPolicies(tenantId, query);
   }
   createLeavePolicy(
     tenantId: string,
@@ -315,7 +325,7 @@ export class HrService {
   listLeaveBalances(
     tenantId: string,
     query: ListLeaveBalancesQuery = {},
-  ): Promise<LeaveBalanceDto[]> {
+  ): Promise<Paginated<LeaveBalanceDto>> {
     return this.leaveBalances.listBalances(tenantId, query);
   }
   accrueLeaveBalances(

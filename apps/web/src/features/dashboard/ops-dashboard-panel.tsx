@@ -11,6 +11,11 @@ import {
   buttonVariants,
   cn,
 } from '@silky/ui';
+import {
+  ConsoleNavIcon,
+  PageHeaderHeading,
+  PageTitleIcon,
+} from '../../components/console-icons';
 import { CardsSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import type { DashboardSummaryDto } from '@silky/contracts';
@@ -31,18 +36,22 @@ function StatCard({
   return (
     <Link
       href={href}
-      className="group block rounded-xl focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group block focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <Card className="h-full transition-colors group-hover:bg-muted/30 group-hover:ring-primary/25">
+      <Card className="relative h-full transition-colors group-hover:bg-accent/40 group-hover:ring-primary/30">
+        <PageTitleIcon
+          href={href}
+          className="text-muted-foreground absolute top-4 right-4 size-5 opacity-70 transition-colors group-hover:text-primary"
+        />
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
+          <CardTitle className="pr-8 font-medium tracking-tight">{title}</CardTitle>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-1">
             {items.map((item) => (
               <div key={item.label} className="flex items-baseline justify-between gap-3">
                 <dt className="text-muted-foreground text-xs">{item.label}</dt>
-                <dd className="num text-base font-semibold">{item.value}</dd>
+                <dd className="num text-base font-medium">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -84,7 +93,9 @@ export function OpsDashboardPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('dashboard.pageTitle')}</h1>
+          <PageHeaderHeading href="/">
+            {t('dashboard.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">{t('dashboard.pageLede', { name: displayName })}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -164,23 +175,35 @@ export function OpsDashboardPanel() {
         <div className="min-h-36" />
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <Link href="/purchase" className={buttonVariants()}>
-          {t('shell.nav.purchase')}
-        </Link>
-        <Link href="/sales" className={buttonVariants({ variant: 'secondary' })}>
-          {t('shell.nav.sales')}
-        </Link>
-        <Link href="/inventory" className={buttonVariants({ variant: 'secondary' })}>
-          {t('shell.nav.inventory')}
-        </Link>
-        <Link href="/finance" className={buttonVariants({ variant: 'secondary' })}>
-          {t('shell.nav.finance')}
-        </Link>
-        <Link href="/organization" className={buttonVariants({ variant: 'ghost' })}>
-          {t('shell.nav.organization')}
-        </Link>
-      </div>
+      <nav
+        className="bg-muted flex flex-wrap gap-2 rounded-md border p-2"
+        aria-label={t('dashboard.pageTitle')}
+      >
+        {(
+          [
+            { href: '/purchase', labelKey: 'shell.nav.purchase' as const },
+            { href: '/sales', labelKey: 'shell.nav.sales' as const },
+            { href: '/inventory', labelKey: 'shell.nav.inventory' as const },
+            { href: '/finance', labelKey: 'shell.nav.finance' as const },
+            {
+              href: '/organization',
+              labelKey: 'shell.nav.organization' as const,
+            },
+          ]
+        ).map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={cn(
+              buttonVariants({ variant: 'outline', size: 'sm' }),
+              'bg-background hover:bg-accent hover:text-accent-foreground inline-flex items-center gap-2',
+            )}
+          >
+            <ConsoleNavIcon href={item.href} className="text-primary" />
+            {t(item.labelKey)}
+          </Link>
+        ))}
+      </nav>
     </div>
   );
 }

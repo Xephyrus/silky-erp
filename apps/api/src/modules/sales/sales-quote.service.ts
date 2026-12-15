@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -108,7 +108,27 @@ export class SalesQuoteService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toSalesQuoteDto(row)));
+    const quoteIds = rows.map((row) => row.id);
+    const allLines =
+      quoteIds.length === 0
+        ? []
+        : await this.salesQuoteLines.find({
+            where: { tenantId, salesQuoteId: In(quoteIds) },
+          });
+    const linesByQuoteId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByQuoteId.get(line.salesQuoteId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByQuoteId.set(line.salesQuoteId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toSalesQuoteDto(row, linesByQuoteId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {

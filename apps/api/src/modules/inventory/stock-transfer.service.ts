@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
@@ -197,7 +197,27 @@ export class StockTransferService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toStockTransferDto(row)));
+    const transferIds = rows.map((row) => row.id);
+    const allLines =
+      transferIds.length === 0
+        ? []
+        : await this.stockTransferLines.find({
+            where: { tenantId, stockTransferId: In(transferIds) },
+          });
+    const linesByTransferId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByTransferId.get(line.stockTransferId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByTransferId.set(line.stockTransferId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toStockTransferDto(row, linesByTransferId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {

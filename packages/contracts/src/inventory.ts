@@ -110,6 +110,8 @@ export interface ListLotsQuery {
   status?: LotStatus;
   code?: string;
   deletedOnly?: boolean;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface StockLevelDto extends TenantScoped {
@@ -146,11 +148,15 @@ export interface ListStockLevelsQuery {
   warehouseId?: string;
   binId?: string;
   lotCode?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 /** Optional warehouseId scopes ATP to one warehouse; omit for tenant-wide sum. */
 export interface ListReorderSuggestionsQuery {
   warehouseId?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface ReorderSuggestionDto {

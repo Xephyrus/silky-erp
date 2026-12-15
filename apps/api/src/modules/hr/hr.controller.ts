@@ -73,12 +73,18 @@ export class HrController {
   @RequirePermissions('employee:read')
   async listEmployees(
     @Query('deletedOnly') deletedOnly?: string,
-  ): Promise<ApiSuccess<EmployeeDto[]>> {
-    return {
-      data: await this.hrService.listEmployees(RequestContext.currentTenantId(), {
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: EmployeeDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listEmployees(
+      RequestContext.currentTenantId(),
+      {
         deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-      }),
-    };
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('employees/:id')
@@ -248,12 +254,18 @@ export class HrController {
 
   @Get('punch-devices')
   @RequirePermissions('attendance_record:read')
-  async listPunchDevices(): Promise<ApiSuccess<PunchDeviceDto[]>> {
-    return {
-      data: await this.hrService.listPunchDevices(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listPunchDevices(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: PunchDeviceDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listPunchDevices(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('punch-devices')
@@ -311,12 +323,18 @@ export class HrController {
 
   @Get('work-shifts')
   @RequirePermissions('attendance_record:read')
-  async listWorkShifts(): Promise<ApiSuccess<WorkShiftDto[]>> {
-    return {
-      data: await this.hrService.listWorkShifts(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listWorkShifts(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: WorkShiftDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listWorkShifts(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('work-shifts')
@@ -549,12 +567,18 @@ export class HrController {
 
   @Get('leave-policies')
   @RequirePermissions('leave_policy:read')
-  async listLeavePolicies(): Promise<ApiSuccess<LeavePolicyDto[]>> {
-    return {
-      data: await this.hrService.listLeavePolicies(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listLeavePolicies(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: LeavePolicyDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listLeavePolicies(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('leave-policies')
@@ -645,17 +669,20 @@ export class HrController {
     @Query('employeeId') employeeId?: string,
     @Query('year') year?: string,
     @Query('leaveType') leaveType?: string,
-  ): Promise<ApiSuccess<LeaveBalanceDto[]>> {
-    return {
-      data: await this.hrService.listLeaveBalances(
-        RequestContext.currentTenantId(),
-        {
-          employeeId: employeeId || undefined,
-          year: year ? Number(year) : undefined,
-          leaveType: (leaveType as LeaveType | undefined) || undefined,
-        },
-      ),
-    };
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: LeaveBalanceDto[]; meta: PageMeta }> {
+    const result = await this.hrService.listLeaveBalances(
+      RequestContext.currentTenantId(),
+      {
+        employeeId: employeeId || undefined,
+        year: year ? Number(year) : undefined,
+        leaveType: (leaveType as LeaveType | undefined) || undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('leave-balances/accrue')

@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { Plus_Jakarta_Sans, IBM_Plex_Mono } from 'next/font/google';
+import { Source_Sans_3, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '../features/auth/auth-provider';
 import { LocaleProvider } from '../features/i18n/locale-provider';
 import { ThemeProvider } from '../components/theme-provider';
 
-const sans = Plus_Jakarta_Sans({
+const sans = Source_Sans_3({
   subsets: ['latin'],
   variable: '--font-silky-sans',
   display: 'swap',

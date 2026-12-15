@@ -282,8 +282,51 @@ export class WorkOrderService {
       .skip((page - 1) * pageSize)
       .take(pageSize)
       .getMany();
+    const workOrderIds = rows.map((row) => row.id);
+    const [allLines, allOps] = await Promise.all([
+      workOrderIds.length === 0
+        ? Promise.resolve([] as WorkOrderLineEntity[])
+        : this.workOrderLines.find({
+            where: { tenantId, workOrderId: In(workOrderIds) },
+            order: { createdAt: 'ASC' },
+          }),
+      workOrderIds.length === 0
+        ? Promise.resolve([] as WorkOrderOperationEntity[])
+        : this.workOrderOps.find({
+            where: { tenantId, workOrderId: In(workOrderIds) },
+            order: { sequence: 'ASC' },
+          }),
+    ]);
+    const linesByWoId = new Map<string, WorkOrderLineEntity[]>();
+    for (const line of allLines) {
+      const bucket = linesByWoId.get(line.workOrderId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByWoId.set(line.workOrderId, [line]);
+      }
+    }
+    const opsByWoId = new Map<string, WorkOrderOperationEntity[]>();
+    for (const op of allOps) {
+      const bucket = opsByWoId.get(op.workOrderId);
+      if (bucket) {
+        bucket.push(op);
+      } else {
+        opsByWoId.set(op.workOrderId, [op]);
+      }
+    }
     return {
-      items: await Promise.all(rows.map((row) => this.toWorkOrderDto(row))),
+      items: await Promise.all(
+        rows.map((row) =>
+          this.toWorkOrderDto(
+            row,
+            undefined,
+            linesByWoId.get(row.id) ?? [],
+            undefined,
+            opsByWoId.get(row.id) ?? [],
+          ),
+        ),
+      ),
       meta: {
         page,
         pageSize,
@@ -1762,6 +1805,7 @@ export class WorkOrderService {
     linesRepo?: Repository<WorkOrderLineEntity>,
     lines?: WorkOrderLineEntity[],
     opsRepo?: Repository<WorkOrderOperationEntity>,
+    ops?: WorkOrderOperationEntity[],
   ): Promise<WorkOrderDto> {
     const resolved =
       lines ??
@@ -1769,10 +1813,12 @@ export class WorkOrderService {
         where: { workOrderId: row.id, tenantId: row.tenantId },
         order: { createdAt: 'ASC' },
       }));
-    const ops = await (opsRepo ?? this.workOrderOps).find({
-      where: { workOrderId: row.id, tenantId: row.tenantId },
-      order: { sequence: 'ASC' },
-    });
+    const resolvedOps =
+      ops ??
+      (await (opsRepo ?? this.workOrderOps).find({
+        where: { workOrderId: row.id, tenantId: row.tenantId },
+        order: { sequence: 'ASC' },
+      }));
     const plannedQuantity = Number(row.plannedQuantity);
     return {
       id: row.id,
@@ -1790,7 +1836,7 @@ export class WorkOrderService {
       notes: row.notes,
       dueDate: row.dueDate ?? null,
       lines: resolved.map((line) => this.toWorkOrderLineDto(line)),
-      operations: ops.map((op) =>
+      operations: resolvedOps.map((op) =>
         this.toWorkOrderOperationDto(op, plannedQuantity),
       ),
     };

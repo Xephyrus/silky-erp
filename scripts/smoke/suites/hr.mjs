@@ -452,6 +452,15 @@ export async function runHrSuite({
     annualDays: annualPolicy?.annualDays,
   });
 
+  await req('/leave-balances/accrue', {
+    method: 'POST',
+    token,
+    body: {
+      year: 2026,
+      month: 12,
+      employeeId: smokeEmployee.id,
+    },
+  });
   const leaveBalancesBefore = await req(
     `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2026`,
     { token },
@@ -994,7 +1003,7 @@ export async function runHrSuite({
     (sum, line) => sum + Number(line.credit),
     0,
   );
-  const payrollAccounts = await req('/gl/accounts', { token });
+  const payrollAccounts = await req('/gl/accounts?pageSize=100', { token });
   const wageExpense = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
     (row) => row.code === '6602',
   );

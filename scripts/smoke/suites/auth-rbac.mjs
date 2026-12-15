@@ -77,7 +77,7 @@ export async function runAuthRbacSuite({
   const sessionToken = login2.accessToken;
   results.push({ step: 'relogin', ok: Boolean(sessionToken) });
 
-  const roles = await req('/roles', { token: sessionToken });
+  const roles = await req('/roles?pageSize=100', { token: sessionToken });
   results.push({
     step: 'admin-list-roles',
     ok: Array.isArray(roles) && roles.some((role) => role.code === 'admin'),
@@ -162,7 +162,7 @@ export async function runAuthRbacSuite({
     body: { roleIds: [] },
   });
   await req(`/roles/${smokeRole.id}`, { method: 'DELETE', token: sessionToken });
-  const rolesAfterDelete = await req('/roles', { token: sessionToken });
+  const rolesAfterDelete = await req('/roles?pageSize=100', { token: sessionToken });
   results.push({
     step: 'delete-role',
     ok: !rolesAfterDelete.some((role) => role.id === smokeRole.id),
@@ -225,7 +225,7 @@ export async function runAuthRbacSuite({
   }
   results.push({ step: 'viewer-create-item-forbidden', ok: viewerCreateBlocked });
 
-  const users = await req('/users', { token });
+  const users = await req('/users?pageSize=100', { token });
   const viewerUser = users.find((user) => user.email === 'viewer@silky.local');
   results.push({
     step: 'list-users-with-roles',
@@ -260,7 +260,7 @@ export async function runAuthRbacSuite({
     token,
     body: { organizationId: childOrg.id },
   });
-  const usersAfterOrg = await req('/users', { token });
+  const usersAfterOrg = await req('/users?pageSize=100', { token });
   const viewerAfterOrg = usersAfterOrg.find((user) => user.id === viewerUser.id);
   results.push({
     step: 'assign-user-organization',
@@ -384,7 +384,7 @@ export async function runAuthRbacSuite({
     ok: !orgsAfterDeptDelete.some((org) => org.id === dept.id),
   });
 
-  const viewerRole = (await req('/roles', { token })).find((role) => role.code === 'viewer');
+  const viewerRole = (await req('/roles?pageSize=100', { token })).find((role) => role.code === 'viewer');
   const provisionEmail = `smoke-user-${Date.now()}@silky.local`;
   const provisionPassword = 'smoke123456';
   const provisioned = await req('/users', {

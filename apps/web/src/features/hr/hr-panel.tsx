@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from 'react';
 import {
   AttendanceStatus,
   EmployeeStatus,
@@ -17,6 +24,8 @@ import {
   Checkbox,
   Field,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -28,6 +37,7 @@ import {
   TableRow,
   Textarea,
 } from '@silky/ui';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
@@ -76,11 +86,7 @@ import {
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 
-const POLICY_LEAVE_TYPES = [
-  LeaveType.ANNUAL,
-  LeaveType.SICK,
-  LeaveType.PERSONAL,
-] as const;
+const POLICY_LEAVE_TYPES = [LeaveType.ANNUAL, LeaveType.SICK, LeaveType.PERSONAL] as const;
 
 const EMPLOYEE_STATUSES = Object.values(EmployeeStatus);
 const ATTENDANCE_STATUSES = Object.values(AttendanceStatus);
@@ -136,12 +142,150 @@ const SHIFT_SOURCE_KEYS: Record<ShiftResolveSource, MessageKey> = {
   NO_SHIFT: 'hr.roster.source.NO_SHIFT',
 };
 
+const WEEKDAY_KEYS = [
+  'hr.shift.weekday.mon',
+  'hr.shift.weekday.tue',
+  'hr.shift.weekday.wed',
+  'hr.shift.weekday.thu',
+  'hr.shift.weekday.fri',
+  'hr.shift.weekday.sat',
+  'hr.shift.weekday.sun',
+] as const satisfies readonly MessageKey[];
+
 function todayIsoDate(): string {
   const d = new Date();
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function WorkdayMaskPicker({
+  mask,
+  onChange,
+}: {
+  mask: number;
+  onChange: (mask: number) => void;
+}) {
+  const t = useT();
+  const dragRef = useRef<{
+    pointerId: number;
+    startIndex: number;
+    lastIndex: number;
+    direction: number;
+    initialMask: number;
+    currentMask: number;
+    selected: boolean;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => {
+    const finishPointer = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+
+      dragRef.current = null;
+      if (drag.moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      }
+    };
+
+    const cancelPointer = (event: PointerEvent) => {
+      if (dragRef.current?.pointerId === event.pointerId) {
+        dragRef.current = null;
+      }
+    };
+
+    window.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointercancel', cancelPointer);
+    return () => {
+      window.removeEventListener('pointerup', finishPointer);
+      window.removeEventListener('pointercancel', cancelPointer);
+    };
+  }, []);
+
+  function applyRange(index: number) {
+    const drag = dragRef.current;
+    if (!drag || index === drag.lastIndex) return;
+
+    const direction = Math.sign(index - drag.lastIndex);
+    if (drag.direction !== 0 && direction !== drag.direction) {
+      drag.startIndex = drag.lastIndex;
+      drag.initialMask = drag.currentMask;
+      drag.selected = (drag.currentMask & (1 << drag.lastIndex)) === 0;
+    }
+    drag.direction = direction;
+    drag.lastIndex = index;
+    drag.moved = true;
+    const start = Math.min(drag.startIndex, index);
+    const end = Math.max(drag.startIndex, index);
+    let nextMask = drag.initialMask;
+    for (let day = start; day <= end; day += 1) {
+      const bit = 1 << day;
+      nextMask = drag.selected ? nextMask | bit : nextMask & ~bit;
+    }
+    drag.currentMask = nextMask;
+    onChange(nextMask);
+  }
+
+  return (
+    <FieldSet
+      className="col-span-full min-w-0"
+      onClickCapture={(event) => {
+        if (!suppressClickRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        suppressClickRef.current = false;
+      }}
+    >
+      <FieldLegend variant="label">{t('hr.shift.workWeekdays')}</FieldLegend>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {WEEKDAY_KEYS.map((key, index) => {
+          const bit = 1 << index;
+          const checked = (mask & bit) !== 0;
+          return (
+            <label
+              key={key}
+              className="flex w-20 shrink-0 cursor-pointer select-none items-center justify-center gap-2 rounded-md border border-input px-2 py-2 hover:bg-muted/50 has-[data-checked]:border-primary/40 has-[data-checked]:bg-primary/5"
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                dragRef.current = {
+                  pointerId: event.pointerId,
+                  startIndex: index,
+                  lastIndex: index,
+                  direction: 0,
+                  initialMask: mask,
+                  currentMask: mask,
+                  selected: !checked,
+                  moved: false,
+                };
+              }}
+              onPointerEnter={(event) => {
+                if (dragRef.current?.pointerId === event.pointerId) {
+                  applyRange(index);
+                }
+              }}
+            >
+              <Checkbox
+                checked={checked}
+                onCheckedChange={(nextChecked) => {
+                  onChange(
+                    nextChecked === true ? mask | bit : mask & ~bit,
+                  );
+                }}
+              />
+              <span className="text-sm">{t(key)}</span>
+            </label>
+          );
+        })}
+      </div>
+      <p className="status-msg">{t('hr.shift.workWeekdaysHint')}</p>
+    </FieldSet>
+  );
 }
 
 function currentYearMonth(): { year: number; month: number } {
@@ -151,14 +295,8 @@ function currentYearMonth(): { year: number; month: number } {
 
 export function HrPanel() {
   const t = useT();
-  const leaveTypeLabel = useCallback(
-    (type: LeaveType) => t(LEAVE_TYPE_KEYS[type]),
-    [t],
-  );
-  const accrualModeLabel = useCallback(
-    (mode: LeaveAccrualMode) => t(ACCRUAL_MODE_KEYS[mode]),
-    [t],
-  );
+  const leaveTypeLabel = useCallback((type: LeaveType) => t(LEAVE_TYPE_KEYS[type]), [t]);
+  const accrualModeLabel = useCallback((mode: LeaveAccrualMode) => t(ACCRUAL_MODE_KEYS[mode]), [t]);
   const attendanceStatusLabel = useCallback(
     (status: AttendanceStatus) => t(ATTENDANCE_STATUS_KEYS[status]),
     [t],
@@ -167,12 +305,11 @@ export function HrPanel() {
     (status: EmployeeStatus) => t(EMPLOYEE_STATUS_KEYS[status]),
     [t],
   );
-  const shiftKindLabel = useCallback(
-    (kind: ShiftAttendanceKind) => t(SHIFT_KIND_KEYS[kind]),
-    [t],
-  );
+  const shiftKindLabel = useCallback((kind: ShiftAttendanceKind) => t(SHIFT_KIND_KEYS[kind]), [t]);
 
   const [employees, setEmployees] = useState<EmployeeDto[]>([]);
+  const [employeePage, setEmployeePage] = useState(1);
+  const [employeeMeta, setEmployeeMeta] = useState<PageMeta | null>(null);
   const [liveEmployees, setLiveEmployees] = useState<EmployeeDto[]>([]);
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [users, setUsers] = useState<UserDto[]>([]);
@@ -182,10 +319,10 @@ export function HrPanel() {
   const [leaveMeta, setLeaveMeta] = useState<PageMeta | null>(null);
   const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [leavePolicies, setLeavePolicies] = useState<LeavePolicyDto[]>([]);
+  const [leavePolicyPage, setLeavePolicyPage] = useState(1);
+  const [leavePolicyMeta, setLeavePolicyMeta] = useState<PageMeta | null>(null);
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalanceDto[]>([]);
-  const [overtimeRequests, setOvertimeRequests] = useState<OvertimeRequestDto[]>(
-    [],
-  );
+  const [overtimeRequests, setOvertimeRequests] = useState<OvertimeRequestDto[]>([]);
   const [otPage, setOtPage] = useState(1);
   const [otMeta, setOtMeta] = useState<PageMeta | null>(null);
   const [payrollRuns, setPayrollRuns] = useState<PayrollRunDto[]>([]);
@@ -226,21 +363,22 @@ export function HrPanel() {
   const [attFrom, setAttFrom] = useState('');
   const [attTo, setAttTo] = useState('');
   const [attFilterEmployeeId, setAttFilterEmployeeId] = useState('');
-  const [punchCsv, setPunchCsv] = useState(
-    'employeeCode,punchedAt,externalKey\n',
-  );
+  const [punchCsv, setPunchCsv] = useState('employeeCode,punchedAt,externalKey\n');
   const [punches, setPunches] = useState<PunchEventDto[]>([]);
   const [punchDevices, setPunchDevices] = useState<PunchDeviceDto[]>([]);
+  const [punchDevicePage, setPunchDevicePage] = useState(1);
+  const [punchDeviceMeta, setPunchDeviceMeta] = useState<PageMeta | null>(null);
   const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
   const [deviceCode, setDeviceCode] = useState('');
   const [deviceName, setDeviceName] = useState('');
-  const [deviceFormat, setDeviceFormat] = useState<PunchVendorFormat>(
-    PunchVendorFormat.GENERIC,
-  );
+  const [deviceFormat, setDeviceFormat] = useState<PunchVendorFormat>(PunchVendorFormat.GENERIC);
   const [deviceActive, setDeviceActive] = useState(true);
   const [lastDeviceToken, setLastDeviceToken] = useState<string | null>(null);
 
   const [workShifts, setWorkShifts] = useState<WorkShiftDto[]>([]);
+  const [liveWorkShifts, setLiveWorkShifts] = useState<WorkShiftDto[]>([]);
+  const [workShiftPage, setWorkShiftPage] = useState(1);
+  const [workShiftMeta, setWorkShiftMeta] = useState<PageMeta | null>(null);
   const [editingShiftId, setEditingShiftId] = useState<string | null>(null);
   const [shiftCode, setShiftCode] = useState('');
   const [shiftName, setShiftName] = useState('');
@@ -255,9 +393,7 @@ export function HrPanel() {
   const [shiftReportFrom, setShiftReportFrom] = useState(() => todayIsoDate());
   const [shiftReportTo, setShiftReportTo] = useState(() => todayIsoDate());
   const [shiftReportEmployeeId, setShiftReportEmployeeId] = useState('');
-  const [shiftReportRows, setShiftReportRows] = useState<
-    ShiftAttendanceReportRowDto[]
-  >([]);
+  const [shiftReportRows, setShiftReportRows] = useState<ShiftAttendanceReportRowDto[]>([]);
   const [rosterFrom, setRosterFrom] = useState(() => todayIsoDate());
   const [rosterTo, setRosterTo] = useState(() => todayIsoDate());
   const [rosterEmployeeId, setRosterEmployeeId] = useState('');
@@ -280,9 +416,7 @@ export function HrPanel() {
   const [policyCarryoverMax, setPolicyCarryoverMax] = useState('0');
   const [balanceEmployeeId, setBalanceEmployeeId] = useState('');
   const [balanceYear, setBalanceYear] = useState(String(new Date().getFullYear()));
-  const [balanceYearDraft, setBalanceYearDraft] = useState(
-    String(new Date().getFullYear()),
-  );
+  const [balanceYearDraft, setBalanceYearDraft] = useState(String(new Date().getFullYear()));
   const [accrueMonth, setAccrueMonth] = useState(String(currentYearMonth().month));
 
   const [otEmployeeId, setOtEmployeeId] = useState('');
@@ -296,17 +430,12 @@ export function HrPanel() {
   const [selectedPayrollId, setSelectedPayrollId] = useState<string | null>(null);
   const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
   const [glAccounts, setGlAccounts] = useState<GlAccountDto[]>([]);
-  const [payrollGlMapping, setPayrollGlMapping] =
-    useState<PayrollGlMappingDto | null>(null);
+  const [payrollGlMapping, setPayrollGlMapping] = useState<PayrollGlMappingDto | null>(null);
   const [mapExpenseId, setMapExpenseId] = useState('');
   const [mapWagesId, setMapWagesId] = useState('');
   const [mapSocialId, setMapSocialId] = useState('');
-  const [payoutAmountById, setPayoutAmountById] = useState<
-    Record<string, string>
-  >({});
-  const [payoutBankById, setPayoutBankById] = useState<Record<string, string>>(
-    {},
-  );
+  const [payoutAmountById, setPayoutAmountById] = useState<Record<string, string>>({});
+  const [payoutBankById, setPayoutBankById] = useState<Record<string, string>>({});
 
   const orgMap = useMemo(() => new Map(orgs.map((row) => [row.id, row])), [orgs]);
   const userMap = useMemo(() => new Map(users.map((row) => [row.id, row])), [users]);
@@ -320,17 +449,11 @@ export function HrPanel() {
     [liveEmployees],
   );
   const expenseAccounts = useMemo(
-    () =>
-      glAccounts.filter(
-        (row) => row.isPostable && row.type === GlAccountType.EXPENSE,
-      ),
+    () => glAccounts.filter((row) => row.isPostable && row.type === GlAccountType.EXPENSE),
     [glAccounts],
   );
   const liabilityAccounts = useMemo(
-    () =>
-      glAccounts.filter(
-        (row) => row.isPostable && row.type === GlAccountType.LIABILITY,
-      ),
+    () => glAccounts.filter((row) => row.isPostable && row.type === GlAccountType.LIABILITY),
     [glAccounts],
   );
   const selectedPayroll = useMemo(
@@ -349,10 +472,11 @@ export function HrPanel() {
         nextEmployees,
         pagedAttendance,
         pagedPunches,
-        nextDevices,
-        nextShifts,
+        pagedDevices,
+        pagedShifts,
+        liveShiftPage,
         pagedLeave,
-        nextPolicies,
+        pagedPolicies,
         pagedOt,
         pagedPayroll,
         nextBanks,
@@ -360,11 +484,13 @@ export function HrPanel() {
         nextPayrollMapping,
       ] = await Promise.all([
         organizationApi.listOrganizations(),
-        usersApi.listUsers(),
-        employeeApi.list(),
-        showDeletedEmployees
-          ? employeeApi.list({ deletedOnly: true })
-          : Promise.resolve(null),
+        usersApi.listUsers({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        employeeApi.list({ page: 1, pageSize: 100 }),
+        employeeApi.list({
+          page: 1,
+          pageSize: 20,
+          deletedOnly: showDeletedEmployees || undefined,
+        }),
         attendanceApi.list({
           page: 1,
           pageSize: 20,
@@ -373,28 +499,59 @@ export function HrPanel() {
           to: attTo || undefined,
         }),
         punchApi.list({ page: 1, pageSize: 20 }),
-        punchDeviceApi.list().catch(() => [] as PunchDeviceDto[]),
-        workShiftApi.list().catch(() => [] as WorkShiftDto[]),
+        punchDeviceApi
+          .list({ page: 1, pageSize: 20 })
+          .catch(() => ({
+            items: [] as PunchDeviceDto[],
+            meta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+          })),
+        workShiftApi
+          .list({ page: 1, pageSize: 20 })
+          .catch(() => ({
+            items: [] as WorkShiftDto[],
+            meta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+          })),
+        workShiftApi
+          .list({ page: 1, pageSize: 100 })
+          .catch(() => ({
+            items: [] as WorkShiftDto[],
+            meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
+          })),
         leaveRequestApi.list({ page: 1, pageSize: 30 }),
-        leavePolicyApi.list(),
+        leavePolicyApi.list({ page: 1, pageSize: 20 }),
         overtimeRequestApi.list({ page: 1, pageSize: 30 }),
         payrollRunApi.list({ page: 1, pageSize: 20 }),
-        bankAccountApi.list().catch(() => [] as BankAccountDto[]),
-        glAccountApi.list().catch(() => [] as GlAccountDto[]),
+        bankAccountApi
+          .list({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items)
+          .catch(() => [] as BankAccountDto[]),
+        glAccountApi
+          .list({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items)
+          .catch(() => [] as GlAccountDto[]),
         payrollGlMappingApi.get().catch(() => null),
       ]);
       setOrgs(nextOrgs);
       setUsers(nextUsers);
-      setLiveEmployees(nextLiveEmployees);
-      setEmployees(showDeletedEmployees ? (nextEmployees ?? []) : nextLiveEmployees);
+      setLiveEmployees(nextLiveEmployees.items);
+      setEmployees(nextEmployees.items);
+      setEmployeePage(1);
+      setEmployeeMeta(nextEmployees.meta);
       setRecords(pagedAttendance.items);
       setPunches(pagedPunches.items);
-      setPunchDevices(nextDevices);
-      setWorkShifts(nextShifts);
+      setPunchDevices(pagedDevices.items);
+      setPunchDevicePage(1);
+      setPunchDeviceMeta(pagedDevices.meta);
+      setWorkShifts(pagedShifts.items);
+      setWorkShiftPage(1);
+      setWorkShiftMeta(pagedShifts.meta);
+      setLiveWorkShifts(liveShiftPage.items);
       setLeaveRequests(pagedLeave.items);
       setLeavePage(1);
       setLeaveMeta(pagedLeave.meta);
-      setLeavePolicies(nextPolicies);
+      setLeavePolicies(pagedPolicies.items);
+      setLeavePolicyPage(1);
+      setLeavePolicyMeta(pagedPolicies.meta);
       setOvertimeRequests(pagedOt.items);
       setOtPage(1);
       setOtMeta(pagedOt.meta);
@@ -411,8 +568,7 @@ export function HrPanel() {
       }
       setEmpOrgId((value) => value || nextOrgs[0]?.id || '');
       const firstActive =
-        nextLiveEmployees.find((row) => row.status === EmployeeStatus.ACTIVE)?.id ||
-        '';
+        nextLiveEmployees.items.find((row) => row.status === EmployeeStatus.ACTIVE)?.id || '';
       setAttEmployeeId((value) => value || firstActive);
       setLeaveEmployeeId((value) => value || firstActive);
       setBalanceEmployeeId((value) => value || firstActive);
@@ -427,13 +583,71 @@ export function HrPanel() {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [
-    attFilterEmployeeId,
-    attFrom,
-    attTo,
-    showDeletedEmployees,
-    t,
-  ]);
+  }, [attFilterEmployeeId, attFrom, attTo, showDeletedEmployees, t]);
+
+  async function loadEmployeePage(page: number) {
+    setPageBusy('employees');
+    setError(null);
+    try {
+      const paged = await employeeApi.list({
+        page,
+        pageSize: 20,
+        deletedOnly: showDeletedEmployees || undefined,
+      });
+      setEmployees(paged.items);
+      setEmployeePage(page);
+      setEmployeeMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadPunchDevicesPage(page: number) {
+    setPageBusy('punch-devices');
+    setError(null);
+    try {
+      const paged = await punchDeviceApi.list({ page, pageSize: 20 });
+      setPunchDevices(paged.items);
+      setPunchDevicePage(page);
+      setPunchDeviceMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadWorkShiftsPage(page: number) {
+    setPageBusy('work-shifts');
+    setError(null);
+    try {
+      const paged = await workShiftApi.list({ page, pageSize: 20 });
+      setWorkShifts(paged.items);
+      setWorkShiftPage(page);
+      setWorkShiftMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadLeavePoliciesPage(page: number) {
+    setPageBusy('leave-policies');
+    setError(null);
+    try {
+      const paged = await leavePolicyApi.list({ page, pageSize: 20 });
+      setLeavePolicies(paged.items);
+      setLeavePolicyPage(page);
+      setLeavePolicyMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   async function loadLeavePage(page: number) {
     setPageBusy('leave');
@@ -483,20 +697,21 @@ export function HrPanel() {
 
   const refreshBalances = useCallback(async () => {
     const emp =
-      balanceEmployeeId ||
-      employees.find((row) => row.status === EmployeeStatus.ACTIVE)?.id ||
-      '';
+      balanceEmployeeId || employees.find((row) => row.status === EmployeeStatus.ACTIVE)?.id || '';
     if (!emp) {
       setLeaveBalances([]);
       return;
     }
     const yearNum = Number(balanceYear) || new Date().getFullYear();
     try {
-      const nextBalances = await leaveBalanceApi.list({
+      // List is read-only; ensure/catch-up happens on query (Load) or Accrue.
+      const paged = await leaveBalanceApi.list({
         employeeId: emp,
         year: yearNum,
+        page: 1,
+        pageSize: 100,
       });
-      setLeaveBalances(nextBalances);
+      setLeaveBalances(paged.items);
     } catch (err) {
       setError(formatPanelError(err, t));
     }
@@ -571,28 +786,14 @@ export function HrPanel() {
     setEmpPhone(row.phone ?? '');
     setEmpEmail(row.email ?? '');
     setEmpNotes(row.notes ?? '');
-    setEmpBaseSalary(
-      row.baseSalary == null ? '' : String(row.baseSalary),
-    );
+    setEmpBaseSalary(row.baseSalary == null ? '' : String(row.baseSalary));
     setEmpPieceRate(row.pieceRate == null ? '' : String(row.pieceRate));
-    setEmpCommissionRate(
-      row.commissionRate == null ? '' : String(row.commissionRate),
-    );
-    setEmpContributionBase(
-      row.contributionBase == null ? '' : String(row.contributionBase),
-    );
-    setEmpSiEmployeeRate(
-      row.siEmployeeRate == null ? '' : String(row.siEmployeeRate),
-    );
-    setEmpSiEmployerRate(
-      row.siEmployerRate == null ? '' : String(row.siEmployerRate),
-    );
-    setEmpHfEmployeeRate(
-      row.hfEmployeeRate == null ? '' : String(row.hfEmployeeRate),
-    );
-    setEmpHfEmployerRate(
-      row.hfEmployerRate == null ? '' : String(row.hfEmployerRate),
-    );
+    setEmpCommissionRate(row.commissionRate == null ? '' : String(row.commissionRate));
+    setEmpContributionBase(row.contributionBase == null ? '' : String(row.contributionBase));
+    setEmpSiEmployeeRate(row.siEmployeeRate == null ? '' : String(row.siEmployeeRate));
+    setEmpSiEmployerRate(row.siEmployerRate == null ? '' : String(row.siEmployerRate));
+    setEmpHfEmployeeRate(row.hfEmployeeRate == null ? '' : String(row.hfEmployeeRate));
+    setEmpHfEmployerRate(row.hfEmployerRate == null ? '' : String(row.hfEmployerRate));
     setEmpDefaultShiftId(row.defaultShiftId ?? '');
   }
 
@@ -648,10 +849,7 @@ export function HrPanel() {
       }
       contributionBase = n;
     }
-    const parsePercent = (
-      raw: string,
-      errorKey: MessageKey,
-    ): number | null | undefined => {
+    const parsePercent = (raw: string, errorKey: MessageKey): number | null | undefined => {
       if (raw.trim() === '') return null;
       const n = Number(raw);
       if (!Number.isFinite(n) || n < 0 || n > 100) {
@@ -660,25 +858,13 @@ export function HrPanel() {
       }
       return n;
     };
-    const siEmployeeRate = parsePercent(
-      empSiEmployeeRate,
-      'hr.siRateRange',
-    );
+    const siEmployeeRate = parsePercent(empSiEmployeeRate, 'hr.siRateRange');
     if (siEmployeeRate === undefined) return;
-    const siEmployerRate = parsePercent(
-      empSiEmployerRate,
-      'hr.siRateRange',
-    );
+    const siEmployerRate = parsePercent(empSiEmployerRate, 'hr.siRateRange');
     if (siEmployerRate === undefined) return;
-    const hfEmployeeRate = parsePercent(
-      empHfEmployeeRate,
-      'hr.hfRateRange',
-    );
+    const hfEmployeeRate = parsePercent(empHfEmployeeRate, 'hr.hfRateRange');
     if (hfEmployeeRate === undefined) return;
-    const hfEmployerRate = parsePercent(
-      empHfEmployerRate,
-      'hr.hfRateRange',
-    );
+    const hfEmployerRate = parsePercent(empHfEmployerRate, 'hr.hfRateRange');
     if (hfEmployerRate === undefined) return;
     setBusyId(editingEmployeeId ? `emp-edit-${editingEmployeeId}` : 'create-emp');
     try {
@@ -925,8 +1111,7 @@ export function HrPanel() {
       setError(t('hr.attendanceEmployeeDateRequired'));
       return;
     }
-    const hours =
-      attHours.trim() === '' ? undefined : Number(attHours);
+    const hours = attHours.trim() === '' ? undefined : Number(attHours);
     if (hours !== undefined && (!Number.isFinite(hours) || hours < 0)) {
       setError(t('hr.hoursNonNegative'));
       return;
@@ -1159,11 +1344,7 @@ export function HrPanel() {
   }
 
   async function onDeletePolicy(row: LeavePolicyDto) {
-    if (
-      !window.confirm(
-        t('hr.confirmDeletePolicy', { type: leaveTypeLabel(row.leaveType) }),
-      )
-    ) {
+    if (!window.confirm(t('hr.confirmDeletePolicy', { type: leaveTypeLabel(row.leaveType) }))) {
       return;
     }
     setBusyId(`del-policy-${row.id}`);
@@ -1186,6 +1367,7 @@ export function HrPanel() {
       return;
     }
     const yearNum = Number(balanceYear);
+    const monthNum = Number(accrueMonth) || new Date().getMonth() + 1;
     if (!Number.isInteger(yearNum) || yearNum < 2000) {
       setError(t('hr.invalidYear'));
       return;
@@ -1194,13 +1376,20 @@ export function HrPanel() {
     setError(null);
     setMessage(null);
     try {
-      const rows = await leaveBalanceApi.list({
+      await leaveBalanceApi.accrue({
+        year: yearNum,
+        month: monthNum,
+        employeeId: balanceEmployeeId,
+      });
+      const paged = await leaveBalanceApi.list({
         employeeId: balanceEmployeeId,
         year: yearNum,
+        page: 1,
+        pageSize: 100,
       });
-      setLeaveBalances(rows);
+      setLeaveBalances(paged.items);
       setMessage(
-        t('hr.balancesLoaded', { year: yearNum, count: rows.length }),
+        t('hr.balancesLoaded', { year: yearNum, count: paged.items.length }),
       );
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1233,11 +1422,13 @@ export function HrPanel() {
         month: monthNum,
         employeeId: balanceEmployeeId,
       });
-      const rows = await leaveBalanceApi.list({
+      const paged = await leaveBalanceApi.list({
         employeeId: balanceEmployeeId,
         year: yearNum,
+        page: 1,
+        pageSize: 100,
       });
-      setLeaveBalances(rows);
+      setLeaveBalances(paged.items);
       setMessage(
         t('hr.accrueDone', {
           year: result.year,
@@ -1270,11 +1461,13 @@ export function HrPanel() {
         fromYear: yearNum,
         employeeId: balanceEmployeeId,
       });
-      const rows = await leaveBalanceApi.list({
+      const paged = await leaveBalanceApi.list({
         employeeId: balanceEmployeeId,
         year: result.toYear,
+        page: 1,
+        pageSize: 100,
       });
-      setLeaveBalances(rows);
+      setLeaveBalances(paged.items);
       setBalanceYear(String(result.toYear));
       setBalanceYearDraft(String(result.toYear));
       setMessage(
@@ -1423,12 +1616,7 @@ export function HrPanel() {
     setMessage(null);
     const year = Number(payYear);
     const month = Number(payMonth);
-    if (
-      !Number.isInteger(year) ||
-      !Number.isInteger(month) ||
-      month < 1 ||
-      month > 12
-    ) {
+    if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
       setError(t('hr.validYearMonthRequired'));
       return;
     }
@@ -1478,8 +1666,7 @@ export function HrPanel() {
         } else {
           payoutAmount = open > 0 ? open : undefined;
         }
-        const amountLabel =
-          payoutAmount != null ? String(payoutAmount) : String(open);
+        const amountLabel = payoutAmount != null ? String(payoutAmount) : String(open);
         if (
           !window.confirm(
             t('hr.confirmPayoutPartial', {
@@ -1527,7 +1714,7 @@ export function HrPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>{t('hr.pageTitle')}</h1>
+            <PageHeaderHeading href="/hr">{t('hr.pageTitle')}</PageHeaderHeading>
             <p className="lede">{t('hr.pageLedeShort')}</p>
           </div>
         </div>
@@ -1541,21 +1728,15 @@ export function HrPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('hr.pageTitle')}</h1>
-          <p className="lede">
-            {t('hr.pageLede')}
-          </p>
+          <PageHeaderHeading href="/hr">{t('hr.pageTitle')}</PageHeaderHeading>
+          <p className="lede">{t('hr.pageLede')}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
           {t('common.refresh')}
         </Button>
       </div>
 
-      <StatusBanner
-        message={message}
-        error={error}
-        loading={loading ? t('hr.loading') : null}
-      />
+      <StatusBanner message={message} error={error} loading={loading ? t('hr.loading') : null} />
 
       <div className="panel">
         <div className="panel-toolbar">
@@ -1572,7 +1753,8 @@ export function HrPanel() {
 
         {!showDeletedEmployees ? (
           <form className="form-grid mb-4" onSubmit={onSubmitEmployee}>
-            <label>{t('common.code')}
+            <label>
+              {t('common.code')}
               <Input
                 className="field"
                 value={empCode}
@@ -1580,7 +1762,8 @@ export function HrPanel() {
                 required
               />
             </label>
-            <label>{t('common.name')}
+            <label>
+              {t('common.name')}
               <Input
                 className="field"
                 value={empName}
@@ -1588,7 +1771,8 @@ export function HrPanel() {
                 required
               />
             </label>
-            <label>{t('rbac.organization')}
+            <label>
+              {t('rbac.organization')}
               <NativeSelect
                 className="w-full"
                 value={empOrgId}
@@ -1604,7 +1788,8 @@ export function HrPanel() {
                 ))}
               </NativeSelect>
             </label>
-            <label>{t('hr.linkedUser')}
+            <label>
+              {t('hr.linkedUser')}
               <NativeSelect
                 className="w-full"
                 value={empUserId}
@@ -1619,7 +1804,8 @@ export function HrPanel() {
                 ))}
               </NativeSelect>
             </label>
-            <label>{t('common.status')}
+            <label>
+              {t('common.status')}
               <NativeSelect
                 className="w-full"
                 value={empStatus}
@@ -1632,7 +1818,8 @@ export function HrPanel() {
                 ))}
               </NativeSelect>
             </label>
-            <label>{t('hr.hireDate')}
+            <label>
+              {t('hr.hireDate')}
               <Input
                 className="field"
                 type="date"
@@ -1640,7 +1827,8 @@ export function HrPanel() {
                 onChange={(e) => setEmpHireDate(e.target.value)}
               />
             </label>
-            <label>{t('hr.terminationDate')}
+            <label>
+              {t('hr.terminationDate')}
               <Input
                 className="field"
                 type="date"
@@ -1648,7 +1836,8 @@ export function HrPanel() {
                 onChange={(e) => setEmpTerminationDate(e.target.value)}
               />
             </label>
-            <label>{t('hr.baseSalary')}
+            <label>
+              {t('hr.baseSalary')}
               <Input
                 className="field num"
                 type="number"
@@ -1659,7 +1848,8 @@ export function HrPanel() {
                 placeholder={t('hr.baseSalaryPlaceholder')}
               />
             </label>
-            <label>{t('hr.pieceRate')}
+            <label>
+              {t('hr.pieceRate')}
               <Input
                 className="field num"
                 type="number"
@@ -1670,7 +1860,8 @@ export function HrPanel() {
                 placeholder={t('hr.pieceRatePlaceholder')}
               />
             </label>
-            <label>{t('hr.commissionRate')}
+            <label>
+              {t('hr.commissionRate')}
               <Input
                 className="field num"
                 type="number"
@@ -1682,7 +1873,8 @@ export function HrPanel() {
                 placeholder={t('hr.commissionRatePlaceholder')}
               />
             </label>
-            <label>{t('hr.contributionBase')}
+            <label>
+              {t('hr.contributionBase')}
               <Input
                 className="field num"
                 type="number"
@@ -1693,7 +1885,8 @@ export function HrPanel() {
                 placeholder={t('hr.contributionBasePlaceholder')}
               />
             </label>
-            <label>{t('hr.siEmployeeRate')}
+            <label>
+              {t('hr.siEmployeeRate')}
               <Input
                 className="field num"
                 type="number"
@@ -1704,7 +1897,8 @@ export function HrPanel() {
                 onChange={(e) => setEmpSiEmployeeRate(e.target.value)}
               />
             </label>
-            <label>{t('hr.siEmployerRate')}
+            <label>
+              {t('hr.siEmployerRate')}
               <Input
                 className="field num"
                 type="number"
@@ -1715,7 +1909,8 @@ export function HrPanel() {
                 onChange={(e) => setEmpSiEmployerRate(e.target.value)}
               />
             </label>
-            <label>{t('hr.hfEmployeeRate')}
+            <label>
+              {t('hr.hfEmployeeRate')}
               <Input
                 className="field num"
                 type="number"
@@ -1726,7 +1921,8 @@ export function HrPanel() {
                 onChange={(e) => setEmpHfEmployeeRate(e.target.value)}
               />
             </label>
-            <label>{t('hr.hfEmployerRate')}
+            <label>
+              {t('hr.hfEmployerRate')}
               <Input
                 className="field num"
                 type="number"
@@ -1737,14 +1933,15 @@ export function HrPanel() {
                 onChange={(e) => setEmpHfEmployerRate(e.target.value)}
               />
             </label>
-            <label>{t('hr.shift.defaultShift')}
+            <label>
+              {t('hr.shift.defaultShift')}
               <NativeSelect
                 className="w-full"
                 value={empDefaultShiftId}
                 onChange={(e) => setEmpDefaultShiftId(e.target.value)}
               >
                 <NativeSelectOption value="">{t('hr.shift.none')}</NativeSelectOption>
-                {workShifts.map((row) => (
+                {liveWorkShifts.map((row) => (
                   <NativeSelectOption key={row.id} value={row.id}>
                     {row.code} · {row.name}
                     {row.isActive ? '' : ` (${t('common.inactive')})`}
@@ -1752,14 +1949,16 @@ export function HrPanel() {
                 ))}
               </NativeSelect>
             </label>
-            <label>{t('common.phone')}
+            <label>
+              {t('common.phone')}
               <Input
                 className="field"
                 value={empPhone}
                 onChange={(e) => setEmpPhone(e.target.value)}
               />
             </label>
-            <label>{t('common.email')}
+            <label>
+              {t('common.email')}
               <Input
                 className="field"
                 type="email"
@@ -1767,7 +1966,8 @@ export function HrPanel() {
                 onChange={(e) => setEmpEmail(e.target.value)}
               />
             </label>
-            <label className="col-span-full">{t('common.notes')}
+            <label className="col-span-full">
+              {t('common.notes')}
               <Input
                 className="field"
                 value={empNotes}
@@ -1829,7 +2029,9 @@ export function HrPanel() {
                     <TableCell>
                       {org ? `${org.code} · ${org.name}` : row.organizationId.slice(0, 8)}
                     </TableCell>
-                    <TableCell>{user ? user.email : row.userId ? row.userId.slice(0, 8) : '—'}</TableCell>
+                    <TableCell>
+                      {user ? user.email : row.userId ? row.userId.slice(0, 8) : '—'}
+                    </TableCell>
                     <TableCell>
                       <StatusBadge status={row.status} />
                     </TableCell>
@@ -1849,9 +2051,7 @@ export function HrPanel() {
                       {row.hfEmployeeRate == null ? '—' : row.hfEmployeeRate}
                     </TableCell>
                     <TableCell className="mono">{row.hireDate ?? '—'}</TableCell>
-                    <TableCell className="mono">
-                      {row.terminationDate ?? '—'}
-                    </TableCell>
+                    <TableCell className="mono">{row.terminationDate ?? '—'}</TableCell>
                     <TableCell>
                       <div className="form-actions">
                         {showDeletedEmployees ? (
@@ -1890,13 +2090,21 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={employeePage}
+          totalPages={employeeMeta?.totalPages ?? 1}
+          total={employeeMeta?.total ?? employees.length}
+          busy={pageBusy === 'employees'}
+          onChange={(page) => void loadEmployeePage(page)}
+        />
       </div>
 
       <div className="panel">
         <h2>{t('hr.attendanceTitle')}</h2>
         <p className="status-msg mt-0">{t('hr.attendanceLede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateAttendance}>
-          <label>{t('common.employee')}
+          <label>
+            {t('common.employee')}
             <NativeSelect
               className="w-full"
               value={attEmployeeId}
@@ -1911,7 +2119,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.workDate')}
+          <label>
+            {t('hr.workDate')}
             <Input
               className="field"
               type="date"
@@ -1920,7 +2129,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('common.status')}
+          <label>
+            {t('common.status')}
             <NativeSelect
               className="w-full"
               value={attStatus}
@@ -1933,7 +2143,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.hours')}
+          <label>
+            {t('hr.hours')}
             <Input
               className="field num"
               type="number"
@@ -1944,7 +2155,8 @@ export function HrPanel() {
               placeholder={t('common.optional')}
             />
           </label>
-          <label>{t('common.notes')}
+          <label>
+            {t('common.notes')}
             <Input
               className="field"
               value={attNotes}
@@ -1966,7 +2178,8 @@ export function HrPanel() {
             void refresh();
           }}
         >
-          <label>{t('hr.filterEmployee')}
+          <label>
+            {t('hr.filterEmployee')}
             <NativeSelect
               className="w-full"
               value={attFilterEmployeeId}
@@ -1980,7 +2193,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('common.from')}
+          <label>
+            {t('common.from')}
             <Input
               className="field"
               type="date"
@@ -1988,7 +2202,8 @@ export function HrPanel() {
               onChange={(e) => setAttFrom(e.target.value)}
             />
           </label>
-          <label>{t('common.to')}
+          <label>
+            {t('common.to')}
             <Input
               className="field"
               type="date"
@@ -2076,11 +2291,9 @@ export function HrPanel() {
           <label>
             {t('hr.punch.device.format')}
             <NativeSelect
-              className="field"
+              className="w-full"
               value={deviceFormat}
-              onChange={(e) =>
-                setDeviceFormat(e.target.value as PunchVendorFormat)
-              }
+              onChange={(e) => setDeviceFormat(e.target.value as PunchVendorFormat)}
             >
               {VENDOR_FORMATS.map((fmt) => (
                 <NativeSelectOption key={fmt} value={fmt}>
@@ -2098,9 +2311,7 @@ export function HrPanel() {
           </label>
           <div className="form-actions col-span-full">
             <Button type="submit" disabled={busyId === 'save-device'}>
-              {editingDeviceId
-                ? t('hr.punch.device.save')
-                : t('hr.punch.device.create')}
+              {editingDeviceId ? t('hr.punch.device.save') : t('hr.punch.device.create')}
             </Button>
             {editingDeviceId ? (
               <Button type="button" variant="ghost" onClick={resetDeviceForm}>
@@ -2136,9 +2347,7 @@ export function HrPanel() {
                   <TableCell>
                     {t(VENDOR_FORMAT_KEYS[row.vendorFormat as PunchVendorFormat])}
                   </TableCell>
-                  <TableCell>
-                    {row.isActive ? t('common.yes') : t('common.no')}
-                  </TableCell>
+                  <TableCell>{row.isActive ? t('common.yes') : t('common.no')}</TableCell>
                   <TableCell className="flex flex-wrap gap-1">
                     <Button
                       type="button"
@@ -2170,6 +2379,13 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={punchDevicePage}
+          totalPages={punchDeviceMeta?.totalPages ?? 1}
+          total={punchDeviceMeta?.total ?? punchDevices.length}
+          busy={pageBusy === 'punch-devices'}
+          onChange={(page) => void loadPunchDevicesPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2229,7 +2445,8 @@ export function HrPanel() {
         <h2>{t('hr.shift.title')}</h2>
         <p className="status-msg mt-0">{t('hr.shift.lede')}</p>
         <form className="form-grid mb-4" onSubmit={(e) => void onSubmitShift(e)}>
-          <label>{t('hr.shift.code')}
+          <label>
+            {t('hr.shift.code')}
             <Input
               className="field"
               value={shiftCode}
@@ -2237,14 +2454,16 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.shift.name')}
+          <label>
+            {t('hr.shift.name')}
             <Input
               className="field"
               value={shiftName}
               onChange={(e) => setShiftName(e.target.value)}
             />
           </label>
-          <label>{t('hr.shift.startTime')}
+          <label>
+            {t('hr.shift.startTime')}
             <Input
               className="field mono"
               value={shiftStart}
@@ -2253,7 +2472,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.shift.endTime')}
+          <label>
+            {t('hr.shift.endTime')}
             <Input
               className="field mono"
               value={shiftEnd}
@@ -2262,7 +2482,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.shift.breakMinutes')}
+          <label>
+            {t('hr.shift.breakMinutes')}
             <Input
               className="field num"
               type="number"
@@ -2272,7 +2493,8 @@ export function HrPanel() {
               onChange={(e) => setShiftBreak(e.target.value)}
             />
           </label>
-          <label>{t('hr.shift.lateGrace')}
+          <label>
+            {t('hr.shift.lateGrace')}
             <Input
               className="field num"
               type="number"
@@ -2282,7 +2504,8 @@ export function HrPanel() {
               onChange={(e) => setShiftLateGrace(e.target.value)}
             />
           </label>
-          <label>{t('hr.shift.earlyGrace')}
+          <label>
+            {t('hr.shift.earlyGrace')}
             <Input
               className="field num"
               type="number"
@@ -2292,25 +2515,10 @@ export function HrPanel() {
               onChange={(e) => setShiftEarlyGrace(e.target.value)}
             />
           </label>
-          <label>{t('hr.shift.workWeekdays')}
-            <Input
-              className="field num"
-              type="number"
-              min="0"
-              max="127"
-              step="1"
-              value={shiftWeekdays}
-              onChange={(e) => setShiftWeekdays(e.target.value)}
-            />
-            <span className="status-msg">{t('hr.shift.workWeekdaysHint')}</span>
+          <label className="flex h-9 items-center gap-2">
+            <Checkbox checked={shiftActive} onCheckedChange={(v) => setShiftActive(v === true)} />
+            {t('hr.shift.active')}
           </label>
-          <Field className="flex items-center gap-2">
-            <Checkbox
-              checked={shiftActive}
-              onCheckedChange={(v) => setShiftActive(v === true)}
-            />
-            <FieldLabel>{t('hr.shift.active')}</FieldLabel>
-          </Field>
           <div className="form-actions">
             <Button
               type="submit"
@@ -2327,6 +2535,10 @@ export function HrPanel() {
               </Button>
             ) : null}
           </div>
+          <WorkdayMaskPicker
+            mask={Number(shiftWeekdays)}
+            onChange={(mask) => setShiftWeekdays(String(mask))}
+          />
         </form>
         {workShifts.length === 0 ? (
           <p className="status-msg">{t('hr.shift.empty')}</p>
@@ -2351,16 +2563,10 @@ export function HrPanel() {
                   <TableCell className="mono">{row.startTime}</TableCell>
                   <TableCell className="mono">{row.endTime}</TableCell>
                   <TableCell className="num">{row.lateGraceMinutes}</TableCell>
-                  <TableCell>
-                    {row.isActive ? t('common.active') : t('common.inactive')}
-                  </TableCell>
+                  <TableCell>{row.isActive ? t('common.active') : t('common.inactive')}</TableCell>
                   <TableCell>
                     <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => startEditShift(row)}
-                      >
+                      <Button type="button" variant="ghost" onClick={() => startEditShift(row)}>
                         {t('common.edit')}
                       </Button>
                       <Button
@@ -2378,6 +2584,13 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={workShiftPage}
+          totalPages={workShiftMeta?.totalPages ?? 1}
+          total={workShiftMeta?.total ?? workShifts.length}
+          busy={pageBusy === 'work-shifts'}
+          onChange={(page) => void loadWorkShiftsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2442,9 +2655,7 @@ export function HrPanel() {
               onChange={(e) => setRosterEmployeeId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">
-                {t('common.employee')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('common.employee')}</NativeSelectOption>
               {activeEmployees.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -2469,10 +2680,8 @@ export function HrPanel() {
               value={rosterShiftId}
               onChange={(e) => setRosterShiftId(e.target.value)}
             >
-              <NativeSelectOption value="">
-                {t('hr.roster.restDay')}
-              </NativeSelectOption>
-              {workShifts
+              <NativeSelectOption value="">{t('hr.roster.restDay')}</NativeSelectOption>
+              {liveWorkShifts
                 .filter((s) => s.isActive)
                 .map((row) => (
                   <NativeSelectOption key={row.id} value={row.id}>
@@ -2505,9 +2714,7 @@ export function HrPanel() {
                   <TableRow key={row.id}>
                     <TableCell className="mono">{row.workDate}</TableCell>
                     <TableCell>
-                      {emp
-                        ? `${emp.code} · ${emp.name}`
-                        : row.employeeId.slice(0, 8)}
+                      {emp ? `${emp.code} · ${emp.name}` : row.employeeId.slice(0, 8)}
                     </TableCell>
                     <TableCell className="mono">
                       {row.shiftId == null
@@ -2525,11 +2732,9 @@ export function HrPanel() {
       <div className="panel">
         <h2>{t('hr.shift.reportTitle')}</h2>
         <p className="status-msg mt-0">{t('hr.shift.reportLede')}</p>
-        <form
-          className="form-grid mb-4"
-          onSubmit={(e) => void onQueryShiftReport(e)}
-        >
-          <label>{t('common.from')}
+        <form className="form-grid mb-4" onSubmit={(e) => void onQueryShiftReport(e)}>
+          <label>
+            {t('common.from')}
             <Input
               className="field"
               type="date"
@@ -2538,7 +2743,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('common.to')}
+          <label>
+            {t('common.to')}
             <Input
               className="field"
               type="date"
@@ -2547,7 +2753,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.filterEmployee')}
+          <label>
+            {t('hr.filterEmployee')}
             <NativeSelect
               className="w-full"
               value={shiftReportEmployeeId}
@@ -2594,16 +2801,10 @@ export function HrPanel() {
                     {row.employeeCode} · {row.employeeName}
                   </TableCell>
                   <TableCell className="mono">{row.shiftCode ?? '—'}</TableCell>
-                  <TableCell>
-                    {t(SHIFT_SOURCE_KEYS[row.source ?? 'DEFAULT'])}
-                  </TableCell>
+                  <TableCell>{t(SHIFT_SOURCE_KEYS[row.source ?? 'DEFAULT'])}</TableCell>
                   <TableCell>{shiftKindLabel(row.kind)}</TableCell>
-                  <TableCell className="mono">
-                    {row.firstPunchAt ?? '—'}
-                  </TableCell>
-                  <TableCell className="mono">
-                    {row.lastPunchAt ?? '—'}
-                  </TableCell>
+                  <TableCell className="mono">{row.firstPunchAt ?? '—'}</TableCell>
+                  <TableCell className="mono">{row.lastPunchAt ?? '—'}</TableCell>
                   <TableCell className="num">{row.lateMinutes}</TableCell>
                   <TableCell className="num">{row.earlyLeaveMinutes}</TableCell>
                   <TableCell className="num">{row.workedMinutes}</TableCell>
@@ -2617,11 +2818,10 @@ export function HrPanel() {
 
       <div className="panel">
         <h2>{t('hr.balanceTitle')}</h2>
-        <p className="status-msg mt-0">
-          {t('hr.balanceLede')}
-        </p>
+        <p className="status-msg mt-0">{t('hr.balanceLede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreatePolicy}>
-          <label>{t('common.type')}
+          <label>
+            {t('common.type')}
             <NativeSelect
               className="w-full"
               value={policyType}
@@ -2634,7 +2834,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.annualDays')}
+          <label>
+            {t('hr.annualDays')}
             <Input
               className="field num"
               type="number"
@@ -2645,13 +2846,12 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.accrualMode')}
+          <label>
+            {t('hr.accrualMode')}
             <NativeSelect
               className="w-full"
               value={policyAccrualMode}
-              onChange={(e) =>
-                setPolicyAccrualMode(e.target.value as LeaveAccrualMode)
-              }
+              onChange={(e) => setPolicyAccrualMode(e.target.value as LeaveAccrualMode)}
             >
               {Object.values(LeaveAccrualMode).map((mode) => (
                 <NativeSelectOption key={mode} value={mode}>
@@ -2660,7 +2860,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.carryoverMaxDays')}
+          <label>
+            {t('hr.carryoverMaxDays')}
             <Input
               className="field num"
               type="number"
@@ -2711,6 +2912,13 @@ export function HrPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={leavePolicyPage}
+          totalPages={leavePolicyMeta?.totalPages ?? 1}
+          total={leavePolicyMeta?.total ?? leavePolicies.length}
+          busy={pageBusy === 'leave-policies'}
+          onChange={(page) => void loadLeavePoliciesPage(page)}
+        />
         <form
           className="form-grid mb-4"
           onSubmit={(event) => {
@@ -2718,7 +2926,8 @@ export function HrPanel() {
             void onLoadBalances();
           }}
         >
-          <label>{t('common.employee')}
+          <label>
+            {t('common.employee')}
             <NativeSelect
               className="w-full"
               value={balanceEmployeeId}
@@ -2732,7 +2941,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('common.year')}
+          <label>
+            {t('common.year')}
             <Input
               className="field num"
               type="number"
@@ -2753,7 +2963,8 @@ export function HrPanel() {
               }}
             />
           </label>
-          <label>{t('common.month')}
+          <label>
+            {t('common.month')}
             <Input
               className="field num"
               type="number"
@@ -2765,11 +2976,7 @@ export function HrPanel() {
             />
           </label>
           <div className="form-actions">
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={busyId === 'load-balances'}
-            >
+            <Button type="submit" variant="secondary" disabled={busyId === 'load-balances'}>
               {t('hr.queryBalance')}
             </Button>
             <Button
@@ -2824,11 +3031,10 @@ export function HrPanel() {
 
       <div className="panel">
         <h2>{t('hr.leaveTitle')}</h2>
-        <p className="status-msg mt-0">
-          {t('hr.leaveLede')}
-        </p>
+        <p className="status-msg mt-0">{t('hr.leaveLede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateLeave}>
-          <label>{t('common.employee')}
+          <label>
+            {t('common.employee')}
             <NativeSelect
               className="w-full"
               value={leaveEmployeeId}
@@ -2843,7 +3049,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('common.type')}
+          <label>
+            {t('common.type')}
             <NativeSelect
               className="w-full"
               value={leaveType}
@@ -2856,7 +3063,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('common.start')}
+          <label>
+            {t('common.start')}
             <Input
               className="field"
               type="date"
@@ -2865,7 +3073,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('common.end')}
+          <label>
+            {t('common.end')}
             <Input
               className="field"
               type="date"
@@ -2874,7 +3083,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.days')}
+          <label>
+            {t('hr.days')}
             <Input
               className="field num"
               type="number"
@@ -2885,7 +3095,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('common.reason')}
+          <label>
+            {t('common.reason')}
             <Input
               className="field"
               value={leaveReason}
@@ -3007,11 +3218,10 @@ export function HrPanel() {
 
       <div className="panel">
         <h2>{t('hr.overtimeTitle')}</h2>
-        <p className="status-msg mt-0">
-          {t('hr.overtimeLede')}
-        </p>
+        <p className="status-msg mt-0">{t('hr.overtimeLede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateOvertime}>
-          <label>{t('common.employee')}
+          <label>
+            {t('common.employee')}
             <NativeSelect
               className="w-full"
               value={otEmployeeId}
@@ -3026,7 +3236,8 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.overtimeDate')}
+          <label>
+            {t('hr.overtimeDate')}
             <Input
               className="field"
               type="date"
@@ -3035,7 +3246,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('hr.otHours')}
+          <label>
+            {t('hr.otHours')}
             <Input
               className="field num"
               type="number"
@@ -3046,7 +3258,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('common.reason')}
+          <label>
+            {t('common.reason')}
             <Input
               className="field"
               value={otReason}
@@ -3164,22 +3377,19 @@ export function HrPanel() {
 
       <div className="panel">
         <h2>{t('hr.payrollTitle')}</h2>
-        <p className="status-msg mt-0">
-          {t('hr.payrollLede')}
-        </p>
+        <p className="status-msg mt-0">{t('hr.payrollLede')}</p>
         <h3 className="mt-0">{t('hr.payrollMappingTitle')}</h3>
         <p className="status-msg mt-0">{t('hr.payrollMappingLede')}</p>
         <form className="form-grid mb-4" onSubmit={onSavePayrollGlMapping}>
-          <label>{t('hr.payrollMappingExpense')}
+          <label>
+            {t('hr.payrollMappingExpense')}
             <NativeSelect
               className="w-full"
               value={mapExpenseId}
               onChange={(e) => setMapExpenseId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">
-                {t('hr.selectGlAccount')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('hr.selectGlAccount')}</NativeSelectOption>
               {expenseAccounts.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -3187,16 +3397,15 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.payrollMappingWages')}
+          <label>
+            {t('hr.payrollMappingWages')}
             <NativeSelect
               className="w-full"
               value={mapWagesId}
               onChange={(e) => setMapWagesId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">
-                {t('hr.selectGlAccount')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('hr.selectGlAccount')}</NativeSelectOption>
               {liabilityAccounts.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -3204,16 +3413,15 @@ export function HrPanel() {
               ))}
             </NativeSelect>
           </label>
-          <label>{t('hr.payrollMappingSocial')}
+          <label>
+            {t('hr.payrollMappingSocial')}
             <NativeSelect
               className="w-full"
               value={mapSocialId}
               onChange={(e) => setMapSocialId(e.target.value)}
               required
             >
-              <NativeSelectOption value="">
-                {t('hr.selectGlAccount')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('hr.selectGlAccount')}</NativeSelectOption>
               {liabilityAccounts.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
@@ -3222,11 +3430,7 @@ export function HrPanel() {
             </NativeSelect>
           </label>
           <div className="form-actions">
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={busyId === 'save-payroll-mapping'}
-            >
+            <Button type="submit" variant="secondary" disabled={busyId === 'save-payroll-mapping'}>
               {t('hr.savePayrollMapping')}
             </Button>
           </div>
@@ -3241,7 +3445,8 @@ export function HrPanel() {
           </p>
         ) : null}
         <form className="form-grid mb-4" onSubmit={onCreatePayroll}>
-          <label>{t('common.year')}
+          <label>
+            {t('common.year')}
             <Input
               className="field num"
               type="number"
@@ -3252,7 +3457,8 @@ export function HrPanel() {
               required
             />
           </label>
-          <label>{t('common.month')}
+          <label>
+            {t('common.month')}
             <Input
               className="field num"
               type="number"
@@ -3297,112 +3503,114 @@ export function HrPanel() {
                   row.status === PayrollRunStatus.POSTED ||
                   row.status === PayrollRunStatus.PARTIALLY_PAID;
                 return (
-                <TableRow key={row.id}>
-                  <TableCell className="mono">{row.number}</TableCell>
-                  <TableCell className="mono">
-                    {row.year}-{String(row.month).padStart(2, '0')}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.status} />
-                  </TableCell>
-                  <TableCell className="num">{row.grossPay ?? 0}</TableCell>
-                  <TableCell className="num">{row.netPay ?? 0}</TableCell>
-                  <TableCell className="num">
-                    {row.employerContribution ?? 0}
-                  </TableCell>
-                  <TableCell className="num">{row.paidAmount ?? 0}</TableCell>
-                  <TableCell className="num">{row.openAmount ?? 0}</TableCell>
-                  <TableCell className="mono">
-                    {row.paidAt ? t('hr.paidAt', { at: row.paidAt }) : row.postedAt ? t('hr.postedAt', { at: row.postedAt }) : '—'}
-                  </TableCell>
-                  <TableCell>
-                    <div className="form-actions flex-col items-stretch gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => setSelectedPayrollId(row.id)}
-                      >
-                        {t('common.details')}
-                      </Button>
-                      {row.status === PayrollRunStatus.DRAFT ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={busyId === `recalculate-pay-${row.id}`}
-                            onClick={() => void runPayrollAction(row, 'recalculate')}
-                          >
-                            {t('hr.recalculate')}
-                          </Button>
-                          <Button
-                            type="button"
-                            disabled={busyId === `post-pay-${row.id}`}
-                            onClick={() => void runPayrollAction(row, 'post')}
-                          >
-                            {t('hr.post')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            disabled={busyId === `cancel-pay-${row.id}`}
-                            onClick={() => void runPayrollAction(row, 'cancel')}
-                          >
-                            {t('common.cancel')}
-                          </Button>
-                        </>
-                      ) : null}
-                      {canPayout ? (
-                        <div className="flex flex-wrap items-end gap-2">
-                          <Field className="min-w-[7rem]">
-                            <FieldLabel>{t('hr.payoutAmount')}</FieldLabel>
-                            <Input
-                              type="number"
-                              min="0"
-                              step="any"
-                              className="field w-28"
-                              placeholder={String(row.openAmount ?? 0)}
-                              value={payoutAmountById[row.id] ?? ''}
-                              onChange={(e) =>
-                                setPayoutAmountById((prev) => ({
-                                  ...prev,
-                                  [row.id]: e.target.value,
-                                }))
-                              }
-                            />
-                          </Field>
-                          <Field className="min-w-[10rem]">
-                            <FieldLabel>{t('hr.payoutBank')}</FieldLabel>
-                            <NativeSelect
-                              value={payoutBankById[row.id] ?? ''}
-                              onChange={(e) =>
-                                setPayoutBankById((prev) => ({
-                                  ...prev,
-                                  [row.id]: e.target.value,
-                                }))
-                              }
+                  <TableRow key={row.id}>
+                    <TableCell className="mono">{row.number}</TableCell>
+                    <TableCell className="mono">
+                      {row.year}-{String(row.month).padStart(2, '0')}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={row.status} />
+                    </TableCell>
+                    <TableCell className="num">{row.grossPay ?? 0}</TableCell>
+                    <TableCell className="num">{row.netPay ?? 0}</TableCell>
+                    <TableCell className="num">{row.employerContribution ?? 0}</TableCell>
+                    <TableCell className="num">{row.paidAmount ?? 0}</TableCell>
+                    <TableCell className="num">{row.openAmount ?? 0}</TableCell>
+                    <TableCell className="mono">
+                      {row.paidAt
+                        ? t('hr.paidAt', { at: row.paidAt })
+                        : row.postedAt
+                          ? t('hr.postedAt', { at: row.postedAt })
+                          : '—'}
+                    </TableCell>
+                    <TableCell>
+                      <div className="form-actions flex-col items-stretch gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setSelectedPayrollId(row.id)}
+                        >
+                          {t('common.details')}
+                        </Button>
+                        {row.status === PayrollRunStatus.DRAFT ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busyId === `recalculate-pay-${row.id}`}
+                              onClick={() => void runPayrollAction(row, 'recalculate')}
                             >
-                              <NativeSelectOption value="">
-                                {t('hr.payoutBankDefault')}
-                              </NativeSelectOption>
-                              {bankAccounts.map((bank) => (
-                                <NativeSelectOption key={bank.id} value={bank.id}>
-                                  {bank.code} · {bank.name}
+                              {t('hr.recalculate')}
+                            </Button>
+                            <Button
+                              type="button"
+                              disabled={busyId === `post-pay-${row.id}`}
+                              onClick={() => void runPayrollAction(row, 'post')}
+                            >
+                              {t('hr.post')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={busyId === `cancel-pay-${row.id}`}
+                              onClick={() => void runPayrollAction(row, 'cancel')}
+                            >
+                              {t('common.cancel')}
+                            </Button>
+                          </>
+                        ) : null}
+                        {canPayout ? (
+                          <div className="flex flex-wrap items-end gap-2">
+                            <Field className="min-w-28">
+                              <FieldLabel>{t('hr.payoutAmount')}</FieldLabel>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="field w-28"
+                                placeholder={String(row.openAmount ?? 0)}
+                                value={payoutAmountById[row.id] ?? ''}
+                                onChange={(e) =>
+                                  setPayoutAmountById((prev) => ({
+                                    ...prev,
+                                    [row.id]: e.target.value,
+                                  }))
+                                }
+                              />
+                            </Field>
+                            <Field className="min-w-40">
+                              <FieldLabel>{t('hr.payoutBank')}</FieldLabel>
+                              <NativeSelect
+                                value={payoutBankById[row.id] ?? ''}
+                                onChange={(e) =>
+                                  setPayoutBankById((prev) => ({
+                                    ...prev,
+                                    [row.id]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <NativeSelectOption value="">
+                                  {t('hr.payoutBankDefault')}
                                 </NativeSelectOption>
-                              ))}
-                            </NativeSelect>
-                          </Field>
-                          <Button
-                            type="button"
-                            disabled={busyId === `payout-pay-${row.id}`}
-                            onClick={() => void runPayrollAction(row, 'payout')}
-                          >
-                            {t('hr.payout')}
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
+                                {bankAccounts.map((bank) => (
+                                  <NativeSelectOption key={bank.id} value={bank.id}>
+                                    {bank.code} · {bank.name}
+                                  </NativeSelectOption>
+                                ))}
+                              </NativeSelect>
+                            </Field>
+                            <Button
+                              type="button"
+                              disabled={busyId === `payout-pay-${row.id}`}
+                              onClick={() => void runPayrollAction(row, 'payout')}
+                            >
+                              {t('hr.payout')}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
             </TableBody>
@@ -3419,7 +3627,11 @@ export function HrPanel() {
         {selectedPayroll ? (
           <div className="mt-4">
             <h3 className="mt-0">
-              {t('hr.payrollLinesTitle', { number: selectedPayroll.number, year: selectedPayroll.year, month: String(selectedPayroll.month).padStart(2, '0') })}
+              {t('hr.payrollLinesTitle', {
+                number: selectedPayroll.number,
+                year: selectedPayroll.year,
+                month: String(selectedPayroll.month).padStart(2, '0'),
+              })}
             </h3>
             {selectedPayroll.lines.length === 0 ? (
               <p className="status-msg">{t('hr.emptyPayrollLines')}</p>
@@ -3452,43 +3664,23 @@ export function HrPanel() {
                     return (
                       <TableRow key={line.id}>
                         <TableCell>
-                          {emp
-                            ? `${emp.code} · ${emp.name}`
-                            : line.employeeId.slice(0, 8)}
+                          {emp ? `${emp.code} · ${emp.name}` : line.employeeId.slice(0, 8)}
                         </TableCell>
                         <TableCell className="num">{line.baseSalary}</TableCell>
                         <TableCell className="num">{line.overtimeHours}</TableCell>
                         <TableCell className="num">{line.overtimePay}</TableCell>
                         <TableCell className="num">{line.unpaidLeaveDays}</TableCell>
                         <TableCell className="num">{line.unpaidLeaveDeduction}</TableCell>
-                        <TableCell className="num">
-                          {line.productionHours ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.productionPay ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.pieceQuantity ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.piecePay ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.commissionPay ?? 0}
-                        </TableCell>
+                        <TableCell className="num">{line.productionHours ?? 0}</TableCell>
+                        <TableCell className="num">{line.productionPay ?? 0}</TableCell>
+                        <TableCell className="num">{line.pieceQuantity ?? 0}</TableCell>
+                        <TableCell className="num">{line.piecePay ?? 0}</TableCell>
+                        <TableCell className="num">{line.commissionPay ?? 0}</TableCell>
                         <TableCell className="num">{line.grossPay}</TableCell>
-                        <TableCell className="num">
-                          {line.employeeSi ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.employeeHf ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.employerSi ?? 0}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.employerHf ?? 0}
-                        </TableCell>
+                        <TableCell className="num">{line.employeeSi ?? 0}</TableCell>
+                        <TableCell className="num">{line.employeeHf ?? 0}</TableCell>
+                        <TableCell className="num">{line.employerSi ?? 0}</TableCell>
+                        <TableCell className="num">{line.employerHf ?? 0}</TableCell>
                         <TableCell className="num">{line.netPay ?? 0}</TableCell>
                       </TableRow>
                     );

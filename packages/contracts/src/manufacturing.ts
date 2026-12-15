@@ -50,6 +50,8 @@ export interface UpdateBomRequest {
   lines?: BomLineInput[];
 }
 
+export type ListBomsQuery = PageQuery;
+
 export interface WorkOrderLineDto {
   id: string;
   componentItemId: string;
@@ -138,6 +140,8 @@ export interface WorkCenterDto extends TenantScoped {
   /** Extra minutes between consecutive different-WO ops when scheduling. */
   changeoverMinutes: number;
 }
+
+export type ListWorkCentersQuery = PageQuery;
 
 export interface CreateWorkCenterRequest {
   code: string;
@@ -402,6 +406,8 @@ export interface UpdateRoutingRequest {
   isActive?: boolean;
   operations?: RoutingOperationInput[];
 }
+
+export type ListRoutingsQuery = PageQuery;
 
 export interface CreateWorkOrderRequest {
   bomId: string;

@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   ApiSuccess,
   AssignRolesRequest,
   CreateUserRequest,
+  PageMeta,
   SetUserPasswordRequest,
   UpdateUserRequest,
   UserDto,
@@ -21,10 +22,18 @@ export class IdentityController {
 
   @Get()
   @RequirePermissions('user:read')
-  async listUsers(): Promise<ApiSuccess<UserDto[]>> {
-    return {
-      data: await this.identityService.listUsers(RequestContext.currentTenantId()),
-    };
+  async listUsers(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: UserDto[]; meta: PageMeta }> {
+    const result = await this.identityService.listUsers(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post()

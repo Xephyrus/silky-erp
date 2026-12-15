@@ -8,23 +8,26 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 
 - Product name: **Silky ERP**
 - Short name in nav / titles: **Silky**
-- Tone: calm, precise, industrial-soft (silk + operations), not playful
+- Tone: calm, precise, enterprise application frame (white + grey chrome + blue), not playful
 - Graphic language: fluid geometry, abstract **S** (see `apps/web/public/silky-logo.png`)
+- Visual contract: root [`DESIGN.md`](../DESIGN.md) (SAP-inspired); read before UI changes
 
 | Item | Spec |
 | --- | --- |
-| Primary | `#087BFA` |
-| Secondary | `#17243A` |
-| Accent | `#202833` |
-| Background | `#FFFFFF` (cards / raised); page wash from surface |
-| Type | UI: **Plus Jakarta Sans**; SKU / numbers: **IBM Plex Mono** |
+| Page (light) | White `#ffffff` |
+| Chrome / sidebar | `#f5f6f7` |
+| Primary CTA | SAP blue `#0057d2` (dark theme `#3b82f6` + white label) |
+| Hover / deep | `#0040b0` |
+| Borders | Practical hairline (light `#d0d5da`; dark `#2c3a49`) |
+| Radius | Controls `8px`; **no** pills on buttons/nav |
+| Type | UI: **Source Sans 3**; SKU / numbers: **IBM Plex Mono** |
 
 ## Visual system
 
 - Implement tokens in `@silky/ui` / global CSS variables; both light and dark themes are supported.
 - Light is the default. Use semantic tokens in components instead of redefining theme colors locally.
 - Avoid default “AI slop” looks: purple-on-white gradients, cream+terracotta poster layouts, broadsheet newspaper grids, glow stacks, emoji decoration.
-- Restrained palette: secondary ink, white cards, soft gray wash, primary `#087BFA` as the single brand accent.
+- Restrained palette: white canvas, grey chrome, flat bands; SAP blue as the single action color; no pill controls.
 
 ## Layout
 
@@ -44,7 +47,7 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 - Prefer Tailwind scale utilities over rewriteable arbitrary values (e.g. `min-w-[220px]` → `min-w-55`); see [CODING_STANDARDS_EN.md](./CODING_STANDARDS_EN.md) “Tailwind class names”.
 - Add components from `apps/web` with `pnpm dlx shadcn@latest add <name>` (dual `components.json` routes UI into `packages/ui`).
 - Compatibility Button: `import { Button } from '@silky/ui'` still accepts `primary|secondary|ghost|destructive` (mapped to shadcn `default|outline|ghost|destructive`).
-- Semantic color: `--primary` = `#087BFA`; `--foreground` / ink ≈ secondary `#17243A`; theme in `packages/ui/src/styles/globals.css`.
+- Semantic color: `--primary` = SAP blue (sky in dark); theme in `packages/ui/src/styles/globals.css`.
 - Theme changes use a page-level View Transition circular reveal. Do not add independent color transitions to each component; component transitions are disabled while the snapshot is captured, and reduced-motion preferences are respected. Browsers without View Transition support switch immediately.
 - Keep native scrolling with theme-aware scrollbar colors; do not introduce custom JavaScript scrolling behavior.
 - Agent skill: in-repo [`.cursor/skills/shadcn`](../.cursor/skills/shadcn/SKILL.md) (upstream [shadcn-ui/ui](https://github.com/shadcn-ui/ui)).
@@ -54,7 +57,7 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 
 ## Typography & density
 
-- UI sans: Plus Jakarta Sans; codes/SKUs: IBM Plex Mono — avoid Inter/Roboto/Arial defaults.
+- UI: Source Sans 3; codes/SKUs: IBM Plex Mono — avoid Inter/Roboto/Arial defaults.
 - Comfortable density by default; compact mode optional for power users.
 - Numbers right-aligned in tables; currencies and quantities formatted consistently.
 

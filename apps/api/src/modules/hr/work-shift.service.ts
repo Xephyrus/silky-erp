@@ -5,10 +5,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { EmployeeStatus } from '@silky/common';
+import { DEFAULT_PAGE_SIZE, EmployeeStatus, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreateWorkShiftRequest,
   ListShiftAttendanceReportQuery,
+  ListWorkShiftsQuery,
+  Paginated,
   ShiftAttendanceReportRowDto,
   UpdateWorkShiftRequest,
   WorkShiftDto,
@@ -41,12 +43,30 @@ export class WorkShiftService {
     private readonly roster: ShiftRosterService,
   ) {}
 
-  async list(tenantId: string): Promise<WorkShiftDto[]> {
-    const rows = await this.shifts.find({
+  async list(
+    tenantId: string,
+    query: ListWorkShiftsQuery = {},
+  ): Promise<Paginated<WorkShiftDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.shifts.findAndCount({
       where: { tenantId },
       order: { code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return rows.map((row) => this.toDto(row));
+    return {
+      items: rows.map((row) => this.toDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async create(

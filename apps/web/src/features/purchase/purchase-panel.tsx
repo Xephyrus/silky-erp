@@ -17,6 +17,7 @@ import {
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { StatusBanner } from '../../components/status-banner';
 import { Pager } from '../../components/pager';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
@@ -74,6 +75,9 @@ function newDraftLine(itemId: string): DraftLine {
 export function PurchasePanel() {
   const t = useT();
   const [vendors, setVendors] = useState<VendorDto[]>([]);
+  const [vendorPage, setVendorPage] = useState(1);
+  const [vendorMeta, setVendorMeta] = useState<PageMeta | null>(null);
+  const [liveVendors, setLiveVendors] = useState<VendorDto[]>([]);
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [orders, setOrders] = useState<PurchaseOrderDto[]>([]);
@@ -170,7 +174,10 @@ export function PurchasePanel() {
     () => new Map(),
   );
 
-  const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
+  const vendorMap = useMemo(
+    () => new Map(liveVendors.map((v) => [v.id, v])),
+    [liveVendors],
+  );
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
   const fulfillmentWarehouses = useMemo(
@@ -271,7 +278,8 @@ export function PurchasePanel() {
     setError(null);
     try {
       const [
-        nextVendors,
+        pagedVendors,
+        liveVendorPage,
         nextItems,
         nextWarehouses,
         nextTaxRates,
@@ -281,10 +289,17 @@ export function PurchasePanel() {
         pagedInvoices,
         pagedDebitNotes,
       ] = await Promise.all([
-        purchaseApi.listVendors({ deletedOnly: showDeletedVendors || undefined }),
-        inventoryApi.listItems(),
-        inventoryApi.listWarehouses(),
-        taxRateApi.list(),
+        purchaseApi.listVendors({
+          page: 1,
+          pageSize: 20,
+          deletedOnly: showDeletedVendors || undefined,
+        }),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi
+          .listWarehouses({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items),
+        taxRateApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         fetchOrders(),
         purchaseRfqApi.list({ page: 1, pageSize: 20 }),
         purchaseReturnApi.list({ page: 1, pageSize: 20 }),
@@ -292,7 +307,10 @@ export function PurchasePanel() {
         purchaseDebitNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
 
-      setVendors(nextVendors);
+      setVendors(pagedVendors.items);
+      setVendorPage(1);
+      setVendorMeta(pagedVendors.meta);
+      setLiveVendors(liveVendorPage.items);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setTaxRates(nextTaxRates);
@@ -325,9 +343,9 @@ export function PurchasePanel() {
       const firstDebitable = pagedReturns.items.find(
         (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
       );
-      setPoVendorId((value) => value || nextVendors[0]?.id || '');
-      setRfqVendorId((value) => value || nextVendors[0]?.id || '');
-      setPrVendorId((value) => value || nextVendors[0]?.id || '');
+      setPoVendorId((value) => value || liveVendorPage.items[0]?.id || '');
+      setRfqVendorId((value) => value || liveVendorPage.items[0]?.id || '');
+      setPrVendorId((value) => value || liveVendorPage.items[0]?.id || '');
       setInvPoId((value) => value || firstBillable?.id || '');
       setDnReturnId((value) => value || firstDebitable?.id || '');
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
@@ -353,6 +371,25 @@ export function PurchasePanel() {
       setHasLoaded(true);
     }
   }, [fetchOrders, showDeletedVendors]);
+
+  async function loadVendorsPage(page: number) {
+    setPageBusy('vendors');
+    setError(null);
+    try {
+      const paged = await purchaseApi.listVendors({
+        page,
+        pageSize: 20,
+        deletedOnly: showDeletedVendors || undefined,
+      });
+      setVendors(paged.items);
+      setVendorPage(page);
+      setVendorMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   async function loadRfqsPage(page: number) {
     setPageBusy('rfqs');
@@ -1191,7 +1228,9 @@ export function PurchasePanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>{t('purchase.pageTitle')}</h1>
+            <PageHeaderHeading href="/purchase">
+              {t('purchase.pageTitle')}
+            </PageHeaderHeading>
             <p className="lede">
               {t('purchase.pageLede')}
             </p>
@@ -1207,7 +1246,9 @@ export function PurchasePanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('purchase.pageTitle')}</h1>
+          <PageHeaderHeading href="/purchase">
+            {t('purchase.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">
             {t('purchase.pageLede')}
           </p>
@@ -1227,7 +1268,10 @@ export function PurchasePanel() {
               id="show-deleted-vendors"
               name="showDeletedVendors"
               checked={showDeletedVendors}
-              onCheckedChange={(checked) => setShowDeletedVendors(checked === true)}
+              onCheckedChange={(checked) => {
+                setVendorPage(1);
+                setShowDeletedVendors(checked === true);
+              }}
             />
             <FieldLabel htmlFor="show-deleted-vendors">{t('common.showDeleted')}</FieldLabel>
           </Field>
@@ -1271,6 +1315,13 @@ export function PurchasePanel() {
             ))}
           </TableBody>
         </Table>
+        <Pager
+          page={vendorPage}
+          totalPages={vendorMeta?.totalPages ?? 1}
+          total={vendorMeta?.total ?? vendors.length}
+          busy={pageBusy === 'vendors'}
+          onChange={(page) => void loadVendorsPage(page)}
+        />
         {!showDeletedVendors ? (
           <>
         <form className="form-grid mt-4"  onSubmit={onCreateVendor}>
@@ -1414,7 +1465,7 @@ export function PurchasePanel() {
               onChange={(e) => setRfqVendorId(e.target.value)}
               required
             >
-              {vendors.map((vendor) => (
+              {liveVendors.map((vendor) => (
                 <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
                 </NativeSelectOption>
@@ -1580,7 +1631,7 @@ export function PurchasePanel() {
               onChange={(e) => setPoVendorId(e.target.value)}
               required
             >
-              {vendors.map((vendor) => (
+              {liveVendors.map((vendor) => (
                 <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
                 </NativeSelectOption>
@@ -1679,7 +1730,7 @@ export function PurchasePanel() {
                 }}
               >
                 <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
-                {vendors.map((vendor) => (
+                {liveVendors.map((vendor) => (
                   <NativeSelectOption key={vendor.id} value={vendor.id}>
                     {vendor.code} · {vendor.name}
                   </NativeSelectOption>
@@ -1922,7 +1973,7 @@ export function PurchasePanel() {
                 onChange={(e) => setEditVendorId(e.target.value)}
                 required
               >
-                {vendors.map((vendor) => (
+                {liveVendors.map((vendor) => (
                   <NativeSelectOption key={vendor.id} value={vendor.id}>
                     {vendor.code} · {vendor.name}
                   </NativeSelectOption>
@@ -2359,7 +2410,7 @@ export function PurchasePanel() {
               onChange={(e) => setPrVendorId(e.target.value)}
               required
             >
-              {vendors.map((vendor) => (
+              {liveVendors.map((vendor) => (
                 <NativeSelectOption key={vendor.id} value={vendor.id}>
                   {vendor.code} · {vendor.name}
                 </NativeSelectOption>

@@ -51,11 +51,23 @@ export class InventoryService {
   ): ReturnType<StockEngineService['listStockLevels']> {
     return this.engine.listStockLevels(tenantId, query);
   }
+  listAllStockLevels(
+    tenantId: string,
+    query: ListStockLevelsQuery = {},
+  ): ReturnType<StockEngineService['listAllStockLevels']> {
+    return this.engine.listAllStockLevels(tenantId, query);
+  }
   listReorderSuggestions(
     tenantId: string,
     query: ListReorderSuggestionsQuery = {},
   ): ReturnType<InventoryMasterService['listReorderSuggestions']> {
     return this.master.listReorderSuggestions(tenantId, query);
+  }
+  countReorderSuggestions(
+    tenantId: string,
+    query: ListReorderSuggestionsQuery = {},
+  ): ReturnType<InventoryMasterService['countReorderSuggestions']> {
+    return this.master.countReorderSuggestions(tenantId, query);
   }
   listMovements(
     tenantId: string,

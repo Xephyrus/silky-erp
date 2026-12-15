@@ -22,6 +22,7 @@ import type {
   ListStockLevelsQuery,
   ListStockMovementsQuery,
   PageMeta,
+  Paginated,
   StockLevelDto,
   StockMovementDto,
 } from '@silky/contracts';
@@ -61,10 +62,7 @@ export class StockEngineService {
     private readonly stockMovements: Repository<StockMovementEntity>,
   ) {}
 
-  async listStockLevels(
-    tenantId: string,
-    query: ListStockLevelsQuery = {},
-  ): Promise<StockLevelDto[]> {
+  private stockLevelWhere(tenantId: string, query: ListStockLevelsQuery = {}) {
     const where: {
       tenantId: string;
       itemId?: string;
@@ -80,11 +78,45 @@ export class StockEngineService {
     if (query.lotCode !== undefined) {
       where.lotCode = this.master.normalizeLotCode(query.lotCode);
     }
+    return where;
+  }
+
+  /** Unbounded read for ATP / shortage aggregation — not for HTTP list UIs. */
+  async listAllStockLevels(
+    tenantId: string,
+    query: ListStockLevelsQuery = {},
+  ): Promise<StockLevelDto[]> {
     const rows = await this.stockLevels.find({
-      where,
+      where: this.stockLevelWhere(tenantId, query),
       order: { itemId: 'ASC', warehouseId: 'ASC', binId: 'ASC', lotCode: 'ASC' },
     });
     return rows.map((row) => this.toStockLevelDto(row));
+  }
+
+  async listStockLevels(
+    tenantId: string,
+    query: ListStockLevelsQuery = {},
+  ): Promise<Paginated<StockLevelDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.stockLevels.findAndCount({
+      where: this.stockLevelWhere(tenantId, query),
+      order: { itemId: 'ASC', warehouseId: 'ASC', binId: 'ASC', lotCode: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+    return {
+      items: rows.map((row) => this.toStockLevelDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async listMovements(

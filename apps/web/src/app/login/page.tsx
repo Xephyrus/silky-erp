@@ -20,6 +20,7 @@ import {
 } from '@silky/ui';
 import { ApiError } from '../../lib/api';
 import { BrandMark } from '../../components/brand-mark';
+import { LoginLockIcon } from '../../components/console-icons';
 import { PageLoading } from '../../components/page-loading';
 import { ThemeToggle } from '../../components/theme-toggle';
 import { useAuth } from '../../features/auth/auth-provider';
@@ -85,7 +86,8 @@ export default function LoginPage() {
         <div className="flex flex-col items-center gap-3 text-center">
           <BrandMark size={64} wordmark={false} priority />
           <div>
-            <div className="text-foreground text-2xl font-semibold tracking-tight">
+            <div className="text-foreground inline-flex items-center justify-center gap-2 text-2xl font-medium tracking-tight">
+              <LoginLockIcon className="size-5" />
               Silky ERP
             </div>
             <p className="text-muted-foreground mt-1 text-sm">
@@ -93,7 +95,7 @@ export default function LoginPage() {
             </p>
           </div>
         </div>
-        <Card className="w-full shadow-sm">
+        <Card className="w-full">
           <CardHeader className="sr-only">
             <CardTitle>{t('auth.login.title')}</CardTitle>
             <CardDescription>{t('auth.login.description')}</CardDescription>

@@ -6,6 +6,10 @@ import type {
   AuthUserDto,
   AttendanceRecordDto,
   BomDto,
+  ListBomsQuery,
+  ListBankStatementsQuery,
+  ListRoutingsQuery,
+  ListWorkCentersQuery,
   CapacityCalendarDto,
   CapacityCalendarQuery,
   CapacityLoadDto,
@@ -30,7 +34,10 @@ import type {
   ClearShiftRosterRequest,
   CreatePunchDeviceRequest,
   CreateWorkShiftRequest,
+  ListLeavePoliciesQuery,
+  ListPunchDevicesQuery,
   ListShiftRosterQuery,
+  ListWorkShiftsQuery,
   PunchDeviceDto,
   PunchDeviceWithTokenDto,
   ShiftRosterEntryDto,
@@ -48,6 +55,7 @@ import type {
   PayrollGlMappingDto,
   UpdatePayrollGlMappingRequest,
   CreatePriceListRequest,
+  ListPriceListsQuery,
   CreateWorkOrderRequest,
   CreateOrganizationRequest,
   CreateUserRequest,
@@ -119,7 +127,12 @@ import type {
   IssueWorkOrderRequest,
   ListAttendanceRecordsQuery,
   ListShiftAttendanceReportQuery,
+  ListBankAccountsQuery,
+  ListCashFlowAccountMappingsQuery,
+  GlAccountBalancesQuery,
+  ListGlAccountsQuery,
   ListGlJournalsQuery,
+  ListTaxRatesQuery,
   ListWorkOrdersQuery,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
@@ -181,6 +194,7 @@ import type {
   ResolveSalesPriceDto,
   ResolveSalesPriceRequest,
   ItemDto,
+  ListEmployeesQuery,
   ListMasterQuery,
   ListPurchaseOrdersQuery,
   ListPurchaseRfqsQuery,
@@ -202,6 +216,8 @@ import type {
   PurchaseRfqDto,
   ReceivePurchaseOrderRequest,
   RefreshResponse,
+  ListRolesQuery,
+  ListUsersQuery,
   RoleDto,
   SalesOrderDto,
   SetRolePermissionsRequest,
@@ -704,7 +720,7 @@ export async function fetchMe(): Promise<AuthUserDto> {
 
 export const inventoryApi = {
   listItems: (params?: ListMasterQuery) =>
-    apiGet<ItemDto[]>(`/items${masterListQuery(params)}`),
+    requestPaged<ItemDto>(`/items${masterListQuery(params)}`),
   getItem: (id: string) => apiGet<ItemDto>(`/items/${id}`),
   createItem: (body: CreateItemRequest) => apiPost<ItemDto>('/items', body),
   updateItem: (id: string, body: UpdateItemRequest) =>
@@ -712,7 +728,7 @@ export const inventoryApi = {
   deleteItem: (id: string) => apiDelete(`/items/${id}`),
   restoreItem: (id: string) => apiPost<ItemDto>(`/items/${id}/restore`, {}),
   listWarehouses: (params?: ListMasterQuery) =>
-    apiGet<WarehouseDto[]>(`/warehouses${masterListQuery(params)}`),
+    requestPaged<WarehouseDto>(`/warehouses${masterListQuery(params)}`),
   getWarehouse: (id: string) => apiGet<WarehouseDto>(`/warehouses/${id}`),
   createWarehouse: (body: CreateWarehouseRequest) =>
     apiPost<WarehouseDto>('/warehouses', body),
@@ -733,7 +749,7 @@ export const inventoryApi = {
   deleteWarehouseBin: (warehouseId: string, binId: string) =>
     apiDelete(`/warehouses/${warehouseId}/bins/${binId}`),
   listLots: (params?: ListLotsQuery) =>
-    apiGet<LotDto[]>(`/lots${lotsListQuery(params)}`),
+    requestPaged<LotDto>(`/lots${lotsListQuery(params)}`),
   getLot: (id: string) => apiGet<LotDto>(`/lots/${id}`),
   createLot: (body: CreateLotRequest) => apiPost<LotDto>('/lots', body),
   updateLot: (id: string, body: UpdateLotRequest) =>
@@ -741,9 +757,9 @@ export const inventoryApi = {
   deleteLot: (id: string) => apiDelete(`/lots/${id}`),
   restoreLot: (id: string) => apiPost<LotDto>(`/lots/${id}/restore`, {}),
   listStockLevels: (params?: ListStockLevelsQuery) =>
-    apiGet<StockLevelDto[]>(`/stock-levels${stockLevelsQuery(params)}`),
+    requestPaged<StockLevelDto>(`/stock-levels${stockLevelsQuery(params)}`),
   listReorderSuggestions: (params?: ListReorderSuggestionsQuery) =>
-    apiGet<ReorderSuggestionDto[]>(
+    requestPaged<ReorderSuggestionDto>(
       `/stock-reorder-suggestions${reorderSuggestionsQuery(params)}`,
     ),
   listMovements: (params?: ListStockMovementsQuery) =>
@@ -816,8 +832,20 @@ export const stockTransferOrderApi = {
 };
 
 function masterListQuery(params?: ListMasterQuery): string {
-  if (!params?.deletedOnly) return '';
-  return '?deletedOnly=true';
+  const q = new URLSearchParams();
+  if (params?.deletedOnly) q.set('deletedOnly', 'true');
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function priceListListQuery(params?: ListPriceListsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
 
 function stockLevelsQuery(params?: ListStockLevelsQuery): string {
@@ -826,6 +854,8 @@ function stockLevelsQuery(params?: ListStockLevelsQuery): string {
   if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
   if (params?.binId) q.set('binId', params.binId);
   if (params?.lotCode !== undefined) q.set('lotCode', params.lotCode);
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
   const s = q.toString();
   return s ? `?${s}` : '';
 }
@@ -836,13 +866,19 @@ function lotsListQuery(params?: ListLotsQuery): string {
   if (params?.status) q.set('status', params.status);
   if (params?.code !== undefined) q.set('code', params.code);
   if (params?.deletedOnly) q.set('deletedOnly', 'true');
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
   const s = q.toString();
   return s ? `?${s}` : '';
 }
 
 function reorderSuggestionsQuery(params?: ListReorderSuggestionsQuery): string {
-  if (!params?.warehouseId) return '';
-  return `?warehouseId=${encodeURIComponent(params.warehouseId)}`;
+  const q = new URLSearchParams();
+  if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
 
 function movementListQuery(params?: ListStockMovementsQuery): string {
@@ -889,7 +925,7 @@ function salesOrderListQuery(params?: ListSalesOrdersQuery): string {
 
 export const purchaseApi = {
   listVendors: (params?: ListMasterQuery) =>
-    apiGet<VendorDto[]>(`/vendors${masterListQuery(params)}`),
+    requestPaged<VendorDto>(`/vendors${masterListQuery(params)}`),
   getVendor: (id: string) => apiGet<VendorDto>(`/vendors/${id}`),
   createVendor: (body: CreateVendorRequest) => apiPost<VendorDto>('/vendors', body),
   updateVendor: (id: string, body: UpdateVendorRequest) =>
@@ -1161,8 +1197,12 @@ export const purchaseDebitNoteApi = {
 };
 
 function financeAgingQuery(params?: FinanceAgingQuery): string {
-  if (!params?.asOf) return '';
-  return `?asOf=${encodeURIComponent(params.asOf)}`;
+  const q = new URLSearchParams();
+  if (params?.asOf) q.set('asOf', params.asOf);
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
 
 export const financeAgingApi = {
@@ -1172,26 +1212,48 @@ export const financeAgingApi = {
     apiGet<FinanceAgingSummaryDto>(`/finance/ap-aging${financeAgingQuery(params)}`),
 };
 
+function taxRateListQuery(params?: ListTaxRatesQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const taxRateApi = {
-  list: () => apiGet<TaxRateDto[]>('/tax-rates'),
+  list: (params?: ListTaxRatesQuery) =>
+    requestPaged<TaxRateDto>(`/tax-rates${taxRateListQuery(params)}`),
   create: (body: CreateTaxRateRequest) => apiPost<TaxRateDto>('/tax-rates', body),
   update: (id: string, body: UpdateTaxRateRequest) =>
     apiPut<TaxRateDto>(`/tax-rates/${id}`, body),
   delete: (id: string) => apiDelete(`/tax-rates/${id}`),
 };
 
+function glAccountListQuery(params?: ListGlAccountsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const glAccountApi = {
-  list: () => apiGet<GlAccountDto[]>('/gl/accounts'),
+  list: (params?: ListGlAccountsQuery) =>
+    requestPaged<GlAccountDto>(`/gl/accounts${glAccountListQuery(params)}`),
   create: (body: CreateGlAccountRequest) =>
     apiPost<GlAccountDto>('/gl/accounts', body),
   update: (id: string, body: UpdateGlAccountRequest) =>
     apiPut<GlAccountDto>(`/gl/accounts/${id}`, body),
   delete: (id: string) => apiDelete(`/gl/accounts/${id}`),
-  balances: (params?: { asOf?: string }) => {
-    const q = params?.asOf
-      ? `?asOf=${encodeURIComponent(params.asOf)}`
-      : '';
-    return apiGet<GlAccountBalanceDto[]>(`/gl/account-balances${q}`);
+  balances: (params?: GlAccountBalancesQuery) => {
+    const q = new URLSearchParams();
+    if (params?.asOf) q.set('asOf', params.asOf);
+    if (params?.page != null) q.set('page', String(params.page));
+    if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+    const s = q.toString();
+    return requestPaged<GlAccountBalanceDto>(
+      `/gl/account-balances${s ? `?${s}` : ''}`,
+    );
   },
 };
 
@@ -1255,9 +1317,21 @@ export const glJournalApi = {
   },
 };
 
+function cashFlowMappingListQuery(
+  params?: ListCashFlowAccountMappingsQuery,
+): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const cashFlowMappingApi = {
-  list: () =>
-    apiGet<CashFlowAccountMappingDto[]>('/gl/cash-flow-mappings'),
+  list: (params?: ListCashFlowAccountMappingsQuery) =>
+    requestPaged<CashFlowAccountMappingDto>(
+      `/gl/cash-flow-mappings${cashFlowMappingListQuery(params)}`,
+    ),
   create: (body: CreateCashFlowAccountMappingRequest) =>
     apiPost<CashFlowAccountMappingDto>('/gl/cash-flow-mappings', body),
   update: (id: string, body: UpdateCashFlowAccountMappingRequest) =>
@@ -1283,8 +1357,19 @@ export const accountingPeriodApi = {
     apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/reopen`, {}),
 };
 
+function bankAccountListQuery(params?: ListBankAccountsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const bankAccountApi = {
-  list: () => apiGet<BankAccountDto[]>('/bank-accounts'),
+  list: (params?: ListBankAccountsQuery) =>
+    requestPaged<BankAccountDto>(
+      `/bank-accounts${bankAccountListQuery(params)}`,
+    ),
   create: (body: CreateBankAccountRequest) =>
     apiPost<BankAccountDto>('/bank-accounts', body),
   update: (id: string, body: UpdateBankAccountRequest) =>
@@ -1301,13 +1386,20 @@ export const bankAccountApi = {
   },
 };
 
+function bankStatementListQuery(params?: ListBankStatementsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.bankAccountId) q.set('bankAccountId', params.bankAccountId);
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const bankStatementApi = {
-  list: (params?: { bankAccountId?: string }) => {
-    const q = params?.bankAccountId
-      ? `?bankAccountId=${encodeURIComponent(params.bankAccountId)}`
-      : '';
-    return apiGet<BankStatementDto[]>(`/bank-statements${q}`);
-  },
+  list: (params?: ListBankStatementsQuery) =>
+    requestPaged<BankStatementDto>(
+      `/bank-statements${bankStatementListQuery(params)}`,
+    ),
   get: (id: string) => apiGet<BankStatementDto>(`/bank-statements/${id}`),
   create: (body: CreateBankStatementRequest) =>
     apiPost<BankStatementDto>('/bank-statements', body),
@@ -1332,7 +1424,7 @@ export const dashboardApi = {
 
 export const salesApi = {
   listCustomers: (params?: ListMasterQuery) =>
-    apiGet<CustomerDto[]>(`/customers${masterListQuery(params)}`),
+    requestPaged<CustomerDto>(`/customers${masterListQuery(params)}`),
   getCustomer: (id: string) => apiGet<CustomerDto>(`/customers/${id}`),
   createCustomer: (body: CreateCustomerRequest) =>
     apiPost<CustomerDto>('/customers', body),
@@ -1341,7 +1433,8 @@ export const salesApi = {
   deleteCustomer: (id: string) => apiDelete(`/customers/${id}`),
   restoreCustomer: (id: string) =>
     apiPost<CustomerDto>(`/customers/${id}/restore`, {}),
-  listPriceLists: () => apiGet<PriceListDto[]>('/price-lists'),
+  listPriceLists: (params?: ListPriceListsQuery) =>
+    requestPaged<PriceListDto>(`/price-lists${priceListListQuery(params)}`),
   getPriceList: (id: string) => apiGet<PriceListDto>(`/price-lists/${id}`),
   createPriceList: (body: CreatePriceListRequest) =>
     apiPost<PriceListDto>('/price-lists', body),
@@ -1401,9 +1494,18 @@ function attendanceListQuery(params?: ListAttendanceRecordsQuery): string {
   return s ? `?${s}` : '';
 }
 
+function employeeListQuery(params?: ListEmployeesQuery): string {
+  const q = new URLSearchParams();
+  if (params?.deletedOnly) q.set('deletedOnly', 'true');
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const employeeApi = {
-  list: (params?: ListMasterQuery) =>
-    apiGet<EmployeeDto[]>(`/employees${masterListQuery(params)}`),
+  list: (params?: ListEmployeesQuery) =>
+    requestPaged<EmployeeDto>(`/employees${employeeListQuery(params)}`),
   get: (id: string) => apiGet<EmployeeDto>(`/employees/${id}`),
   create: (body: CreateEmployeeRequest) =>
     apiPost<EmployeeDto>('/employees', body),
@@ -1444,8 +1546,19 @@ export const punchApi = {
     apiPost<ImportPunchEventsResult>('/attendance/punches/import', body),
 };
 
+function punchDeviceListQuery(params?: ListPunchDevicesQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const punchDeviceApi = {
-  list: () => apiGet<PunchDeviceDto[]>('/punch-devices'),
+  list: (params?: ListPunchDevicesQuery) =>
+    requestPaged<PunchDeviceDto>(
+      `/punch-devices${punchDeviceListQuery(params)}`,
+    ),
   create: (body: CreatePunchDeviceRequest) =>
     apiPost<PunchDeviceWithTokenDto>('/punch-devices', body),
   update: (id: string, body: UpdatePunchDeviceRequest) =>
@@ -1465,8 +1578,17 @@ function shiftReportQuery(params?: ListShiftAttendanceReportQuery): string {
   return s ? `?${s}` : '';
 }
 
+function workShiftListQuery(params?: ListWorkShiftsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const workShiftApi = {
-  list: () => apiGet<WorkShiftDto[]>('/work-shifts'),
+  list: (params?: ListWorkShiftsQuery) =>
+    requestPaged<WorkShiftDto>(`/work-shifts${workShiftListQuery(params)}`),
   create: (body: CreateWorkShiftRequest) =>
     apiPost<WorkShiftDto>('/work-shifts', body),
   update: (id: string, body: UpdateWorkShiftRequest) =>
@@ -1554,8 +1676,19 @@ export const leaveRequestApi = {
     apiPost<LeaveRequestDto>(`/leave-requests/${id}/cancel`, {}),
 };
 
+function leavePolicyListQuery(params?: ListLeavePoliciesQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const leavePolicyApi = {
-  list: () => apiGet<LeavePolicyDto[]>('/leave-policies'),
+  list: (params?: ListLeavePoliciesQuery) =>
+    requestPaged<LeavePolicyDto>(
+      `/leave-policies${leavePolicyListQuery(params)}`,
+    ),
   create: (body: CreateLeavePolicyRequest) =>
     apiPost<LeavePolicyDto>('/leave-policies', body),
   update: (id: string, body: UpdateLeavePolicyRequest) =>
@@ -1588,13 +1721,17 @@ function leaveBalanceQuery(params?: ListLeaveBalancesQuery): string {
   if (params.employeeId) q.set('employeeId', params.employeeId);
   if (params.year != null) q.set('year', String(params.year));
   if (params.leaveType) q.set('leaveType', params.leaveType);
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
   const s = q.toString();
   return s ? `?${s}` : '';
 }
 
 export const leaveBalanceApi = {
   list: (params?: ListLeaveBalancesQuery) =>
-    apiGet<LeaveBalanceDto[]>(`/leave-balances${leaveBalanceQuery(params)}`),
+    requestPaged<LeaveBalanceDto>(
+      `/leave-balances${leaveBalanceQuery(params)}`,
+    ),
   accrue: (body: AccrueLeaveBalancesRequest) =>
     apiPost<AccrueLeaveBalancesResult>('/leave-balances/accrue', body),
   carryover: (body: CarryoverLeaveBalancesRequest) =>
@@ -1656,8 +1793,17 @@ function workOrderListQuery(params?: ListWorkOrdersQuery): string {
   return s ? `?${s}` : '';
 }
 
+function bomListQuery(params?: ListBomsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const bomApi = {
-  list: () => apiGet<BomDto[]>('/boms'),
+  list: (params?: ListBomsQuery) =>
+    requestPaged<BomDto>(`/boms${bomListQuery(params)}`),
   get: (id: string) => apiGet<BomDto>(`/boms/${id}`),
   create: (body: CreateBomRequest) => apiPost<BomDto>('/boms', body),
   update: (id: string, body: UpdateBomRequest) =>
@@ -1665,8 +1811,17 @@ export const bomApi = {
   delete: (id: string) => apiDelete(`/boms/${id}`),
 };
 
+function workCenterListQuery(params?: ListWorkCentersQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const workCenterApi = {
-  list: () => apiGet<WorkCenterDto[]>('/work-centers'),
+  list: (params?: ListWorkCentersQuery) =>
+    requestPaged<WorkCenterDto>(`/work-centers${workCenterListQuery(params)}`),
   get: (id: string) => apiGet<WorkCenterDto>(`/work-centers/${id}`),
   create: (body: CreateWorkCenterRequest) =>
     apiPost<WorkCenterDto>('/work-centers', body),
@@ -1721,8 +1876,17 @@ export const capacityApi = {
     apiPost<CapacityScheduleDto>('/capacity/schedule', body),
 };
 
+function routingListQuery(params?: ListRoutingsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const routingApi = {
-  list: () => apiGet<RoutingDto[]>('/routings'),
+  list: (params?: ListRoutingsQuery) =>
+    requestPaged<RoutingDto>(`/routings${routingListQuery(params)}`),
   get: (id: string) => apiGet<RoutingDto>(`/routings/${id}`),
   create: (body: CreateRoutingRequest) =>
     apiPost<RoutingDto>('/routings', body),
@@ -1809,9 +1973,26 @@ export const approvalApi = {
     apiPut<ApprovalFlowDto>(`/approval-flows/${documentType}`, body),
 };
 
+function rolesListQuery(params?: ListRolesQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function usersListQuery(params?: ListUsersQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
 export const rbacApi = {
   listPermissions: () => apiGet<PermissionDto[]>('/permissions'),
-  listRoles: () => apiGet<RoleDto[]>('/roles'),
+  listRoles: (params?: ListRolesQuery) =>
+    requestPaged<RoleDto>(`/roles${rolesListQuery(params)}`),
   createRole: (body: CreateRoleRequest) => apiPost<RoleDto>('/roles', body),
   updateRole: (id: string, body: UpdateRoleRequest) =>
     apiPut<RoleDto>(`/roles/${id}`, body),
@@ -1821,7 +2002,8 @@ export const rbacApi = {
 };
 
 export const usersApi = {
-  listUsers: () => apiGet<UserDto[]>('/users'),
+  listUsers: (params?: ListUsersQuery) =>
+    requestPaged<UserDto>(`/users${usersListQuery(params)}`),
   createUser: (body: CreateUserRequest) => apiPost<UserDto>('/users', body),
   updateUser: (userId: string, body: UpdateUserRequest) =>
     apiPut<UserDto>(`/users/${userId}`, body),

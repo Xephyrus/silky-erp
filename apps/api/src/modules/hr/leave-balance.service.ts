@@ -5,7 +5,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { LeaveAccrualMode, LeaveType } from '@silky/common';
+import {
+  DEFAULT_PAGE_SIZE,
+  LeaveAccrualMode,
+  LeaveType,
+  MAX_PAGE_SIZE,
+} from '@silky/common';
 import type {
   AccrueLeaveBalancesRequest,
   AccrueLeaveBalancesResult,
@@ -17,6 +22,8 @@ import type {
   LeavePolicyDto,
   ListLeaveBalancesQuery,
   ListLeaveEntitlementsQuery,
+  ListLeavePoliciesQuery,
+  Paginated,
   UpdateLeavePolicyRequest,
   UpsertLeaveEntitlementRequest,
 } from '@silky/contracts';
@@ -53,12 +60,30 @@ export class LeaveBalanceService {
     private readonly balances: Repository<LeaveBalanceEntity>,
   ) {}
 
-  async listPolicies(tenantId: string): Promise<LeavePolicyDto[]> {
-    const rows = await this.policies.find({
+  async listPolicies(
+    tenantId: string,
+    query: ListLeavePoliciesQuery = {},
+  ): Promise<Paginated<LeavePolicyDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.policies.findAndCount({
       where: { tenantId },
       order: { leaveType: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return rows.map((row) => this.toPolicyDto(row));
+    return {
+      items: rows.map((row) => this.toPolicyDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async createPolicy(
@@ -177,44 +202,21 @@ export class LeaveBalanceService {
   }
 
   /**
-   * List balances; when employeeId+year given, ensure rows and catch up MONTHLY accrual.
+   * List balances (read-only). Ensure / MONTHLY catch-up lives on `accrue`.
    */
   async listBalances(
     tenantId: string,
     query: ListLeaveBalancesQuery = {},
-  ): Promise<LeaveBalanceDto[]> {
+  ): Promise<Paginated<LeaveBalanceDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const year =
       query.year != null
         ? this.requireYear(query.year)
         : new Date().getUTCFullYear();
-    const throughMonth = defaultAccrualThroughMonth(year);
-
-    if (query.employeeId) {
-      const employeeId = requireTrimmed(query.employeeId, 'employeeId');
-      await this.employees.getEmployee(tenantId, employeeId);
-      const types = query.leaveType
-        ? [this.requireBalanceLeaveType(query.leaveType)]
-        : [...(await this.configuredTypes(tenantId, employeeId))];
-      for (const leaveType of types) {
-        await this.dataSource.transaction(async (manager) => {
-          await this.ensureYearBalance(
-            tenantId,
-            employeeId,
-            leaveType,
-            year,
-            manager,
-          );
-          await this.catchUpAccrual(
-            tenantId,
-            employeeId,
-            leaveType,
-            year,
-            throughMonth,
-            manager,
-          );
-        });
-      }
-    }
 
     const qb = this.balances
       .createQueryBuilder('lb')
@@ -222,7 +224,7 @@ export class LeaveBalanceService {
       .andWhere('lb.year = :year', { year });
     if (query.employeeId) {
       qb.andWhere('lb.employeeId = :employeeId', {
-        employeeId: query.employeeId,
+        employeeId: requireTrimmed(query.employeeId, 'employeeId'),
       });
     }
     if (query.leaveType) {
@@ -231,8 +233,20 @@ export class LeaveBalanceService {
       });
     }
     qb.orderBy('lb.employeeId', 'ASC').addOrderBy('lb.leaveType', 'ASC');
-    const rows = await qb.getMany();
-    return rows.map((row) => this.toBalanceDto(row));
+    const total = await qb.getCount();
+    const rows = await qb
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getMany();
+    return {
+      items: rows.map((row) => this.toBalanceDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   /**
@@ -247,9 +261,22 @@ export class LeaveBalanceService {
       input.month != null
         ? this.requireMonth(input.month)
         : new Date().getUTCMonth() + 1;
-    const employeeIds = input.employeeId
-      ? [requireTrimmed(input.employeeId, 'employeeId')]
-      : (await this.employees.listEmployees(tenantId)).map((row) => row.id);
+    let employeeIds: string[];
+    if (input.employeeId) {
+      employeeIds = [requireTrimmed(input.employeeId, 'employeeId')];
+    } else {
+      employeeIds = [];
+      let page = 1;
+      for (;;) {
+        const paged = await this.employees.listEmployees(tenantId, {
+          page,
+          pageSize: MAX_PAGE_SIZE,
+        });
+        employeeIds.push(...paged.items.map((row) => row.id));
+        if (page >= paged.meta.totalPages) break;
+        page += 1;
+      }
+    }
 
     let updated = 0;
     for (const employeeId of employeeIds) {

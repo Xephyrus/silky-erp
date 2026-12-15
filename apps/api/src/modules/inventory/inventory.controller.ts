@@ -46,12 +46,18 @@ export class InventoryController {
   @RequirePermissions('item:read')
   async listItems(
     @Query('deletedOnly') deletedOnly?: string,
-  ): Promise<ApiSuccess<ItemDto[]>> {
-    return {
-      data: await this.inventoryService.listItems(RequestContext.currentTenantId(), {
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: ItemDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listItems(
+      RequestContext.currentTenantId(),
+      {
         deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-      }),
-    };
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('items/:id')
@@ -107,12 +113,18 @@ export class InventoryController {
   @RequirePermissions('warehouse:read')
   async listWarehouses(
     @Query('deletedOnly') deletedOnly?: string,
-  ): Promise<ApiSuccess<WarehouseDto[]>> {
-    return {
-      data: await this.inventoryService.listWarehouses(RequestContext.currentTenantId(), {
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: WarehouseDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listWarehouses(
+      RequestContext.currentTenantId(),
+      {
         deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-      }),
-    };
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('warehouses/:id')
@@ -238,15 +250,21 @@ export class InventoryController {
     @Query('status') status?: string,
     @Query('code') code?: string,
     @Query('deletedOnly') deletedOnly?: string,
-  ): Promise<ApiSuccess<LotDto[]>> {
-    return {
-      data: await this.inventoryService.listLots(RequestContext.currentTenantId(), {
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: LotDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listLots(
+      RequestContext.currentTenantId(),
+      {
         itemId: itemId || undefined,
         status: (status as LotStatus | undefined) || undefined,
         code: code !== undefined ? code : undefined,
         deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-      }),
-    };
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('lots/:id')
@@ -308,33 +326,39 @@ export class InventoryController {
     @Query('warehouseId') warehouseId?: string,
     @Query('binId') binId?: string,
     @Query('lotCode') lotCode?: string,
-  ): Promise<ApiSuccess<StockLevelDto[]>> {
-    return {
-      data: await this.inventoryService.listStockLevels(
-        RequestContext.currentTenantId(),
-        {
-          itemId: itemId || undefined,
-          warehouseId: warehouseId || undefined,
-          binId: binId || undefined,
-          lotCode: lotCode !== undefined ? lotCode : undefined,
-        },
-      ),
-    };
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: StockLevelDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listStockLevels(
+      RequestContext.currentTenantId(),
+      {
+        itemId: itemId || undefined,
+        warehouseId: warehouseId || undefined,
+        binId: binId || undefined,
+        lotCode: lotCode !== undefined ? lotCode : undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('stock-reorder-suggestions')
   @RequirePermissions('stock:read')
   async listReorderSuggestions(
     @Query('warehouseId') warehouseId?: string,
-  ): Promise<ApiSuccess<ReorderSuggestionDto[]>> {
-    return {
-      data: await this.inventoryService.listReorderSuggestions(
-        RequestContext.currentTenantId(),
-        {
-          warehouseId: warehouseId || undefined,
-        },
-      ),
-    };
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: ReorderSuggestionDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listReorderSuggestions(
+      RequestContext.currentTenantId(),
+      {
+        warehouseId: warehouseId || undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('stock-movements')

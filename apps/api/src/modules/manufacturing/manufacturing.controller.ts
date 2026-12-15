@@ -53,12 +53,18 @@ export class ManufacturingController {
 
   @Get('boms')
   @RequirePermissions('bom:read')
-  async listBoms(): Promise<ApiSuccess<BomDto[]>> {
-    return {
-      data: await this.manufacturingService.listBoms(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listBoms(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: BomDto[]; meta: PageMeta }> {
+    const result = await this.manufacturingService.listBoms(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('boms/:id')
@@ -110,12 +116,18 @@ export class ManufacturingController {
 
   @Get('work-centers')
   @RequirePermissions('work_center:read')
-  async listWorkCenters(): Promise<ApiSuccess<WorkCenterDto[]>> {
-    return {
-      data: await this.manufacturingService.listWorkCenters(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listWorkCenters(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: WorkCenterDto[]; meta: PageMeta }> {
+    const result = await this.manufacturingService.listWorkCenters(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('work-centers/:id')
@@ -287,12 +299,18 @@ export class ManufacturingController {
 
   @Get('routings')
   @RequirePermissions('routing:read')
-  async listRoutings(): Promise<ApiSuccess<RoutingDto[]>> {
-    return {
-      data: await this.manufacturingService.listRoutings(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listRoutings(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: RoutingDto[]; meta: PageMeta }> {
+    const result = await this.manufacturingService.listRoutings(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('routings/:id')

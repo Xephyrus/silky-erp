@@ -241,7 +241,16 @@ export function OrgTreePanel() {
                   </TableCell>
                   <TableCell>{org.name}</TableCell>
                   <TableCell>
-                    <Badge variant={org.type === 'DEPARTMENT' ? 'secondary' : 'outline'}>
+                    <Badge
+                      variant={
+                        org.type === 'DEPARTMENT' ? 'secondary' : 'outline'
+                      }
+                      className={
+                        org.type === 'ORGANIZATION'
+                          ? 'border-primary/25 bg-accent text-accent-foreground'
+                          : undefined
+                      }
+                    >
                       {typeLabel(org.type)}
                     </Badge>
                   </TableCell>
@@ -250,9 +259,10 @@ export function OrgTreePanel() {
                   </TableCell>
                   <TableCell className="mono">{org.id.slice(0, 8)}</TableCell>
                   <TableCell>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="button"
+                        size="sm"
                         variant="secondary"
                         disabled={busy}
                         onClick={() => startEdit(org)}
@@ -261,6 +271,7 @@ export function OrgTreePanel() {
                       </Button>
                       <Button
                         type="button"
+                        size="sm"
                         variant="destructive"
                         disabled={busy}
                         onClick={() => void onDelete(org)}

@@ -86,7 +86,10 @@ export interface UpdateEmployeeRequest {
   defaultShiftId?: string | null;
 }
 
-export type ListEmployeesQuery = ListMasterQuery;
+export type ListEmployeesQuery = ListMasterQuery & {
+  page?: number;
+  pageSize?: number;
+};
 
 export interface AttendanceRecordDto extends TenantScoped {
   id: string;
@@ -167,6 +170,8 @@ export interface PunchDeviceDto extends TenantScoped {
   isActive: boolean;
 }
 
+export type ListPunchDevicesQuery = PageQuery;
+
 export interface PunchDeviceWithTokenDto extends PunchDeviceDto {
   /** Plaintext token — returned once on create / rotate-token. */
   plainToken: string;
@@ -206,6 +211,8 @@ export interface WorkShiftDto extends TenantScoped {
   workWeekdays: number;
   isActive: boolean;
 }
+
+export type ListWorkShiftsQuery = PageQuery;
 
 export interface CreateWorkShiftRequest {
   code: string;
@@ -346,6 +353,8 @@ export interface LeavePolicyDto extends TenantScoped {
   carryoverMaxDays: number;
 }
 
+export type ListLeavePoliciesQuery = PageQuery;
+
 export interface CreateLeavePolicyRequest {
   leaveType: LeaveType;
   annualDays: number;
@@ -393,6 +402,8 @@ export interface ListLeaveBalancesQuery {
   employeeId?: string;
   year?: number;
   leaveType?: LeaveType;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface AccrueLeaveBalancesRequest {

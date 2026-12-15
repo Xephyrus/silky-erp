@@ -24,9 +24,9 @@ export class DashboardService {
       partiallyReceived,
       confirmed,
       partiallyShipped,
-      reorderSuggestions,
-      arAging,
-      apAging,
+      reorderSuggestionCount,
+      arTotals,
+      apTotals,
     ] = await Promise.all([
       this.purchaseOrders.count({
         where: { tenantId, status: PurchaseOrderStatus.SUBMITTED },
@@ -40,9 +40,9 @@ export class DashboardService {
       this.salesOrders.count({
         where: { tenantId, status: SalesOrderStatus.PARTIALLY_SHIPPED },
       }),
-      this.inventoryService.listReorderSuggestions(tenantId),
-      this.financeService.getArAging(tenantId),
-      this.financeService.getApAging(tenantId),
+      this.inventoryService.countReorderSuggestions(tenantId),
+      this.financeService.getArAgingTotals(tenantId),
+      this.financeService.getApAgingTotals(tenantId),
     ]);
 
     return {
@@ -55,13 +55,13 @@ export class DashboardService {
         partiallyShipped,
       },
       inventory: {
-        reorderSuggestionCount: reorderSuggestions.length,
+        reorderSuggestionCount,
       },
       finance: {
-        arOpenAmount: arAging.totalOpenAmount,
-        arOpenCount: arAging.lines.length,
-        apOpenAmount: apAging.totalOpenAmount,
-        apOpenCount: apAging.lines.length,
+        arOpenAmount: arTotals.totalOpenAmount,
+        arOpenCount: arTotals.openCount,
+        apOpenAmount: apTotals.totalOpenAmount,
+        apOpenCount: apTotals.openCount,
       },
     };
   }

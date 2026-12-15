@@ -5,8 +5,11 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreateRoutingRequest,
+  ListRoutingsQuery,
+  Paginated,
   RoutingDto,
   RoutingOperationDto,
   RoutingOperationInput,
@@ -67,12 +70,52 @@ export class RoutingService {
     private readonly workCenters: Repository<WorkCenterEntity>,
   ) {}
 
-  async listRoutings(tenantId: string): Promise<RoutingDto[]> {
-    const rows = await this.routings.find({
+  async listRoutings(
+    tenantId: string,
+    query: ListRoutingsQuery = {},
+  ): Promise<Paginated<RoutingDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.routings.findAndCount({
       where: { tenantId },
       order: { code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return Promise.all(rows.map((row) => this.toDto(row)));
+    const routingIds = rows.map((row) => row.id);
+    const allOps =
+      routingIds.length === 0
+        ? []
+        : await this.routingOps.find({
+            where: { tenantId, routingId: In(routingIds) },
+            order: { sequence: 'ASC' },
+          });
+    const opsByRoutingId = new Map<string, typeof allOps>();
+    for (const op of allOps) {
+      const bucket = opsByRoutingId.get(op.routingId);
+      if (bucket) {
+        bucket.push(op);
+      } else {
+        opsByRoutingId.set(op.routingId, [op]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toDto(row, undefined, opsByRoutingId.get(row.id) ?? []),
+      ),
+    );
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async getRouting(tenantId: string, id: string): Promise<RoutingDto> {
@@ -355,11 +398,14 @@ export class RoutingService {
   private async toDto(
     row: RoutingEntity,
     opsRepo?: Repository<RoutingOperationEntity>,
+    ops?: RoutingOperationEntity[],
   ): Promise<RoutingDto> {
-    const ops = await (opsRepo ?? this.routingOps).find({
-      where: { tenantId: row.tenantId, routingId: row.id },
-      order: { sequence: 'ASC' },
-    });
+    const resolved =
+      ops ??
+      (await (opsRepo ?? this.routingOps).find({
+        where: { tenantId: row.tenantId, routingId: row.id },
+        order: { sequence: 'ASC' },
+      }));
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -367,7 +413,7 @@ export class RoutingService {
       name: row.name,
       itemId: row.itemId,
       isActive: row.isActive,
-      operations: ops.map((op) => this.toOpDto(op)),
+      operations: resolved.map((op) => this.toOpDto(op)),
     };
   }
 

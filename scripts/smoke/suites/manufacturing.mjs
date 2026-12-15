@@ -699,7 +699,7 @@ export async function runManufacturingSuite({
     (row) =>
       row.sourceType === 'work_order_labor' && row.sourceId === laborSourceId,
   );
-  const laborAccounts = await req('/gl/accounts', { token });
+  const laborAccounts = await req('/gl/accounts?pageSize=100', { token });
   const laborWipAccount = (
     Array.isArray(laborAccounts) ? laborAccounts : []
   ).find((row) => row.code === '1403');
@@ -835,7 +835,7 @@ export async function runManufacturingSuite({
     wipAmount: issuedWo?.wipAmount,
   });
 
-  const wipAccounts = await req('/gl/accounts', { token });
+  const wipAccounts = await req('/gl/accounts?pageSize=100', { token });
   const wipAccount = (Array.isArray(wipAccounts) ? wipAccounts : []).find(
     (row) => row.code === '1403',
   );
@@ -1127,7 +1127,7 @@ export async function runManufacturingSuite({
       row.sourceType === 'sales_order_ship' &&
       row.sourceId === shipCogsSourceId,
   );
-  const cogsAccounts = await req('/gl/accounts', { token });
+  const cogsAccounts = await req('/gl/accounts?pageSize=100', { token });
   const cogsExpenseAccount = (
     Array.isArray(cogsAccounts) ? cogsAccounts : []
   ).find((row) => row.code === '6402');

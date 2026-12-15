@@ -66,7 +66,7 @@ export async function runCashFlowSuite({
     netChange: cashFlowIndirect?.netChange,
   });
 
-  const cashFlowMappings = await req('/gl/cash-flow-mappings', { token });
+  const cashFlowMappings = await req('/gl/cash-flow-mappings?pageSize=100', { token });
   const mapping1122 = (cashFlowMappings ?? []).find(
     (row) => row.accountCode === '1122',
   );
@@ -87,7 +87,7 @@ export async function runCashFlowSuite({
   // A transfer between two cash/bank accounts must not be classified as
   // investing and must not change total cash.
   const beforeTransfer = cashFlow;
-  const accountsForCash = await req('/gl/accounts', { token });
+  const accountsForCash = await req('/gl/accounts?pageSize=100', { token });
   const cash1001 = (Array.isArray(accountsForCash) ? accountsForCash : []).find(
     (row) => row.code === '1001',
   );

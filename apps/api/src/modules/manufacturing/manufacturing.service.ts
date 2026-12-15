@@ -13,6 +13,9 @@ import type {
   CreateWorkCenterRequest,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
+  ListBomsQuery,
+  ListRoutingsQuery,
+  ListWorkCentersQuery,
   ListWorkOrdersQuery,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsRequest,
@@ -41,8 +44,8 @@ export class ManufacturingService {
     private readonly mrp: MrpService,
   ) {}
 
-  listBoms(tenantId: string) {
-    return this.boms.listBoms(tenantId);
+  listBoms(tenantId: string, query: ListBomsQuery = {}) {
+    return this.boms.listBoms(tenantId, query);
   }
   getBom(tenantId: string, bomId: string) {
     return this.boms.getBom(tenantId, bomId);
@@ -57,8 +60,8 @@ export class ManufacturingService {
     return this.boms.deleteBom(tenantId, bomId);
   }
 
-  listWorkCenters(tenantId: string) {
-    return this.workCenters.listWorkCenters(tenantId);
+  listWorkCenters(tenantId: string, query: ListWorkCentersQuery = {}) {
+    return this.workCenters.listWorkCenters(tenantId, query);
   }
   getWorkCenter(tenantId: string, id: string) {
     return this.workCenters.getWorkCenter(tenantId, id);
@@ -125,8 +128,8 @@ export class ManufacturingService {
     return this.capacity.calendarCapacity(tenantId, query);
   }
 
-  listRoutings(tenantId: string) {
-    return this.routings.listRoutings(tenantId);
+  listRoutings(tenantId: string, query: ListRoutingsQuery = {}) {
+    return this.routings.listRoutings(tenantId, query);
   }
   getRouting(tenantId: string, id: string) {
     return this.routings.getRouting(tenantId, id);

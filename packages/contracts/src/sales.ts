@@ -3,7 +3,7 @@ import type {
   SalesQuoteStatus,
   SalesReturnStatus,
 } from '@silky/common';
-import type { TenantScoped } from './common.js';
+import type { PageQuery, TenantScoped } from './common.js';
 
 export interface CustomerDto extends TenantScoped {
   id: string;
@@ -55,6 +55,8 @@ export interface PriceListDto extends TenantScoped {
   isActive: boolean;
   lines: PriceListLineDto[];
 }
+
+export type ListPriceListsQuery = PageQuery;
 
 export interface CreatePriceListRequest {
   code: string;

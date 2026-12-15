@@ -35,6 +35,7 @@ Phase 1 modules: **organization / RBAC**, **approvals** (trading/leave/OT/manual
 
 | Chinese (default) | English |
 | --- | --- |
+| [Visual contract DESIGN.md](./DESIGN.md) | same file (ZH/EN sections) |
 | [Architecture](docs/ARCHITECTURE.md) | [ARCHITECTURE_EN.md](docs/ARCHITECTURE_EN.md) |
 | [Coding standards](docs/CODING_STANDARDS.md) | [CODING_STANDARDS_EN.md](docs/CODING_STANDARDS_EN.md) |
 | [Naming conventions](docs/NAMING_CONVENTIONS.md) | [NAMING_CONVENTIONS_EN.md](docs/NAMING_CONVENTIONS_EN.md) |
@@ -111,9 +112,10 @@ Local SQLite development uses TypeORM synchronize. For Postgres, set `DB_TYPE=po
 
 - Use the Neon `-pooler` host; node-postgres is configured with connect timeout, pool size, and TCP keepalive.
 - A boot-time database ping warms the connection; development defaults to a 4-minute Neon keepalive to mitigate free-plan scale-to-zero. It consumes compute quota and can be disabled with `DB_KEEPALIVE_MINUTES=0`.
-- Read-mostly lists (items, warehouses, customers, vendors, price lists, tax rates, GL accounts, roles, permissions, users, organizations) use an in-process TTL cache (5 minutes by default) with tenant-prefix invalidation on writes; permissions/roles/users/organizations are warmed during boot.
-- `/auth/me` returns signed JWT claims without a DB query; `/users` and `/roles` use projected queries instead of hydrating 100+ permission relations.
-- The web client dedupes GETs for 2 seconds and clears that cache after writes; purchase/sales pagination requests only the current page instead of refetching every panel list.
+- Read-mostly lists (items, warehouses, customers, vendors, price lists, tax rates, GL accounts, roles, permissions, users, organizations) use an in-process TTL cache (5 minutes by default, **keyed by page** `p{page}:s{pageSize}`) with tenant-prefix invalidation on writes; boot warms permissions, common role/user pages (20 and 100), and the full organization list.
+- `/auth/me` returns signed JWT claims without a DB query; `/users` and `/roles` page first, then project-join roles/permissions instead of hydrating 100+ permission relations.
+- **Read-path list pagination**: hot trading/master lists return `{ data, meta }` (`page`/`pageSize`, default 20, max 100)—purchase/sales/inventory/manufacturing/HR/finance (including aging lines, journals, bank statements, GL balances) plus users/roles/price lists/tax rates/GL accounts/bank accounts/work shifts/punch devices/leave policies. Console tables page; dropdowns often dual-load (table 20 / options 100). Organization tree and the permission catalog stay unbounded (tree composition / checkbox UIs).
+- The web client dedupes GETs for 2 seconds and clears that cache after writes; panel pagers request only the current page—full refresh is for first load and post-write sync.
 - Tuning knobs: `DB_POOL_MAX`, `DB_CONNECT_TIMEOUT_MS`, `DB_KEEPALIVE_MINUTES`, `CACHE_TTL_MS` (see `.env.example`).
 
 ## Auth (JWT)

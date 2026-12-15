@@ -110,8 +110,9 @@ export class SalesService {
 
   listPriceLists(
     tenantId: string,
+    query?: Parameters<PriceListService['listPriceLists']>[1],
   ): ReturnType<PriceListService['listPriceLists']> {
-    return this.priceLists.listPriceLists(tenantId);
+    return this.priceLists.listPriceLists(tenantId, query);
   }
   getPriceList(
     tenantId: string,

@@ -17,6 +17,7 @@ import {
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { StatusBanner } from '../../components/status-banner';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
@@ -85,6 +86,9 @@ function parseOptionalCreditLimit(raw: string): number | null {
 export function SalesPanel() {
   const t = useT();
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
+  const [customerPage, setCustomerPage] = useState(1);
+  const [customerMeta, setCustomerMeta] = useState<PageMeta | null>(null);
+  const [liveCustomers, setLiveCustomers] = useState<CustomerDto[]>([]);
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [orders, setOrders] = useState<SalesOrderDto[]>([]);
@@ -130,6 +134,9 @@ export function SalesPanel() {
   const [editCustomerCreditLimit, setEditCustomerCreditLimit] = useState('');
 
   const [priceLists, setPriceLists] = useState<PriceListDto[]>([]);
+  const [livePriceLists, setLivePriceLists] = useState<PriceListDto[]>([]);
+  const [priceListPage, setPriceListPage] = useState(1);
+  const [priceListMeta, setPriceListMeta] = useState<PageMeta | null>(null);
   const [plCode, setPlCode] = useState('');
   const [plName, setPlName] = useState('');
   const [plIsDefault, setPlIsDefault] = useState(false);
@@ -202,8 +209,8 @@ export function SalesPanel() {
   const [shortageVendorId, setShortageVendorId] = useState('');
 
   const customerMap = useMemo(
-    () => new Map(customers.map((customer) => [customer.id, customer])),
-    [customers],
+    () => new Map(liveCustomers.map((customer) => [customer.id, customer])),
+    [liveCustomers],
   );
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(
@@ -293,11 +300,13 @@ export function SalesPanel() {
     setError(null);
     try {
       const [
-        nextCustomers,
+        pagedCustomers,
+        liveCustomerPage,
         nextItems,
         nextWarehouses,
         nextVendors,
-        nextPriceLists,
+        pagedPriceLists,
+        livePriceListPage,
         nextTaxRates,
         pagedOrders,
         pagedReturns,
@@ -305,23 +314,37 @@ export function SalesPanel() {
         pagedInvoices,
         pagedCreditNotes,
       ] = await Promise.all([
-        salesApi.listCustomers({ deletedOnly: showDeletedCustomers || undefined }),
-        inventoryApi.listItems(),
-        inventoryApi.listWarehouses(),
-        purchaseApi.listVendors(),
-        salesApi.listPriceLists(),
-        taxRateApi.list(),
+        salesApi.listCustomers({
+          page: 1,
+          pageSize: 20,
+          deletedOnly: showDeletedCustomers || undefined,
+        }),
+        salesApi.listCustomers({ page: 1, pageSize: 100 }),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi
+          .listWarehouses({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        salesApi.listPriceLists({ page: 1, pageSize: 20 }),
+        salesApi.listPriceLists({ page: 1, pageSize: 100 }),
+        taxRateApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         fetchOrders(),
         salesReturnApi.list({ page: 1, pageSize: 20 }),
         salesQuoteApi.list({ page: 1, pageSize: 20 }),
         salesInvoiceApi.list({ page: 1, pageSize: 20 }),
         salesCreditNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
-      setCustomers(nextCustomers);
+      setCustomers(pagedCustomers.items);
+      setCustomerPage(1);
+      setCustomerMeta(pagedCustomers.meta);
+      setLiveCustomers(liveCustomerPage.items);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setVendors(nextVendors);
-      setPriceLists(nextPriceLists);
+      setPriceLists(pagedPriceLists.items);
+      setPriceListPage(1);
+      setPriceListMeta(pagedPriceLists.meta);
+      setLivePriceLists(livePriceListPage.items);
       setTaxRates(nextTaxRates);
       setInvTaxRateId(
         (value) =>
@@ -346,9 +369,9 @@ export function SalesPanel() {
       setCreditNotes(pagedCreditNotes.items);
       setCreditNotesPage(1);
       setCreditNotesMeta(pagedCreditNotes.meta);
-      setSoCustomerId((value) => value || nextCustomers[0]?.id || '');
-      setSrCustomerId((value) => value || nextCustomers[0]?.id || '');
-      setQtCustomerId((value) => value || nextCustomers[0]?.id || '');
+      setSoCustomerId((value) => value || liveCustomerPage.items[0]?.id || '');
+      setSrCustomerId((value) => value || liveCustomerPage.items[0]?.id || '');
+      setQtCustomerId((value) => value || liveCustomerPage.items[0]?.id || '');
       const firstBillable = pagedOrders.items.find(
         (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
       );
@@ -381,6 +404,40 @@ export function SalesPanel() {
       setHasLoaded(true);
     }
   }, [fetchOrders, showDeletedCustomers, t]);
+
+  async function loadPriceListsPage(page: number) {
+    setPageBusy('price-lists');
+    setError(null);
+    try {
+      const paged = await salesApi.listPriceLists({ page, pageSize: 20 });
+      setPriceLists(paged.items);
+      setPriceListPage(page);
+      setPriceListMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadCustomersPage(page: number) {
+    setPageBusy('customers');
+    setError(null);
+    try {
+      const paged = await salesApi.listCustomers({
+        page,
+        pageSize: 20,
+        deletedOnly: showDeletedCustomers || undefined,
+      });
+      setCustomers(paged.items);
+      setCustomerPage(page);
+      setCustomerMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   async function loadReturnsPage(page: number) {
     setPageBusy('returns');
@@ -1509,7 +1566,9 @@ export function SalesPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>{t('sales.pageTitle')}</h1>
+            <PageHeaderHeading href="/sales">
+              {t('sales.pageTitle')}
+            </PageHeaderHeading>
             <p className="lede">
               {t('sales.pageLede')}
             </p>
@@ -1525,7 +1584,9 @@ export function SalesPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('sales.pageTitle')}</h1>
+          <PageHeaderHeading href="/sales">
+            {t('sales.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">
             {t('sales.pageLede')}
           </p>
@@ -1595,6 +1656,13 @@ export function SalesPanel() {
             ))}
           </TableBody>
         </Table>
+        <Pager
+          page={customerPage}
+          totalPages={customerMeta?.totalPages ?? 1}
+          total={customerMeta?.total ?? customers.length}
+          busy={pageBusy === 'customers'}
+          onChange={(page) => void loadCustomersPage(page)}
+        />
         {!showDeletedCustomers ? (
           <>
         <form className="form-grid mt-4"  onSubmit={onCreateCustomer}>
@@ -1625,7 +1693,7 @@ export function SalesPanel() {
               onChange={(e) => setCustomerPriceListId(e.target.value)}
             >
               <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
-              {priceLists
+              {livePriceLists
                 .filter((list) => list.isActive)
                 .map((list) => (
                   <NativeSelectOption key={list.id} value={list.id}>
@@ -1714,7 +1782,7 @@ export function SalesPanel() {
                 onChange={(e) => setEditCustomerPriceListId(e.target.value)}
               >
                 <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
-                {priceLists
+                {livePriceLists
                   .filter((list) => list.isActive)
                   .map((list) => (
                     <NativeSelectOption key={list.id} value={list.id}>
@@ -1816,6 +1884,13 @@ export function SalesPanel() {
             ))}
           </TableBody>
         </Table>
+        <Pager
+          page={priceListPage}
+          totalPages={priceListMeta?.totalPages ?? 1}
+          total={priceListMeta?.total ?? priceLists.length}
+          busy={pageBusy === 'price-lists'}
+          onChange={(page) => void loadPriceListsPage(page)}
+        />
         <form className="form-grid mt-4" onSubmit={(e) => void onCreatePriceList(e)}>
           <label>
             {t('common.encoding')}
@@ -1960,7 +2035,7 @@ export function SalesPanel() {
               onChange={(e) => void onSoCustomerChange(e.target.value)}
               required
             >
-              {customers.map((customer) => (
+              {liveCustomers.map((customer) => (
                 <NativeSelectOption key={customer.id} value={customer.id}>
                   {customer.code} · {customer.name}
                 </NativeSelectOption>
@@ -2059,7 +2134,7 @@ export function SalesPanel() {
                 }}
               >
                 <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
-                {customers.map((customer) => (
+                {liveCustomers.map((customer) => (
                   <NativeSelectOption key={customer.id} value={customer.id}>
                     {customer.code} · {customer.name}
                   </NativeSelectOption>
@@ -2411,7 +2486,7 @@ export function SalesPanel() {
                 onChange={(e) => setEditCustomerId(e.target.value)}
                 required
               >
-                {customers.map((customer) => (
+                {liveCustomers.map((customer) => (
                   <NativeSelectOption key={customer.id} value={customer.id}>
                     {customer.code} · {customer.name}
                   </NativeSelectOption>
@@ -2648,7 +2723,7 @@ export function SalesPanel() {
               onChange={(e) => setQtCustomerId(e.target.value)}
               required
             >
-              {customers.map((customer) => (
+              {liveCustomers.map((customer) => (
                 <NativeSelectOption key={customer.id} value={customer.id}>
                   {customer.code} · {customer.name}
                 </NativeSelectOption>
@@ -3013,7 +3088,7 @@ export function SalesPanel() {
               onChange={(e) => setSrCustomerId(e.target.value)}
               required
             >
-              {customers.map((customer) => (
+              {liveCustomers.map((customer) => (
                 <NativeSelectOption key={customer.id} value={customer.id}>
                   {customer.code} · {customer.name}
                 </NativeSelectOption>

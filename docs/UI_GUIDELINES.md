@@ -8,23 +8,26 @@
 
 - 产品名：**Silky ERP**
 - 导航 / 标题短名：**Silky**
-- 气质：冷静、精确、工业柔和（丝 + 运营），不俏皮
+- 气质：冷静、精确、企业应用框（白底 + 灰 chrome + 蓝主色），不俏皮
 - 图形语言：流线几何、抽象 **S**（见 `apps/web/public/silky-logo.png`）
+- 视觉契约：根目录 [`DESIGN.md`](../DESIGN.md)（SAP-inspired）；改 UI 前先读并遵循
 
 | 项目 | 规范 |
 | --- | --- |
-| 主色 | `#087BFA` |
-| 辅助色 | `#17243A` |
-| 强调色 | `#202833` |
-| 背景色 | `#FFFFFF`（卡片 / raised）；页面浅灰底由 surface 派生 |
-| 品牌字体 | UI：**Plus Jakarta Sans**；SKU / 数字：**IBM Plex Mono** |
+| 页面底（浅） | White `#ffffff` |
+| Chrome / 侧栏 | `#f5f6f7` |
+| 主 CTA | SAP blue `#0057d2`（深色主题用 `#3b82f6` + 白字） |
+| Hover / deep | `#0040b0` |
+| 边框 | 实用 hairline（浅 `#d0d5da`；深 `#2c3a49`） |
+| 圆角 | 控件 `8px`；**禁止** button/nav 使用 pill |
+| 品牌字体 | UI：**Source Sans 3**；SKU / 数字：**IBM Plex Mono** |
 
 ## 视觉系统
 
 - Token 落在 `@silky/ui` / 全局 CSS 变量；浅色和深色主题均已支持。
 - 默认使用浅色主题；组件用语义 token 适配暗色，不要在业务组件里重复定义主题色。
 - 避免「AI 默认脸」：紫白渐变、奶油+陶土海报风、报业细线排版、多层光晕、emoji 堆砌。
-- 克制配色：辅助色墨字、白卡片、浅灰操作底、主色 `#087BFA` 作唯一品牌强调。
+- 克制配色：白底、灰 chrome、扁平色带；主色仅用 SAP 蓝；控件不用 pill。
 
 ## 布局
 
@@ -44,7 +47,7 @@
 - Tailwind 类名用标准刻度，避免可改写的任意值（如 `min-w-[220px]` → `min-w-55`）；详见 [CODING_STANDARDS.md](./CODING_STANDARDS.md)「Tailwind 类名」。
 - 新增组件：在 `apps/web` 下执行 `pnpm dlx shadcn@latest add <name>`（双份 `components.json` 会把 UI 写入 `packages/ui`）。
 - 兼容 Button：`import { Button } from '@silky/ui'` 仍支持 `primary|secondary|ghost|destructive`（映射到 shadcn `default|outline|ghost|destructive`）。
-- 语义色：`--primary` = 主色 `#087BFA`；`--foreground` / ink ≈ 辅助色 `#17243A`；主题在 `packages/ui/src/styles/globals.css`。
+- 语义色：`--primary` = SAP blue（深色用 sky）；主题在 `packages/ui/src/styles/globals.css`。
 - 主题切换使用整页 View Transition 圆形扩散，不要给每个组件添加不同的主题色 transition；切换快照期间会禁用组件 transition，且尊重系统减少动态效果设置。浏览器不支持 View Transition 时直接切换。
 - 滚动条使用原生滚动行为和主题语义色，不引入自绘滚动逻辑；主题变量变化应同步更新滚动条颜色。
 - Agent skill：仓库内 [`.cursor/skills/shadcn`](../.cursor/skills/shadcn/SKILL.md)（官方 [shadcn-ui/ui](https://github.com/shadcn-ui/ui)）。
@@ -54,7 +57,7 @@
 
 ## 字体与密度
 
-- UI 无衬线用 Plus Jakarta Sans；编码/SKU 用 IBM Plex Mono — 避免 Inter/Roboto/Arial 默认脸。
+- UI 用 Source Sans 3；编码/SKU 用 IBM Plex Mono — 避免 Inter/Roboto/Arial 默认脸。
 - 默认舒适密度；可选紧凑模式给重度用户。
 - 表格数字右对齐；币种与数量格式统一。
 

@@ -126,7 +126,28 @@ export class ApDocumentService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toPurchaseInvoiceDto(row)));
+    const invoiceIds = rows.map((row) => row.id);
+    const allPayments =
+      invoiceIds.length === 0
+        ? []
+        : await this.purchasePayments.find({
+            where: { tenantId, purchaseInvoiceId: In(invoiceIds) },
+            order: { paidAt: 'ASC' },
+          });
+    const paymentsByInvoiceId = new Map<string, typeof allPayments>();
+    for (const payment of allPayments) {
+      const bucket = paymentsByInvoiceId.get(payment.purchaseInvoiceId);
+      if (bucket) {
+        bucket.push(payment);
+      } else {
+        paymentsByInvoiceId.set(payment.purchaseInvoiceId, [payment]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toPurchaseInvoiceDto(row, paymentsByInvoiceId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {
@@ -695,7 +716,28 @@ export class ApDocumentService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toPurchaseDebitNoteDto(row)));
+    const noteIds = rows.map((row) => row.id);
+    const allPayments =
+      noteIds.length === 0
+        ? []
+        : await this.purchaseDebitNotePayments.find({
+            where: { tenantId, purchaseDebitNoteId: In(noteIds) },
+            order: { paidAt: 'ASC' },
+          });
+    const paymentsByNoteId = new Map<string, typeof allPayments>();
+    for (const payment of allPayments) {
+      const bucket = paymentsByNoteId.get(payment.purchaseDebitNoteId);
+      if (bucket) {
+        bucket.push(payment);
+      } else {
+        paymentsByNoteId.set(payment.purchaseDebitNoteId, [payment]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toPurchaseDebitNoteDto(row, paymentsByNoteId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {

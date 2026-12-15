@@ -4,9 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreatePriceListRequest,
+  ListPriceListsQuery,
+  Paginated,
   PriceListDto,
   ResolveSalesPriceDto,
   ResolveSalesPriceRequest,
@@ -54,14 +57,61 @@ export class PriceListService {
 
   private readonly referenceCache = createReferenceCache();
 
-  async listPriceLists(tenantId: string): Promise<PriceListDto[]> {
-    return this.referenceCache.getOrLoad(`price-lists:${tenantId}`, async () => {
-      const rows = await this.priceLists.find({
-        where: { tenantId },
-        order: { code: 'ASC' },
-      });
-      return Promise.all(rows.map((row) => this.toPriceListDto(row)));
-    });
+  async listPriceLists(
+    tenantId: string,
+    query: ListPriceListsQuery = {},
+  ): Promise<Paginated<PriceListDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    return this.referenceCache.getOrLoad(
+      `price-lists:${tenantId}:p${page}:s${pageSize}`,
+      async () => {
+        const [rows, total] = await this.priceLists.findAndCount({
+          where: { tenantId },
+          order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        const listIds = rows.map((row) => row.id);
+        const allLines =
+          listIds.length === 0
+            ? []
+            : await this.priceListLines.find({
+                where: { tenantId, priceListId: In(listIds) },
+                order: { itemId: 'ASC' },
+              });
+        const linesByListId = new Map<string, typeof allLines>();
+        for (const line of allLines) {
+          const bucket = linesByListId.get(line.priceListId);
+          if (bucket) {
+            bucket.push(line);
+          } else {
+            linesByListId.set(line.priceListId, [line]);
+          }
+        }
+        const items = await Promise.all(
+          rows.map((row) =>
+            this.toPriceListDto(
+              row,
+              this.priceListLines,
+              linesByListId.get(row.id) ?? [],
+            ),
+          ),
+        );
+        return {
+          items,
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
+      },
+    );
   }
 
   async getPriceList(tenantId: string, priceListId: string): Promise<PriceListDto> {
@@ -346,11 +396,14 @@ export class PriceListService {
   private async toPriceListDto(
     row: PriceListEntity,
     linesRepo: Repository<PriceListLineEntity> = this.priceListLines,
+    lines?: PriceListLineEntity[],
   ): Promise<PriceListDto> {
-    const lines = await linesRepo.find({
-      where: { priceListId: row.id, tenantId: row.tenantId },
-      order: { itemId: 'ASC' },
-    });
+    const resolved =
+      lines ??
+      (await linesRepo.find({
+        where: { priceListId: row.id, tenantId: row.tenantId },
+        order: { itemId: 'ASC' },
+      }));
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -358,7 +411,7 @@ export class PriceListService {
       name: row.name,
       isDefault: row.isDefault,
       isActive: row.isActive,
-      lines: lines.map((line) => ({
+      lines: resolved.map((line) => ({
         id: line.id,
         itemId: line.itemId,
         unitPrice: Number(line.unitPrice),

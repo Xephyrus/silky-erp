@@ -5,10 +5,15 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import { PurchaseOrderStatus } from '@silky/common';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  PurchaseOrderStatus,
+} from '@silky/common';
 import type {
   CreateVendorRequest,
   ListMasterQuery,
+  Paginated,
   UpdateVendorRequest,
   VendorDto,
 } from '@silky/contracts';
@@ -29,19 +34,34 @@ export class VendorService {
   async listVendors(
     tenantId: string,
     query: ListMasterQuery = {},
-  ): Promise<VendorDto[]> {
+  ): Promise<Paginated<VendorDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const deletedOnly = Boolean(query.deletedOnly);
     return this.referenceCache.getOrLoad(
-      `vendors:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      `vendors:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
-        const rows = await this.vendors.find({
+        const [rows, total] = await this.vendors.findAndCount({
           where: deletedOnly
             ? { tenantId, deletedAt: Not(IsNull()) }
             : { tenantId },
           withDeleted: deletedOnly,
           order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
         });
-        return rows.map((row) => this.toVendorDto(row));
+        return {
+          items: rows.map((row) => this.toVendorDto(row)),
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
       },
     );
   }

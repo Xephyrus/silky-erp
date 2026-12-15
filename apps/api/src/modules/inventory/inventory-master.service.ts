@@ -6,7 +6,9 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
+  DEFAULT_PAGE_SIZE,
   LotStatus,
+  MAX_PAGE_SIZE,
   SalesOrderStatus,
   WorkOrderStatus,
 } from '@silky/common';
@@ -20,6 +22,7 @@ import type {
   ListMasterQuery,
   ListReorderSuggestionsQuery,
   LotDto,
+  Paginated,
   ReorderSuggestionDto,
   UpdateItemRequest,
   UpdateLotRequest,
@@ -73,19 +76,34 @@ export class InventoryMasterService {
   async listItems(
     tenantId: string,
     query: ListMasterQuery = {},
-  ): Promise<ItemDto[]> {
+  ): Promise<Paginated<ItemDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const deletedOnly = Boolean(query.deletedOnly);
     return this.referenceCache.getOrLoad(
-      `items:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      `items:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
-        const rows = await this.items.find({
+        const [rows, total] = await this.items.findAndCount({
           where: deletedOnly
             ? { tenantId, deletedAt: Not(IsNull()) }
             : { tenantId },
           withDeleted: deletedOnly,
           order: { sku: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
         });
-        return rows.map((row) => this.toItemDto(row));
+        return {
+          items: rows.map((row) => this.toItemDto(row)),
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
       },
     );
   }
@@ -296,19 +314,34 @@ export class InventoryMasterService {
   async listWarehouses(
     tenantId: string,
     query: ListMasterQuery = {},
-  ): Promise<WarehouseDto[]> {
+  ): Promise<Paginated<WarehouseDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const deletedOnly = Boolean(query.deletedOnly);
     return this.referenceCache.getOrLoad(
-      `warehouses:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      `warehouses:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
-        const rows = await this.warehouses.find({
+        const [rows, total] = await this.warehouses.findAndCount({
           where: deletedOnly
             ? { tenantId, deletedAt: Not(IsNull()) }
             : { tenantId },
           withDeleted: deletedOnly,
           order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
         });
-        return rows.map((row) => this.toWarehouseDto(row));
+        return {
+          items: rows.map((row) => this.toWarehouseDto(row)),
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
       },
     );
   }
@@ -448,7 +481,12 @@ export class InventoryMasterService {
   async listLots(
     tenantId: string,
     query: ListLotsQuery = {},
-  ): Promise<LotDto[]> {
+  ): Promise<Paginated<LotDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const where: Record<string, unknown> = { tenantId };
     if (query.itemId) where.itemId = query.itemId;
     if (query.status) where.status = query.status;
@@ -458,12 +496,22 @@ export class InventoryMasterService {
     if (query.deletedOnly) {
       where.deletedAt = Not(IsNull());
     }
-    const rows = await this.lots.find({
+    const [rows, total] = await this.lots.findAndCount({
       where,
       withDeleted: Boolean(query.deletedOnly),
       order: { itemId: 'ASC', code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return rows.map((row) => this.toLotDto(row));
+    return {
+      items: rows.map((row) => this.toLotDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async getLot(tenantId: string, lotId: string): Promise<LotDto> {
@@ -1042,7 +1090,128 @@ export class InventoryMasterService {
   async listReorderSuggestions(
     tenantId: string,
     query: ListReorderSuggestionsQuery = {},
-  ): Promise<ReorderSuggestionDto[]> {
+  ): Promise<Paginated<ReorderSuggestionDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const ctx = await this.loadReorderContext(tenantId, query);
+    if (!ctx) {
+      return {
+        items: [],
+        meta: { page, pageSize, total: 0, totalPages: 1 },
+      };
+    }
+
+    const suggestions: ReorderSuggestionDto[] = [];
+    for (const item of ctx.candidates) {
+      const hit = this.reorderHit(item, ctx.totals, ctx.openPoByItem);
+      if (!hit) continue;
+      const dto: ReorderSuggestionDto = {
+        itemId: item.id,
+        sku: item.sku,
+        name: item.name,
+        unit: item.unit,
+        safetyStock: hit.safetyStock,
+        reorderPoint: hit.reorderPoint,
+        onHandQuantity: hit.onHandQuantity,
+        reservedQuantity: hit.reservedQuantity,
+        availableQuantity: hit.availableQuantity,
+        openPurchaseQuantity: hit.openPurchaseQuantity,
+        projectedAvailableQuantity: hit.projectedAvailableQuantity,
+        suggestedQuantity: hit.suggestedQuantity,
+        belowSafety: hit.belowSafety,
+      };
+      if (query.warehouseId) {
+        dto.warehouseId = query.warehouseId;
+      }
+      suggestions.push(dto);
+    }
+    const total = suggestions.length;
+    const start = (page - 1) * pageSize;
+    return {
+      items: suggestions.slice(start, start + pageSize),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  /** Dashboard-only: same ATP/reorder rules without allocating suggestion DTOs. */
+  async countReorderSuggestions(
+    tenantId: string,
+    query: ListReorderSuggestionsQuery = {},
+  ): Promise<number> {
+    const ctx = await this.loadReorderContext(tenantId, query);
+    if (!ctx) return 0;
+    let count = 0;
+    for (const item of ctx.candidates) {
+      if (this.reorderHit(item, ctx.totals, ctx.openPoByItem)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private reorderHit(
+    item: { id: string; reorderPoint: string | null; safetyStock: string | null },
+    totals: Map<string, { onHand: number; reserved: number; available: number }>,
+    openPoByItem: Map<string, number>,
+  ): {
+    safetyStock: number | null;
+    reorderPoint: number;
+    onHandQuantity: number;
+    reservedQuantity: number;
+    availableQuantity: number;
+    openPurchaseQuantity: number;
+    projectedAvailableQuantity: number;
+    suggestedQuantity: number;
+    belowSafety: boolean;
+  } | null {
+    const reorderPoint = Number(item.reorderPoint);
+    if (!Number.isFinite(reorderPoint)) return null;
+    const agg = totals.get(item.id) ?? {
+      onHand: 0,
+      reserved: 0,
+      available: 0,
+    };
+    const openPurchaseQuantity = openPoByItem.get(item.id) ?? 0;
+    const projectedAvailableQuantity = agg.available + openPurchaseQuantity;
+    if (projectedAvailableQuantity + 1e-9 >= reorderPoint) return null;
+    const safetyStock =
+      item.safetyStock == null ? null : Number(item.safetyStock);
+    return {
+      safetyStock,
+      reorderPoint,
+      onHandQuantity: agg.onHand,
+      reservedQuantity: agg.reserved,
+      availableQuantity: agg.available,
+      openPurchaseQuantity,
+      projectedAvailableQuantity,
+      suggestedQuantity: reorderPoint - projectedAvailableQuantity,
+      belowSafety: safetyStock != null && agg.available + 1e-9 < safetyStock,
+    };
+  }
+
+  private async loadReorderContext(
+    tenantId: string,
+    query: ListReorderSuggestionsQuery = {},
+  ): Promise<{
+    candidates: Array<{
+      id: string;
+      sku: string;
+      name: string;
+      unit: string;
+      reorderPoint: string | null;
+      safetyStock: string | null;
+    }>;
+    totals: Map<string, { onHand: number; reserved: number; available: number }>;
+    openPoByItem: Map<string, number>;
+  } | null> {
     if (query.warehouseId) {
       await this.assertFulfillmentWarehouse(tenantId, query.warehouseId);
     }
@@ -1056,7 +1225,7 @@ export class InventoryMasterService {
       order: { sku: 'ASC' },
     });
     if (candidates.length === 0) {
-      return [];
+      return null;
     }
 
     const levelWhere: { tenantId: string; warehouseId?: string } = { tenantId };
@@ -1116,44 +1285,7 @@ export class InventoryMasterService {
       query.warehouseId,
     );
 
-    const suggestions: ReorderSuggestionDto[] = [];
-    for (const item of candidates) {
-      const reorderPoint = Number(item.reorderPoint);
-      if (!Number.isFinite(reorderPoint)) continue;
-      const agg = totals.get(item.id) ?? {
-        onHand: 0,
-        reserved: 0,
-        available: 0,
-      };
-      const openPurchaseQuantity = openPoByItem.get(item.id) ?? 0;
-      const projectedAvailableQuantity = agg.available + openPurchaseQuantity;
-      if (projectedAvailableQuantity + 1e-9 >= reorderPoint) continue;
-
-      const safetyStock =
-        item.safetyStock == null ? null : Number(item.safetyStock);
-      const suggestedQuantity = reorderPoint - projectedAvailableQuantity;
-      const dto: ReorderSuggestionDto = {
-        itemId: item.id,
-        sku: item.sku,
-        name: item.name,
-        unit: item.unit,
-        safetyStock,
-        reorderPoint,
-        onHandQuantity: agg.onHand,
-        reservedQuantity: agg.reserved,
-        availableQuantity: agg.available,
-        openPurchaseQuantity,
-        projectedAvailableQuantity,
-        suggestedQuantity,
-        belowSafety:
-          safetyStock != null && agg.available + 1e-9 < safetyStock,
-      };
-      if (query.warehouseId) {
-        dto.warehouseId = query.warehouseId;
-      }
-      suggestions.push(dto);
-    }
-    return suggestions;
+    return { candidates, totals, openPoByItem };
   }
 
   private async sumOpenPurchaseByItem(

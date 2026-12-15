@@ -32,8 +32,10 @@ export class ReferenceDataWarmupService implements OnApplicationBootstrap {
       const warmTenants = tenants.slice(0, 10);
       await Promise.all(
         warmTenants.flatMap((tenant) => [
-          this.rbac.listRoles(tenant.id),
-          this.identity.listUsers(tenant.id),
+          this.rbac.listRoles(tenant.id, { page: 1, pageSize: 20 }),
+          this.rbac.listRoles(tenant.id, { page: 1, pageSize: 100 }),
+          this.identity.listUsers(tenant.id, { page: 1, pageSize: 20 }),
+          this.identity.listUsers(tenant.id, { page: 1, pageSize: 100 }),
           this.organizations.listOrganizations(tenant.id),
         ]),
       );

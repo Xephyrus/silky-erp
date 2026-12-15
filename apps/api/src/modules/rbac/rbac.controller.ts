@@ -1,7 +1,17 @@
-import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import type {
   ApiSuccess,
   CreateRoleRequest,
+  PageMeta,
   PermissionDto,
   RoleDto,
   SetRolePermissionsRequest,
@@ -23,10 +33,18 @@ export class RbacController {
 
   @Get('roles')
   @RequirePermissions('role:read')
-  async listRoles(): Promise<ApiSuccess<RoleDto[]>> {
-    return {
-      data: await this.rbacService.listRoles(RequestContext.currentTenantId()),
-    };
+  async listRoles(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: RoleDto[]; meta: PageMeta }> {
+    const result = await this.rbacService.listRoles(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('roles')

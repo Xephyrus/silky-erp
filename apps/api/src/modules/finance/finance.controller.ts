@@ -88,10 +88,14 @@ export class FinanceController {
   @RequirePermissions('sales_invoice:read')
   async getArAging(
     @Query('asOf') asOf?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ): Promise<ApiSuccess<FinanceAgingSummaryDto>> {
     return {
       data: await this.financeService.getArAging(RequestContext.currentTenantId(), {
         asOf: asOf || undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
       }),
     };
   }
@@ -100,10 +104,14 @@ export class FinanceController {
   @RequirePermissions('purchase_invoice:read')
   async getApAging(
     @Query('asOf') asOf?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ): Promise<ApiSuccess<FinanceAgingSummaryDto>> {
     return {
       data: await this.financeService.getApAging(RequestContext.currentTenantId(), {
         asOf: asOf || undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
       }),
     };
   }
@@ -635,10 +643,18 @@ export class FinanceController {
 
   @Get('tax-rates')
   @RequirePermissions('tax_rate:read')
-  async listTaxRates(): Promise<ApiSuccess<TaxRateDto[]>> {
-    return {
-      data: await this.glService.listTaxRates(RequestContext.currentTenantId()),
-    };
+  async listTaxRates(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: TaxRateDto[]; meta: PageMeta }> {
+    const result = await this.glService.listTaxRates(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('tax-rates')
@@ -678,10 +694,18 @@ export class FinanceController {
 
   @Get('gl/accounts')
   @RequirePermissions('gl_account:read')
-  async listGlAccounts(): Promise<ApiSuccess<GlAccountDto[]>> {
-    return {
-      data: await this.glService.listAccounts(RequestContext.currentTenantId()),
-    };
+  async listGlAccounts(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: GlAccountDto[]; meta: PageMeta }> {
+    const result = await this.glService.listAccounts(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('gl/accounts')
@@ -723,13 +747,18 @@ export class FinanceController {
   @RequirePermissions('gl_account:read')
   async getGlAccountBalances(
     @Query('asOf') asOf?: string,
-  ): Promise<ApiSuccess<GlAccountBalanceDto[]>> {
-    return {
-      data: await this.glService.getAccountBalances(
-        RequestContext.currentTenantId(),
-        { asOf: asOf || undefined },
-      ),
-    };
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: GlAccountBalanceDto[]; meta: PageMeta }> {
+    const result = await this.glService.getAccountBalances(
+      RequestContext.currentTenantId(),
+      {
+        asOf: asOf || undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('gl/journals')
@@ -923,14 +952,18 @@ export class FinanceController {
 
   @Get('gl/cash-flow-mappings')
   @RequirePermissions('gl_journal:read')
-  async listCashFlowMappings(): Promise<
-    ApiSuccess<CashFlowAccountMappingDto[]>
-  > {
-    return {
-      data: await this.glService.listCashFlowAccountMappings(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listCashFlowMappings(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: CashFlowAccountMappingDto[]; meta: PageMeta }> {
+    const result = await this.glService.listCashFlowAccountMappings(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('gl/cash-flow-mappings')
@@ -1028,12 +1061,18 @@ export class FinanceController {
 
   @Get('bank-accounts')
   @RequirePermissions('bank_account:read')
-  async listBankAccounts(): Promise<ApiSuccess<BankAccountDto[]>> {
-    return {
-      data: await this.bankRecon.listBankAccounts(
-        RequestContext.currentTenantId(),
-      ),
-    };
+  async listBankAccounts(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: BankAccountDto[]; meta: PageMeta }> {
+    const result = await this.bankRecon.listBankAccounts(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Post('bank-accounts')
@@ -1096,13 +1135,18 @@ export class FinanceController {
   @RequirePermissions('bank_statement:read')
   async listBankStatements(
     @Query('bankAccountId') bankAccountId?: string,
-  ): Promise<ApiSuccess<BankStatementDto[]>> {
-    return {
-      data: await this.bankRecon.listStatements(
-        RequestContext.currentTenantId(),
-        bankAccountId || undefined,
-      ),
-    };
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: BankStatementDto[]; meta: PageMeta }> {
+    const result = await this.bankRecon.listStatements(
+      RequestContext.currentTenantId(),
+      {
+        bankAccountId: bankAccountId || undefined,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('bank-statements/:id')

@@ -130,7 +130,28 @@ export class ArDocumentService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toSalesInvoiceDto(row)));
+    const invoiceIds = rows.map((row) => row.id);
+    const allPayments =
+      invoiceIds.length === 0
+        ? []
+        : await this.salesPayments.find({
+            where: { tenantId, salesInvoiceId: In(invoiceIds) },
+            order: { paidAt: 'ASC' },
+          });
+    const paymentsByInvoiceId = new Map<string, typeof allPayments>();
+    for (const payment of allPayments) {
+      const bucket = paymentsByInvoiceId.get(payment.salesInvoiceId);
+      if (bucket) {
+        bucket.push(payment);
+      } else {
+        paymentsByInvoiceId.set(payment.salesInvoiceId, [payment]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toSalesInvoiceDto(row, paymentsByInvoiceId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {
@@ -693,7 +714,28 @@ export class ArDocumentService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toSalesCreditNoteDto(row)));
+    const noteIds = rows.map((row) => row.id);
+    const allPayments =
+      noteIds.length === 0
+        ? []
+        : await this.salesCreditNotePayments.find({
+            where: { tenantId, salesCreditNoteId: In(noteIds) },
+            order: { paidAt: 'ASC' },
+          });
+    const paymentsByNoteId = new Map<string, typeof allPayments>();
+    for (const payment of allPayments) {
+      const bucket = paymentsByNoteId.get(payment.salesCreditNoteId);
+      if (bucket) {
+        bucket.push(payment);
+      } else {
+        paymentsByNoteId.set(payment.salesCreditNoteId, [payment]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toSalesCreditNoteDto(row, paymentsByNoteId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {

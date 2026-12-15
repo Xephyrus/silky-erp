@@ -33,8 +33,12 @@ import type {
   GlAccountDto,
   GlJournalDto,
   GlJournalLineDto,
+  ListCashFlowAccountMappingsQuery,
+  ListGlAccountsQuery,
   ListGlJournalsQuery,
+  ListTaxRatesQuery,
   PageMeta,
+  Paginated,
   ReverseGlJournalRequest,
   TaxRateDto,
   UpdateCashFlowAccountMappingRequest,
@@ -343,13 +347,30 @@ export class GlService {
 
   async listCashFlowAccountMappings(
     tenantId: string,
-  ): Promise<CashFlowAccountMappingDto[]> {
+    query: ListCashFlowAccountMappingsQuery = {},
+  ): Promise<Paginated<CashFlowAccountMappingDto>> {
     await this.ensureDefaultCashFlowMappings(tenantId);
-    const rows = await this.cashFlowMappings.find({
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.cashFlowMappings.findAndCount({
       where: { tenantId },
       order: { createdAt: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return this.toCashFlowMappingDtos(tenantId, rows);
+    const items = await this.toCashFlowMappingDtos(tenantId, rows);
+    return {
+      items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async createCashFlowAccountMapping(
@@ -1363,14 +1384,35 @@ export class GlService {
 
   // --- Tax rates ---
 
-  async listTaxRates(tenantId: string): Promise<TaxRateDto[]> {
-    return this.referenceCache.getOrLoad(`tax-rates:${tenantId}`, async () => {
-      const rows = await this.taxRates.find({
-        where: { tenantId },
-        order: { code: 'ASC' },
-      });
-      return rows.map((row) => this.toTaxRateDto(row));
-    });
+  async listTaxRates(
+    tenantId: string,
+    query: ListTaxRatesQuery = {},
+  ): Promise<Paginated<TaxRateDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    return this.referenceCache.getOrLoad(
+      `tax-rates:${tenantId}:p${page}:s${pageSize}`,
+      async () => {
+        const [rows, total] = await this.taxRates.findAndCount({
+          where: { tenantId },
+          order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        return {
+          items: rows.map((row) => this.toTaxRateDto(row)),
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
+      },
+    );
   }
 
   async createTaxRate(
@@ -1466,15 +1508,36 @@ export class GlService {
 
   // --- Chart of accounts ---
 
-  async listAccounts(tenantId: string): Promise<GlAccountDto[]> {
-    return this.referenceCache.getOrLoad(`gl-accounts:${tenantId}`, async () => {
-      await this.ensureDefaultAccounts(tenantId);
-      const rows = await this.accounts.find({
-        where: { tenantId },
-        order: { code: 'ASC' },
-      });
-      return rows.map((row) => this.toAccountDto(row));
-    });
+  async listAccounts(
+    tenantId: string,
+    query: ListGlAccountsQuery = {},
+  ): Promise<Paginated<GlAccountDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    return this.referenceCache.getOrLoad(
+      `gl-accounts:${tenantId}:p${page}:s${pageSize}`,
+      async () => {
+        await this.ensureDefaultAccounts(tenantId);
+        const [rows, total] = await this.accounts.findAndCount({
+          where: { tenantId },
+          order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        return {
+          items: rows.map((row) => this.toAccountDto(row)),
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
+      },
+    );
   }
 
   async createAccount(
@@ -1627,8 +1690,27 @@ export class GlService {
       .skip((page - 1) * pageSize)
       .take(pageSize)
       .getMany();
+    const journalIds = rows.map((row) => row.id);
+    const allLines =
+      journalIds.length === 0
+        ? []
+        : await this.journalLines.find({
+            where: { tenantId, journalId: In(journalIds) },
+            order: { createdAt: 'ASC' },
+          });
+    const linesByJournalId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByJournalId.get(line.journalId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByJournalId.set(line.journalId, [line]);
+      }
+    }
     const items = await Promise.all(
-      rows.map((row) => this.toJournalDto(row)),
+      rows.map((row) =>
+        this.toJournalDto(row, linesByJournalId.get(row.id) ?? []),
+      ),
     );
     return {
       items,
@@ -2119,7 +2201,7 @@ export class GlService {
       .orderBy('j.createdAt', 'DESC')
       .getOne();
 
-    const balances = await this.getAccountBalances(
+    const { items: balances } = await this.getAccountBalances(
       tenantId,
       { asOf: entryDate },
       manager,
@@ -2222,7 +2304,7 @@ export class GlService {
       manager,
     );
     const retained = await this.requireAccountByCode(tenantId, '3104', manager);
-    const balances = await this.getAccountBalances(
+    const { items: balances } = await this.getAccountBalances(
       tenantId,
       { asOf: opts.entryDate },
       manager,
@@ -2874,10 +2956,10 @@ export class GlService {
       d.setUTCDate(d.getUTCDate() - 1);
       return toIsoDateOnly(d);
     })();
-    const openingBalances = await this.getAccountBalances(tenantId, {
+    const { items: openingBalances } = await this.getAccountBalances(tenantId, {
       asOf: dayBeforeFrom,
     });
-    const closingBalances = await this.getAccountBalances(tenantId, {
+    const { items: closingBalances } = await this.getAccountBalances(tenantId, {
       asOf: to,
     });
     const openingById = new Map(
@@ -3037,7 +3119,7 @@ export class GlService {
     tenantId: string,
     query: GlAccountBalancesQuery = {},
     manager?: EntityManager,
-  ): Promise<GlAccountBalanceDto[]> {
+  ): Promise<Paginated<GlAccountBalanceDto>> {
     await this.ensureDefaultAccounts(tenantId, manager);
     const accountsRepo = manager
       ? manager.getRepository(GlAccountEntity)
@@ -3059,18 +3141,30 @@ export class GlService {
         })()
       : toIsoDateOnly(new Date());
 
-    const accounts = await accountsRepo.find({
-      where: { tenantId },
-      order: { code: 'ASC' },
-    });
+    const paginate = query.page != null || query.pageSize != null;
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
 
-    const rows: Array<{
-      accountId: string;
-      debitTotal: string;
-      creditTotal: string;
-      foreignDebitTotal: string;
-      foreignCreditTotal: string;
-    }> = await linesRepo
+    const [accounts, total] = paginate
+      ? await accountsRepo.findAndCount({
+          where: { tenantId },
+          order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        })
+      : [
+          await accountsRepo.find({
+            where: { tenantId },
+            order: { code: 'ASC' },
+          }),
+          0,
+        ];
+    const resolvedTotal = paginate ? total : accounts.length;
+
+    const sumsQb = linesRepo
       .createQueryBuilder('line')
       .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
       .select('line.accountId', 'accountId')
@@ -3081,8 +3175,22 @@ export class GlService {
       .where('line.tenantId = :tenantId', { tenantId })
       .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
       .andWhere('j.entryDate <= :asOfDate', { asOfDate })
-      .groupBy('line.accountId')
-      .getRawMany();
+      .groupBy('line.accountId');
+    if (paginate && accounts.length > 0) {
+      sumsQb.andWhere('line.accountId IN (:...accountIds)', {
+        accountIds: accounts.map((row) => row.id),
+      });
+    }
+    const rows: Array<{
+      accountId: string;
+      debitTotal: string;
+      creditTotal: string;
+      foreignDebitTotal: string;
+      foreignCreditTotal: string;
+    }> =
+      accounts.length === 0
+        ? []
+        : await sumsQb.getRawMany();
 
     const byAccount = new Map(
       rows.map((row) => [
@@ -3096,7 +3204,7 @@ export class GlService {
       ]),
     );
 
-    return accounts.map((account) => {
+    const items = accounts.map((account) => {
       const totals = byAccount.get(account.id) ?? {
         debitTotal: 0,
         creditTotal: 0,
@@ -3118,6 +3226,17 @@ export class GlService {
           : null,
       };
     });
+    return {
+      items,
+      meta: {
+        page: paginate ? page : 1,
+        pageSize: paginate ? pageSize : Math.max(1, resolvedTotal),
+        total: resolvedTotal,
+        totalPages: paginate
+          ? Math.max(1, Math.ceil(resolvedTotal / pageSize))
+          : 1,
+      },
+    };
   }
 
   private async clearDefaultTaxRates(
@@ -3404,7 +3523,7 @@ export class GlService {
     closingRates: Map<string, number>,
     manager?: EntityManager,
   ): Promise<FxExposureDto['cash']['lines']> {
-    const balances = await this.getAccountBalances(
+    const { items: balances } = await this.getAccountBalances(
       tenantId,
       { asOf },
       manager,

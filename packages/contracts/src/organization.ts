@@ -1,4 +1,4 @@
-import type { TenantScoped } from './common.js';
+import type { PageQuery, TenantScoped } from './common.js';
 
 export type OrganizationType = 'ORGANIZATION' | 'DEPARTMENT';
 
@@ -49,6 +49,8 @@ export interface UserDto extends TenantScoped {
   /** Role codes assigned to the user. */
   roles: string[];
 }
+
+export type ListUsersQuery = PageQuery;
 
 export interface CreateUserRequest {
   email: string;

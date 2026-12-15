@@ -9,6 +9,7 @@ import { useAuth } from '../features/auth/auth-provider';
 import { LocaleSwitcher } from '../features/i18n/locale-switcher';
 import { useT } from '../features/i18n/locale-provider';
 import { BrandMark } from './brand-mark';
+import { ConsoleNavIcon, LogoutIcon } from './console-icons';
 import { ThemeToggle } from './theme-toggle';
 
 const nav: Array<{ href: string; labelKey: MessageKey }> = [
@@ -41,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 flex h-full min-h-0 self-start flex-col gap-6 overflow-y-auto border-r p-4">
         <div className="flex flex-col gap-1.5 px-1">
           <BrandMark size={36} wordmark="short" priority />
-          <div className="text-muted-foreground pl-0.5 text-xs tracking-wide">
+          <div className="text-muted-foreground pl-0.5 text-xs">
             {t('shell.opsConsole')}
           </div>
         </div>
@@ -53,13 +54,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'rounded-lg px-3 py-2 text-sm transition-colors',
+                  'flex cursor-pointer items-center gap-2.5 rounded-md border-l-2 px-3 py-2.5 text-[15px] leading-none transition-colors',
                   active
-                    ? 'bg-primary/10 text-primary font-semibold'
-                    : 'text-sidebar-foreground hover:bg-sidebar-accent/80',
+                    ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground font-medium'
+                    : 'border-transparent text-sidebar-foreground hover:bg-[color-mix(in_srgb,var(--foreground)_14%,transparent)] hover:text-foreground',
                 )}
               >
-                {t(item.labelKey)}
+                <span className="inline-flex size-5 shrink-0 items-center justify-center">
+                  <ConsoleNavIcon href={item.href} active={active} />
+                </span>
+                <span className="pt-px">{t(item.labelKey)}</span>
               </Link>
             );
           })}
@@ -75,11 +79,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-hidden
           />
         ) : null}
-        <header className="bg-card/90 flex items-center justify-between gap-4 border-b px-5 backdrop-blur-sm">
-          <span className="text-muted-foreground text-sm">
+        <header className="bg-muted flex items-center justify-between gap-4 border-b px-5">
+          <span className="text-muted-foreground text-[15px]">
             {t('shell.opsConsole')}
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <LocaleSwitcher />
             <ThemeToggle />
             <span className="text-muted-foreground mono text-xs sm:text-sm">
@@ -88,7 +92,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Separator orientation="vertical" className="h-5" />
             <Button
               variant="ghost"
-              size="sm"
+              size="icon-sm"
+              aria-label={t('shell.logout')}
+              title={t('shell.logout')}
               onClick={() => {
                 void (async () => {
                   await logout();
@@ -96,11 +102,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 })();
               }}
             >
-              {t('shell.logout')}
+              <LogoutIcon />
             </Button>
           </div>
         </header>
-        <main className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-5 md:p-6">
+        <main className="bg-background min-h-0 min-w-0 overflow-y-auto overscroll-contain p-5 md:p-6">
           {children}
         </main>
       </div>

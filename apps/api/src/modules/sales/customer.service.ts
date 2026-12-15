@@ -5,11 +5,16 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import { SalesOrderStatus } from '@silky/common';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  SalesOrderStatus,
+} from '@silky/common';
 import type {
   CreateCustomerRequest,
   CustomerDto,
   ListMasterQuery,
+  Paginated,
   UpdateCustomerRequest,
 } from '@silky/contracts';
 import {
@@ -35,19 +40,34 @@ export class CustomerService {
   async listCustomers(
     tenantId: string,
     query: ListMasterQuery = {},
-  ): Promise<CustomerDto[]> {
+  ): Promise<Paginated<CustomerDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
     const deletedOnly = Boolean(query.deletedOnly);
     return this.referenceCache.getOrLoad(
-      `customers:${tenantId}:${deletedOnly ? 'deleted' : 'active'}`,
+      `customers:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
-        const rows = await this.customers.find({
+        const [rows, total] = await this.customers.findAndCount({
           where: deletedOnly
             ? { tenantId, deletedAt: Not(IsNull()) }
             : { tenantId },
           withDeleted: deletedOnly,
           order: { code: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
         });
-        return rows.map((row) => this.toCustomerDto(row));
+        return {
+          items: rows.map((row) => this.toCustomerDto(row)),
+          meta: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          },
+        };
       },
     );
   }

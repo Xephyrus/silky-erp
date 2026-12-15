@@ -1,39 +1,28 @@
 'use client';
 
+import { LanguageIcon } from '@heroicons/react/24/outline';
 import { Button, cn } from '@silky/ui';
 import type { Locale } from '@silky/i18n';
 import { useLocale } from './locale-provider';
 
 export function LocaleSwitcher({ className }: { className?: string }) {
   const { locale, setLocale, t } = useLocale();
-
-  function select(next: Locale) {
-    if (next === locale) return;
-    setLocale(next);
-  }
+  const next: Locale = locale === 'zh-CN' ? 'en' : 'zh-CN';
+  const label = t('common.language');
+  const nextLabel =
+    next === 'zh-CN' ? t('common.lang.zhCN') : t('common.lang.en');
 
   return (
-    <div
-      className={cn('flex items-center gap-1', className)}
-      role="group"
-      aria-label={t('common.language')}
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className={cn(className)}
+      aria-label={`${label}: ${nextLabel}`}
+      title={`${label}: ${nextLabel}`}
+      onClick={() => setLocale(next)}
     >
-      <Button
-        type="button"
-        size="sm"
-        variant={locale === 'zh-CN' ? 'secondary' : 'ghost'}
-        onClick={() => select('zh-CN')}
-      >
-        {t('common.lang.zhCN')}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant={locale === 'en' ? 'secondary' : 'ghost'}
-        onClick={() => select('en')}
-      >
-        {t('common.lang.en')}
-      </Button>
-    </div>
+      <LanguageIcon aria-hidden />
+    </Button>
   );
 }

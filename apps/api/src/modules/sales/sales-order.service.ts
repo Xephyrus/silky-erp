@@ -134,7 +134,36 @@ export class SalesOrderService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toSalesOrderDto(row)));
+    const orderIds = rows.map((row) => row.id);
+    const [allLines, linkedBySalesOrderId] = await Promise.all([
+      orderIds.length === 0
+        ? Promise.resolve([] as SalesOrderLineEntity[])
+        : this.salesOrderLines.find({
+            where: { tenantId, salesOrderId: In(orderIds) },
+          }),
+      this.purchaseService.listLinkedPurchaseOrderIdsBySalesOrders(
+        tenantId,
+        orderIds,
+      ),
+    ]);
+    const linesByOrderId = new Map<string, SalesOrderLineEntity[]>();
+    for (const line of allLines) {
+      const bucket = linesByOrderId.get(line.salesOrderId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByOrderId.set(line.salesOrderId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toSalesOrderDto(
+          row,
+          linesByOrderId.get(row.id) ?? [],
+          linkedBySalesOrderId.get(row.id) ?? [],
+        ),
+      ),
+    );
     return {
       items,
       meta: {
@@ -905,16 +934,19 @@ export class SalesOrderService {
   async toSalesOrderDto(
     row: SalesOrderEntity,
     lines?: SalesOrderLineEntity[],
+    linkedPurchaseOrderIds?: string[],
   ): Promise<SalesOrderDto> {
     const resolvedLines =
       lines ??
       (await this.salesOrderLines.find({
         where: { salesOrderId: row.id, tenantId: row.tenantId },
       }));
-    const linkedPurchaseOrderIds = await this.purchaseService.listLinkedPurchaseOrderIds(
-      row.tenantId,
-      row.id,
-    );
+    const resolvedLinked =
+      linkedPurchaseOrderIds ??
+      (await this.purchaseService.listLinkedPurchaseOrderIds(
+        row.tenantId,
+        row.id,
+      ));
 
     return {
       id: row.id,
@@ -924,7 +956,7 @@ export class SalesOrderService {
       warehouseId: row.warehouseId ?? null,
       status: row.status,
       orderedAt: row.orderedAt?.toISOString() ?? null,
-      linkedPurchaseOrderIds,
+      linkedPurchaseOrderIds: resolvedLinked,
       lines: resolvedLines.map((line) => ({
         id: line.id,
         itemId: line.itemId,
@@ -1175,7 +1207,7 @@ export class SalesOrderService {
       tenantId,
       salesOrderId,
     );
-    const levels = await this.inventoryService.listStockLevels(tenantId, {
+    const levels = await this.inventoryService.listAllStockLevels(tenantId, {
       warehouseId,
     });
     const availableByItem = new Map<string, number>();

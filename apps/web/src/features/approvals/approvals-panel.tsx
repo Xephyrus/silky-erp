@@ -30,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
@@ -202,14 +203,14 @@ export function ApprovalsPanel() {
       // Reference data is only needed by the flow editor. A minimal approver
       // may not have role:read/user:read; that must not block the inbox.
       const [roleResult, userResult] = await Promise.allSettled([
-        rbacApi.listRoles(),
-        usersApi.listUsers(),
+        rbacApi.listRoles({ page: 1, pageSize: 100 }),
+        usersApi.listUsers({ page: 1, pageSize: 100 }),
       ]);
       if (roleResult.status === 'fulfilled') {
-        setRoles(roleResult.value);
+        setRoles(roleResult.value.items);
       }
       if (userResult.status === 'fulfilled') {
-        setUsers(userResult.value);
+        setUsers(userResult.value.items);
       }
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -362,7 +363,9 @@ export function ApprovalsPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('approval.pageTitle')}</h1>
+          <PageHeaderHeading href="/approvals">
+            {t('approval.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">{t('approval.pageLede')}</p>
         </div>
       </div>

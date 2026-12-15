@@ -5,6 +5,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
 import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   PurchaseDebitNoteStatus,
   PurchaseInvoiceStatus,
   SalesCreditNoteStatus,
@@ -89,6 +91,73 @@ export class AgingService {
     tenantId: string,
     query: FinanceAgingQuery = {},
   ): Promise<FinanceAgingSummaryDto> {
+    const { asOf, lines } = await this.loadArOpenLines(tenantId, query);
+    return this.paginateAgingLines(this.buildAgingSummary(asOf, lines), query);
+  }
+
+  /** Dashboard-only: open amount + count without bucket/lines payload. */
+  async getArAgingTotals(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): Promise<{ totalOpenAmount: number; openCount: number }> {
+    let totalOpenAmount = 0;
+    let openCount = 0;
+    await this.forEachArOpenLine(tenantId, query, (line) => {
+      totalOpenAmount += line.openAmount;
+      openCount += 1;
+    });
+    return { totalOpenAmount, openCount };
+  }
+
+  async getApAging(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): Promise<FinanceAgingSummaryDto> {
+    const { asOf, lines } = await this.loadApOpenLines(tenantId, query);
+    return this.paginateAgingLines(this.buildAgingSummary(asOf, lines), query);
+  }
+
+  /** Dashboard-only: open amount + count without bucket/lines payload. */
+  async getApAgingTotals(
+    tenantId: string,
+    query: FinanceAgingQuery = {},
+  ): Promise<{ totalOpenAmount: number; openCount: number }> {
+    let totalOpenAmount = 0;
+    let openCount = 0;
+    await this.forEachApOpenLine(tenantId, query, (line) => {
+      totalOpenAmount += line.openAmount;
+      openCount += 1;
+    });
+    return { totalOpenAmount, openCount };
+  }
+
+  private async loadArOpenLines(
+    tenantId: string,
+    query: FinanceAgingQuery,
+  ): Promise<{ asOf: Date; lines: FinanceAgingLineDto[] }> {
+    const lines: FinanceAgingLineDto[] = [];
+    const asOf = await this.forEachArOpenLine(tenantId, query, (line) => {
+      lines.push(line);
+    });
+    return { asOf, lines };
+  }
+
+  private async loadApOpenLines(
+    tenantId: string,
+    query: FinanceAgingQuery,
+  ): Promise<{ asOf: Date; lines: FinanceAgingLineDto[] }> {
+    const lines: FinanceAgingLineDto[] = [];
+    const asOf = await this.forEachApOpenLine(tenantId, query, (line) => {
+      lines.push(line);
+    });
+    return { asOf, lines };
+  }
+
+  private async forEachArOpenLine(
+    tenantId: string,
+    query: FinanceAgingQuery,
+    visit: (line: FinanceAgingLineDto) => void,
+  ): Promise<Date> {
     const asOf = this.parseAsOf(query.asOf);
     const asOfEnd = this.endOfDay(asOf);
     const openStatuses = [
@@ -150,7 +219,6 @@ export class AgingService {
       (row) => row.salesCreditNoteId,
     );
 
-    const lines: FinanceAgingLineDto[] = [];
     for (const row of invoices) {
       const line = this.toAgingLine({
         docType: 'sales_invoice',
@@ -160,12 +228,11 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount:
-          paidInvoiceByInvoice.get(row.id) ?? 0,
+        paidAmount: paidInvoiceByInvoice.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
-      if (line) lines.push(line);
+      if (line) visit(line);
     }
     for (const row of creditNotes) {
       const line = this.toAgingLine({
@@ -176,21 +243,20 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount:
-          paidCreditNoteById.get(row.id) ?? 0,
+        paidAmount: paidCreditNoteById.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
-      if (line) lines.push(line);
+      if (line) visit(line);
     }
-
-    return this.buildAgingSummary(asOf, lines);
+    return asOf;
   }
 
-  async getApAging(
+  private async forEachApOpenLine(
     tenantId: string,
-    query: FinanceAgingQuery = {},
-  ): Promise<FinanceAgingSummaryDto> {
+    query: FinanceAgingQuery,
+    visit: (line: FinanceAgingLineDto) => void,
+  ): Promise<Date> {
     const asOf = this.parseAsOf(query.asOf);
     const asOfEnd = this.endOfDay(asOf);
     const openStatuses = [
@@ -252,7 +318,6 @@ export class AgingService {
       (row) => row.purchaseDebitNoteId,
     );
 
-    const lines: FinanceAgingLineDto[] = [];
     for (const row of invoices) {
       const line = this.toAgingLine({
         docType: 'purchase_invoice',
@@ -262,12 +327,11 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount:
-          paidInvoiceById.get(row.id) ?? 0,
+        paidAmount: paidInvoiceById.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
-      if (line) lines.push(line);
+      if (line) visit(line);
     }
     for (const row of debitNotes) {
       const line = this.toAgingLine({
@@ -278,15 +342,13 @@ export class AgingService {
         status: row.status,
         issuedAt: row.issuedAt,
         totalAmount: Number(row.totalAmount),
-        paidAmount:
-          paidDebitNoteById.get(row.id) ?? 0,
+        paidAmount: paidDebitNoteById.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
         asOf,
       });
-      if (line) lines.push(line);
+      if (line) visit(line);
     }
-
-    return this.buildAgingSummary(asOf, lines);
+    return asOf;
   }
 
   private parseAsOf(value?: string): Date {
@@ -304,14 +366,15 @@ export class AgingService {
     return end;
   }
 
-  private sumPayments<T extends { amount: string }>(
+  private sumPayments<T>(
     rows: T[],
-    key: (row: T) => string,
+    keyOf: (row: T) => string,
   ): Map<string, number> {
     const totals = new Map<string, number>();
     for (const row of rows) {
-      const id = key(row);
-      totals.set(id, (totals.get(id) ?? 0) + Number(row.amount));
+      const key = keyOf(row);
+      const amount = Number((row as { amount: string | number }).amount);
+      totals.set(key, (totals.get(key) ?? 0) + amount);
     }
     return totals;
   }
@@ -360,10 +423,35 @@ export class AgingService {
     return '90_plus';
   }
 
+  private paginateAgingLines(
+    summary: Omit<FinanceAgingSummaryDto, 'linesMeta'> & {
+      linesMeta?: FinanceAgingSummaryDto['linesMeta'];
+    },
+    query: FinanceAgingQuery,
+  ): FinanceAgingSummaryDto {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const total = summary.lines.length;
+    const start = (page - 1) * pageSize;
+    return {
+      ...summary,
+      lines: summary.lines.slice(start, start + pageSize),
+      linesMeta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
   private buildAgingSummary(
     asOf: Date,
     lines: FinanceAgingLineDto[],
-  ): FinanceAgingSummaryDto {
+  ): Omit<FinanceAgingSummaryDto, 'linesMeta'> {
     const bucketOrder: FinanceAgingBucket[] = ['0_30', '31_60', '61_90', '90_plus'];
     const totals = new Map<FinanceAgingBucket, { openAmount: number; count: number }>();
     for (const bucket of bucketOrder) {

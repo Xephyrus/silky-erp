@@ -1,5 +1,5 @@
 import type { GlAccountType, GlJournalStatus } from '@silky/common';
-import type { TenantScoped } from './common.js';
+import type { PageQuery, TenantScoped } from './common.js';
 
 export interface TaxRateDto extends TenantScoped {
   id: string;
@@ -9,6 +9,8 @@ export interface TaxRateDto extends TenantScoped {
   isDefault: boolean;
   isActive: boolean;
 }
+
+export type ListTaxRatesQuery = PageQuery;
 
 export interface CreateTaxRateRequest {
   code: string;
@@ -36,6 +38,8 @@ export interface GlAccountDto extends TenantScoped {
   /** ISO 4217 when foreign cash; null = tenant base. */
   currency: string | null;
 }
+
+export type ListGlAccountsQuery = PageQuery;
 
 export interface CreateGlAccountRequest {
   code: string;
@@ -137,7 +141,7 @@ export interface GlAccountBalanceDto {
   foreignBalance: number | null;
 }
 
-export interface GlAccountBalancesQuery {
+export interface GlAccountBalancesQuery extends PageQuery {
   /** ISO datetime; defaults to now. */
   asOf?: string;
 }
@@ -257,6 +261,8 @@ export interface CashFlowAccountMappingDto extends TenantScoped {
   wcRole: CashFlowWcRole;
   isSystem: boolean;
 }
+
+export type ListCashFlowAccountMappingsQuery = PageQuery;
 
 export interface CreateCashFlowAccountMappingRequest {
   accountId: string;

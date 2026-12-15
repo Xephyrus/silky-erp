@@ -14,6 +14,7 @@ Confirmed choices:
 
 ## Read first
 
+- `DESIGN.md` — visual contract (SAP-inspired); **read before creating or changing UI**
 - `docs/ARCHITECTURE.md`
 - `docs/CODING_STANDARDS.md`
 - `docs/NAMING_CONVENTIONS.md`
@@ -28,7 +29,7 @@ Confirmed choices:
 - Prefer editing existing modules under `apps/api/src/modules/*` over inventing parallel structures. Trading domains keep **facade + sub-services**; Controllers / cross-module DI inject facades only.
 - Shared types go in `@silky/contracts`; env loading in `@silky/config`; entities in `@silky/database`; shared UI/API copy keys in `@silky/i18n` (Accept-Language, default `zh-CN`).
 - Tenant isolation is mandatory on tenant-scoped data.
-- UI follows Silky tokens in `@silky/ui` — avoid purple-gradient / generic AI aesthetics.
+- UI follows `DESIGN.md` + Silky tokens in `@silky/ui` — avoid purple-gradient / generic AI aesthetics.
 
 ## Commands
 

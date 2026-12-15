@@ -36,12 +36,18 @@ export class PurchaseController {
   @RequirePermissions('vendor:read')
   async listVendors(
     @Query('deletedOnly') deletedOnly?: string,
-  ): Promise<ApiSuccess<VendorDto[]>> {
-    return {
-      data: await this.purchaseService.listVendors(RequestContext.currentTenantId(), {
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: VendorDto[]; meta: PageMeta }> {
+    const result = await this.purchaseService.listVendors(
+      RequestContext.currentTenantId(),
+      {
         deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-      }),
-    };
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('vendors/:id')

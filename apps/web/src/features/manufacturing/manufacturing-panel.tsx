@@ -43,6 +43,7 @@ import type {
   WorkOrderDto,
   WorkOrderKitStatusDto,
 } from '@silky/contracts';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
@@ -76,12 +77,22 @@ export function ManufacturingPanel() {
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [boms, setBoms] = useState<BomDto[]>([]);
+  const [liveBoms, setLiveBoms] = useState<BomDto[]>([]);
+  const [bomPage, setBomPage] = useState(1);
+  const [bomMeta, setBomMeta] = useState<PageMeta | null>(null);
   const [workCenters, setWorkCenters] = useState<WorkCenterDto[]>([]);
+  const [liveWorkCenters, setLiveWorkCenters] = useState<WorkCenterDto[]>([]);
+  const [workCenterPage, setWorkCenterPage] = useState(1);
+  const [workCenterMeta, setWorkCenterMeta] = useState<PageMeta | null>(null);
   const [routings, setRoutings] = useState<RoutingDto[]>([]);
+  const [routingPage, setRoutingPage] = useState(1);
+  const [routingMeta, setRoutingMeta] = useState<PageMeta | null>(null);
   const [workOrders, setWorkOrders] = useState<WorkOrderDto[]>([]);
   const [workOrdersPage, setWorkOrdersPage] = useState(1);
   const [workOrdersMeta, setWorkOrdersMeta] = useState<PageMeta | null>(null);
-  const [pageBusy, setPageBusy] = useState(false);
+  const [pageBusy, setPageBusy] = useState<
+    'boms' | 'work-centers' | 'routings' | 'work-orders' | null
+  >(null);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -194,7 +205,10 @@ export function ManufacturingPanel() {
     () => new Map(warehouses.map((row) => [row.id, row])),
     [warehouses],
   );
-  const activeBoms = useMemo(() => boms.filter((row) => row.isActive), [boms]);
+  const activeBoms = useMemo(
+    () => liveBoms.filter((row) => row.isActive),
+    [liveBoms],
+  );
   const itemsWithActiveBom = useMemo(
     () => new Set(activeBoms.map((row) => row.itemId)),
     [activeBoms],
@@ -248,23 +262,32 @@ export function ManufacturingPanel() {
       const [
         nextItems,
         nextWarehouses,
-        nextBoms,
-        nextWorkCenters,
-        nextRoutings,
+        pagedBoms,
+        liveBomPage,
+        pagedWorkCenters,
+        liveWorkCenterPage,
+        pagedRoutings,
         pagedWorkOrders,
         nextVendors,
         nextEmployees,
         confirmedSo,
         partialSo,
       ] = await Promise.all([
-        inventoryApi.listItems(),
-        inventoryApi.listWarehouses(),
-        bomApi.list(),
-        workCenterApi.list(),
-        routingApi.list(),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi
+          .listWarehouses({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items),
+        bomApi.list({ page: 1, pageSize: 20 }),
+        bomApi.list({ page: 1, pageSize: 100 }),
+        workCenterApi.list({ page: 1, pageSize: 20 }),
+        workCenterApi.list({ page: 1, pageSize: 100 }),
+        routingApi.list({ page: 1, pageSize: 20 }),
         workOrderApi.list({ page: 1, pageSize: 20 }),
-        purchaseApi.listVendors(),
-        employeeApi.list().catch(() => [] as EmployeeDto[]),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        employeeApi
+          .list({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items)
+          .catch(() => [] as EmployeeDto[]),
         salesApi.listOrders({
           status: SalesOrderStatus.CONFIRMED,
           page: 1,
@@ -278,9 +301,17 @@ export function ManufacturingPanel() {
       ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
-      setBoms(nextBoms);
-      setWorkCenters(nextWorkCenters);
-      setRoutings(nextRoutings);
+      setBoms(pagedBoms.items);
+      setBomPage(1);
+      setBomMeta(pagedBoms.meta);
+      setLiveBoms(liveBomPage.items);
+      setWorkCenters(pagedWorkCenters.items);
+      setWorkCenterPage(1);
+      setWorkCenterMeta(pagedWorkCenters.meta);
+      setLiveWorkCenters(liveWorkCenterPage.items);
+      setRoutings(pagedRoutings.items);
+      setRoutingPage(1);
+      setRoutingMeta(pagedRoutings.meta);
       setWorkOrders(pagedWorkOrders.items);
       setWorkOrdersPage(1);
       setWorkOrdersMeta(pagedWorkOrders.meta);
@@ -297,8 +328,53 @@ export function ManufacturingPanel() {
     }
   }, [t]);
 
+  async function loadBomPage(page: number) {
+    setPageBusy('boms');
+    setError(null);
+    try {
+      const paged = await bomApi.list({ page, pageSize: 20 });
+      setBoms(paged.items);
+      setBomPage(page);
+      setBomMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadWorkCenterPage(page: number) {
+    setPageBusy('work-centers');
+    setError(null);
+    try {
+      const paged = await workCenterApi.list({ page, pageSize: 20 });
+      setWorkCenters(paged.items);
+      setWorkCenterPage(page);
+      setWorkCenterMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadRoutingPage(page: number) {
+    setPageBusy('routings');
+    setError(null);
+    try {
+      const paged = await routingApi.list({ page, pageSize: 20 });
+      setRoutings(paged.items);
+      setRoutingPage(page);
+      setRoutingMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
   async function loadWorkOrdersPage(page: number) {
-    setPageBusy(true);
+    setPageBusy('work-orders');
     setError(null);
     try {
       const paged = await workOrderApi.list({ page, pageSize: 20 });
@@ -308,7 +384,7 @@ export function ManufacturingPanel() {
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
-      setPageBusy(false);
+      setPageBusy(null);
     }
   }
 
@@ -1119,7 +1195,9 @@ export function ManufacturingPanel() {
       <div className="page">
         <div className="page-header">
           <div>
-            <h1>{t('manufacturing.pageTitle')}</h1>
+            <PageHeaderHeading href="/manufacturing">
+              {t('manufacturing.pageTitle')}
+            </PageHeaderHeading>
             <p className="lede">{t('manufacturing.pageLedeShort')}</p>
           </div>
         </div>
@@ -1137,7 +1215,9 @@ export function ManufacturingPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('manufacturing.pageTitle')}</h1>
+          <PageHeaderHeading href="/manufacturing">
+            {t('manufacturing.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">{t('manufacturing.pageLede')}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -1410,6 +1490,13 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={bomPage}
+          totalPages={bomMeta?.totalPages ?? 1}
+          total={bomMeta?.total ?? boms.length}
+          busy={pageBusy === 'boms'}
+          onChange={(page) => void loadBomPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1542,6 +1629,13 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={workCenterPage}
+          totalPages={workCenterMeta?.totalPages ?? 1}
+          total={workCenterMeta?.total ?? workCenters.length}
+          busy={pageBusy === 'work-centers'}
+          onChange={(page) => void loadWorkCenterPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1563,7 +1657,7 @@ export function ManufacturingPanel() {
               <NativeSelectOption value="">
                 {t('manufacturing.workCenter.changeoverMatrixPickWc')}
               </NativeSelectOption>
-              {workCenters.map((row) => (
+              {liveWorkCenters.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.code} · {row.name}
                 </NativeSelectOption>
@@ -2005,7 +2099,7 @@ export function ManufacturingPanel() {
                     <NativeSelectOption value="">
                       {t('manufacturing.routing.selectWorkCenter')}
                     </NativeSelectOption>
-                    {workCenters
+                    {liveWorkCenters
                       .filter((wc) => wc.isActive || wc.id === op.workCenterId)
                       .map((wc) => (
                         <NativeSelectOption key={wc.id} value={wc.id}>
@@ -2131,7 +2225,7 @@ export function ManufacturingPanel() {
                     {row.operations
                       .map(
                         (op) =>
-                          `${op.sequence}:${op.name}@${workCenters.find((wc) => wc.id === op.workCenterId)?.code ?? op.workCenterId}`,
+                          `${op.sequence}:${op.name}@${liveWorkCenters.find((wc) => wc.id === op.workCenterId)?.code ?? op.workCenterId}`,
                       )
                       .join('; ')}
                   </TableCell>
@@ -2160,6 +2254,13 @@ export function ManufacturingPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={routingPage}
+          totalPages={routingMeta?.totalPages ?? 1}
+          total={routingMeta?.total ?? routings.length}
+          busy={pageBusy === 'routings'}
+          onChange={(page) => void loadRoutingPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2889,7 +2990,7 @@ export function ManufacturingPanel() {
           page={workOrdersPage}
           totalPages={workOrdersMeta?.totalPages ?? 1}
           total={workOrdersMeta?.total ?? workOrders.length}
-          busy={pageBusy}
+          busy={pageBusy === 'work-orders'}
           onChange={(page) => void loadWorkOrdersPage(page)}
         />
       </div>

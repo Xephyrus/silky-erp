@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from 'react';
 import {
   Button,
   Card,
@@ -20,6 +27,7 @@ import {
   Textarea,
 } from '@silky/ui';
 import { GlAccountType } from '@silky/common';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { CardsSkeleton, TableSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { StatusBadge } from '../../components/status-badge';
@@ -41,6 +49,7 @@ import type {
   GlAccountBalanceDto,
   GlAccountDto,
   GlJournalDto,
+  PageMeta,
   TaxRateDto,
   VendorDto,
 } from '@silky/contracts';
@@ -61,6 +70,7 @@ import {
   salesInvoiceApi,
   taxRateApi,
 } from '../../lib/api';
+import { Pager } from '../../components/pager';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 
@@ -140,18 +150,30 @@ export function FinancePanel() {
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
+  const [taxRatePage, setTaxRatePage] = useState(1);
+  const [taxRateMeta, setTaxRateMeta] = useState<PageMeta | null>(null);
   const [accounts, setAccounts] = useState<GlAccountDto[]>([]);
+  const [accountPage, setAccountPage] = useState(1);
+  const [accountMeta, setAccountMeta] = useState<PageMeta | null>(null);
+  const [liveAccounts, setLiveAccounts] = useState<GlAccountDto[]>([]);
   const [journals, setJournals] = useState<GlJournalDto[]>([]);
+  const [journalPage, setJournalPage] = useState(1);
+  const [journalMeta, setJournalMeta] = useState<PageMeta | null>(null);
   const [balances, setBalances] = useState<GlAccountBalanceDto[]>([]);
+  const [balancePage, setBalancePage] = useState(1);
+  const [balanceMeta, setBalanceMeta] = useState<PageMeta | null>(null);
   const [periods, setPeriods] = useState<AccountingPeriodDto[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
   const [statements, setStatements] = useState<BankStatementDto[]>([]);
+  const [statementPage, setStatementPage] = useState(1);
+  const [statementMeta, setStatementMeta] = useState<PageMeta | null>(null);
   const [candidates, setCandidates] = useState<BankReconCandidateDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
 
   const [taxCode, setTaxCode] = useState('VAT13');
@@ -191,6 +213,12 @@ export function FinancePanel() {
   const [cashFlowMappings, setCashFlowMappings] = useState<
     CashFlowAccountMappingDto[]
   >([]);
+  const [liveCashFlowMappings, setLiveCashFlowMappings] = useState<
+    CashFlowAccountMappingDto[]
+  >([]);
+  const [cashFlowMappingPage, setCashFlowMappingPage] = useState(1);
+  const [cashFlowMappingMeta, setCashFlowMappingMeta] =
+    useState<PageMeta | null>(null);
   const [cfmAccountId, setCfmAccountId] = useState('');
   const [cfmSection, setCfmSection] = useState<CashFlowSection>('operating');
   const [cfmWcRole, setCfmWcRole] = useState<CashFlowWcRole>('none');
@@ -206,6 +234,10 @@ export function FinancePanel() {
   const [selectedStatementId, setSelectedStatementId] = useState<string | null>(
     null,
   );
+  const [selectedStatement, setSelectedStatement] =
+    useState<BankStatementDto | null>(null);
+  const selectedStatementIdRef = useRef(selectedStatementId);
+  selectedStatementIdRef.current = selectedStatementId;
   const [matchCandidateByLine, setMatchCandidateByLine] = useState<
     Record<string, string>
   >({});
@@ -246,12 +278,12 @@ export function FinancePanel() {
   );
   const vendorMap = useMemo(() => new Map(vendors.map((row) => [row.id, row])), [vendors]);
   const accountMap = useMemo(
-    () => new Map(accounts.map((row) => [row.id, row])),
-    [accounts],
+    () => new Map(liveAccounts.map((row) => [row.id, row])),
+    [liveAccounts],
   );
   const postableAccounts = useMemo(
-    () => accounts.filter((row) => row.isPostable),
-    [accounts],
+    () => liveAccounts.filter((row) => row.isPostable),
+    [liveAccounts],
   );
 
   const refresh = useCallback(async () => {
@@ -263,52 +295,78 @@ export function FinancePanel() {
         nextAp,
         nextCustomers,
         nextVendors,
-        nextTaxRates,
-        nextAccounts,
+        pagedTaxRates,
+        pagedAccounts,
+        liveAccountPage,
         nextJournals,
-        nextBalances,
+        pagedBalances,
         nextPeriods,
         nextBankAccounts,
-        nextStatements,
-        nextCashFlowMappings,
+        pagedStatements,
+        pagedCashFlowMappings,
+        liveCashFlowMappingPage,
       ] = await Promise.all([
-        financeAgingApi.ar(),
-        financeAgingApi.ap(),
-        salesApi.listCustomers(),
-        purchaseApi.listVendors(),
-        taxRateApi.list(),
-        glAccountApi.list(),
+        financeAgingApi.ar({ page: 1, pageSize: 20 }),
+        financeAgingApi.ap({ page: 1, pageSize: 20 }),
+        salesApi.listCustomers({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        taxRateApi.list({ page: 1, pageSize: 20 }),
+        glAccountApi.list({ page: 1, pageSize: 20 }),
+        glAccountApi.list({ page: 1, pageSize: 100 }),
         glJournalApi.list({ page: 1, pageSize: 30 }),
-        glAccountApi.balances(),
+        glAccountApi.balances({ page: 1, pageSize: 20 }),
         accountingPeriodApi.list({ year: periodYear }),
-        bankAccountApi.list(),
-        bankStatementApi.list(),
-        cashFlowMappingApi.list(),
+        bankAccountApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        bankStatementApi.list({ page: 1, pageSize: 20 }),
+        cashFlowMappingApi.list({ page: 1, pageSize: 20 }),
+        cashFlowMappingApi.list({ page: 1, pageSize: 100 }),
       ]);
       setAr(nextAr);
       setAp(nextAp);
       setCustomers(nextCustomers);
       setVendors(nextVendors);
-      setTaxRates(nextTaxRates);
-      setAccounts(nextAccounts);
+      setTaxRates(pagedTaxRates.items);
+      setTaxRatePage(1);
+      setTaxRateMeta(pagedTaxRates.meta);
+      setAccounts(pagedAccounts.items);
+      setAccountPage(1);
+      setAccountMeta(pagedAccounts.meta);
+      setLiveAccounts(liveAccountPage.items);
       setJournals(nextJournals.items);
-      setBalances(nextBalances);
+      setJournalPage(1);
+      setJournalMeta(nextJournals.meta);
+      setBalances(pagedBalances.items);
+      setBalancePage(1);
+      setBalanceMeta(pagedBalances.meta);
       setPeriods(nextPeriods);
       setBankAccounts(nextBankAccounts);
-      setStatements(nextStatements);
-      setCashFlowMappings(nextCashFlowMappings);
+      setStatements(pagedStatements.items);
+      setStatementPage(1);
+      setStatementMeta(pagedStatements.meta);
+      setCashFlowMappings(pagedCashFlowMappings.items);
+      setCashFlowMappingPage(1);
+      setCashFlowMappingMeta(pagedCashFlowMappings.meta);
+      setLiveCashFlowMappings(liveCashFlowMappingPage.items);
       if (!bankGlAccountId) {
-        const cash = nextAccounts.find((row) => row.code === '1001');
+        const cash = liveAccountPage.items.find((row) => row.code === '1001');
         if (cash) setBankGlAccountId(cash.id);
       }
       if (!stmtBankAccountId && nextBankAccounts[0]) {
         setStmtBankAccountId(nextBankAccounts[0].id);
       }
-      if (selectedStatementId) {
-        const still = nextStatements.find((row) => row.id === selectedStatementId);
-        if (!still) {
-          setSelectedStatementId(null);
-          setCandidates([]);
+      const selectedId = selectedStatementIdRef.current;
+      if (selectedId) {
+        const onPage = pagedStatements.items.find((row) => row.id === selectedId);
+        if (onPage) {
+          setSelectedStatement(onPage);
+        } else {
+          try {
+            setSelectedStatement(await bankStatementApi.get(selectedId));
+          } catch {
+            setSelectedStatementId(null);
+            setSelectedStatement(null);
+            setCandidates([]);
+          }
         }
       }
       setPayAmounts((prev) => {
@@ -321,10 +379,12 @@ export function FinancePanel() {
       });
       setJournalLines((prev) => {
         if (prev.some((line) => line.accountId)) return prev;
-        const first = nextAccounts.find((row) => row.isPostable)?.id ?? '';
+        const first =
+          liveAccountPage.items.find((row) => row.isPostable)?.id ?? '';
         const second =
-          nextAccounts.find((row) => row.isPostable && row.id !== first)?.id ??
-          first;
+          liveAccountPage.items.find(
+            (row) => row.isPostable && row.id !== first,
+          )?.id ?? first;
         return [
           emptyJournalDraftLine(first),
           emptyJournalDraftLine(second),
@@ -336,7 +396,138 @@ export function FinancePanel() {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [periodYear]);
+  }, [periodYear, t]);
+
+  async function loadStatements(page: number) {
+    setPageBusy('statements');
+    setError(null);
+    try {
+      const paged = await bankStatementApi.list({ page, pageSize: 20 });
+      setStatements(paged.items);
+      setStatementPage(page);
+      setStatementMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadJournals(page: number) {
+    setPageBusy('journals');
+    setError(null);
+    try {
+      const paged = await glJournalApi.list({ page, pageSize: 30 });
+      setJournals(paged.items);
+      setJournalPage(page);
+      setJournalMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadTaxRatesPage(page: number) {
+    setPageBusy('tax-rates');
+    setError(null);
+    try {
+      const paged = await taxRateApi.list({ page, pageSize: 20 });
+      setTaxRates(paged.items);
+      setTaxRatePage(page);
+      setTaxRateMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadAccountsPage(page: number) {
+    setPageBusy('accounts');
+    setError(null);
+    try {
+      const paged = await glAccountApi.list({ page, pageSize: 20 });
+      setAccounts(paged.items);
+      setAccountPage(page);
+      setAccountMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadCashFlowMappingsPage(page: number) {
+    setPageBusy('cash-flow-mappings');
+    setError(null);
+    try {
+      const paged = await cashFlowMappingApi.list({ page, pageSize: 20 });
+      setCashFlowMappings(paged.items);
+      setCashFlowMappingPage(page);
+      setCashFlowMappingMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadBalancesPage(page: number) {
+    setPageBusy('balances');
+    setError(null);
+    try {
+      const paged = await glAccountApi.balances({ page, pageSize: 20 });
+      setBalances(paged.items);
+      setBalancePage(page);
+      setBalanceMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  function seedPayAmounts(lines: FinanceAgingLineDto[]) {
+    setPayAmounts((prev) => {
+      const next = { ...prev };
+      for (const line of lines) {
+        const key = lineKey(line);
+        if (next[key] == null) {
+          next[key] = String(Math.abs(line.openAmount));
+        }
+      }
+      return next;
+    });
+  }
+
+  async function loadArAging(page: number) {
+    setPageBusy('ar-aging');
+    setError(null);
+    try {
+      const next = await financeAgingApi.ar({ page, pageSize: 20 });
+      setAr(next);
+      seedPayAmounts(next.lines);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadApAging(page: number) {
+    setPageBusy('ap-aging');
+    setError(null);
+    try {
+      const next = await financeAgingApi.ap({ page, pageSize: 20 });
+      setAp(next);
+      seedPayAmounts(next.lines);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   useEffect(() => {
     void refresh();
@@ -451,7 +642,7 @@ export function FinancePanel() {
     setMessage(null);
     const lines = journalLines
       .map((line) => {
-        const account = accounts.find((a) => a.id === line.accountId);
+        const account = liveAccounts.find((a) => a.id === line.accountId);
         const foreign =
           Boolean(account?.currency) &&
           (Number(line.foreignDebit || 0) > 0 ||
@@ -936,6 +1127,7 @@ export function FinancePanel() {
 
   async function onSelectStatement(statement: BankStatementDto) {
     setSelectedStatementId(statement.id);
+    setSelectedStatement(statement);
     setStmtBankAccountId(statement.bankAccountId);
     setError(null);
     try {
@@ -1151,6 +1343,8 @@ export function FinancePanel() {
             docType === 'sales_credit_note' ? t('sales.creditNote.refund') : t('sales.invoice.pay')
         : (docType: FinanceAgingLineDto['docType']) =>
             docType === 'purchase_debit_note' ? t('purchase.debitNote.refund') : t('purchase.invoice.pay');
+    const busyKey = side === 'ar' ? 'ar-aging' : 'ap-aging';
+    const onPageChange = side === 'ar' ? loadArAging : loadApAging;
 
     return (
       <Card>
@@ -1160,81 +1354,91 @@ export function FinancePanel() {
         <CardContent className="grid gap-3">
           {!hasLoaded && loading && !summary ? (
             <TableSkeleton />
-          ) : !summary || summary.lines.length === 0 ? (
+          ) : !summary ||
+            (summary.lines.length === 0 && summary.linesMeta.total === 0) ? (
             <div className="min-h-76">
               <p className="status-msg">{t('finance.openDocs.empty')}</p>
             </div>
           ) : (
-            <Table className={loading ? 'table table-busy' : 'table'}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('common.type')}</TableHead>
-                  <TableHead>{t('inventory.docNumber')}</TableHead>
-                  <TableHead>{partnerLabel}</TableHead>
-                  <TableHead>{t('common.status')}</TableHead>
-                  <TableHead className="num">{t('finance.openDocs.colOpen')}</TableHead>
-                  <TableHead className="num">{t('finance.openDocs.colDays')}</TableHead>
-                  <TableHead>{t('finance.openDocs.colBucket')}</TableHead>
-                  <TableHead>{t('finance.openDocs.colPay')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {summary.lines.map((line) => {
-                  const key = lineKey(line);
-                  const partner =
-                    side === 'ar'
-                      ? customerMap.get(line.partnerId)
-                      : vendorMap.get(line.partnerId);
-                  return (
-                    <TableRow key={key}>
-                      <TableCell>{t(DOC_TYPE_KEYS[line.docType])}</TableCell>
-                      <TableCell className="mono">{line.number}</TableCell>
-                      <TableCell>
-                        {partner
-                          ? `${partner.code} · ${partner.name}`
-                          : line.partnerId.slice(0, 8)}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={line.status} />
-                      </TableCell>
-                      <TableCell className="num">{line.openAmount}</TableCell>
-                      <TableCell className="num">{line.daysOutstanding}</TableCell>
-                      <TableCell>{t(BUCKET_KEYS[line.bucket])}</TableCell>
-                      <TableCell>
-                        <div className="form-actions">
-                          <Input
-                            className="num"
-                            name="payAmounts"
-                            autoComplete="off"
-                            type="number"
-                            min="0"
-                            step="any"
-                            aria-label={t('finance.openDocs.payAmountAria', {
-                              action: payLabel(line.docType),
-                              number: line.number,
-                            })}
-                            value={payAmounts[key] ?? ''}
-                            onChange={(e) =>
-                              setPayAmounts((prev) => ({
-                                ...prev,
-                                [key]: e.target.value,
-                              }))
-                            }
-                          />
-                          <Button
-                            type="button"
-                            disabled={busyId === key}
-                            onClick={() => void onPay(line)}
-                          >
-                            {busyId === key ? '…' : payLabel(line.docType)}
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <>
+              <Table className={loading || pageBusy === busyKey ? 'table table-busy' : 'table'}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('common.type')}</TableHead>
+                    <TableHead>{t('inventory.docNumber')}</TableHead>
+                    <TableHead>{partnerLabel}</TableHead>
+                    <TableHead>{t('common.status')}</TableHead>
+                    <TableHead className="num">{t('finance.openDocs.colOpen')}</TableHead>
+                    <TableHead className="num">{t('finance.openDocs.colDays')}</TableHead>
+                    <TableHead>{t('finance.openDocs.colBucket')}</TableHead>
+                    <TableHead>{t('finance.openDocs.colPay')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {summary.lines.map((line) => {
+                    const key = lineKey(line);
+                    const partner =
+                      side === 'ar'
+                        ? customerMap.get(line.partnerId)
+                        : vendorMap.get(line.partnerId);
+                    return (
+                      <TableRow key={key}>
+                        <TableCell>{t(DOC_TYPE_KEYS[line.docType])}</TableCell>
+                        <TableCell className="mono">{line.number}</TableCell>
+                        <TableCell>
+                          {partner
+                            ? `${partner.code} · ${partner.name}`
+                            : line.partnerId.slice(0, 8)}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={line.status} />
+                        </TableCell>
+                        <TableCell className="num">{line.openAmount}</TableCell>
+                        <TableCell className="num">{line.daysOutstanding}</TableCell>
+                        <TableCell>{t(BUCKET_KEYS[line.bucket])}</TableCell>
+                        <TableCell>
+                          <div className="form-actions">
+                            <Input
+                              className="num"
+                              name="payAmounts"
+                              autoComplete="off"
+                              type="number"
+                              min="0"
+                              step="any"
+                              aria-label={t('finance.openDocs.payAmountAria', {
+                                action: payLabel(line.docType),
+                                number: line.number,
+                              })}
+                              value={payAmounts[key] ?? ''}
+                              onChange={(e) =>
+                                setPayAmounts((prev) => ({
+                                  ...prev,
+                                  [key]: e.target.value,
+                                }))
+                              }
+                            />
+                            <Button
+                              type="button"
+                              disabled={busyId === key}
+                              onClick={() => void onPay(line)}
+                            >
+                              {busyId === key ? '…' : payLabel(line.docType)}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+              <Pager
+                page={summary.linesMeta.page}
+                totalPages={summary.linesMeta.totalPages}
+                total={summary.linesMeta.total}
+                busy={pageBusy === busyKey}
+                onChange={(page) => void onPageChange(page)}
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -1245,7 +1449,9 @@ export function FinancePanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('finance.pageTitle')}</h1>
+          <PageHeaderHeading href="/finance">
+            {t('finance.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">{t('finance.pageLede')}</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => void refresh()}>
@@ -1352,6 +1558,13 @@ export function FinancePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={taxRatePage}
+          totalPages={taxRateMeta?.totalPages ?? 1}
+          total={taxRateMeta?.total ?? taxRates.length}
+          busy={pageBusy === 'tax-rates'}
+          onChange={(page) => void loadTaxRatesPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1437,6 +1650,13 @@ export function FinancePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={accountPage}
+          totalPages={accountMeta?.totalPages ?? 1}
+          total={accountMeta?.total ?? accounts.length}
+          busy={pageBusy === 'accounts'}
+          onChange={(page) => void loadAccountsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -1919,11 +2139,11 @@ export function FinancePanel() {
               <NativeSelectOption value="">
                 {t('finance.cashFlow.mapping.selectAccount')}
               </NativeSelectOption>
-              {accounts
+              {liveAccounts
                 .filter(
                   (a) =>
                     a.code !== '1001' &&
-                    !cashFlowMappings.some((m) => m.accountId === a.id),
+                    !liveCashFlowMappings.some((m) => m.accountId === a.id),
                 )
                 .map((a) => (
                   <NativeSelectOption key={a.id} value={a.id}>
@@ -2061,6 +2281,13 @@ export function FinancePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={cashFlowMappingPage}
+          totalPages={cashFlowMappingMeta?.totalPages ?? 1}
+          total={cashFlowMappingMeta?.total ?? cashFlowMappings.length}
+          busy={pageBusy === 'cash-flow-mappings'}
+          onChange={(page) => void loadCashFlowMappingsPage(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2093,7 +2320,7 @@ export function FinancePanel() {
               onChange={(e) => setBankGlAccountId(e.target.value)}
             >
               <NativeSelectOption value="">{t('finance.selectAccount')}</NativeSelectOption>
-              {accounts
+              {liveAccounts
                 .filter((row) => row.type === GlAccountType.ASSET && row.isPostable)
                 .map((acct) => (
                   <NativeSelectOption key={acct.id} value={acct.id}>
@@ -2249,12 +2476,16 @@ export function FinancePanel() {
             </TableBody>
           </Table>
         )}
-        {selectedStatementId
+        <Pager
+          page={statementPage}
+          totalPages={statementMeta?.totalPages ?? 1}
+          total={statementMeta?.total ?? statements.length}
+          busy={pageBusy === 'statements'}
+          onChange={(page) => void loadStatements(page)}
+        />
+        {selectedStatement
           ? (() => {
-              const statement = statements.find(
-                (row) => row.id === selectedStatementId,
-              );
-              if (!statement) return null;
+              const statement = selectedStatement;
               return (
                 <div className="grid gap-3">
                   <h3 className="m-0 text-sm font-medium">
@@ -2449,7 +2680,7 @@ export function FinancePanel() {
             />
           </label>
           {journalLines.map((line, index) => {
-            const lineAccount = accounts.find((a) => a.id === line.accountId);
+            const lineAccount = liveAccounts.find((a) => a.id === line.accountId);
             const isForeignCash = Boolean(lineAccount?.currency);
             return (
             <div key={index} className="form-grid col-span-full border-t pt-3">
@@ -2721,6 +2952,13 @@ export function FinancePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={journalPage}
+          totalPages={journalMeta?.totalPages ?? 1}
+          total={journalMeta?.total ?? journals.length}
+          busy={pageBusy === 'journals'}
+          onChange={(page) => void loadJournals(page)}
+        />
       </div>
 
       <div className="panel">
@@ -2764,6 +3002,13 @@ export function FinancePanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={balancePage}
+          totalPages={balanceMeta?.totalPages ?? 1}
+          total={balanceMeta?.total ?? balances.length}
+          busy={pageBusy === 'balances'}
+          onChange={(page) => void loadBalancesPage(page)}
+        />
       </div>
     </div>
   );

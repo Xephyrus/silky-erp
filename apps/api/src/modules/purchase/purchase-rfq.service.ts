@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -105,7 +105,27 @@ export class PurchaseRfqService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toPurchaseRfqDto(row)));
+    const rfqIds = rows.map((row) => row.id);
+    const allLines =
+      rfqIds.length === 0
+        ? []
+        : await this.purchaseRfqLines.find({
+            where: { tenantId, purchaseRfqId: In(rfqIds) },
+          });
+    const linesByRfqId = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const bucket = linesByRfqId.get(line.purchaseRfqId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByRfqId.set(line.purchaseRfqId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toPurchaseRfqDto(row, linesByRfqId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {

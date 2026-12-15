@@ -98,7 +98,7 @@ export function CardsSkeleton({
       {Array.from({ length: count }, (_, i) => (
         <div
           key={i}
-          className="bg-card ring-foreground/8 flex flex-col gap-2.5 rounded-xl px-4 py-3 ring-1"
+          className="bg-card flex flex-col gap-2.5 rounded-none px-4 py-3 ring-1 ring-border"
         >
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-3 w-full" />

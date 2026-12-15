@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
@@ -120,7 +120,27 @@ export class PurchaseOrderService {
       .take(pageSize);
 
     const [rows, total] = await qb.getManyAndCount();
-    const items = await Promise.all(rows.map((row) => this.toPurchaseOrderDto(row)));
+    const orderIds = rows.map((row) => row.id);
+    const allLines =
+      orderIds.length === 0
+        ? []
+        : await this.purchaseOrderLines.find({
+            where: { tenantId, purchaseOrderId: In(orderIds) },
+          });
+    const linesByOrderId = new Map<string, PurchaseOrderLineEntity[]>();
+    for (const line of allLines) {
+      const bucket = linesByOrderId.get(line.purchaseOrderId);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        linesByOrderId.set(line.purchaseOrderId, [line]);
+      }
+    }
+    const items = await Promise.all(
+      rows.map((row) =>
+        this.toPurchaseOrderDto(row, linesByOrderId.get(row.id) ?? []),
+      ),
+    );
     return {
       items,
       meta: {
@@ -369,18 +389,48 @@ export class PurchaseOrderService {
     salesOrderId: string,
     options?: { includeCancelled?: boolean },
   ): Promise<string[]> {
+    const map = await this.listLinkedPurchaseOrderIdsBySalesOrders(
+      tenantId,
+      [salesOrderId],
+      options,
+    );
+    return map.get(salesOrderId) ?? [];
+  }
+
+  /** Batch variant for sales-order list pages (avoids 1 query per SO). */
+  async listLinkedPurchaseOrderIdsBySalesOrders(
+    tenantId: string,
+    salesOrderIds: string[],
+    options?: { includeCancelled?: boolean },
+  ): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+    for (const id of salesOrderIds) {
+      result.set(id, []);
+    }
+    if (salesOrderIds.length === 0) {
+      return result;
+    }
     const qb = this.purchaseOrders
       .createQueryBuilder('po')
       .select('po.id', 'id')
+      .addSelect('po.salesOrderId', 'salesOrderId')
       .where('po.tenantId = :tenantId', { tenantId })
-      .andWhere('po.salesOrderId = :salesOrderId', { salesOrderId });
+      .andWhere('po.salesOrderId IN (:...salesOrderIds)', { salesOrderIds });
     if (!options?.includeCancelled) {
       qb.andWhere('po.status != :cancelled', {
         cancelled: PurchaseOrderStatus.CANCELLED,
       });
     }
-    const rows = await qb.getRawMany<{ id: string }>();
-    return rows.map((row) => row.id);
+    const rows = await qb.getRawMany<{ id: string; salesOrderId: string }>();
+    for (const row of rows) {
+      const bucket = result.get(row.salesOrderId);
+      if (bucket) {
+        bucket.push(row.id);
+      } else {
+        result.set(row.salesOrderId, [row.id]);
+      }
+    }
+    return result;
   }
 
   async hasActiveLinkedPurchaseOrders(

@@ -2811,11 +2811,11 @@ try {
     ok: step2WithoutRoleBlocked,
   });
 
-  const usersForFlow = await req('/users', { token });
+  const usersForFlow = await req('/users?pageSize=100', { token });
   const adminForFlow = usersForFlow.find(
     (user) => user.email === 'admin@silky.local',
   );
-  const rolesForFlow = await req('/roles', { token });
+  const rolesForFlow = await req('/roles?pageSize=100', { token });
   const adminRoleForFlow = rolesForFlow.find((role) => role.code === 'admin');
   await req(`/users/${adminForFlow.id}/roles`, {
     method: 'PUT',
@@ -2975,11 +2975,11 @@ try {
     requiredRoleIds: anyPending.requiredRoleIds,
     pendingRoleIds: anyPending.pendingRoleIds,
   });
-  const usersForDecision = await req('/users', { token });
+  const usersForDecision = await req('/users?pageSize=100', { token });
   const adminForDecision = usersForDecision.find(
     (user) => user.email === 'admin@silky.local',
   );
-  const rolesForDecision = await req('/roles', { token });
+  const rolesForDecision = await req('/roles?pageSize=100', { token });
   const adminRoleForDecision = rolesForDecision.find(
     (role) => role.code === 'admin',
   );
@@ -3143,7 +3143,7 @@ try {
   // User matrix ANY/ALL: two explicit users on one SO step.
   await clearPendingApprovals(tokenAllB, 'SALES_ORDER');
   const userMatrixStamp = Date.now();
-  const rolesForUserMatrix = await req('/roles', { token: tokenAllB });
+  const rolesForUserMatrix = await req('/roles?pageSize=100', { token: tokenAllB });
   const adminRoleForUserMatrix = rolesForUserMatrix.find(
     (role) => role.code === 'admin',
   );
@@ -3772,7 +3772,7 @@ try {
     lines: salesInvoiceJournal?.lines?.length,
   });
 
-  const glBalancesAfterIssue = await req('/gl/account-balances', { token });
+  const glBalancesAfterIssue = await req('/gl/account-balances?pageSize=100', { token });
   const balByCode = new Map(
     (Array.isArray(glBalancesAfterIssue) ? glBalancesAfterIssue : []).map((row) => [
       row.code,
@@ -3801,7 +3801,7 @@ try {
     ok: cancelIssuedWithJournalBlocked,
   });
 
-  const glAccounts = await req('/gl/accounts', { token });
+  const glAccounts = await req('/gl/accounts?pageSize=100', { token });
   const cashAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
     (row) => row.code === '1001',
   );
@@ -4820,7 +4820,7 @@ try {
     body: { year: 2026 },
   });
   const balancesAfterYearEnd = await req(
-    '/gl/account-balances?asOf=2026-12-31',
+    '/gl/account-balances?asOf=2026-12-31&pageSize=100',
     { token },
   );
   const balRows = Array.isArray(balancesAfterYearEnd)

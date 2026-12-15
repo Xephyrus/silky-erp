@@ -5,9 +5,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreateWorkCenterChangeoverRuleRequest,
   CreateWorkCenterRequest,
+  ListWorkCentersQuery,
+  Paginated,
   UpdateWorkCenterChangeoverRuleRequest,
   UpdateWorkCenterRequest,
   WorkCenterChangeoverRuleDto,
@@ -75,12 +78,30 @@ export class WorkCenterService {
     private readonly items: Repository<ItemEntity>,
   ) {}
 
-  async listWorkCenters(tenantId: string): Promise<WorkCenterDto[]> {
-    const rows = await this.workCenters.find({
+  async listWorkCenters(
+    tenantId: string,
+    query: ListWorkCentersQuery = {},
+  ): Promise<Paginated<WorkCenterDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const [rows, total] = await this.workCenters.findAndCount({
       where: { tenantId },
       order: { code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return rows.map((row) => this.toDto(row));
+    return {
+      items: rows.map((row) => this.toDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async getWorkCenter(tenantId: string, id: string): Promise<WorkCenterDto> {

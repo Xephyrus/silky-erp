@@ -85,5 +85,10 @@ export {
   FieldContent,
   FieldTitle,
 } from './components/field';
+export {
+  FieldControlProvider,
+  useFieldControlProps,
+  useFieldLabelHtmlFor,
+} from './components/field-control';
 export { Spinner } from './components/spinner';
 export { Skeleton } from './components/skeleton';

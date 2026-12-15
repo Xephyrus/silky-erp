@@ -10,13 +10,7 @@
   }
 
   body {
-    background:
-      radial-gradient(
-        circle at top left,
-        color-mix(in srgb, var(--primary) 12%, transparent),
-        transparent 42%
-      ),
-      var(--background);
+    background: var(--background);
   }
 
   main {
@@ -31,7 +25,7 @@
   }
 
   .page h1 {
-    @apply text-foreground m-0 text-2xl font-semibold tracking-tight;
+    @apply text-foreground m-0 text-[1.75rem] font-medium tracking-tight;
   }
 
   .lede {
@@ -43,11 +37,11 @@
   }
 
   .panel {
-    @apply bg-card text-card-foreground ring-foreground/8 flex min-w-0 flex-col gap-3.5 rounded-xl p-4 ring-1;
+    @apply bg-card text-card-foreground flex min-w-0 flex-col gap-3.5 rounded-md p-4 ring-1 ring-border;
   }
 
   .panel h2 {
-    @apply text-foreground m-0 text-base font-semibold tracking-tight;
+    @apply text-foreground m-0 text-base font-medium tracking-tight;
   }
 
   .panel-toolbar {
@@ -68,19 +62,19 @@
   }
 
   .table th {
-    @apply text-muted-foreground bg-muted/40 font-semibold;
+    @apply text-muted-foreground bg-muted font-medium;
   }
 
   .table tbody tr:hover td {
-    @apply bg-muted/30;
+    @apply bg-muted/50;
   }
 
   .field {
-    @apply border-input bg-background placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full rounded-lg border px-2.5 py-1 text-sm outline-none focus-visible:ring-3;
+    @apply border-input bg-background placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 py-1.5 text-sm outline-none focus-visible:ring-3;
   }
 
   .form-grid {
-    @apply grid items-end gap-3.5;
+    @apply grid items-end gap-3;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
   }
 

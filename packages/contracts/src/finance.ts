@@ -4,7 +4,7 @@ import type {
   SalesCreditNoteStatus,
   SalesInvoiceStatus,
 } from '@silky/common';
-import type { TenantScoped } from './common.js';
+import type { PageMeta, TenantScoped } from './common.js';
 
 export interface SalesPaymentDto extends TenantScoped {
   id: string;
@@ -281,7 +281,10 @@ export interface FinanceAgingBucketTotalDto {
 export interface FinanceAgingSummaryDto {
   asOf: string;
   buckets: FinanceAgingBucketTotalDto[];
+  /** Open documents for the current lines page (buckets/totals remain full-set). */
   lines: FinanceAgingLineDto[];
+  /** Pagination meta for `lines` only. */
+  linesMeta: PageMeta;
   /**
    * Net open: invoices positive, credit/debit notes negative.
    * Equals sum of line.openAmount (and bucket openAmount totals).
@@ -296,4 +299,7 @@ export interface FinanceAgingSummaryDto {
 export interface FinanceAgingQuery {
   /** ISO datetime; defaults to now. */
   asOf?: string;
+  /** 1-based page for `lines` (buckets/totals ignore paging). */
+  page?: number;
+  pageSize?: number;
 }

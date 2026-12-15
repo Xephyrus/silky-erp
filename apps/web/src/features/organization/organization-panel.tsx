@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import type { AuthUserDto, TenantDto } from '@silky/contracts';
 import { ApiError, fetchMe, organizationApi } from '../../lib/api';
+import { PageHeaderHeading } from '../../components/console-icons';
 import { StatusBanner } from '../../components/status-banner';
 import { TableSkeleton } from '../../components/page-loading';
 import { useAuth } from '../auth/auth-provider';
@@ -102,7 +103,9 @@ export function OrganizationPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>{t('org.pageTitle')}</h1>
+          <PageHeaderHeading href="/organization">
+            {t('org.pageTitle')}
+          </PageHeaderHeading>
           <p className="lede">{t('org.pageLede')}</p>
         </div>
       </div>

@@ -35,6 +35,7 @@ Phase 1 模块：**组织 / RBAC**、**审批**（交易单据/请假/加班/手
 
 | 中文（默认） | English |
 | --- | --- |
+| [视觉契约 DESIGN.md](./DESIGN.md) | same file（中英对照章节） |
 | [架构](docs/ARCHITECTURE.md) | [ARCHITECTURE_EN.md](docs/ARCHITECTURE_EN.md) |
 | [编码规范](docs/CODING_STANDARDS.md) | [CODING_STANDARDS_EN.md](docs/CODING_STANDARDS_EN.md) |
 | [命名约定](docs/NAMING_CONVENTIONS.md) | [NAMING_CONVENTIONS_EN.md](docs/NAMING_CONVENTIONS_EN.md) |
@@ -111,9 +112,10 @@ pnpm migration:run      # 应用 Postgres 迁移；Docker 启动时会自动执�
 
 - Neon 使用 `-pooler` 主机；node-postgres 配置连接超时、池大小与 TCP keepalive。
 - 启动时执行一次数据库预热；开发环境默认每 4 分钟 ping 一次 Neon，缓解免费计划 scale-to-zero。保活会消耗计算额度，可用 `DB_KEEPALIVE_MINUTES=0` 关闭。
-- 物料 / 仓库 / 客户 / 供应商 / 价目表 / 税率 / 科目 / 角色 / 权限 / 用户 / 组织等读多写少列表使用进程内 TTL 缓存（默认 5 分钟），写操作按租户失效；启动时会预热权限、角色、用户、组织。
-- `/auth/me` 直接返回 JWT 中的签名声明，不再查库；`/users`、`/roles` 使用投影查询，避免 100+ 权限的 TypeORM 关系 hydration。
-- Web 端 GET 请求有 2 秒去重/短缓存，写操作后立即失效；采购 / 销售列表翻页只请求当前页，不再重拉整页主数据与其他单据。
+- 物料 / 仓库 / 客户 / 供应商 / 价目表 / 税率 / 科目 / 角色 / 权限 / 用户 / 组织等读多写少列表使用进程内 TTL 缓存（默认 5 分钟，**按页键缓存** `p{page}:s{pageSize}`），写操作按租户前缀失效；启动时预热权限，以及角色/用户的常用页（20 与 100）与组织全量。
+- `/auth/me` 直接返回 JWT 中的签名声明，不再查库；`/users`、`/roles` 先切页再投影装角色/权限，避免 100+ 权限的 TypeORM 关系 hydration。
+- **读路径列表分页**：业务单据与主数据热列表统一 `{ data, meta }`（`page`/`pageSize`，默认 20、上限 100）。覆盖采购/销售/库存/制造/人事/财务（含账龄明细、凭证、对账单、科目余额等）以及用户/角色/价目表/税率/科目/银行账户/班次/打卡设备/假期政策等；Web 管理台表区翻页，下拉多双载（表 20 / 选项 100）。组织树与权限目录仍全量（构图/勾选需要）。
+- Web 端 GET 请求有 2 秒去重/短缓存，写操作后立即失效；各域面板翻页只请求当前页，整页 refresh 仅用于首载与写后同步。
 - 可调参数见 `.env.example`：`DB_POOL_MAX`、`DB_CONNECT_TIMEOUT_MS`、`DB_KEEPALIVE_MINUTES`、`CACHE_TTL_MS`。
 
 ## 认证（JWT）

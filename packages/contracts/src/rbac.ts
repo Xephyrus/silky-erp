@@ -1,5 +1,5 @@
 import type { PermissionAction, PermissionResource } from '@silky/common';
-import type { TenantScoped } from './common.js';
+import type { PageQuery, TenantScoped } from './common.js';
 
 export interface RoleDto extends TenantScoped {
   id: string;
@@ -7,6 +7,8 @@ export interface RoleDto extends TenantScoped {
   name: string;
   permissions: PermissionDto[];
 }
+
+export type ListRolesQuery = PageQuery;
 
 export interface PermissionDto {
   id: string;

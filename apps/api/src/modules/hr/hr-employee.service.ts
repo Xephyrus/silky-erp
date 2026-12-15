@@ -19,6 +19,7 @@ import type {
   ListAttendanceRecordsQuery,
   ListEmployeesQuery,
   PageMeta,
+  Paginated,
   UpdateAttendanceRecordRequest,
   UpdateEmployeeRequest,
 } from '@silky/contracts';
@@ -50,15 +51,31 @@ export class HrEmployeeService {
   async listEmployees(
     tenantId: string,
     query: ListEmployeesQuery = {},
-  ): Promise<EmployeeDto[]> {
-    const rows = await this.employees.find({
-      where: query.deletedOnly
-        ? { tenantId, deletedAt: Not(IsNull()) }
-        : { tenantId },
+  ): Promise<Paginated<EmployeeDto>> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+    const where = query.deletedOnly
+      ? { tenantId, deletedAt: Not(IsNull()) }
+      : { tenantId };
+    const [rows, total] = await this.employees.findAndCount({
+      where,
       withDeleted: Boolean(query.deletedOnly),
       order: { code: 'ASC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     });
-    return rows.map((row) => this.toEmployeeDto(row));
+    return {
+      items: rows.map((row) => this.toEmployeeDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
   }
 
   async getEmployee(tenantId: string, employeeId: string): Promise<EmployeeDto> {

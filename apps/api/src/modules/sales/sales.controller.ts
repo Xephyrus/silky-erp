@@ -51,12 +51,18 @@ export class SalesController {
   @RequirePermissions('customer:read')
   async listCustomers(
     @Query('deletedOnly') deletedOnly?: string,
-  ): Promise<ApiSuccess<CustomerDto[]>> {
-    return {
-      data: await this.salesService.listCustomers(RequestContext.currentTenantId(), {
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: CustomerDto[]; meta: PageMeta }> {
+    const result = await this.salesService.listCustomers(
+      RequestContext.currentTenantId(),
+      {
         deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-      }),
-    };
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('customers/:id')
@@ -112,10 +118,18 @@ export class SalesController {
 
   @Get('price-lists')
   @RequirePermissions('customer:read')
-  async listPriceLists(): Promise<ApiSuccess<PriceListDto[]>> {
-    return {
-      data: await this.salesService.listPriceLists(RequestContext.currentTenantId()),
-    };
+  async listPriceLists(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<{ data: PriceListDto[]; meta: PageMeta }> {
+    const result = await this.salesService.listPriceLists(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+    return { data: result.items, meta: result.meta };
   }
 
   @Get('price-lists/:id')

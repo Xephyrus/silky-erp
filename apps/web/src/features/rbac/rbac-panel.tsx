@@ -18,8 +18,15 @@ import {
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
+import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
-import type { OrganizationDto, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
+import type {
+  OrganizationDto,
+  PageMeta,
+  PermissionDto,
+  RoleDto,
+  UserDto,
+} from '@silky/contracts';
 import { organizationApi, rbacApi, usersApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
@@ -30,13 +37,19 @@ export function RbacPanel() {
   const t = useT();
   const [permissions, setPermissions] = useState<PermissionDto[]>([]);
   const [roles, setRoles] = useState<RoleDto[]>([]);
+  const [liveRoles, setLiveRoles] = useState<RoleDto[]>([]);
+  const [rolePage, setRolePage] = useState(1);
+  const [roleMeta, setRoleMeta] = useState<PageMeta | null>(null);
   const [users, setUsers] = useState<UserDto[]>([]);
+  const [userPage, setUserPage] = useState(1);
+  const [userMeta, setUserMeta] = useState<PageMeta | null>(null);
   const [organizations, setOrganizations] = useState<OrganizationDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pageBusy, setPageBusy] = useState<'roles' | 'users' | null>(null);
 
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
@@ -80,7 +93,10 @@ export function RbacPanel() {
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [permissions]);
 
-  const roleCodeById = useMemo(() => new Map(roles.map((r) => [r.id, r.code])), [roles]);
+  const roleCodeById = useMemo(
+    () => new Map(liveRoles.map((r) => [r.id, r.code])),
+    [liveRoles],
+  );
   const orgById = useMemo(
     () => new Map(organizations.map((org) => [org.id, org])),
     [organizations],
@@ -90,15 +106,27 @@ export function RbacPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [nextPermissions, nextRoles, nextUsers, nextOrgs] = await Promise.all([
+      const [
+        nextPermissions,
+        pagedRoles,
+        liveRolePage,
+        pagedUsers,
+        nextOrgs,
+      ] = await Promise.all([
         rbacApi.listPermissions(),
-        rbacApi.listRoles(),
-        usersApi.listUsers(),
+        rbacApi.listRoles({ page: 1, pageSize: 20 }),
+        rbacApi.listRoles({ page: 1, pageSize: 100 }),
+        usersApi.listUsers({ page: 1, pageSize: 20 }),
         organizationApi.listOrganizations(),
       ]);
       setPermissions(nextPermissions);
-      setRoles(nextRoles);
-      setUsers(nextUsers);
+      setRoles(pagedRoles.items);
+      setRolePage(1);
+      setRoleMeta(pagedRoles.meta);
+      setLiveRoles(liveRolePage.items);
+      setUsers(pagedUsers.items);
+      setUserPage(1);
+      setUserMeta(pagedUsers.meta);
       setOrganizations(nextOrgs);
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -111,6 +139,36 @@ export function RbacPanel() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  async function loadRolesPage(page: number) {
+    setPageBusy('roles');
+    setError(null);
+    try {
+      const paged = await rbacApi.listRoles({ page, pageSize: 20 });
+      setRoles(paged.items);
+      setRolePage(page);
+      setRoleMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
+
+  async function loadUsersPage(page: number) {
+    setPageBusy('users');
+    setError(null);
+    try {
+      const paged = await usersApi.listUsers({ page, pageSize: 20 });
+      setUsers(paged.items);
+      setUserPage(page);
+      setUserMeta(paged.meta);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setPageBusy(null);
+    }
+  }
 
   function toggleId(set: Set<string>, id: string, on: boolean): Set<string> {
     const next = new Set(set);
@@ -137,7 +195,9 @@ export function RbacPanel() {
   }
 
   function startAssignUser(user: UserDto) {
-    const ids = roles.filter((r) => user.roles.includes(r.code)).map((r) => r.id);
+    const ids = liveRoles
+      .filter((r) => user.roles.includes(r.code))
+      .map((r) => r.id);
     setAssigningUserId(user.id);
     setAssignRoleIds(new Set(ids));
     setPasswordUserId(null);
@@ -492,13 +552,22 @@ export function RbacPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={rolePage}
+          totalPages={roleMeta?.totalPages ?? 1}
+          total={roleMeta?.total ?? roles.length}
+          busy={pageBusy === 'roles'}
+          onChange={(page) => void loadRolesPage(page)}
+        />
 
         {metaRoleId ? (
           <form onSubmit={(e) => void onSaveRoleMeta(e)} className="mt-4">
             <h3>
               {t('rbac.editRoleMeta')} —{' '}
               <span className="mono">
-                {roles.find((r) => r.id === metaRoleId)?.code ?? metaRoleId}
+                {roles.find((r) => r.id === metaRoleId)?.code ??
+                  liveRoles.find((r) => r.id === metaRoleId)?.code ??
+                  metaRoleId}
               </span>
             </h3>
             <div className="field">
@@ -680,6 +749,13 @@ export function RbacPanel() {
             </TableBody>
           </Table>
         )}
+        <Pager
+          page={userPage}
+          totalPages={userMeta?.totalPages ?? 1}
+          total={userMeta?.total ?? users.length}
+          busy={pageBusy === 'users'}
+          onChange={(page) => void loadUsersPage(page)}
+        />
 
         {assigningUserId ? (
           <form onSubmit={(e) => void onAssignRoles(e)} className="mt-4">
@@ -690,7 +766,7 @@ export function RbacPanel() {
               </span>
             </h3>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
-              {roles.map((role) => (
+              {liveRoles.map((role) => (
                 <Field
                   key={role.id}
                   orientation="horizontal"
@@ -874,7 +950,7 @@ export function RbacPanel() {
           <fieldset className="field">
             <legend>{t('rbac.optionalRoles')}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
-              {roles.map((role) => (
+              {liveRoles.map((role) => (
                 <Field
                   key={role.id}
                   orientation="horizontal"
