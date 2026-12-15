@@ -13,6 +13,8 @@ import {
   AUTH_SESSION_EVENT,
   AUTH_STORAGE_KEY,
   clearAuthSession,
+  enrichSessionClaims,
+  fetchMe,
   getAuthSession,
   loadSessionFromStorage,
   login as apiLogin,
@@ -37,9 +39,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const stored = loadSessionFromStorage();
-    setSession(stored);
-    setReady(true);
+    let cancelled = false;
+
+    async function boot() {
+      const stored = loadSessionFromStorage();
+      if (!stored) {
+        if (!cancelled) {
+          setSession(null);
+          setReady(true);
+        }
+        return;
+      }
+
+      const enriched = enrichSessionClaims(stored);
+      setAuthSession(enriched);
+      if (!cancelled) setSession(enriched);
+
+      try {
+        const me = await fetchMe();
+        if (cancelled) return;
+        const next: AuthSession = {
+          ...enriched,
+          email: me.email,
+          displayName: me.displayName,
+          tenantId: me.tenantId,
+          roles: me.roles ?? [],
+          permissions: me.permissions ?? [],
+        };
+        setAuthSession(next);
+        setSession(next);
+      } catch {
+        // Keep JWT-derived claims; API will still enforce on each call.
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    }
+
+    void boot();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -63,16 +102,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string, tenantSlug = 'demo') => {
-    const data = await apiLogin(email, password, tenantSlug);
-    const next: AuthSession = {
-      accessToken: data.accessToken,
-      refreshToken: data.refreshToken,
-      tenantId: data.user.tenantId,
-      email: data.user.email,
-      displayName: data.user.displayName,
-    };
-    setAuthSession(next);
-    setSession(next);
+    await apiLogin(email, password, tenantSlug);
+    setSession(getAuthSession());
   }, []);
 
   const logout = useCallback(async () => {

@@ -1,5 +1,7 @@
-import { PurchasePanel } from '../../../features/purchase/purchase-panel';
+'use client';
 
-export default function PurchasePage() {
-  return <PurchasePanel />;
+import { ConsoleModuleRedirect } from '../../../components/console-access-gate';
+
+export default function PurchaseIndexPage() {
+  return <ConsoleModuleRedirect groupHref="/purchase" />;
 }

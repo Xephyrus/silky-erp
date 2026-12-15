@@ -32,6 +32,11 @@ export {
 export { Badge, badgeVariants } from './components/badge';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs';
 export {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from './components/collapsible';
+export {
   Select,
   SelectContent,
   SelectGroup,

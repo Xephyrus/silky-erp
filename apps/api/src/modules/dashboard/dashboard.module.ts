@@ -1,6 +1,14 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { PurchaseOrderEntity, SalesOrderEntity } from '@silky/database';
+import {
+  ApprovalRequestEntity,
+  CustomerEntity,
+  PurchaseOrderEntity,
+  PurchaseOrderLineEntity,
+  SalesOrderEntity,
+  SalesOrderLineEntity,
+  VendorEntity,
+} from '@silky/database';
 import { FinanceModule } from '../finance/finance.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { DashboardController } from './dashboard.controller.js';
@@ -10,7 +18,15 @@ import { DashboardService } from './dashboard.service.js';
   imports: [
     InventoryModule,
     FinanceModule,
-    TypeOrmModule.forFeature([PurchaseOrderEntity, SalesOrderEntity]),
+    TypeOrmModule.forFeature([
+      PurchaseOrderEntity,
+      PurchaseOrderLineEntity,
+      SalesOrderEntity,
+      SalesOrderLineEntity,
+      ApprovalRequestEntity,
+      VendorEntity,
+      CustomerEntity,
+    ]),
   ],
   controllers: [DashboardController],
   providers: [DashboardService],

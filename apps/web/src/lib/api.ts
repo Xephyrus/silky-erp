@@ -1,5 +1,6 @@
 import { t as translate } from '@silky/i18n';
 import { getClientLocale } from '../features/i18n/locale-store';
+import { permissionsFromAccessToken } from './permissions';
 import type {
   AdjustStockRequest,
   AssignRolesRequest,
@@ -272,6 +273,10 @@ export type AuthSession = {
   tenantId: string;
   email: string;
   displayName?: string;
+  /** Role codes from login / refresh /me (UI hints). */
+  roles?: string[];
+  /** Permission codes (`resource:action`) — drives sidebar + route gate. */
+  permissions?: string[];
 };
 
 let memorySession: AuthSession | null = null;
@@ -368,6 +373,20 @@ export function getAuthSession(): AuthSession | null {
   return memorySession;
 }
 
+/** Fill roles/permissions from the access-token payload when storage is stale. */
+export function enrichSessionClaims(session: AuthSession): AuthSession {
+  if (session.permissions && session.permissions.length > 0) {
+    return session;
+  }
+  const claims = permissionsFromAccessToken(session.accessToken);
+  if (!claims) return session;
+  return {
+    ...session,
+    permissions: claims.permissions,
+    roles: session.roles?.length ? session.roles : claims.roles,
+  };
+}
+
 export function loadSessionFromStorage(): AuthSession | null {
   if (typeof window === 'undefined') {
     return null;
@@ -383,8 +402,9 @@ export function loadSessionFromStorage(): AuthSession | null {
       memorySession = null;
       return null;
     }
-    memorySession = parsed;
-    return parsed;
+    const enriched = enrichSessionClaims(parsed);
+    memorySession = enriched;
+    return enriched;
   } catch {
     memorySession = null;
     return null;
@@ -451,6 +471,8 @@ function sessionFromAuthResponse(data: LoginResponse | RefreshResponse): AuthSes
     tenantId: data.user.tenantId,
     email: data.user.email,
     displayName: data.user.displayName,
+    roles: data.user.roles ?? [],
+    permissions: data.user.permissions ?? [],
   };
 }
 

@@ -1,5 +1,7 @@
-import { HrPanel } from '../../../features/hr/hr-panel';
+'use client';
 
-export default function HrPage() {
-  return <HrPanel />;
+import { ConsoleModuleRedirect } from '../../../components/console-access-gate';
+
+export default function HrIndexPage() {
+  return <ConsoleModuleRedirect groupHref="/hr" />;
 }

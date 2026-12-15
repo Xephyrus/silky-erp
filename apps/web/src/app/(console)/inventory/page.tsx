@@ -1,5 +1,7 @@
-import { InventoryPanel } from '../../../features/inventory/inventory-panel';
+'use client';
 
-export default function InventoryPage() {
-  return <InventoryPanel />;
+import { ConsoleModuleRedirect } from '../../../components/console-access-gate';
+
+export default function InventoryIndexPage() {
+  return <ConsoleModuleRedirect groupHref="/inventory" />;
 }

@@ -1,9 +1,9 @@
 'use client';
 
-import { MoonIcon, SunIcon } from '@heroicons/react/24/outline';
 import { Button } from '@silky/ui';
 import { useT } from '../features/i18n/locale-provider';
 import { useTheme } from './theme-provider';
+import { MoonIcon, SunIcon } from './ui-icons';
 
 export function ThemeToggle() {
   const { isDark, toggleTheme } = useTheme();
@@ -19,7 +19,7 @@ export function ThemeToggle() {
       aria-label={label}
       title={label}
     >
-      {isDark ? <SunIcon aria-hidden /> : <MoonIcon aria-hidden />}
+      {isDark ? <SunIcon className="size-5" /> : <MoonIcon className="size-5" />}
     </Button>
   );
 }

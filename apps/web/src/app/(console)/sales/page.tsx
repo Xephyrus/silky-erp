@@ -1,5 +1,7 @@
-import { SalesPanel } from '../../../features/sales/sales-panel';
+'use client';
 
-export default function SalesPage() {
-  return <SalesPanel />;
+import { ConsoleModuleRedirect } from '../../../components/console-access-gate';
+
+export default function SalesIndexPage() {
+  return <ConsoleModuleRedirect groupHref="/sales" />;
 }

@@ -1,9 +1,9 @@
 'use client';
 
-import { LanguageIcon } from '@heroicons/react/24/outline';
 import { Button, cn } from '@silky/ui';
 import type { Locale } from '@silky/i18n';
 import { useLocale } from './locale-provider';
+import { LanguageIcon } from '../../components/ui-icons';
 
 export function LocaleSwitcher({ className }: { className?: string }) {
   const { locale, setLocale, t } = useLocale();
@@ -22,7 +22,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
       title={`${label}: ${nextLabel}`}
       onClick={() => setLocale(next)}
     >
-      <LanguageIcon aria-hidden />
+      <LanguageIcon className="size-5" />
     </Button>
   );
 }

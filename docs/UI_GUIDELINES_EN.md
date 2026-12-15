@@ -32,6 +32,8 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 ## Layout
 
 - The console uses a fixed-viewport shell: module navigation on the left, a top bar (theme, user, logout), and main content. Sidebar and main content scroll independently.
+- Domains such as inventory, finance, HR, manufacturing, purchase, and sales use **App Router sub-routes** (e.g. `/inventory/masters`, `/finance/aging`) with a collapsible sidebar group per domain. Parent paths (e.g. `/inventory`) redirect to the first **permission-allowed** child. Overview, organization/RBAC, and approvals stay single-page.
+- Sidebar and route gates bind to backend RBAC codes via `anyOf` on `CONSOLE_NAV` (e.g. `purchase_order:read`). `filterConsoleNav` hides unauthorized items; `ConsoleAccessGate` blocks deep links. Session `permissions` come from the JWT / `/auth/me`; `resource:manage` covers actions on that resource (same as API `PermissionsGuard`).
 - Keep a stable scrollbar gutter in the main content. Pages and panels must be shrinkable to prevent horizontal overflow from shifting the layout.
 - Lists: filter bar + table + row actions. Prefer tables over card grids for transactional data.
 - Forms: single-column primary fields; group related fields; destructive actions separated.

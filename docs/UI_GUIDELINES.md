@@ -32,6 +32,8 @@
 ## 布局
 
 - 后台使用固定视口壳：左侧模块导航 + 顶栏（主题、用户、退出）+ 主内容；侧栏与主内容区分别滚动。
+- 库存 / 财务 / 人事 / 制造 / 采购 / 销售等业务域用 **App Router 子路由**（如 `/inventory/masters`、`/finance/aging`），侧栏为可折叠分组；父路径（如 `/inventory`）重定向到该用户**有权限**的首个子页。概览、组织权限、审批仍为单页。
+- 侧栏与路由门禁绑定后端 RBAC 权限码：`CONSOLE_NAV` 各条目的 `anyOf`（如 `purchase_order:read`）；`filterConsoleNav` 隐藏无权限项，`ConsoleAccessGate` 拦截深链。会话 `permissions` 来自 JWT / `/auth/me`；`resource:manage` 覆盖该资源动作（与 API `PermissionsGuard` 一致）。
 - 主内容区保持稳定的滚动条槽位；页面和面板需允许收缩，避免内容横向溢出改变布局。
 - 列表：筛选栏 + 表格 + 行操作。交易数据优先表，少用卡片墙。
 - 表单：主字段单列；相关字段分组；破坏性操作单独放置。

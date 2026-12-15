@@ -1,5 +1,7 @@
-import { FinancePanel } from '../../../features/finance/finance-panel';
+'use client';
 
-export default function FinancePage() {
-  return <FinancePanel />;
+import { ConsoleModuleRedirect } from '../../../components/console-access-gate';
+
+export default function FinanceIndexPage() {
+  return <ConsoleModuleRedirect groupHref="/finance" />;
 }

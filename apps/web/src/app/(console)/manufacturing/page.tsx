@@ -1,5 +1,7 @@
-import { ManufacturingPanel } from '../../../features/manufacturing/manufacturing-panel';
+'use client';
 
-export default function ManufacturingPage() {
-  return <ManufacturingPanel />;
+import { ConsoleModuleRedirect } from '../../../components/console-access-gate';
+
+export default function ManufacturingIndexPage() {
+  return <ConsoleModuleRedirect groupHref="/manufacturing" />;
 }

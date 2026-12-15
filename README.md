@@ -104,6 +104,8 @@ pnpm migration:run      # 应用 Postgres 迁移；Docker 启动时会自动执�
 ### 管理端界面
 
 - 后台采用固定视口布局：侧边导航独立滚动，主内容区内部滚动，避免长页面带动侧栏移动。
+- 库存、制造、采购、销售、财务和人事按业务拆分为 App Router 子路由（例如 `/inventory/masters`、`/finance/aging`）；模块入口会跳转至当前用户有权访问的首个页面。侧栏按权限过滤，深链由路由门禁校验；概览、组织权限和审批仍为单页。
+- 首页运营看板展示近六个月采销趋势、待审批统计、近期订单、业务待办，以及采购/销售/库存/财务摘要；摘要卡片和快捷入口会按用户权限显示。
 - 登录页与后台共用浅色 / 深色主题切换，偏好保存在浏览器 `localStorage`；支持的浏览器使用点击位置圆形扩散切换主题。
 - 滚动条样式随主题变化；主题语义变量统一维护于 `packages/ui/src/styles/globals.css`。
 - 首屏加载使用稳定占位和骨架，避免多个接口分批返回时页面整体反复跳动。
@@ -148,9 +150,9 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 | 销售 | 多行 SO；列表检索；DRAFT 改行/删除；缺料采购生成关联 DRAFT PO；提交审批（选仓）→ 批准时预留 ATP / 出货 / 冲回出货 / 取消；报价单转 DRAFT SO；独立销售退货单（可选关联 SO，按源 SO 行累计限制退货量并沿用源行单价，不改已发数量）；应收发票（出货后开票/收款）；贷项通知（退货后退款）；价目表（客户绑定 / 默认取价）+ 客户信用额度（批准 SO 时事务内校验开放 AR 与未开票订单敞口） |
 | 库存 | 库位（建仓 DEFAULT）+ 批次主档（物料+码，入库 ensure；`CLOSED` 不可再出入库）；水位按物料+仓+库位+批次（在手/预留/可用）；补货建议（再订货点 − 可用 − 在途 PO → DRAFT PO）；盘点按切片；手工调整（**必填 reason**）；正式调拨提交审批后发出、经系统在途仓再入目标 DEFAULT；出库可指定切片否则 FIFO；库存流水 |
 | 审批 | 通用 `ApprovalRequest` + 按类型可配多步流（金额阈值/审批角色/指定用户；或签 ANY·会签 ALL）；挂接 PO/SO/调拨/采退/销退/工单/请假/加班/手录凭证/销采发票；侧栏「审批」待办与流配置；末步批准激活单据；拒绝/取消回 DRAFT |
-| 制造（雏形） | 多层 BOM（组件可挂中间件；同成品至多一份活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）；工作中心（日产能 + `changeoverMinutes` + FG→FG/`*` 换型矩阵）+ 工艺路线（成品活动路线工序快照到工单，可报工；有工序时须全部 DONE 才可成品完工；产能负荷+FORWARD/BACKWARD 跨日拆分 APS lite + `objective`/`optimizeBest`；BACKWARD 换型按时间序早→晚查矩阵；已软删 WC 工序不占产能）；工单 `DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`（可选 `dueDate`/钉扎销售行；`kit-status` 同料共享 free ATP + `kit-lock`/`kit-unlock` + `issue.requireKit`；COMPLETED 清残余预留；完工可 `backflush`；领料/完工 WIP `1403`/`1405`）；MRP（手工或按仓开放 WO/SO；LEAF 中间件分层净算→DRAFT PO）；侧栏「制造」面板 |
+| 制造（雏形） | 多层 BOM（组件可挂中间件；同成品至多一份活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）；工作中心（日产能 + `changeoverMinutes` + FG→FG/`*` 换型矩阵）+ 工艺路线（成品活动路线工序快照到工单，可报工；有工序时须全部 DONE 才可成品完工；产能负荷+FORWARD/BACKWARD 跨日拆分 APS lite + `objective`/`optimizeBest`；BACKWARD 换型按时间序早→晚查矩阵；已软删 WC 工序不占产能）；工单 `DRAFT→PENDING_APPROVAL→RELEASED→IN_PROGRESS→COMPLETED`（可选 `dueDate`/钉扎销售行；`kit-status` 同料共享 free ATP + `kit-lock`/`kit-unlock` + `issue.requireKit`；COMPLETED 清残余预留；完工可 `backflush`；领料/完工 WIP `1403`/`1405`）；MRP（手工或按仓开放 WO/SO；LEAF 中间件分层净算→DRAFT PO）；制造相关操作按 BOM、资源、工艺路线、MRP、工单拆分为子路由 |
 | 财务（简易 + 总账加深） | 销售发票 / 采购账单：`DRAFT→PENDING_APPROVAL→ISSUED→PARTIALLY_PAID→PAID`（submit→批准签发）；贷项 / 借项仍直签：`DRAFT→ISSUED→…`；销售发票可按未开票的已出货金额分批开票（同一 SO 同时至多一张草稿），采购账单/贷项/借项一源单至多一张未取消单据；收付款与退款冲账不改库存、不改写原发票；发票含税合计可绑税率拆净额/税额；批准签发/收付自动过账；手录凭证 `entryDate` + submit→批准过账 + 已过账冲销；按月会计期间软关账（拦提交/过账，可重开，不出损益凭证）；月结 REVENUE/EXPENSE→3103 本年利润、年结再转 3104 未分配利润；现金流量表直接法+间接法（科目分类主档）；单据外币 lite（本位币 + 币种/汇率，过账折本位）+ 月末汇兑重估（1122/2202 + 外币现金↔6603）+ 外币现金双币分录/余额；银行账户 + 对账单双向部分勾对（多格式 CSV/TSV 文件或粘贴）；财务台 AR/AP 账龄、税率、科目表、凭证/月结/年结/现金流/余额、期间与银行 |
-| 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`baseSalary`/`pieceRate`/`commissionRate`/`contributionBase`+社保公积金费率、可选 `defaultShiftId`、`ACTIVE/INACTIVE`（停用自动补离职日）、软删/恢复；班次主档 + **按日排班**（排班优先；显式休息；删班次拦默认/排班引用）+ 对照报表（`BUSINESS_TIMEZONE` 班次窗；跨夜按窗归集打卡→迟到/早退/缺卡）；考勤日记录手工录入；打卡导入 + 设备主档/token 推送（GENERIC/ATTLOG/HIK_JSON；**ATTLOG 无时区=业务时区墙钟**；写库失败入 errors 不伪装 skipped）；自然年假期额度；请假/加班统一审批；按月薪资（含计件/提成/SI-HF 实发与部分出款）；侧栏「人事」面板 |
+| 人事（雏形） | 员工主档：挂组织、可选关联登录用户、`baseSalary`/`pieceRate`/`commissionRate`/`contributionBase`+社保公积金费率、可选 `defaultShiftId`、`ACTIVE/INACTIVE`（停用自动补离职日）、软删/恢复；班次主档 + **按日排班**（排班优先；显式休息；删班次拦默认/排班引用）+ 对照报表（`BUSINESS_TIMEZONE` 班次窗；跨夜按窗归集打卡→迟到/早退/缺卡）；考勤日记录手工录入；打卡导入 + 设备主档/token 推送（GENERIC/ATTLOG/HIK_JSON；**ATTLOG 无时区=业务时区墙钟**；写库失败入 errors 不伪装 skipped）；自然年假期额度；请假/加班统一审批；按月薪资（含计件/提成/SI-HF 实发与部分出款）；人事相关操作按员工、考勤、班次、请假和薪资拆分为子路由 |
 
 订单 / 库存主路径：
 
@@ -180,7 +182,7 @@ packages/database TypeORM 实体 + 双库 DataSource
 packages/ui       设计 token 与基础组件
 ```
 
-Web 管理端按业务域组织在 `apps/web/src/features/<domain>/`。域面板负责标签页与区块组合，较大的业务域再拆分为多个 `*-section.tsx` 文件；可复用的页面组件位于 `apps/web/src/components`，基础控件与主题 token 位于 `packages/ui`。
+Web 管理端路由位于 `apps/web/src/app/(console)/`：库存、制造、采购、销售、财务和人事各自包含模块入口及业务子路由，页面通过 `apps/web/src/features/<domain>/` 复用业务组件。侧栏和深链门禁依据会话权限过滤/校验；通用页面组件位于 `apps/web/src/components`，基础控件与主题 token 位于 `packages/ui`。
 
 ## Docker
 
