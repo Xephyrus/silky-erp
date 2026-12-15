@@ -15,6 +15,12 @@ describe('sales-credit.util', () => {
     ).toBe(49);
   });
 
+  it('collapses IEEE float noise in line products', () => {
+    expect(
+      computeOrderTotal([{ quantity: 1.00002, unitPrice: 10 }]),
+    ).toBe(10.0002);
+  });
+
   it('blocks when open AR + open SO + order exceed limit', () => {
     expect(
       isCreditLimitExceeded({

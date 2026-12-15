@@ -45,6 +45,12 @@ silky-erp/
 └── AGENTS.md
 ```
 
+## Web 业务区块
+
+- `apps/web/src/features/<domain>/` 按业务域组织管理端页面；`*-panel.tsx` 作为域入口，负责标签页及业务区块组合。
+- 较大的域按职责拆分为 `*-section.tsx`，分别承载主数据、单据、台账等表单与表格，避免单个面板持续膨胀。
+- 跨域页面组件放在 `apps/web/src/components`；基础控件与主题 token 统一放在 `packages/ui`。
+
 ## 逻辑分层
 
 ```mermaid

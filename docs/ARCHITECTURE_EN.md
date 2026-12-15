@@ -45,6 +45,12 @@ silky-erp/
 └── AGENTS.md
 ```
 
+## Web feature sections
+
+- The admin UI is organized by domain under `apps/web/src/features/<domain>/`. Each `*-panel.tsx` acts as the domain entry point and composes its tabs and feature sections.
+- Larger domains split responsibilities into focused `*-section.tsx` files for master data, documents, ledgers, and related forms/tables instead of letting one panel grow indefinitely.
+- Cross-domain page components live in `apps/web/src/components`; shared primitives and theme tokens live in `packages/ui`.
+
 ## Logical layers
 
 ```mermaid

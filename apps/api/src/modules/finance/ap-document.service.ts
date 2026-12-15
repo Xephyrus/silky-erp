@@ -47,7 +47,7 @@ import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { toIsoDateOnly } from './accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import { resolveDocFx } from './fx.util.js';
-import { round4 } from './gl-math.util.js';
+import { moneyProduct, round4 } from './gl-math.util.js';
 import { GlService } from './gl.service.js';
 
 @Injectable()
@@ -606,7 +606,8 @@ export class ApDocumentService {
     id: string,
     input: RecordPurchasePaymentRequest,
   ): Promise<PurchaseInvoiceDto> {
-    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    const amount = round4(Number(input.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('purchase.invoice.paymentAmountMustBePositive');
     }
 
@@ -625,18 +626,18 @@ export class ApDocumentService {
         throw new BadRequestException({ message: 'purchase.invoice.cannotRecordPaymentStatus', args: { status: row.status } });
       }
 
-      const total = Number(row.totalAmount);
-      const paid = Number(row.paidAmount);
-      const nextPaid = paid + input.amount;
+      const total = round4(Number(row.totalAmount));
+      const paid = round4(Number(row.paidAmount));
+      const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'purchase.invoice.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
+        throw new BadRequestException({ message: 'purchase.invoice.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
       const payment = await payments.save(
         payments.create({
           tenantId,
           purchaseInvoiceId: row.id,
-          amount: String(input.amount),
+          amount: String(amount),
           currency: row.currency ?? 'CNY',
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
@@ -1020,7 +1021,8 @@ export class ApDocumentService {
     id: string,
     input: RecordPurchaseDebitNotePaymentRequest,
   ): Promise<PurchaseDebitNoteDto> {
-    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    const amount = round4(Number(input.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('purchase.debitNote.paymentAmountMustBePositive');
     }
 
@@ -1039,18 +1041,18 @@ export class ApDocumentService {
         throw new BadRequestException({ message: 'purchase.debitNote.cannotRecordPaymentStatus', args: { status: row.status } });
       }
 
-      const total = Number(row.totalAmount);
-      const paid = Number(row.paidAmount);
-      const nextPaid = paid + input.amount;
+      const total = round4(Number(row.totalAmount));
+      const paid = round4(Number(row.paidAmount));
+      const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'purchase.debitNote.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
+        throw new BadRequestException({ message: 'purchase.debitNote.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
       const payment = await payments.save(
         payments.create({
           tenantId,
           purchaseDebitNoteId: row.id,
-          amount: String(input.amount),
+          amount: String(amount),
           currency: row.currency ?? 'CNY',
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
@@ -1086,9 +1088,18 @@ export class ApDocumentService {
   }
 
   private sumPurchaseReceivedAmount(lines: PurchaseOrderLineEntity[]): number {
-    return lines.reduce(
-      (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
-      0,
+    return round4(
+      lines.reduce(
+        (sum, line) =>
+          round4(
+            sum +
+              moneyProduct(
+                Number(line.receivedQuantity),
+                Number(line.unitPrice),
+              ),
+          ),
+        0,
+      ),
     );
   }
 
@@ -1110,7 +1121,13 @@ export class ApDocumentService {
     return round4(
       rows.reduce(
         (sum, row) =>
-          sum + Number(row.totalAmount) * Number(row.exchangeRate ?? 1),
+          round4(
+            sum +
+              moneyProduct(
+                Number(row.totalAmount),
+                Number(row.exchangeRate ?? 1),
+              ),
+          ),
         0,
       ),
     );
@@ -1142,15 +1159,24 @@ export class ApDocumentService {
   }
 
   private sumPurchaseReturnReturnedAmount(lines: PurchaseReturnLineEntity[]): number {
-    return lines.reduce(
-      (sum, line) => sum + Number(line.returnedQuantity) * Number(line.unitPrice),
-      0,
+    return round4(
+      lines.reduce(
+        (sum, line) =>
+          round4(
+            sum +
+              moneyProduct(
+                Number(line.returnedQuantity),
+                Number(line.unitPrice),
+              ),
+          ),
+        0,
+      ),
     );
   }
 
   private applyPurchaseInvoicePaidStatus(row: PurchaseInvoiceEntity): void {
-    const total = Number(row.totalAmount);
-    const paid = Number(row.paidAmount);
+    const total = round4(Number(row.totalAmount));
+    const paid = round4(Number(row.paidAmount));
     if (paid + 1e-9 >= total) {
       row.status = PurchaseInvoiceStatus.PAID;
     } else if (paid > 0) {
@@ -1161,8 +1187,8 @@ export class ApDocumentService {
   }
 
   private applyPurchaseDebitNotePaidStatus(row: PurchaseDebitNoteEntity): void {
-    const total = Number(row.totalAmount);
-    const paid = Number(row.paidAmount);
+    const total = round4(Number(row.totalAmount));
+    const paid = round4(Number(row.paidAmount));
     if (paid + 1e-9 >= total) {
       row.status = PurchaseDebitNoteStatus.PAID;
     } else if (paid > 0) {
@@ -1203,13 +1229,13 @@ export class ApDocumentService {
       vendorId: row.vendorId,
       purchaseOrderId: row.purchaseOrderId,
       status: row.status,
-      totalAmount: Number(row.totalAmount),
-      paidAmount: Number(row.paidAmount),
+      totalAmount: round4(Number(row.totalAmount)),
+      paidAmount: round4(Number(row.paidAmount)),
       taxRateId: row.taxRateId ?? null,
-      taxAmount: Number(row.taxAmount ?? 0),
-      netAmount: Number(row.netAmount ?? row.totalAmount),
+      taxAmount: round4(Number(row.taxAmount ?? 0)),
+      netAmount: round4(Number(row.netAmount ?? row.totalAmount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toPurchasePaymentDto(payment)),
@@ -1221,9 +1247,9 @@ export class ApDocumentService {
       id: row.id,
       tenantId: row.tenantId,
       purchaseInvoiceId: row.purchaseInvoiceId,
-      amount: Number(row.amount),
+      amount: round4(Number(row.amount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };
@@ -1248,13 +1274,13 @@ export class ApDocumentService {
       purchaseOrderId: row.purchaseOrderId ?? null,
       purchaseInvoiceId: row.purchaseInvoiceId ?? null,
       status: row.status,
-      totalAmount: Number(row.totalAmount),
-      paidAmount: Number(row.paidAmount),
+      totalAmount: round4(Number(row.totalAmount)),
+      paidAmount: round4(Number(row.paidAmount)),
       taxRateId: row.taxRateId ?? null,
-      taxAmount: Number(row.taxAmount ?? 0),
-      netAmount: Number(row.netAmount ?? row.totalAmount),
+      taxAmount: round4(Number(row.taxAmount ?? 0)),
+      netAmount: round4(Number(row.netAmount ?? row.totalAmount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toPurchaseDebitNotePaymentDto(payment)),
@@ -1268,9 +1294,9 @@ export class ApDocumentService {
       id: row.id,
       tenantId: row.tenantId,
       purchaseDebitNoteId: row.purchaseDebitNoteId,
-      amount: Number(row.amount),
+      amount: round4(Number(row.amount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };

@@ -847,7 +847,10 @@ export class BankReconService {
       const opening = Number(statement.openingBalance);
       const closing = Number(statement.closingBalance);
       const sumLines = round4(
-        lines.reduce((sum, line) => sum + Number(line.amount), 0),
+        lines.reduce(
+          (sum, line) => round4(sum + Number(line.amount)),
+          0,
+        ),
       );
       const expectedClosing = round4(opening + sumLines);
       if (Math.abs(expectedClosing - closing) > 1e-9) {
@@ -894,7 +897,10 @@ export class BankReconService {
           where: { tenantId, matchedJournalLineId: jlId },
         });
         const globalMatchedAbs = round4(
-          globalRows.reduce((sum, row) => sum + Math.abs(Number(row.amount)), 0),
+          globalRows.reduce(
+            (sum, row) => round4(sum + Math.abs(Number(row.amount))),
+            0,
+          ),
         );
         if (globalMatchedAbs - Math.abs(jlSigned) > 1e-9) {
           throw new BadRequestException({ message: 'finance.bank.matchedAmountsExceed', args: { journalLineId: jlId } });

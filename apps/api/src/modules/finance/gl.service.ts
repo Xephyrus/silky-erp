@@ -1904,7 +1904,7 @@ export class GlService {
         manager,
       );
       const documentAmount = round4(
-        normalized.reduce((sum, line) => sum + line.debit, 0),
+        normalized.reduce((sum, line) => round4(sum + line.debit), 0),
       );
       row.status = GlJournalStatus.PENDING_APPROVAL;
       await journals.save(row);
@@ -2522,7 +2522,10 @@ export class GlService {
         priorRevalNet: priorAp,
       });
       const cashDeltaTotal = round4(
-        cashLines.reduce((sum, row) => sum + (row.delta ?? 0), 0),
+        cashLines.reduce(
+          (sum, row) => round4(sum + (row.delta ?? 0)),
+          0,
+        ),
       );
 
       if (
@@ -2867,18 +2870,26 @@ export class GlService {
       : null;
 
     const cashAtBook = round4(
-      input.cashLines.reduce((sum, row) => sum + row.baseBalance, 0),
+      input.cashLines.reduce(
+        (sum, row) => round4(sum + row.baseBalance),
+        0,
+      ),
     );
     const cashAtClose = hasRates
       ? round4(
           input.cashLines.reduce(
-            (sum, row) => sum + (row.atClosingRateBase ?? 0),
+            (sum, row) => round4(sum + (row.atClosingRateBase ?? 0)),
             0,
           ),
         )
       : null;
     const cashDelta = hasRates
-      ? round4(input.cashLines.reduce((sum, row) => sum + (row.delta ?? 0), 0))
+      ? round4(
+          input.cashLines.reduce(
+            (sum, row) => round4(sum + (row.delta ?? 0)),
+            0,
+          ),
+        )
       : null;
 
     return {
@@ -3100,7 +3111,7 @@ export class GlService {
       };
     });
     const netChange = round4(
-      sections.reduce((sum, row) => sum + row.net, 0),
+      sections.reduce((sum, row) => round4(sum + row.net), 0),
     );
 
     return {

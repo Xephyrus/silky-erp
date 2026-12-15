@@ -40,6 +40,14 @@
     @apply bg-card text-card-foreground flex min-w-0 flex-col gap-3.5 rounded-md p-4 ring-1 ring-border;
   }
 
+  :where(.panel, [data-slot='card']) + :where(.panel, [data-slot='card']) {
+    @apply mt-5;
+  }
+
+  .page > :where(.panel, [data-slot='card']) + :where(.panel, [data-slot='card']) {
+    @apply mt-0;
+  }
+
   .panel h2 {
     @apply text-foreground m-0 text-base font-medium tracking-tight;
   }
@@ -69,8 +77,9 @@
     @apply bg-muted/50;
   }
 
+  /* Layout wrapper for label + control. Do not put on Input/NativeSelect — those own their chrome. */
   .field {
-    @apply border-input bg-background placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 py-1.5 text-sm outline-none focus-visible:ring-3;
+    @apply flex w-full min-w-0 flex-col gap-1.5 text-sm;
   }
 
   .form-grid {
@@ -82,8 +91,16 @@
     @apply flex flex-wrap items-center gap-2;
   }
 
+  [data-slot='table-container'] + .form-actions {
+    @apply mt-3;
+  }
+
   .status-msg {
-    @apply text-muted-foreground m-0 text-sm;
+    @apply text-muted-foreground m-0 text-sm leading-relaxed;
+  }
+
+  .panel-lede {
+    @apply text-muted-foreground m-0 max-w-3xl text-sm leading-relaxed;
   }
 
   .status-msg.error {

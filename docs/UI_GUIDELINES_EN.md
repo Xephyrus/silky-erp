@@ -67,6 +67,18 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 - Inline field errors on forms.
 - Confirm dialogs for irreversible stock / order actions.
 
+## Dialog overlay dismiss
+
+Source of truth: `@silky/ui` → `DIALOG_MASK` (EasyPost-aligned). `Dialog` accepts `mask="form" | "view"`, mapped to Base UI `disablePointerDismissal`.
+
+| Kind | Usage | Behavior |
+|------|------|------|
+| Form / editable | `<Dialog mask="form">` / `DIALOG_MASK.form` | **Do not** close on overlay click — use close / cancel only |
+| View / preview | `<Dialog mask="view">` (default) / `DIALOG_MASK.view` | Overlay click **may** close |
+
+- Mixed dialogs (detail + form): switch by mode, or treat the whole dialog as form.
+- Esc / header close / footer cancel still work; only overlay mis-clicks are blocked.
+
 ## i18n
 
 - Shared UI/API copy via `@silky/i18n` (Chinese default; shell/login/common errors bilingual; migrate domain panels by module).

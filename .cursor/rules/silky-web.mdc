@@ -14,5 +14,6 @@ alwaysApply: false
 - Prefer semantic Tailwind tokens (`bg-primary`, `text-muted-foreground`) over raw colors; do not invent parallel CSS frameworks.
 - Prefer Tailwind v4 scale classes over rewriteable arbitrary values (`min-w-[220px]` → `min-w-55`); keep `vh`/`calc` arbitrary values only when needed. Follow `docs/CODING_STANDARDS.md` Tailwind section.
 - Transactional screens: tables + filters, not card walls.
+- Dialog overlay dismiss: form/editable dialogs use `<Dialog mask="form">` (cannot close by overlay click); view-only use `mask="view"` (default). See `DIALOG_MASK` in `@silky/ui` / `docs/UI_GUIDELINES.md`.
 - Avoid purple gradients, cream+terracotta poster looks, glow stacks, and emoji decoration.
 - API calls go through a typed client (`src/lib/api.ts` or successor); do not hardcode secrets.

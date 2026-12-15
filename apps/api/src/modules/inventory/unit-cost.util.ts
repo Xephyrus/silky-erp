@@ -1,6 +1,7 @@
-/** Round money / qty to 4 decimals. */
+/** Round money / qty to 4 decimals (collapse IEEE float noise). */
 export function roundUnitCost(n: number): number {
-  return Math.round(n * 10000) / 10000;
+  if (!Number.isFinite(n)) return n;
+  return Math.round((n + Number.EPSILON) * 10000) / 10000;
 }
 
 /**

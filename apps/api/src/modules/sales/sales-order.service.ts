@@ -1078,18 +1078,24 @@ export class SalesOrderService {
 
     const orderedByOrder = new Map<string, number>();
     for (const line of lines) {
+      const lineAmount = roundUnitCost(
+        Number(line.quantity) * Number(line.unitPrice),
+      );
       orderedByOrder.set(
         line.salesOrderId,
-        (orderedByOrder.get(line.salesOrderId) ?? 0) +
-          Number(line.quantity) * Number(line.unitPrice),
+        roundUnitCost(
+          (orderedByOrder.get(line.salesOrderId) ?? 0) + lineAmount,
+        ),
       );
     }
     const invoicedByOrder = new Map<string, number>();
     for (const invoice of invoices) {
       invoicedByOrder.set(
         invoice.salesOrderId,
-        (invoicedByOrder.get(invoice.salesOrderId) ?? 0) +
-          Number(invoice.totalAmount),
+        roundUnitCost(
+          (invoicedByOrder.get(invoice.salesOrderId) ?? 0) +
+            Number(invoice.totalAmount),
+        ),
       );
     }
 

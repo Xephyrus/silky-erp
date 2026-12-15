@@ -1,11 +1,19 @@
 /** Pure helpers for sales credit-limit checks. */
 
+function round4(value: number): number {
+  if (!Number.isFinite(value)) return value;
+  return Math.round((value + Number.EPSILON) * 10000) / 10000;
+}
+
 export function computeOrderTotal(
   lines: Array<{ quantity: string | number; unitPrice: string | number }>,
 ): number {
-  return lines.reduce(
-    (sum, line) => sum + Number(line.quantity) * Number(line.unitPrice),
-    0,
+  return round4(
+    lines.reduce(
+      (sum, line) =>
+        round4(sum + round4(Number(line.quantity) * Number(line.unitPrice))),
+      0,
+    ),
   );
 }
 

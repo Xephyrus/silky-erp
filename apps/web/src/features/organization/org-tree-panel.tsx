@@ -272,7 +272,7 @@ export function OrgTreePanel() {
                       <Button
                         type="button"
                         size="sm"
-                        variant="destructive"
+                        variant="secondary"
                         disabled={busy}
                         onClick={() => void onDelete(org)}
                       >
@@ -383,7 +383,7 @@ export function OrgTreePanel() {
             <Button type="submit" disabled={busy || !canSave}>
               {busy ? t('common.saving') : t('common.save')}
             </Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setEditingId(null)}>
               {t('common.cancel')}
             </Button>
           </div>

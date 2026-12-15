@@ -67,6 +67,18 @@
 - 表单字段内联错误。
 - 不可逆库存 / 订单操作需确认对话框。
 
+## 弹窗遮罩关闭
+
+真源：`@silky/ui` → `DIALOG_MASK`（对齐 EasyPost 约定）。`Dialog` 支持 `mask="form" | "view"`，映射 Base UI `disablePointerDismissal`。
+
+| 类型 | 用法 | 行为 |
+|------|------|------|
+| 含表单 / 可编辑 | `<Dialog mask="form">` / `DIALOG_MASK.form` | **不可**点遮罩关闭，只能关按钮 / 取消 |
+| 纯展示 / 预览 | `<Dialog mask="view">`（默认） / `DIALOG_MASK.view` | **可以**点遮罩关闭 |
+
+- 混合弹窗（详情兼表单）：按当前模式切换，或整窗按「有表单」处理。
+- Esc / 右上角关闭 / Footer 取消仍可关闭；仅禁止点遮罩误关。
+
 ## 国际化
 
 - UI/API 共享文案走 `@silky/i18n`（默认中文；壳层/登录/通用错误已双语；业务面板分模块迁移）。

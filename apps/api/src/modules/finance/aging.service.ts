@@ -29,6 +29,7 @@ import {
   SalesInvoiceEntity,
   SalesPaymentEntity,
 } from '@silky/database';
+import { openAmountInBase, round4 } from './gl-math.util.js';
 
 @Injectable()
 export class AgingService {
@@ -71,17 +72,23 @@ export class AgingService {
 
     let net = 0;
     for (const row of invoices) {
-      const rate = Number(row.exchangeRate ?? 1);
-      const open = (Number(row.totalAmount) - Number(row.paidAmount)) * rate;
+      const open = openAmountInBase(
+        Number(row.totalAmount),
+        Number(row.paidAmount),
+        Number(row.exchangeRate ?? 1),
+      );
       if (open > 1e-9) {
-        net += open;
+        net = round4(net + open);
       }
     }
     for (const row of creditNotes) {
-      const rate = Number(row.exchangeRate ?? 1);
-      const open = (Number(row.totalAmount) - Number(row.paidAmount)) * rate;
+      const open = openAmountInBase(
+        Number(row.totalAmount),
+        Number(row.paidAmount),
+        Number(row.exchangeRate ?? 1),
+      );
       if (open > 1e-9) {
-        net -= open;
+        net = round4(net - open);
       }
     }
     return net;
@@ -103,7 +110,7 @@ export class AgingService {
     let totalOpenAmount = 0;
     let openCount = 0;
     await this.forEachArOpenLine(tenantId, query, (line) => {
-      totalOpenAmount += line.openAmount;
+      totalOpenAmount = round4(totalOpenAmount + line.openAmount);
       openCount += 1;
     });
     return { totalOpenAmount, openCount };
@@ -125,7 +132,7 @@ export class AgingService {
     let totalOpenAmount = 0;
     let openCount = 0;
     await this.forEachApOpenLine(tenantId, query, (line) => {
-      totalOpenAmount += line.openAmount;
+      totalOpenAmount = round4(totalOpenAmount + line.openAmount);
       openCount += 1;
     });
     return { totalOpenAmount, openCount };
@@ -374,7 +381,7 @@ export class AgingService {
     for (const row of rows) {
       const key = keyOf(row);
       const amount = Number((row as { amount: string | number }).amount);
-      totals.set(key, (totals.get(key) ?? 0) + amount);
+      totals.set(key, round4((totals.get(key) ?? 0) + amount));
     }
     return totals;
   }
@@ -392,13 +399,16 @@ export class AgingService {
     asOf: Date;
   }): FinanceAgingLineDto | null {
     if (!input.issuedAt) return null;
-    const rate = Number(input.exchangeRate ?? 1);
-    const rawOpen = (input.totalAmount - input.paidAmount) * rate;
+    const rawOpen = openAmountInBase(
+      input.totalAmount,
+      input.paidAmount,
+      input.exchangeRate ?? 1,
+    );
     if (rawOpen <= 1e-9) return null;
     const isNote =
       input.docType === 'sales_credit_note' ||
       input.docType === 'purchase_debit_note';
-    const openAmount = isNote ? -rawOpen : rawOpen;
+    const openAmount = isNote ? round4(-rawOpen) : rawOpen;
     const ms = input.asOf.getTime() - input.issuedAt.getTime();
     const daysOutstanding = Math.max(0, Math.floor(ms / 86_400_000));
     return {
@@ -408,8 +418,8 @@ export class AgingService {
       partnerId: input.partnerId,
       status: input.status,
       issuedAt: input.issuedAt.toISOString(),
-      totalAmount: input.totalAmount,
-      paidAmount: input.paidAmount,
+      totalAmount: round4(Number(input.totalAmount)),
+      paidAmount: round4(Number(input.paidAmount)),
       openAmount,
       daysOutstanding,
       bucket: this.agingBucket(daysOutstanding),
@@ -461,17 +471,17 @@ export class AgingService {
     let invoiceOpenAmount = 0;
     let noteOpenAmount = 0;
     for (const line of lines) {
-      totalOpenAmount += line.openAmount;
+      totalOpenAmount = round4(totalOpenAmount + line.openAmount);
       const slot = totals.get(line.bucket)!;
-      slot.openAmount += line.openAmount;
+      slot.openAmount = round4(slot.openAmount + line.openAmount);
       slot.count += 1;
       if (
         line.docType === 'sales_credit_note' ||
         line.docType === 'purchase_debit_note'
       ) {
-        noteOpenAmount += Math.abs(line.openAmount);
+        noteOpenAmount = round4(noteOpenAmount + Math.abs(line.openAmount));
       } else {
-        invoiceOpenAmount += line.openAmount;
+        invoiceOpenAmount = round4(invoiceOpenAmount + line.openAmount);
       }
     }
     lines.sort((a, b) => {

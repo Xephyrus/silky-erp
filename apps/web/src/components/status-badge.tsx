@@ -24,6 +24,7 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   RETURNED: 'default',
   POSTED: 'default',
   COMPLETED: 'default',
+  DONE: 'default',
   REJECTED: 'destructive',
   CANCELLED: 'destructive',
   ACTIVE: 'default',

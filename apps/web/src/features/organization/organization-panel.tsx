@@ -118,7 +118,6 @@ export function OrganizationPanel() {
           <label>
             {t('org.baseCurrency.label')}
             <Input
-              className="field"
               value={baseCurrencyDraft}
               onChange={(e) => setBaseCurrencyDraft(e.target.value.toUpperCase())}
               maxLength={3}

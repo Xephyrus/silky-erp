@@ -180,6 +180,8 @@ packages/database TypeORM 实体 + 双库 DataSource
 packages/ui       设计 token 与基础组件
 ```
 
+Web 管理端按业务域组织在 `apps/web/src/features/<domain>/`。域面板负责标签页与区块组合，较大的业务域再拆分为多个 `*-section.tsx` 文件；可复用的页面组件位于 `apps/web/src/components`，基础控件与主题 token 位于 `packages/ui`。
+
 ## Docker
 
 ```bash

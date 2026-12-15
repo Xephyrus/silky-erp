@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addMoney,
   assertJournalBalanced,
+  moneyProduct,
   normalizeJournalLines,
+  openAmountInBase,
+  round4,
   splitInclusiveTax,
 } from './gl-math.util.js';
+
+describe('round4 / openAmountInBase / moneyProduct', () => {
+  it('collapses IEEE float noise to 4dp', () => {
+    expect(round4(10.0002000000000001)).toBe(10.0002);
+    expect(round4(1.00002 * 10)).toBe(10.0002);
+    expect(moneyProduct(1.00002, 10)).toBe(10.0002);
+    expect(addMoney(10.0001, 0.0001)).toBe(10.0002);
+    expect(openAmountInBase(10.0002, 0, 1)).toBe(10.0002);
+    expect(openAmountInBase(100, 89.9998, 1)).toBe(10.0002);
+    expect(openAmountInBase(10, 0, 1.00002)).toBe(10.0002);
+  });
+});
 
 describe('splitInclusiveTax', () => {
   it('returns tax 0 when rate missing or zero', () => {

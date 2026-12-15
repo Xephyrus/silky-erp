@@ -15,7 +15,32 @@ export type NormalizedJournalLine = {
 };
 
 export function round4(value: number): number {
+  if (!Number.isFinite(value)) return value;
   return Math.round((value + Number.EPSILON) * 10000) / 10000;
+}
+
+/** Accumulate money at 4dp (avoids IEEE drift across many adds). */
+export function addMoney(sum: number, delta: number): number {
+  return round4(Number(sum) + Number(delta));
+}
+
+/** qty×price / amount×rate style product at 4dp. */
+export function moneyProduct(a: number, b: number): number {
+  return round4(Number(a) * Number(b));
+}
+
+/** Open doc amount in reporting/base currency (4dp). */
+export function openAmountInBase(
+  totalAmount: number,
+  paidAmount: number,
+  exchangeRate = 1,
+): number {
+  const rate = Number(exchangeRate);
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+  return moneyProduct(
+    round4(Number(totalAmount) - Number(paidAmount)),
+    safeRate,
+  );
 }
 
 /** Inclusive totalAmount → tax + net (4dp). No/invalid rate → tax 0. */

@@ -43,6 +43,19 @@ export {
 export { Separator } from './components/separator';
 export { Alert, AlertTitle, AlertDescription, AlertAction } from './components/alert';
 export {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
+  AlertDialogPortal,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from './components/alert-dialog';
+export {
   Dialog,
   DialogClose,
   DialogContent,
@@ -54,6 +67,7 @@ export {
   DialogTitle,
   DialogTrigger,
 } from './components/dialog';
+export { DIALOG_MASK, type DialogMaskKind } from './dialog-mask';
 export {
   DropdownMenu,
   DropdownMenuTrigger,

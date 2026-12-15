@@ -180,6 +180,8 @@ packages/database TypeORM entities + dual DataSource
 packages/ui       design tokens + primitives
 ```
 
+The admin UI is organized by domain under `apps/web/src/features/<domain>/`. Domain panels compose tabs and sections; larger domains split their UI into focused `*-section.tsx` files. Shared page components live in `apps/web/src/components`, while reusable primitives and theme tokens live in `packages/ui`.
+
 ## Docker
 
 ```bash

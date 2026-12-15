@@ -12,6 +12,9 @@ export function computeUninvoicedAmount(
   if (!Number.isFinite(totalAmount) || !Number.isFinite(invoicedAmount)) {
     return 0;
   }
-  const remaining = totalAmount - invoicedAmount;
+  const remaining =
+    Math.round(
+      (Number(totalAmount) - Number(invoicedAmount) + Number.EPSILON) * 10000,
+    ) / 10000;
   return remaining > 1e-9 ? remaining : 0;
 }

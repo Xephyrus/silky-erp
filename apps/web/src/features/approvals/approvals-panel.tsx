@@ -543,7 +543,7 @@ export function ApprovalsPanel() {
                             </Button>
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="secondary"
                               disabled={busyId === `cancel-${row.id}`}
                               onClick={() => void runAction(row, 'cancel')}
                             >
@@ -787,7 +787,7 @@ export function ApprovalsPanel() {
                 <TableCell>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="secondary"
                     disabled={draftSteps.length <= 1}
                     onClick={() =>
                       setDraftSteps((prev) =>

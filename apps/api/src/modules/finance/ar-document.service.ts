@@ -47,7 +47,7 @@ import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { toIsoDateOnly } from './accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import { resolveDocFx } from './fx.util.js';
-import { round4 } from './gl-math.util.js';
+import { moneyProduct, round4 } from './gl-math.util.js';
 import { GlService } from './gl.service.js';
 
 @Injectable()
@@ -604,7 +604,8 @@ export class ArDocumentService {
     id: string,
     input: RecordSalesPaymentRequest,
   ): Promise<SalesInvoiceDto> {
-    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    const amount = round4(Number(input.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('sales.invoice.paymentAmountMustBePositive');
     }
 
@@ -623,18 +624,18 @@ export class ArDocumentService {
         throw new BadRequestException({ message: 'sales.invoice.cannotRecordPaymentStatus', args: { status: row.status } });
       }
 
-      const total = Number(row.totalAmount);
-      const paid = Number(row.paidAmount);
-      const nextPaid = paid + input.amount;
+      const total = round4(Number(row.totalAmount));
+      const paid = round4(Number(row.paidAmount));
+      const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'sales.invoice.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
+        throw new BadRequestException({ message: 'sales.invoice.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
       const payment = await payments.save(
         payments.create({
           tenantId,
           salesInvoiceId: row.id,
-          amount: String(input.amount),
+          amount: String(amount),
           currency: row.currency ?? 'CNY',
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
@@ -1027,7 +1028,8 @@ export class ArDocumentService {
     id: string,
     input: RecordSalesCreditNotePaymentRequest,
   ): Promise<SalesCreditNoteDto> {
-    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    const amount = round4(Number(input.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('sales.creditNote.paymentAmountMustBePositive');
     }
 
@@ -1049,18 +1051,18 @@ export class ArDocumentService {
         });
       }
 
-      const total = Number(row.totalAmount);
-      const paid = Number(row.paidAmount);
-      const nextPaid = paid + input.amount;
+      const total = round4(Number(row.totalAmount));
+      const paid = round4(Number(row.paidAmount));
+      const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'sales.creditNote.paymentExceedsOpenBalance', args: { amount: input.amount, openBalance: total - paid } });
+        throw new BadRequestException({ message: 'sales.creditNote.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
       const payment = await payments.save(
         payments.create({
           tenantId,
           salesCreditNoteId: row.id,
-          amount: String(input.amount),
+          amount: String(amount),
           currency: row.currency ?? 'CNY',
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
@@ -1096,9 +1098,18 @@ export class ArDocumentService {
   }
 
   private sumSalesShippedAmount(lines: SalesOrderLineEntity[]): number {
-    return lines.reduce(
-      (sum, line) => sum + Number(line.shippedQuantity) * Number(line.unitPrice),
-      0,
+    return round4(
+      lines.reduce(
+        (sum, line) =>
+          round4(
+            sum +
+              moneyProduct(
+                Number(line.shippedQuantity),
+                Number(line.unitPrice),
+              ),
+          ),
+        0,
+      ),
     );
   }
 
@@ -1124,7 +1135,13 @@ export class ArDocumentService {
     return round4(
       rows.reduce(
         (sum, row) =>
-          sum + Number(row.totalAmount) * Number(row.exchangeRate ?? 1),
+          round4(
+            sum +
+              moneyProduct(
+                Number(row.totalAmount),
+                Number(row.exchangeRate ?? 1),
+              ),
+          ),
         0,
       ),
     );
@@ -1179,8 +1196,13 @@ export class ArDocumentService {
     const issuedTotal = round4(
       invoices.reduce(
         (sum, invoice) =>
-          sum +
-          Number(invoice.totalAmount) * Number(invoice.exchangeRate ?? 1),
+          round4(
+            sum +
+              moneyProduct(
+                Number(invoice.totalAmount),
+                Number(invoice.exchangeRate ?? 1),
+              ),
+          ),
         0,
       ),
     );
@@ -1196,11 +1218,17 @@ export class ArDocumentService {
     const creditedTotal = round4(
       existingNotes.reduce(
         (sum, note) =>
-          sum + Number(note.totalAmount) * Number(note.exchangeRate ?? 1),
+          round4(
+            sum +
+              moneyProduct(
+                Number(note.totalAmount),
+                Number(note.exchangeRate ?? 1),
+              ),
+          ),
         0,
       ),
     );
-    const available = Math.max(0, issuedTotal - creditedTotal);
+    const available = Math.max(0, round4(issuedTotal - creditedTotal));
     if (amount > available + 1e-9) {
       throw new BadRequestException({
         message: 'sales.creditNote.exceedsInvoicedAmount',
@@ -1221,15 +1249,24 @@ export class ArDocumentService {
   }
 
   private sumSalesReturnReceivedAmount(lines: SalesReturnLineEntity[]): number {
-    return lines.reduce(
-      (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
-      0,
+    return round4(
+      lines.reduce(
+        (sum, line) =>
+          round4(
+            sum +
+              moneyProduct(
+                Number(line.receivedQuantity),
+                Number(line.unitPrice),
+              ),
+          ),
+        0,
+      ),
     );
   }
 
   private applySalesInvoicePaidStatus(row: SalesInvoiceEntity): void {
-    const total = Number(row.totalAmount);
-    const paid = Number(row.paidAmount);
+    const total = round4(Number(row.totalAmount));
+    const paid = round4(Number(row.paidAmount));
     if (paid + 1e-9 >= total) {
       row.status = SalesInvoiceStatus.PAID;
     } else if (paid > 0) {
@@ -1240,8 +1277,8 @@ export class ArDocumentService {
   }
 
   private applySalesCreditNotePaidStatus(row: SalesCreditNoteEntity): void {
-    const total = Number(row.totalAmount);
-    const paid = Number(row.paidAmount);
+    const total = round4(Number(row.totalAmount));
+    const paid = round4(Number(row.paidAmount));
     if (paid + 1e-9 >= total) {
       row.status = SalesCreditNoteStatus.PAID;
     } else if (paid > 0) {
@@ -1282,13 +1319,13 @@ export class ArDocumentService {
       customerId: row.customerId,
       salesOrderId: row.salesOrderId,
       status: row.status,
-      totalAmount: Number(row.totalAmount),
-      paidAmount: Number(row.paidAmount),
+      totalAmount: round4(Number(row.totalAmount)),
+      paidAmount: round4(Number(row.paidAmount)),
       taxRateId: row.taxRateId ?? null,
-      taxAmount: Number(row.taxAmount ?? 0),
-      netAmount: Number(row.netAmount ?? row.totalAmount),
+      taxAmount: round4(Number(row.taxAmount ?? 0)),
+      netAmount: round4(Number(row.netAmount ?? row.totalAmount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toSalesPaymentDto(payment)),
@@ -1300,9 +1337,9 @@ export class ArDocumentService {
       id: row.id,
       tenantId: row.tenantId,
       salesInvoiceId: row.salesInvoiceId,
-      amount: Number(row.amount),
+      amount: round4(Number(row.amount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };
@@ -1327,13 +1364,13 @@ export class ArDocumentService {
       salesOrderId: row.salesOrderId ?? null,
       salesInvoiceId: row.salesInvoiceId ?? null,
       status: row.status,
-      totalAmount: Number(row.totalAmount),
-      paidAmount: Number(row.paidAmount),
+      totalAmount: round4(Number(row.totalAmount)),
+      paidAmount: round4(Number(row.paidAmount)),
       taxRateId: row.taxRateId ?? null,
-      taxAmount: Number(row.taxAmount ?? 0),
-      netAmount: Number(row.netAmount ?? row.totalAmount),
+      taxAmount: round4(Number(row.taxAmount ?? 0)),
+      netAmount: round4(Number(row.netAmount ?? row.totalAmount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       payments: resolved.map((payment) => this.toSalesCreditNotePaymentDto(payment)),
@@ -1347,9 +1384,9 @@ export class ArDocumentService {
       id: row.id,
       tenantId: row.tenantId,
       salesCreditNoteId: row.salesCreditNoteId,
-      amount: Number(row.amount),
+      amount: round4(Number(row.amount)),
       currency: row.currency ?? 'CNY',
-      exchangeRate: Number(row.exchangeRate ?? 1),
+      exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
     };

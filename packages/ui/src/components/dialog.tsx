@@ -6,9 +6,31 @@ import { cn } from "cn"
 
 import { Button } from "@silky/ui/components/button"
 import { XIcon } from "lucide-react"
+import { DIALOG_MASK, type DialogMaskKind } from "../dialog-mask"
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+function Dialog({
+  mask = "view",
+  disablePointerDismissal,
+  ...props
+}: DialogPrimitive.Root.Props & {
+  /**
+   * Overlay dismiss policy (EasyPost-style):
+   * - `form`: block overlay click (editable content)
+   * - `view`: allow overlay click (display-only)
+   *
+   * Explicit `disablePointerDismissal` still wins when provided.
+   */
+  mask?: DialogMaskKind
+}) {
+  return (
+    <DialogPrimitive.Root
+      data-slot="dialog"
+      disablePointerDismissal={
+        disablePointerDismissal ?? DIALOG_MASK[mask]
+      }
+      {...props}
+    />
+  )
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
