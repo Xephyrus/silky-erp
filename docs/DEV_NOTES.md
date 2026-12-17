@@ -305,6 +305,7 @@ overrides:
   brace-expansion: ^5.1.2
   glob: ^14.0.6             # typeorm 曾拉 glob@10
   minimatch: ^11.0.8
+  semver: ^7.8.6            # nx 传递 ReDoS GHSA-rfgr-cjwv-66j6
 ```
 
 升依赖后若 audit 又红：
