@@ -46,6 +46,7 @@ const DOC_TYPE_KEYS: Record<ApprovalDocumentType, MessageKey> = {
   [ApprovalDocumentType.PURCHASE_RETURN]: 'approval.doc.PURCHASE_RETURN',
   [ApprovalDocumentType.SALES_RETURN]: 'approval.doc.SALES_RETURN',
   [ApprovalDocumentType.WORK_ORDER]: 'approval.doc.WORK_ORDER',
+  [ApprovalDocumentType.SUBCONTRACT_ORDER]: 'approval.doc.SUBCONTRACT_ORDER',
   [ApprovalDocumentType.LEAVE_REQUEST]: 'approval.doc.LEAVE_REQUEST',
   [ApprovalDocumentType.OVERTIME_REQUEST]: 'approval.doc.OVERTIME_REQUEST',
   [ApprovalDocumentType.GL_JOURNAL]: 'approval.doc.GL_JOURNAL',

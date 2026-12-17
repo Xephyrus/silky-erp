@@ -102,7 +102,7 @@ export function ManufacturingSubcontractSection() {
           page: nextPage,
           pageSize: 20,
         });
-        setOrders(result.data);
+        setOrders(result.items);
         setMeta(result.meta);
         setPage(result.meta.page);
       } finally {
@@ -124,18 +124,18 @@ export function ManufacturingSubcontractSection() {
           bomApi.list({ page: 1, pageSize: 100 }),
           subcontractOrderApi.list({ page, pageSize: 20 }),
         ]);
-      setItems(itemPage.data);
-      setWarehouses(whPage.data);
-      setVendors(vendorPage.data);
-      setBoms(bomPage.data);
-      setOrders(orderPage.data);
+      setItems(itemPage.items);
+      setWarehouses(whPage.items);
+      setVendors(vendorPage.items);
+      setBoms(bomPage.items);
+      setOrders(orderPage.items);
       setMeta(orderPage.meta);
       setPage(orderPage.meta.page);
-      if (!warehouseId && whPage.data.find((w) => !w.isTransit)) {
-        setWarehouseId(whPage.data.find((w) => !w.isTransit)!.id);
+      if (!warehouseId && whPage.items.find((w) => !w.isTransit)) {
+        setWarehouseId(whPage.items.find((w) => !w.isTransit)!.id);
       }
-      if (!vendorId && vendorPage.data[0]) {
-        setVendorId(vendorPage.data[0].id);
+      if (!vendorId && vendorPage.items[0]) {
+        setVendorId(vendorPage.items[0].id);
       }
       setHasLoaded(true);
     } catch (err) {
@@ -630,7 +630,7 @@ export function ManufacturingSubcontractSection() {
           totalPages={meta?.totalPages ?? 1}
           total={meta?.total ?? orders.length}
           busy={pageBusy}
-          onPageChange={(next) => {
+          onChange={(next) => {
             void loadOrdersPage(next);
           }}
         />
