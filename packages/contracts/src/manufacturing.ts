@@ -1,5 +1,6 @@
 import type {
   BomExplosionMode,
+  SubcontractOrderStatus,
   WorkOrderOperationStatus,
   WorkOrderStatus,
 } from '@silky/common';
@@ -118,6 +119,8 @@ export interface WorkOrderDto extends TenantScoped {
   status: WorkOrderStatus;
   plannedQuantity: number;
   completedQuantity: number;
+  /** Scraped FG qty written off from WIP (no FG inbound). */
+  scrapedQuantity: number;
   /** Capitalized material cost currently in WIP (1403). */
   wipAmount: number;
   notes: string | null;
@@ -450,9 +453,21 @@ export interface CompleteWorkOrderRequest {
   quantity: number;
   /**
    * When true, auto-issue component shortfall to cover
-   * required * completedAfter / planned before FG receipt (backflush).
+   * required * accountedAfter / planned before FG receipt (backflush).
    */
   backflush?: boolean;
+  /** Required when FG item.serialTracked: length must equal quantity. */
+  serialNumbers?: string[];
+}
+
+export interface ScrapWorkOrderRequest {
+  quantity: number;
+  /**
+   * When true, auto-issue component shortfall to cover
+   * required * accountedAfter / planned before scrap WIP release.
+   */
+  backflush?: boolean;
+  notes?: string;
 }
 
 export interface ListWorkOrdersQuery extends PageQuery {
@@ -526,4 +541,78 @@ export interface CreateMrpPurchaseOrderRequest {
 export interface CreateMrpPurchaseOrderResultDto {
   purchaseOrder: PurchaseOrderDto;
   skippedMakePartItemIds: string[];
+}
+
+export interface SubcontractOrderLineDto {
+  id: string;
+  componentItemId: string;
+  requiredQuantity: number;
+  issuedQuantity: number;
+}
+
+export interface SubcontractOrderDto extends TenantScoped {
+  id: string;
+  number: string;
+  vendorId: string;
+  warehouseId: string;
+  itemId: string;
+  bomId: string;
+  status: SubcontractOrderStatus;
+  plannedQuantity: number;
+  completedQuantity: number;
+  processingUnitPrice: number;
+  /** Capitalized material + fee currently in WIP (1403). */
+  wipAmount: number;
+  purchaseOrderId: string | null;
+  notes: string | null;
+  dueDate: string | null;
+  lines: SubcontractOrderLineDto[];
+}
+
+export type ListSubcontractOrdersQuery = PageQuery & {
+  status?: SubcontractOrderStatus;
+  vendorId?: string;
+  itemId?: string;
+  warehouseId?: string;
+  search?: string;
+};
+
+export interface CreateSubcontractOrderRequest {
+  bomId: string;
+  vendorId: string;
+  warehouseId: string;
+  plannedQuantity: number;
+  /** Processing fee per FG unit (≥0). */
+  processingUnitPrice: number;
+  notes?: string | null;
+  dueDate?: string | null;
+}
+
+/** At least one field required; DRAFT only. */
+export interface UpdateSubcontractOrderRequest {
+  bomId?: string;
+  vendorId?: string;
+  warehouseId?: string;
+  plannedQuantity?: number;
+  processingUnitPrice?: number;
+  notes?: string | null;
+  dueDate?: string | null;
+}
+
+export interface IssueSubcontractOrderRequest {
+  lines: Array<{
+    subcontractOrderLineId: string;
+    quantity: number;
+  }>;
+}
+
+export interface ReceiveSubcontractOrderRequest {
+  quantity: number;
+  /**
+   * When true, auto-issue component shortfall to cover
+   * required * completedAfter / planned before FG receipt (backflush).
+   */
+  backflush?: boolean;
+  /** Required when FG item.serialTracked: length must equal quantity (integer). */
+  serialNumbers?: string[];
 }

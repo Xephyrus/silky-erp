@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
 } from '@silky/ui';
 
 import {
@@ -48,6 +49,7 @@ import {
   stocktakeApi,
   stockTransferOrderApi,
 } from '../../lib/api';
+import { parseSerialCodesInput } from './serial-codes';
 import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import { formatPanelError } from '../i18n/format-panel-error';
@@ -172,6 +174,7 @@ export function InventoryAdjustSection() {
   const [adjustBinId, setAdjustBinId] = useState('');
   const [adjustLotCode, setAdjustLotCode] = useState('');
   const [adjustQty, setAdjustQty] = useState('1');
+  const [adjustSerials, setAdjustSerials] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [binsByWarehouse, setBinsByWarehouse] = useState<Record<string, WarehouseBinDto[]>>(
     {},
@@ -937,6 +940,15 @@ export function InventoryAdjustSection() {
       setError(t('inventory.adjust.reasonRequiredUi'));
       return;
     }
+    const item = itemMap.get(adjustItemId);
+    let serialNumbers: string[] | undefined;
+    if (item?.serialTracked) {
+      serialNumbers = parseSerialCodesInput(adjustSerials);
+      if (serialNumbers.length !== Math.abs(quantity)) {
+        setError(t('inventory.serial.codesRequired'));
+        return;
+      }
+    }
     try {
       await inventoryApi.adjustStock({
         itemId: adjustItemId,
@@ -945,8 +957,10 @@ export function InventoryAdjustSection() {
         lotCode: adjustLotCode.trim() || undefined,
         quantity,
         reason,
+        ...(serialNumbers ? { serialNumbers } : {}),
       });
       setAdjustReason('');
+      setAdjustSerials('');
       setMessage(t('inventory.adjust.success'));
       await refresh();
       if (adjustWarehouseId) await loadBins(adjustWarehouseId);
@@ -1204,7 +1218,10 @@ export function InventoryAdjustSection() {
             {t('inventory.item')}
             <NativeSelect name="adjustItemId" className="w-full"
               value={adjustItemId}
-              onChange={(e) => setAdjustItemId(e.target.value)}
+              onChange={(e) => {
+                setAdjustItemId(e.target.value);
+                setAdjustSerials('');
+              }}
               required
             >
               {activeItems.map((item) => (
@@ -1273,6 +1290,18 @@ export function InventoryAdjustSection() {
               required
             />
           </label>
+          {itemMap.get(adjustItemId)?.serialTracked ? (
+            <label>
+              {t('inventory.serial.codesLabel')}
+              <Textarea
+                name="adjustSerials"
+                className="min-h-16 font-mono text-xs"
+                value={adjustSerials}
+                onChange={(e) => setAdjustSerials(e.target.value)}
+                placeholder={t('inventory.serial.codesPlaceholder')}
+              />
+            </label>
+          ) : null}
           <label>
             {t('inventory.reason')}
             <Input name="adjustReason"

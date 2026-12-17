@@ -9,9 +9,12 @@ import type {
   CreateStocktakeRequest,
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
+  DecideQualityInspectionRequest,
   ListLotsQuery,
   ListMasterQuery,
+  ListQualityInspectionsQuery,
   ListReorderSuggestionsQuery,
+  ListSerialNumbersQuery,
   ListStockLevelsQuery,
   ListStockMovementsQuery,
   ListStockTransfersQuery,
@@ -27,13 +30,27 @@ import type {
 } from '@silky/contracts';
 import { InventoryMasterService } from './inventory-master.service.js';
 import {
+  QualityInspectionService,
+  type QualityHoldInboundInput,
+} from './quality-inspection.service.js';
+import {
+  SerialNumberService,
+  type SerialInboundInput,
+  type SerialOutboundInput,
+} from './serial-number.service.js';
+import {
   StockEngineService,
   type StockAdjustInput,
 } from './stock-engine.service.js';
 import { StockTransferService } from './stock-transfer.service.js';
 import { StocktakeService } from './stocktake.service.js';
 
-export type { StockAdjustInput };
+export type {
+  StockAdjustInput,
+  QualityHoldInboundInput,
+  SerialInboundInput,
+  SerialOutboundInput,
+};
 
 @Injectable()
 export class InventoryService {
@@ -42,6 +59,8 @@ export class InventoryService {
     private readonly engine: StockEngineService,
     private readonly transfer: StockTransferService,
     private readonly stocktake: StocktakeService,
+    private readonly quality: QualityInspectionService,
+    private readonly serials: SerialNumberService,
   ) {}
 
   // --- queries ---
@@ -440,5 +459,104 @@ export class InventoryService {
     stocktakeId: string,
   ): ReturnType<StocktakeService['postStocktake']> {
     return this.stocktake.postStocktake(tenantId, stocktakeId);
+  }
+
+  // --- quality inspection ---
+  listQualityInspections(
+    tenantId: string,
+    query: ListQualityInspectionsQuery = {},
+  ): ReturnType<QualityInspectionService['list']> {
+    return this.quality.list(tenantId, query);
+  }
+  getQualityInspection(
+    tenantId: string,
+    id: string,
+  ): ReturnType<QualityInspectionService['get']> {
+    return this.quality.get(tenantId, id);
+  }
+  holdQualityAfterInbound(
+    tenantId: string,
+    input: QualityHoldInboundInput,
+  ): ReturnType<QualityInspectionService['holdAfterInbound']> {
+    return this.quality.holdAfterInbound(tenantId, input);
+  }
+  assertNoPendingQualityForSource(
+    tenantId: string,
+    sourceType: Parameters<
+      QualityInspectionService['assertNoPendingForSource']
+    >[1],
+    sourceId: string,
+    manager?: EntityManager,
+  ): ReturnType<QualityInspectionService['assertNoPendingForSource']> {
+    return this.quality.assertNoPendingForSource(
+      tenantId,
+      sourceType,
+      sourceId,
+      manager,
+    );
+  }
+  passQualityInspection(
+    tenantId: string,
+    id: string,
+    input: DecideQualityInspectionRequest = {},
+  ): ReturnType<QualityInspectionService['pass']> {
+    return this.quality.pass(tenantId, id, input);
+  }
+  failQualityInspection(
+    tenantId: string,
+    id: string,
+    input: DecideQualityInspectionRequest = {},
+  ): ReturnType<QualityInspectionService['fail']> {
+    return this.quality.fail(tenantId, id, input);
+  }
+
+  // --- serial numbers ---
+  listSerialNumbers(
+    tenantId: string,
+    query: ListSerialNumbersQuery = {},
+  ): ReturnType<SerialNumberService['list']> {
+    return this.serials.list(tenantId, query);
+  }
+  getSerialNumber(
+    tenantId: string,
+    id: string,
+  ): ReturnType<SerialNumberService['get']> {
+    return this.serials.get(tenantId, id);
+  }
+  registerSerialInbound(
+    tenantId: string,
+    input: SerialInboundInput,
+  ): ReturnType<SerialNumberService['registerInbound']> {
+    return this.serials.registerInbound(tenantId, input);
+  }
+  voidSerialInbound(
+    tenantId: string,
+    input: SerialOutboundInput,
+  ): ReturnType<SerialNumberService['voidInbound']> {
+    return this.serials.voidInbound(tenantId, input);
+  }
+  consumeSerialOutbound(
+    tenantId: string,
+    input: SerialOutboundInput,
+  ): ReturnType<SerialNumberService['consumeOutbound']> {
+    return this.serials.consumeOutbound(tenantId, input);
+  }
+  restoreSerialOutbound(
+    tenantId: string,
+    input: SerialOutboundInput,
+  ): ReturnType<SerialNumberService['restoreOutbound']> {
+    return this.serials.restoreOutbound(tenantId, input);
+  }
+  relocateSerialTransfer(
+    tenantId: string,
+    input: Parameters<SerialNumberService['relocateTransfer']>[1],
+  ): ReturnType<SerialNumberService['relocateTransfer']> {
+    return this.serials.relocateTransfer(tenantId, input);
+  }
+  restoreSerialConsumed(
+    tenantId: string,
+    input: Parameters<SerialNumberService['restoreConsumed']>[1],
+  ): ReturnType<SerialNumberService['restoreConsumed']> {
+    return this.serials.restoreConsumed(tenantId, input);
   }
 }

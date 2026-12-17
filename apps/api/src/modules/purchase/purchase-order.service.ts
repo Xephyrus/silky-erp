@@ -11,6 +11,8 @@ import {
   MAX_PAGE_SIZE,
   PurchaseInvoiceStatus,
   PurchaseOrderStatus,
+  QualityInspectionSourceType,
+  SerialNumberSourceType,
   StockMovementType,
 } from '@silky/common';
 import type {
@@ -200,6 +202,7 @@ export class PurchaseOrderService {
           number: nextDocumentNumber('PO'),
           vendorId: input.vendorId,
           salesOrderId: null,
+          subcontractOrderId: null,
           warehouseId,
           status: PurchaseOrderStatus.DRAFT,
           orderedAt: null,
@@ -357,6 +360,7 @@ export class PurchaseOrderService {
           number: nextDocumentNumber('PO'),
           vendorId: input.vendorId,
           salesOrderId: input.salesOrderId,
+          subcontractOrderId: null,
           warehouseId: null,
           status: PurchaseOrderStatus.DRAFT,
           orderedAt: null,
@@ -516,8 +520,30 @@ export class PurchaseOrderService {
         args: { status: order.status },
       });
     }
-    order.status = PurchaseOrderStatus.SUBMITTED;
     order.orderedAt = new Date();
+    // Subcontract-linked POs may already have receivedQuantity from
+    // markReceivedFromSubcontract while still DRAFT; promote receive status.
+    if (order.subcontractOrderId) {
+      const lines = await manager.getRepository(PurchaseOrderLineEntity).find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      const anyReceived = lines.some((line) => Number(line.receivedQuantity) > 1e-9);
+      const fullyReceived =
+        lines.length > 0 &&
+        lines.every(
+          (line) =>
+            Number(line.receivedQuantity) + 1e-9 >= Number(line.quantity),
+        );
+      if (fullyReceived) {
+        order.status = PurchaseOrderStatus.RECEIVED;
+      } else if (anyReceived) {
+        order.status = PurchaseOrderStatus.PARTIALLY_RECEIVED;
+      } else {
+        order.status = PurchaseOrderStatus.SUBMITTED;
+      }
+    } else {
+      order.status = PurchaseOrderStatus.SUBMITTED;
+    }
     await orders.save(order);
   }
 
@@ -606,6 +632,9 @@ export class PurchaseOrderService {
           args: { status: order.status },
         });
       }
+      if (order.subcontractOrderId) {
+        throw new BadRequestException('purchase.order.subcontractReceiveBlocked');
+      }
       if (order.warehouseId && order.warehouseId !== input.warehouseId) {
         throw new BadRequestException('purchase.order.receiveWarehouseMismatch');
       }
@@ -629,6 +658,7 @@ export class PurchaseOrderService {
         quantity: number;
         binId?: string;
         lotCode?: string;
+        serialNumbers?: string[];
       }> =
         input.lines ??
         lines.map((line) => ({
@@ -663,16 +693,41 @@ export class PurchaseOrderService {
         line.receivedQuantity = String(Number(line.receivedQuantity) + qty);
         await linesRepo.save(line);
 
+        const binIdRaw = plan.binId ?? input.binId;
+        const lotCode = this.inventoryService.normalizeLotCode(
+          plan.lotCode ?? input.lotCode,
+        );
+        const binId =
+          binIdRaw?.trim() ||
+          (await this.inventoryService.getDefaultBin(
+            tenantId,
+            input.warehouseId,
+            manager,
+          )).id;
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
-          binId: plan.binId ?? input.binId,
-          lotCode: plan.lotCode ?? input.lotCode,
+          binId,
+          lotCode,
           quantity: qty,
           type: StockMovementType.INBOUND,
           referenceType: 'purchase_order',
           referenceId: order.id,
+          serialNumbers: plan.serialNumbers,
+          sourceLineId: line.id,
+          manager,
+        });
+        await this.inventoryService.holdQualityAfterInbound(tenantId, {
+          warehouseId: input.warehouseId,
+          itemId: line.itemId,
+          quantity: qty,
+          sourceType: QualityInspectionSourceType.PURCHASE_ORDER,
+          sourceId: order.id,
+          sourceLineId: line.id,
+          binId,
+          lotCode,
+          serialNumbers: plan.serialNumbers,
           manager,
         });
         await this.blendReceivedUnitCost(
@@ -722,12 +777,21 @@ export class PurchaseOrderService {
           args: { status: order.status },
         });
       }
+      if (order.subcontractOrderId) {
+        throw new BadRequestException('purchase.order.subcontractReceiveBlocked');
+      }
       if (!order.warehouseId) {
         throw new BadRequestException('purchase.order.noLockedReceiveWarehouse');
       }
       if (input.warehouseId !== order.warehouseId) {
         throw new BadRequestException('purchase.order.unreceiveWarehouseMismatch');
       }
+      await this.inventoryService.assertNoPendingQualityForSource(
+        tenantId,
+        QualityInspectionSourceType.PURCHASE_ORDER,
+        order.id,
+        manager,
+      );
 
       const openInvoice = await manager.getRepository(PurchaseInvoiceEntity).findOne({
         where: {
@@ -747,6 +811,7 @@ export class PurchaseOrderService {
         quantity: number;
         binId?: string;
         lotCode?: string;
+        serialNumbers?: string[];
       }> =
         input.lines ??
         lines.map((line) => ({
@@ -774,6 +839,17 @@ export class PurchaseOrderService {
             args: { qty, received, lineId: line.id },
           });
         }
+
+        await this.inventoryService.voidSerialInbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          sourceType: SerialNumberSourceType.PURCHASE_ORDER,
+          sourceId: order.id,
+          sourceLineId: line.id,
+          manager,
+        });
 
         const sliceBin = plan.binId ?? input.binId;
         const sliceLot = plan.lotCode ?? input.lotCode;
@@ -870,7 +946,10 @@ export class PurchaseOrderService {
       select: ['quantity'],
     });
     const onHandAfter = roundUnitCost(
-      levels.reduce((sum, row) => sum + Number(row.quantity), 0),
+      levels.reduce(
+        (sum, row) => roundUnitCost(sum + Number(row.quantity)),
+        0,
+      ),
     );
     const priorQty = roundUnitCost(Math.max(0, onHandAfter - receivedQty));
     item.unitCost = String(
@@ -882,6 +961,127 @@ export class PurchaseOrderService {
       }),
     );
     await items.save(item);
+  }
+
+  /**
+   * DRAFT PO linked to a subcontract order for processing-fee AP only.
+   * Inventory is owned by the subcontract receive path.
+   */
+  async createLinkedSubcontractPo(
+    tenantId: string,
+    input: {
+      subcontractOrderId: string;
+      vendorId: string;
+      warehouseId: string;
+      itemId: string;
+      quantity: number;
+      unitPrice: number;
+    },
+    manager: EntityManager,
+  ): Promise<PurchaseOrderEntity> {
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const lines = manager.getRepository(PurchaseOrderLineEntity);
+    const order = await orders.save(
+      orders.create({
+        tenantId,
+        number: nextDocumentNumber('PO'),
+        vendorId: input.vendorId,
+        salesOrderId: null,
+        subcontractOrderId: input.subcontractOrderId,
+        warehouseId: input.warehouseId,
+        status: PurchaseOrderStatus.DRAFT,
+        orderedAt: null,
+      }),
+    );
+    await lines.save(
+      lines.create({
+        tenantId,
+        purchaseOrderId: order.id,
+        itemId: input.itemId,
+        salesOrderLineId: null,
+        quantity: String(input.quantity),
+        receivedQuantity: '0',
+        unitPrice: String(input.unitPrice),
+      }),
+    );
+    return order;
+  }
+
+  /**
+   * Advance PO received qty when subcontract receives FG (no stock movement).
+   */
+  async markReceivedFromSubcontract(
+    tenantId: string,
+    purchaseOrderId: string,
+    quantity: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    const qty = Number(quantity);
+    if (!(qty > 0) || !Number.isFinite(qty)) {
+      return;
+    }
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
+    const order = await findOneForUpdate(manager, orders, {
+      id: purchaseOrderId,
+      tenantId,
+    });
+    if (!order) {
+      throw new NotFoundException('purchase.order.notFound');
+    }
+    if (!order.subcontractOrderId) {
+      throw new BadRequestException('purchase.order.notSubcontractLinked');
+    }
+    if (
+      order.status !== PurchaseOrderStatus.DRAFT &&
+      order.status !== PurchaseOrderStatus.PENDING_APPROVAL &&
+      order.status !== PurchaseOrderStatus.SUBMITTED &&
+      order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED
+    ) {
+      throw new BadRequestException({
+        message: 'purchase.order.cannotReceiveStatus',
+        args: { status: order.status },
+      });
+    }
+    const lines = await linesRepo.find({
+      where: { purchaseOrderId: order.id, tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    if (lines.length === 0) {
+      throw new BadRequestException('purchase.order.requiresAtLeastOneLine');
+    }
+    const line = lines[0];
+    const remaining =
+      Number(line.quantity) - Number(line.receivedQuantity);
+    if (qty > remaining + 1e-9) {
+      throw new BadRequestException({
+        message: 'purchase.order.receiveExceedsRemaining',
+        args: { qty, remaining, lineId: line.id },
+      });
+    }
+    line.receivedQuantity = String(
+      Math.round((Number(line.receivedQuantity) + qty + Number.EPSILON) * 10000) /
+        10000,
+    );
+    await linesRepo.save(line);
+
+    const allLines = await linesRepo.find({
+      where: { purchaseOrderId: order.id, tenantId },
+    });
+    const fullyReceived = allLines.every(
+      (row) =>
+        Number(row.receivedQuantity) + 1e-9 >= Number(row.quantity),
+    );
+    // Keep DRAFT/PENDING as-is until user submits; firm statuses advance receive state.
+    if (
+      order.status === PurchaseOrderStatus.SUBMITTED ||
+      order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED
+    ) {
+      order.status = fullyReceived
+        ? PurchaseOrderStatus.RECEIVED
+        : PurchaseOrderStatus.PARTIALLY_RECEIVED;
+      await orders.save(order);
+    }
   }
 
   async toPurchaseOrderDto(
@@ -900,15 +1100,16 @@ export class PurchaseOrderService {
       number: row.number,
       vendorId: row.vendorId,
       salesOrderId: row.salesOrderId ?? null,
+      subcontractOrderId: row.subcontractOrderId ?? null,
       warehouseId: row.warehouseId ?? null,
       status: row.status,
       orderedAt: row.orderedAt?.toISOString() ?? null,
       lines: resolvedLines.map((line) => ({
         id: line.id,
         itemId: line.itemId,
-        quantity: Number(line.quantity),
-        receivedQuantity: Number(line.receivedQuantity),
-        unitPrice: Number(line.unitPrice),
+        quantity: roundUnitCost(Number(line.quantity)),
+        receivedQuantity: roundUnitCost(Number(line.receivedQuantity)),
+        unitPrice: roundUnitCost(Number(line.unitPrice)),
         salesOrderLineId: line.salesOrderLineId ?? null,
       })),
     };

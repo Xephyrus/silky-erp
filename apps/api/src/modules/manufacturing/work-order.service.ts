@@ -11,6 +11,7 @@ import {
   DEFAULT_PAGE_SIZE,
   LotStatus,
   MAX_PAGE_SIZE,
+  QualityInspectionSourceType,
   SalesOrderStatus,
   StockMovementType,
   WorkOrderOperationStatus,
@@ -23,6 +24,7 @@ import type {
   IssueWorkOrderRequest,
   ListWorkOrdersQuery,
   PageMeta,
+  ScrapWorkOrderRequest,
   UpdateWorkOrderRequest,
   WorkOrderDto,
   WorkOrderKitStatusDto,
@@ -995,12 +997,14 @@ export class WorkOrderService {
 
       const planned = Number(row.plannedQuantity);
       const completed = Number(row.completedQuantity);
-      const remaining = round4(planned - completed);
+      const scraped = Number(row.scrapedQuantity ?? 0);
+      const remaining = round4(planned - completed - scraped);
       if (qty > remaining + 1e-9) {
         throw new BadRequestException({ message: 'manufacturing.workOrder.completeExceedsPlanned', args: { qty, remaining } });
       }
 
       const completedAfter = round4(completed + qty);
+      const accountedAfter = round4(completedAfter + scraped);
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
@@ -1025,7 +1029,7 @@ export class WorkOrderService {
             requiredQuantity: required,
             issuedQuantity: issued,
             plannedQuantity: planned,
-            completedAfter,
+            accountedAfter,
           });
           if (shortfall <= 0) continue;
           await this.consumeLineReservation(
@@ -1058,7 +1062,7 @@ export class WorkOrderService {
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
           const issued = Number(line.issuedQuantity);
-          const needed = round4((required * completedAfter) / planned);
+          const needed = round4((required * accountedAfter) / planned);
           if (issued + 1e-9 < needed) {
             throw new BadRequestException({
               message: 'manufacturing.workOrder.insufficientIssued',
@@ -1081,12 +1085,22 @@ export class WorkOrderService {
         referenceType: 'work_order',
         referenceId: row.id,
         reason: `WO complete ${row.number}`,
+        serialNumbers: input.serialNumbers,
+        manager,
+      });
+      await this.inventoryService.holdQualityAfterInbound(tenantId, {
+        warehouseId: row.warehouseId,
+        itemId: row.itemId,
+        quantity: qty,
+        sourceType: QualityInspectionSourceType.WORK_ORDER,
+        sourceId: row.id,
+        serialNumbers: input.serialNumbers,
         manager,
       });
 
       const released = await this.postCompleteWipGl(tenantId, row, {
         plannedQuantity: planned,
-        completedBefore: completed,
+        accountedBefore: round4(completed + scraped),
         completeQty: qty,
       }, manager);
       if (released > 0) {
@@ -1101,7 +1115,7 @@ export class WorkOrderService {
 
       row.completedQuantity = String(completedAfter);
       row.status =
-        completedAfter + 1e-9 >= planned
+        accountedAfter + 1e-9 >= planned
           ? WorkOrderStatus.COMPLETED
           : WorkOrderStatus.IN_PROGRESS;
       // Drop leftover kit locks so COMPLETED WOs cannot pin ATP forever
@@ -1117,6 +1131,166 @@ export class WorkOrderService {
           tenantId,
           saved.id,
           'complete',
+          requestKey,
+        );
+      }
+      return this.toWorkOrderDto(
+        saved,
+        workOrderLines,
+        lines,
+        manager.getRepository(WorkOrderOperationEntity),
+      );
+    });
+  }
+
+  /**
+   * Scrap planned FG qty: ensure component issue coverage (optional backflush),
+   * write off proportional WIP to expense (no FG inbound).
+   */
+  async scrapWorkOrder(
+    tenantId: string,
+    workOrderId: string,
+    input: ScrapWorkOrderRequest,
+    idempotencyKey?: string,
+  ): Promise<WorkOrderDto> {
+    const qty = requirePositiveQty(input.quantity, 'quantity');
+    const backflush = Boolean(input.backflush);
+
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      const requestKey = this.normalizeIdempotencyKey(idempotencyKey);
+      if (
+        requestKey &&
+        (await this.hasActionRequest(
+          manager,
+          tenantId,
+          row.id,
+          'scrap',
+          requestKey,
+        ))
+      ) {
+        return this.toWorkOrderDto(row, workOrderLines);
+      }
+      if (
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotScrapStatus',
+          args: { status: row.status },
+        });
+      }
+
+      const planned = Number(row.plannedQuantity);
+      const completed = Number(row.completedQuantity);
+      const scraped = Number(row.scrapedQuantity ?? 0);
+      const remaining = round4(planned - completed - scraped);
+      if (qty > remaining + 1e-9) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.scrapExceedsRemaining',
+          args: { qty, remaining },
+        });
+      }
+
+      const scrapedAfter = round4(scraped + qty);
+      const accountedAfter = round4(completed + scrapedAfter);
+      const lines = await workOrderLines.find({
+        where: { workOrderId: row.id, tenantId },
+      });
+
+      if (backflush) {
+        const backflushQtys: Array<{ itemId: string; quantity: number }> = [];
+        for (const line of lines) {
+          const required = Number(line.requiredQuantity);
+          const issued = Number(line.issuedQuantity);
+          const shortfall = backflushIssueQuantity({
+            requiredQuantity: required,
+            issuedQuantity: issued,
+            plannedQuantity: planned,
+            accountedAfter,
+          });
+          if (shortfall <= 0) continue;
+          await this.consumeLineReservation(
+            tenantId,
+            row,
+            line,
+            shortfall,
+            manager,
+          );
+          await this.inventoryService.adjustStock({
+            tenantId,
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: shortfall,
+            type: StockMovementType.OUTBOUND,
+            referenceType: 'work_order',
+            referenceId: row.id,
+            reason: `WO scrap backflush ${row.number}`,
+            manager,
+          });
+          line.issuedQuantity = String(round4(issued + shortfall));
+          backflushQtys.push({
+            itemId: line.componentItemId,
+            quantity: shortfall,
+          });
+        }
+        await workOrderLines.save(lines);
+        await this.postIssueWipGl(tenantId, row, backflushQtys, manager);
+      } else {
+        for (const line of lines) {
+          const required = Number(line.requiredQuantity);
+          const issued = Number(line.issuedQuantity);
+          const needed = round4((required * accountedAfter) / planned);
+          if (issued + 1e-9 < needed) {
+            throw new BadRequestException({
+              message: 'manufacturing.workOrder.insufficientIssued',
+              args: {
+                componentItemId: line.componentItemId,
+                needed,
+                issued,
+              },
+            });
+          }
+        }
+      }
+
+      await this.postScrapWipGl(
+        tenantId,
+        row,
+        {
+          plannedQuantity: planned,
+          accountedBefore: round4(completed + scraped),
+          scrapQty: qty,
+        },
+        manager,
+      );
+
+      row.scrapedQuantity = String(scrapedAfter);
+      if (input.notes !== undefined) {
+        row.notes = this.normalizeNotes(input.notes);
+      }
+      row.status =
+        accountedAfter + 1e-9 >= planned
+          ? WorkOrderStatus.COMPLETED
+          : WorkOrderStatus.IN_PROGRESS;
+      if (row.status === WorkOrderStatus.COMPLETED) {
+        await this.releaseAllLineReservations(tenantId, row, lines, manager);
+      }
+      const saved = await workOrders.save(row);
+      if (requestKey) {
+        await this.recordActionRequest(
+          manager,
+          tenantId,
+          saved.id,
+          'scrap',
           requestKey,
         );
       }
@@ -1151,7 +1325,7 @@ export class WorkOrderService {
       ) {
         throw new BadRequestException({ message: 'manufacturing.workOrder.cannotCancelStatus', args: { status: row.status } });
       }
-      if (Number(row.completedQuantity) > 0) {
+      if (Number(row.completedQuantity) > 0 || Number(row.scrapedQuantity ?? 0) > 0) {
         throw new BadRequestException(
           'manufacturing.workOrder.cannotCancelCompleted',
         );
@@ -1519,7 +1693,9 @@ export class WorkOrderService {
     row: WorkOrderEntity,
     input: {
       plannedQuantity: number;
-      completedBefore: number;
+      /** Prefer accountedBefore (= completed + scraped before). */
+      completedBefore?: number;
+      accountedBefore?: number;
       completeQty: number;
     },
     manager: EntityManager,
@@ -1527,7 +1703,7 @@ export class WorkOrderService {
     const release = releaseWipAmount({
       wipAmount: Number(row.wipAmount ?? 0),
       plannedQuantity: input.plannedQuantity,
-      completedBefore: input.completedBefore,
+      accountedBefore: input.accountedBefore ?? input.completedBefore ?? 0,
       completeQty: input.completeQty,
     });
     if (!(release > 0)) return 0;
@@ -1535,6 +1711,47 @@ export class WorkOrderService {
     const nextSeq = Number(row.glEventSeq ?? 0) + 1;
     const sourceId = nextGlEventSourceId(row.id, nextSeq);
     await this.glService.postWorkOrderComplete(
+      tenantId,
+      {
+        workOrderId: row.id,
+        number: row.number,
+        sourceId,
+        amount: release,
+      },
+      manager,
+    );
+    row.glEventSeq = nextSeq;
+    row.wipAmount = String(
+      roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)),
+    );
+    return release;
+  }
+
+  /**
+   * Write off WIP on scrap: Dr 6401 / Cr 1403.
+   * Mutates row.wipAmount / row.glEventSeq when release > 0.
+   */
+  private async postScrapWipGl(
+    tenantId: string,
+    row: WorkOrderEntity,
+    input: {
+      plannedQuantity: number;
+      accountedBefore: number;
+      scrapQty: number;
+    },
+    manager: EntityManager,
+  ): Promise<number> {
+    const release = releaseWipAmount({
+      wipAmount: Number(row.wipAmount ?? 0),
+      plannedQuantity: input.plannedQuantity,
+      accountedBefore: input.accountedBefore,
+      completeQty: input.scrapQty,
+    });
+    if (!(release > 0)) return 0;
+
+    const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+    const sourceId = nextGlEventSourceId(row.id, nextSeq);
+    await this.glService.postWorkOrderScrap(
       tenantId,
       {
         workOrderId: row.id,
@@ -1571,7 +1788,10 @@ export class WorkOrderService {
       select: ['quantity'],
     });
     const onHandAfter = roundUnitCost(
-      levels.reduce((sum, row) => sum + Number(row.quantity), 0),
+      levels.reduce(
+        (sum, row) => roundUnitCost(sum + Number(row.quantity)),
+        0,
+      ),
     );
     const priorQty = roundUnitCost(Math.max(0, onHandAfter - completeQty));
     item.unitCost = String(
@@ -1819,7 +2039,7 @@ export class WorkOrderService {
         where: { workOrderId: row.id, tenantId: row.tenantId },
         order: { sequence: 'ASC' },
       }));
-    const plannedQuantity = Number(row.plannedQuantity);
+    const plannedQuantity = roundWipAmount(Number(row.plannedQuantity));
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -1831,8 +2051,9 @@ export class WorkOrderService {
       salesOrderLineId: row.salesOrderLineId ?? null,
       status: row.status,
       plannedQuantity,
-      completedQuantity: Number(row.completedQuantity),
-      wipAmount: Number(row.wipAmount ?? 0),
+      completedQuantity: roundWipAmount(Number(row.completedQuantity)),
+      scrapedQuantity: roundWipAmount(Number(row.scrapedQuantity ?? 0)),
+      wipAmount: roundWipAmount(Number(row.wipAmount ?? 0)),
       notes: row.notes,
       dueDate: row.dueDate ?? null,
       lines: resolved.map((line) => this.toWorkOrderLineDto(line)),
@@ -1846,9 +2067,9 @@ export class WorkOrderService {
     return {
       id: line.id,
       componentItemId: line.componentItemId,
-      requiredQuantity: Number(line.requiredQuantity),
-      issuedQuantity: Number(line.issuedQuantity),
-      reservedQuantity: Number(line.reservedQuantity ?? 0),
+      requiredQuantity: roundWipAmount(Number(line.requiredQuantity)),
+      issuedQuantity: roundWipAmount(Number(line.issuedQuantity)),
+      reservedQuantity: roundWipAmount(Number(line.reservedQuantity ?? 0)),
     };
   }
 

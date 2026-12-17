@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
 } from '@silky/ui';
 
 import {
@@ -52,6 +53,7 @@ import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from './serial-codes';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
 const LOT_STATUSES = [
@@ -217,10 +219,12 @@ export function InventoryStocktakeSection() {
   const [stkWarehouseId, setStkWarehouseId] = useState('');
   const [stkItemId, setStkItemId] = useState('');
   const [stkCounted, setStkCounted] = useState('');
+  const [stkSerials, setStkSerials] = useState('');
   const [stkReason, setStkReason] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingStocktakeId, setEditingStocktakeId] = useState<string | null>(null);
   const [editCounted, setEditCounted] = useState<Record<string, string>>({});
+  const [editSerials, setEditSerials] = useState<Record<string, string>>({});
 
   const completeInitialLoad = useCallback((key: InitialLoadKey) => {
     if (!pendingInitialLoads.current.delete(key)) return;
@@ -826,15 +830,52 @@ export function InventoryStocktakeSection() {
       setError(t('inventory.stocktake.countedInvalid'));
       return;
     }
+    const item = itemMap.get(stkItemId);
+    let serialNumbers: string[] | undefined;
     setBusyId('create-stk');
     try {
+      if (item?.serialTracked && counted !== undefined) {
+        const bins = binsByWarehouse[stkWarehouseId] ?? [];
+        let defaultBin = bins.find((bin) => bin.isDefault) ?? bins[0];
+        if (!defaultBin) {
+          const loaded = await inventoryApi.listWarehouseBins(stkWarehouseId);
+          setBinsByWarehouse((prev) => ({ ...prev, [stkWarehouseId]: loaded }));
+          defaultBin = loaded.find((bin) => bin.isDefault) ?? loaded[0];
+        }
+        let systemQty = 0;
+        if (defaultBin) {
+          const paged = await inventoryApi.listStockLevels({
+            page: 1,
+            pageSize: 1,
+            itemId: stkItemId,
+            warehouseId: stkWarehouseId,
+            binId: defaultBin.id,
+            lotCode: '',
+          });
+          systemQty = Number(paged.items[0]?.quantity ?? 0);
+        }
+        const absVariance = Math.abs(Math.round(counted - systemQty));
+        serialNumbers = parseSerialCodesInput(stkSerials);
+        if (absVariance > 0 && serialNumbers.length !== absVariance) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        if (absVariance === 0) serialNumbers = undefined;
+      }
       const created = await stocktakeApi.create({
         warehouseId: stkWarehouseId,
         reason: stkReason.trim() || undefined,
-        lines: [{ itemId: stkItemId, countedQuantity: counted }],
+        lines: [
+          {
+            itemId: stkItemId,
+            countedQuantity: counted,
+            ...(serialNumbers?.length ? { serialNumbers } : {}),
+          },
+        ],
       });
       setMessage(t('inventory.stocktake.created', { number: created.number }));
       setStkCounted('');
+      setStkSerials('');
       setStkReason('');
       await refresh();
     } catch (err) {
@@ -880,11 +921,14 @@ export function InventoryStocktakeSection() {
 
   function startEditStocktakeCounts(doc: StocktakeDto) {
     const qtys: Record<string, string> = {};
+    const serials: Record<string, string> = {};
     for (const line of doc.lines) {
       qtys[line.id] = line.countedQuantity == null ? '' : String(line.countedQuantity);
+      serials[line.id] = (line.serialNumbers ?? []).join('\n');
     }
     setEditingStocktakeId(doc.id);
     setEditCounted(qtys);
+    setEditSerials(serials);
   }
 
   async function onSaveStocktakeCounts(event: SubmitEvent) {
@@ -905,15 +949,29 @@ export function InventoryStocktakeSection() {
         ) {
           throw new Error(t('inventory.stocktake.countedInvalid'));
         }
+        const item = itemMap.get(line.itemId);
+        let serialNumbers: string[] | undefined;
+        if (item?.serialTracked && countedQuantity !== undefined) {
+          const absVariance = Math.abs(
+            Math.round(countedQuantity - Number(line.systemQuantity)),
+          );
+          serialNumbers = parseSerialCodesInput(editSerials[line.id]);
+          if (absVariance > 0 && serialNumbers.length !== absVariance) {
+            throw new Error(t('inventory.serial.codesRequired'));
+          }
+          if (absVariance === 0) serialNumbers = undefined;
+        }
         return {
           itemId: line.itemId,
           binId: line.binId,
           lotCode: line.lotCode,
           countedQuantity,
+          ...(serialNumbers?.length ? { serialNumbers } : {}),
         };
       });
       await stocktakeApi.update(doc.id, { lines });
       setEditingStocktakeId(null);
+      setEditSerials({});
       setMessage(t('inventory.stocktake.countsSaved', { number: doc.number }));
       await refresh();
     } catch (err) {
@@ -1239,6 +1297,18 @@ export function InventoryStocktakeSection() {
               placeholder={t('inventory.stocktake.countedPlaceholder')}
             />
           </label>
+          {itemMap.get(stkItemId)?.serialTracked ? (
+            <label className="col-span-full">
+              {t('inventory.serial.codesLabel')}
+              <Textarea
+                name="stkSerials"
+                className="min-h-16 font-mono text-xs"
+                value={stkSerials}
+                onChange={(e) => setStkSerials(e.target.value)}
+                placeholder={t('inventory.serial.codesPlaceholder')}
+              />
+            </label>
+          ) : null}
           <label>
             {t('inventory.reason')}
             <Input name="stkReason"
@@ -1356,23 +1426,43 @@ export function InventoryStocktakeSection() {
             {(stocktakes.find((row) => row.id === editingStocktakeId)?.lines ?? []).map(
               (line) => {
                 const item = itemMap.get(line.itemId);
+                const serialTracked = Boolean(item?.serialTracked);
                 return (
-                  <label key={line.id}>
-                    {t('inventory.stocktake.systemQtyLabel', {
-                      sku: item?.sku ?? shortId(line.itemId),
-                      qty: line.systemQuantity,
-                    })}
-                    {' · '}
-                    {t('inventory.bin')} {binMap.get(line.binId)?.code ?? shortId(line.binId)}
-                    {' · '}
-                    {t('inventory.lot')} {line.lotCode || '—'}
-                    <Input name="editCounted"
-                      value={editCounted[line.id] ?? ''}
-                      onChange={(e) =>
-                        setEditCounted((prev) => ({ ...prev, [line.id]: e.target.value }))
-                      }
-                    />
-                  </label>
+                  <div key={line.id} className="col-span-full grid gap-2">
+                    <label>
+                      {t('inventory.stocktake.systemQtyLabel', {
+                        sku: item?.sku ?? shortId(line.itemId),
+                        qty: line.systemQuantity,
+                      })}
+                      {' · '}
+                      {t('inventory.bin')} {binMap.get(line.binId)?.code ?? shortId(line.binId)}
+                      {' · '}
+                      {t('inventory.lot')} {line.lotCode || '—'}
+                      <Input name="editCounted"
+                        value={editCounted[line.id] ?? ''}
+                        onChange={(e) =>
+                          setEditCounted((prev) => ({ ...prev, [line.id]: e.target.value }))
+                        }
+                      />
+                    </label>
+                    {serialTracked ? (
+                      <label>
+                        {t('inventory.serial.codesLabel')}
+                        <Textarea
+                          name={`editSerials-${line.id}`}
+                          className="min-h-16 font-mono text-xs"
+                          value={editSerials[line.id] ?? ''}
+                          onChange={(e) =>
+                            setEditSerials((prev) => ({
+                              ...prev,
+                              [line.id]: e.target.value,
+                            }))
+                          }
+                          placeholder={t('inventory.serial.codesPlaceholder')}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
                 );
               },
             )}
@@ -1383,7 +1473,10 @@ export function InventoryStocktakeSection() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setEditingStocktakeId(null)}
+                onClick={() => {
+                  setEditingStocktakeId(null);
+                  setEditSerials({});
+                }}
               >
                 {t('common.close')}
               </Button>

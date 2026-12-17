@@ -9,6 +9,8 @@ export async function runManufacturingSuite({
   submitAndApprovePurchaseOrder,
   submitAndApproveSalesOrder,
   submitAndApproveWorkOrder,
+  submitAndApproveSubcontractOrder,
+  submitAndApprovePurchaseInvoice,
   completeAllWorkOrderOperations,
   sumStockQty,
 }) {  const stamp = Date.now().toString(36);
@@ -1092,6 +1094,115 @@ export async function runManufacturingSuite({
     expected: expectedFgUnitCost,
   });
 
+  // --- WO scrap lite: issue → scrap writes off WIP (no FG inbound) ---
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: componentItem.id,
+      warehouseId: warehouse.id,
+      quantity: 10,
+      reason: 'smoke scrap wo component stock',
+    },
+  });
+  const scrapWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 4,
+      notes: 'smoke scrap wo',
+    },
+  });
+  await submitAndApproveWorkOrder(token, scrapWo.id);
+  const scrapIssued = await req(`/work-orders/${scrapWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: scrapWo.lines[0].id,
+          quantity: 8,
+        },
+      ],
+    },
+  });
+  const expectedScrapIssueWip = 20; // 8 × 2.5
+  results.push({
+    step: 'issue-work-order-for-scrap',
+    ok:
+      scrapIssued.status === 'IN_PROGRESS' &&
+      Number(scrapIssued.lines?.[0]?.issuedQuantity) === 8 &&
+      Math.abs(Number(scrapIssued.wipAmount) - expectedScrapIssueWip) < 0.0001,
+    wipAmount: scrapIssued?.wipAmount,
+  });
+  const levelsBeforeScrap = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const fgBeforeScrap = sumStockQty(levelsBeforeScrap, fgItem.id, warehouse.id);
+  const scrapedWo = await req(`/work-orders/${scrapWo.id}/scrap`, {
+    method: 'POST',
+    token,
+    body: { quantity: 4 },
+  });
+  results.push({
+    step: 'scrap-work-order',
+    ok:
+      scrapedWo.status === 'COMPLETED' &&
+      Number(scrapedWo.scrapedQuantity) === 4 &&
+      Number(scrapedWo.completedQuantity) === 0 &&
+      Math.abs(Number(scrapedWo.wipAmount)) < 0.0001,
+    status: scrapedWo?.status,
+    scrapedQuantity: scrapedWo?.scrapedQuantity,
+    wipAmount: scrapedWo?.wipAmount,
+  });
+  const scrapSourceId = `${scrapWo.id}#2`;
+  const scrapJournals = await reqPaged(
+    `/gl/journals?sourceType=work_order_scrap&sourceId=${encodeURIComponent(scrapSourceId)}`,
+    { token },
+  );
+  const scrapJournal = scrapJournals.items.find(
+    (row) =>
+      row.sourceType === 'work_order_scrap' &&
+      row.sourceId === scrapSourceId,
+  );
+  const scrapGlAccounts = await req('/gl/accounts?pageSize=100', { token });
+  const scrap6401 = (Array.isArray(scrapGlAccounts) ? scrapGlAccounts : []).find(
+    (row) => row.code === '6401',
+  );
+  const scrap1403 = (Array.isArray(scrapGlAccounts) ? scrapGlAccounts : []).find(
+    (row) => row.code === '1403',
+  );
+  results.push({
+    step: 'gl-journal-after-work-order-scrap',
+    ok:
+      Boolean(scrapJournal) &&
+      (scrapJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scrap6401?.id &&
+          Math.abs(Number(line.debit) - expectedScrapIssueWip) < 0.0001,
+      ) &&
+      (scrapJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scrap1403?.id &&
+          Math.abs(Number(line.credit) - expectedScrapIssueWip) < 0.0001,
+      ),
+    journalId: scrapJournal?.id,
+  });
+  const levelsAfterScrap = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const fgAfterScrap = sumStockQty(levelsAfterScrap, fgItem.id, warehouse.id);
+  results.push({
+    step: 'scrap-work-order-no-fg-inbound',
+    ok: Math.abs(fgAfterScrap - fgBeforeScrap) < 0.0001,
+    fgBefore: fgBeforeScrap,
+    fgAfter: fgAfterScrap,
+  });
+
   const cogsShipQty = 2;
   const expectedShipCogs = expectedFgUnitCost * cogsShipQty;
   const cogsSo = await req('/sales-orders', {
@@ -1944,6 +2055,436 @@ export async function runManufacturingSuite({
       });
     }
   }
+
+  // --- Subcontract (委外) lite: issue → WIP → receive FG + fee → linked PO ---
+  const scStamp = `${stamp}-sc`;
+  const scFg = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `FG-SC-${scStamp}`,
+      name: 'Smoke Subcontract FG',
+      unit: 'pcs',
+    },
+  });
+  const scCmp = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `CMP-SC-${scStamp}`,
+      name: 'Smoke Subcontract Component',
+      unit: 'pcs',
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: scCmp.id,
+      warehouseId: warehouse.id,
+      quantity: 20,
+      reason: 'smoke subcontract component stock',
+    },
+  });
+  const scPricePoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: scCmp.id, quantity: 1, unitPrice: 3 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, scPricePoDraft.id);
+  const scBom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-SC-${scStamp}`,
+      name: 'Smoke Subcontract BOM',
+      itemId: scFg.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: scCmp.id, quantity: 2 }],
+    },
+  });
+  const scOrder = await req('/subcontract-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: scBom.id,
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 4,
+      processingUnitPrice: 5,
+      notes: 'smoke subcontract',
+    },
+  });
+  results.push({
+    step: 'create-subcontract-order',
+    ok:
+      scOrder.status === 'DRAFT' &&
+      scOrder.itemId === scFg.id &&
+      Number(scOrder.plannedQuantity) === 4 &&
+      Number(scOrder.processingUnitPrice) === 5 &&
+      Number(scOrder.lines?.[0]?.requiredQuantity) === 8 &&
+      Number(scOrder.lines?.[0]?.issuedQuantity) === 0,
+    id: scOrder?.id,
+    status: scOrder?.status,
+    requiredQuantity: scOrder?.lines?.[0]?.requiredQuantity,
+  });
+
+  const scReleased = await submitAndApproveSubcontractOrder(token, scOrder.id);
+  results.push({
+    step: 'release-subcontract-order',
+    ok:
+      scReleased.status === 'RELEASED' &&
+      Boolean(scReleased.purchaseOrderId) &&
+      scReleased.purchaseOrderId.length > 10,
+    status: scReleased?.status,
+    purchaseOrderId: scReleased?.purchaseOrderId,
+  });
+
+  const scLinkedPo = await req(
+    `/purchase-orders/${scReleased.purchaseOrderId}`,
+    { token },
+  );
+  results.push({
+    step: 'subcontract-linked-po',
+    ok:
+      scLinkedPo.status === 'DRAFT' &&
+      scLinkedPo.subcontractOrderId === scOrder.id &&
+      Number(scLinkedPo.lines?.[0]?.quantity) === 4 &&
+      Number(scLinkedPo.lines?.[0]?.unitPrice) === 5 &&
+      Number(scLinkedPo.lines?.[0]?.receivedQuantity) === 0,
+    status: scLinkedPo?.status,
+    subcontractOrderId: scLinkedPo?.subcontractOrderId,
+  });
+
+  const scLevelsBefore = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const scCmpBefore = sumStockQty(scLevelsBefore, scCmp.id, warehouse.id);
+  const scFgBefore = sumStockQty(scLevelsBefore, scFg.id, warehouse.id);
+
+  const scIssued = await req(`/subcontract-orders/${scOrder.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          subcontractOrderLineId: scOrder.lines[0].id,
+          quantity: 8,
+        },
+      ],
+    },
+  });
+  const expectedScIssueWip = 24; // 8 × 3
+  results.push({
+    step: 'issue-subcontract-order',
+    ok:
+      scIssued.status === 'IN_PROGRESS' &&
+      Number(scIssued.lines?.[0]?.issuedQuantity) === 8 &&
+      Math.abs(Number(scIssued.wipAmount) - expectedScIssueWip) < 0.0001,
+    status: scIssued?.status,
+    issuedQuantity: scIssued?.lines?.[0]?.issuedQuantity,
+    wipAmount: scIssued?.wipAmount,
+  });
+
+  const scAccounts = await req('/gl/accounts?pageSize=100', { token });
+  const scWipAccount = (Array.isArray(scAccounts) ? scAccounts : []).find(
+    (row) => row.code === '1403',
+  );
+  const scExpenseAccount = (Array.isArray(scAccounts) ? scAccounts : []).find(
+    (row) => row.code === '6401',
+  );
+  const scFgAccount = (Array.isArray(scAccounts) ? scAccounts : []).find(
+    (row) => row.code === '1405',
+  );
+  const scIssueSourceId = `${scOrder.id}#1`;
+  const scIssueJournals = await reqPaged(
+    `/gl/journals?sourceType=subcontract_issue&sourceId=${encodeURIComponent(scIssueSourceId)}`,
+    { token },
+  );
+  const scIssueJournal = scIssueJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_issue' &&
+      row.sourceId === scIssueSourceId,
+  );
+  results.push({
+    step: 'gl-journal-after-subcontract-issue',
+    ok:
+      Boolean(scIssueJournal) &&
+      (scIssueJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scWipAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScIssueWip) < 0.0001,
+      ) &&
+      (scIssueJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scExpenseAccount?.id &&
+          Math.abs(Number(line.credit) - expectedScIssueWip) < 0.0001,
+      ),
+    journalId: scIssueJournal?.id,
+  });
+
+  const scReceived = await req(`/subcontract-orders/${scOrder.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { quantity: 4 },
+  });
+  const expectedScFee = 20; // 4 × 5
+  const expectedScComplete = expectedScIssueWip + expectedScFee; // 44
+  const expectedScUnitCost = expectedScComplete / 4; // 11
+  results.push({
+    step: 'receive-subcontract-order',
+    ok:
+      scReceived.status === 'COMPLETED' &&
+      Number(scReceived.completedQuantity) === 4 &&
+      Math.abs(Number(scReceived.wipAmount)) < 0.0001,
+    status: scReceived?.status,
+    completedQuantity: scReceived?.completedQuantity,
+    wipAmount: scReceived?.wipAmount,
+  });
+
+  const scFeeSourceId = `${scOrder.id}#2`;
+  const scCompleteSourceId = `${scOrder.id}#3`;
+  const scFeeJournals = await reqPaged(
+    `/gl/journals?sourceType=subcontract_fee&sourceId=${encodeURIComponent(scFeeSourceId)}`,
+    { token },
+  );
+  const scFeeJournal = scFeeJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_fee' && row.sourceId === scFeeSourceId,
+  );
+  const scCompleteJournals = await reqPaged(
+    `/gl/journals?sourceType=subcontract_complete&sourceId=${encodeURIComponent(scCompleteSourceId)}`,
+    { token },
+  );
+  const scCompleteJournal = scCompleteJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_complete' &&
+      row.sourceId === scCompleteSourceId,
+  );
+  results.push({
+    step: 'gl-journal-after-subcontract-receive',
+    ok:
+      Boolean(scFeeJournal) &&
+      (scFeeJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scWipAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScFee) < 0.0001,
+      ) &&
+      Boolean(scCompleteJournal) &&
+      (scCompleteJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scFgAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScComplete) < 0.0001,
+      ),
+    feeJournalId: scFeeJournal?.id,
+    completeJournalId: scCompleteJournal?.id,
+  });
+
+  const scLevelsAfter = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const scCmpAfter = sumStockQty(scLevelsAfter, scCmp.id, warehouse.id);
+  const scFgAfter = sumStockQty(scLevelsAfter, scFg.id, warehouse.id);
+  const scFgItem = await req(`/items/${scFg.id}`, { token });
+  results.push({
+    step: 'subcontract-stock-and-unit-cost',
+    ok:
+      Math.abs(scCmpAfter - (scCmpBefore - 8)) < 0.0001 &&
+      Math.abs(scFgAfter - (scFgBefore + 4)) < 0.0001 &&
+      Math.abs(Number(scFgItem.unitCost) - expectedScUnitCost) < 0.0001,
+    cmpDelta: scCmpAfter - scCmpBefore,
+    fgDelta: scFgAfter - scFgBefore,
+    unitCost: scFgItem?.unitCost,
+  });
+
+  const scPoAfterReceive = await req(
+    `/purchase-orders/${scReleased.purchaseOrderId}`,
+    { token },
+  );
+  results.push({
+    step: 'subcontract-po-received-qty',
+    ok:
+      scPoAfterReceive.status === 'DRAFT' &&
+      Number(scPoAfterReceive.lines?.[0]?.receivedQuantity) === 4,
+    status: scPoAfterReceive?.status,
+    receivedQuantity: scPoAfterReceive?.lines?.[0]?.receivedQuantity,
+  });
+
+  // Normal stock receive on linked PO stays blocked after it is firm.
+  const scPoFirm = await submitAndApprovePurchaseOrder(
+    token,
+    scPoAfterReceive.id,
+  );
+  results.push({
+    step: 'subcontract-po-approve-after-receive',
+    ok: scPoFirm.status === 'RECEIVED',
+    status: scPoFirm?.status,
+  });
+  let scPoReceiveBlocked = false;
+  try {
+    await req(`/purchase-orders/${scPoFirm.id}/receive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    scPoReceiveBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'subcontract-po-receive-blocked',
+    ok: scPoReceiveBlocked,
+  });
+
+  // Linked PO can be invoiced for processing fee AP after receive + approve.
+  let scInvoiceOk = false;
+  let scInvoiceTotal = null;
+  try {
+    const scInvoice = await req('/purchase-invoices', {
+      method: 'POST',
+      token,
+      body: { purchaseOrderId: scPoFirm.id, notes: 'smoke subcontract AP' },
+    });
+    const issuedScInvoice = await submitAndApprovePurchaseInvoice(
+      token,
+      scInvoice.id,
+    );
+    scInvoiceTotal = issuedScInvoice.totalAmount;
+    scInvoiceOk =
+      issuedScInvoice.status === 'ISSUED' &&
+      Math.abs(Number(issuedScInvoice.totalAmount) - expectedScFee) < 0.0001;
+  } catch {
+    scInvoiceOk = false;
+  }
+  results.push({
+    step: 'subcontract-linked-po-invoice',
+    ok: scInvoiceOk,
+    totalAmount: scInvoiceTotal,
+  });
+
+  // --- Subcontract backflush: receive without prior issue auto-issues shortfall ---
+  const scBfOrder = await req('/subcontract-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: scBom.id,
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 2,
+      processingUnitPrice: 5,
+      notes: 'smoke subcontract backflush',
+    },
+  });
+  const scBfReleased = await submitAndApproveSubcontractOrder(
+    token,
+    scBfOrder.id,
+  );
+  const scBfLevelsBefore = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const scBfCmpBefore = sumStockQty(scBfLevelsBefore, scCmp.id, warehouse.id);
+  const scBfFgBefore = sumStockQty(scBfLevelsBefore, scFg.id, warehouse.id);
+  const scBfReceived = await req(
+    `/subcontract-orders/${scBfOrder.id}/receive`,
+    {
+      method: 'POST',
+      token,
+      body: { quantity: 2, backflush: true },
+    },
+  );
+  const expectedScBfIssueWip = 12; // 4 × 3
+  const expectedScBfFee = 10; // 2 × 5
+  const expectedScBfComplete = expectedScBfIssueWip + expectedScBfFee; // 22
+  results.push({
+    step: 'receive-subcontract-backflush',
+    ok:
+      scBfReleased.status === 'RELEASED' &&
+      scBfReceived.status === 'COMPLETED' &&
+      Number(scBfReceived.completedQuantity) === 2 &&
+      Number(scBfReceived.lines?.[0]?.issuedQuantity) === 4 &&
+      Math.abs(Number(scBfReceived.wipAmount)) < 0.0001,
+    status: scBfReceived?.status,
+    issuedQuantity: scBfReceived?.lines?.[0]?.issuedQuantity,
+    wipAmount: scBfReceived?.wipAmount,
+  });
+
+  const scBfIssueSourceId = `${scBfOrder.id}#1`;
+  const scBfFeeSourceId = `${scBfOrder.id}#2`;
+  const scBfCompleteSourceId = `${scBfOrder.id}#3`;
+  const scBfIssueJournals = await reqPaged(
+    `/gl/journals?sourceType=subcontract_issue&sourceId=${encodeURIComponent(scBfIssueSourceId)}`,
+    { token },
+  );
+  const scBfIssueJournal = scBfIssueJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_issue' &&
+      row.sourceId === scBfIssueSourceId,
+  );
+  const scBfFeeJournals = await reqPaged(
+    `/gl/journals?sourceType=subcontract_fee&sourceId=${encodeURIComponent(scBfFeeSourceId)}`,
+    { token },
+  );
+  const scBfFeeJournal = scBfFeeJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_fee' &&
+      row.sourceId === scBfFeeSourceId,
+  );
+  const scBfCompleteJournals = await reqPaged(
+    `/gl/journals?sourceType=subcontract_complete&sourceId=${encodeURIComponent(scBfCompleteSourceId)}`,
+    { token },
+  );
+  const scBfCompleteJournal = scBfCompleteJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_complete' &&
+      row.sourceId === scBfCompleteSourceId,
+  );
+  results.push({
+    step: 'gl-journal-after-subcontract-backflush',
+    ok:
+      Boolean(scBfIssueJournal) &&
+      (scBfIssueJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scWipAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScBfIssueWip) < 0.0001,
+      ) &&
+      Boolean(scBfFeeJournal) &&
+      (scBfFeeJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scWipAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScBfFee) < 0.0001,
+      ) &&
+      Boolean(scBfCompleteJournal) &&
+      (scBfCompleteJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scFgAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScBfComplete) < 0.0001,
+      ),
+    issueJournalId: scBfIssueJournal?.id,
+    feeJournalId: scBfFeeJournal?.id,
+    completeJournalId: scBfCompleteJournal?.id,
+  });
+
+  const scBfLevelsAfter = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const scBfCmpAfter = sumStockQty(scBfLevelsAfter, scCmp.id, warehouse.id);
+  const scBfFgAfter = sumStockQty(scBfLevelsAfter, scFg.id, warehouse.id);
+  results.push({
+    step: 'subcontract-backflush-stock',
+    ok:
+      Math.abs(scBfCmpAfter - (scBfCmpBefore - 4)) < 0.0001 &&
+      Math.abs(scBfFgAfter - (scBfFgBefore + 2)) < 0.0001,
+    cmpDelta: scBfCmpAfter - scBfCmpBefore,
+    fgDelta: scBfFgAfter - scBfFgBefore,
+  });
 
   return { bom };
 }

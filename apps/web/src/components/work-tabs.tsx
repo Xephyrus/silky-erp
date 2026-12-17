@@ -270,7 +270,7 @@ export function WorkTabs({
     <div className="bg-background relative flex h-10 shrink-0 items-center gap-1.5 border-b px-2.5">
       <div
         ref={scrollRef}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none [&::-webkit-scrollbar]:hidden"
         role="tablist"
         aria-label={t('shell.tabs.label')}
       >

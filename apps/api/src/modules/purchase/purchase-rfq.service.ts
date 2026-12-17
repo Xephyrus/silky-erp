@@ -406,6 +406,7 @@ export class PurchaseRfqService {
           number: nextDocumentNumber('PO'),
           vendorId: rfq.vendorId,
           salesOrderId: null,
+          subcontractOrderId: null,
           warehouseId: null,
           status: PurchaseOrderStatus.DRAFT,
           orderedAt: null,

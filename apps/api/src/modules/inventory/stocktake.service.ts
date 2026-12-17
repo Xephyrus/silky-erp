@@ -8,6 +8,7 @@ import { DataSource, In, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  SerialNumberSourceType,
   StockMovementType,
   StocktakeStatus,
 } from '@silky/common';
@@ -25,6 +26,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { InventoryMasterService } from './inventory-master.service.js';
+import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
 @Injectable()
@@ -33,6 +35,7 @@ export class StocktakeService {
     private readonly dataSource: DataSource,
     private readonly master: InventoryMasterService,
     private readonly engine: StockEngineService,
+    private readonly serials: SerialNumberService,
     @InjectRepository(StocktakeEntity)
     private readonly stocktakes: Repository<StocktakeEntity>,
     @InjectRepository(StocktakeLineEntity)
@@ -165,6 +168,7 @@ export class StocktakeService {
         binId: string;
         lotCode: string;
         countedQuantity?: number;
+        serialNumbers?: string[];
       };
       let slices: SliceLine[] = [];
 
@@ -208,6 +212,7 @@ export class StocktakeService {
             binId,
             lotCode,
             countedQuantity: line.countedQuantity,
+            serialNumbers: line.serialNumbers,
           });
         }
       }
@@ -224,6 +229,13 @@ export class StocktakeService {
           },
         });
         const systemQuantity = level ? Number(level.quantity) : 0;
+        const item = await this.master.getItem(tenantId, slice.itemId);
+        const serialNumbersJson = this.encodeVarianceSerialNumbers(
+          item.serialTracked,
+          systemQuantity,
+          slice.countedQuantity,
+          slice.serialNumbers,
+        );
         lineRows.push(
           linesRepo.create({
             tenantId,
@@ -234,6 +246,7 @@ export class StocktakeService {
             systemQuantity: String(systemQuantity),
             countedQuantity:
               slice.countedQuantity === undefined ? null : String(slice.countedQuantity),
+            serialNumbersJson,
           }),
         );
       }
@@ -288,6 +301,7 @@ export class StocktakeService {
           binId: string;
           lotCode: string;
           countedQuantity?: number;
+          serialNumbers?: string[];
         }> = [];
         for (const line of input.lines) {
           await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
@@ -312,6 +326,7 @@ export class StocktakeService {
             binId,
             lotCode,
             countedQuantity: line.countedQuantity,
+            serialNumbers: line.serialNumbers,
           });
         }
 
@@ -328,6 +343,13 @@ export class StocktakeService {
             },
           });
           const systemQuantity = level ? Number(level.quantity) : 0;
+          const item = await this.master.getItem(tenantId, slice.itemId);
+          const serialNumbersJson = this.encodeVarianceSerialNumbers(
+            item.serialTracked,
+            systemQuantity,
+            slice.countedQuantity,
+            slice.serialNumbers,
+          );
           lineRows.push(
             linesRepo.create({
               tenantId,
@@ -340,6 +362,7 @@ export class StocktakeService {
                 slice.countedQuantity === undefined
                   ? null
                   : String(slice.countedQuantity),
+              serialNumbersJson,
             }),
           );
         }
@@ -468,24 +491,88 @@ export class StocktakeService {
         doc.reason?.trim() ||
         `Stocktake ${doc.number}`.slice(0, 200);
 
-      // Refresh system qty from current on-hand so post is not based on a stale COUNTED snapshot.
+      // Non-serial lines: refresh system qty from current on-hand before posting.
+      // Serial-tracked lines keep the COUNTED snapshot so stored variance codes stay valid.
       for (const line of lines) {
         if (line.countedQuantity == null) {
           throw new BadRequestException('inventory.stocktake.countedRequiredOnEveryLine');
         }
-        const level = await this.engine.findStockLevelLocked(manager, {
-          tenantId,
-          itemId: line.itemId,
-          warehouseId: doc.warehouseId,
-          binId: line.binId,
-          lotCode: line.lotCode ?? '',
-        });
-        const systemQuantity = level ? Number(level.quantity) : 0;
-        line.systemQuantity = String(systemQuantity);
+        const item = await this.master.getItem(tenantId, line.itemId);
+        const codes = this.parseSerialNumbersJson(line.serialNumbersJson);
+        let systemQuantity = Number(line.systemQuantity);
+        if (!item.serialTracked) {
+          const level = await this.engine.findStockLevelLocked(manager, {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: doc.warehouseId,
+            binId: line.binId,
+            lotCode: line.lotCode ?? '',
+          });
+          systemQuantity = level ? Number(level.quantity) : 0;
+          line.systemQuantity = String(systemQuantity);
+        } else {
+          // Still lock the slice so concurrent movers wait; do not overwrite system qty.
+          await this.engine.findStockLevelLocked(manager, {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: doc.warehouseId,
+            binId: line.binId,
+            lotCode: line.lotCode ?? '',
+          });
+        }
         const countedQuantity = Number(line.countedQuantity);
         const variance = countedQuantity - systemQuantity;
         if (Math.abs(variance) <= 1e-9) {
+          if (item.serialTracked && codes.length > 0) {
+            throw new BadRequestException({
+              message: 'inventory.serial.countMismatch',
+              args: { expected: 0, actual: codes.length },
+            });
+          }
           continue;
+        }
+
+        if (item.serialTracked) {
+          if (
+            !Number.isFinite(variance) ||
+            Math.abs(variance - Math.round(variance)) > 1e-9
+          ) {
+            throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+          }
+          const absQty = Math.abs(Math.round(variance));
+          if (codes.length !== absQty) {
+            throw new BadRequestException({
+              message: 'inventory.serial.countMismatch',
+              args: { expected: absQty, actual: codes.length },
+            });
+          }
+          if (variance > 0) {
+            await this.serials.registerInbound(tenantId, {
+              itemId: line.itemId,
+              warehouseId: doc.warehouseId,
+              binId: line.binId,
+              lotCode: line.lotCode ?? '',
+              quantity: absQty,
+              serialNumbers: codes,
+              sourceType: SerialNumberSourceType.STOCKTAKE,
+              sourceId: doc.id,
+              sourceLineId: line.id,
+              manager,
+            });
+          } else {
+            await this.serials.consumeOutbound(tenantId, {
+              itemId: line.itemId,
+              warehouseId: doc.warehouseId,
+              quantity: absQty,
+              serialNumbers: codes,
+              sourceType: SerialNumberSourceType.STOCKTAKE,
+              sourceId: doc.id,
+              sourceLineId: line.id,
+              manager,
+            });
+          }
+        } else if (codes.length > 0) {
+          throw new BadRequestException('inventory.serial.notTracked');
         }
 
         await this.engine.applyLevelDelta(manager, {
@@ -508,6 +595,74 @@ export class StocktakeService {
       await headers.save(doc);
       return this.toStocktakeDto(doc, lines);
     });
+  }
+
+  private encodeVarianceSerialNumbers(
+    serialTracked: boolean,
+    systemQuantity: number,
+    countedQuantity: number | undefined,
+    serialNumbers?: string[],
+  ): string | null {
+    const codes = (serialNumbers ?? [])
+      .map((code) => String(code ?? '').trim())
+      .filter(Boolean);
+    if (!serialTracked) {
+      if (codes.length > 0) {
+        throw new BadRequestException('inventory.serial.notTracked');
+      }
+      return null;
+    }
+    if (countedQuantity === undefined) {
+      if (codes.length > 0) {
+        throw new BadRequestException('inventory.serial.codesRequired');
+      }
+      return null;
+    }
+    const variance = countedQuantity - systemQuantity;
+    if (Math.abs(variance) <= 1e-9) {
+      if (codes.length > 0) {
+        throw new BadRequestException({
+          message: 'inventory.serial.countMismatch',
+          args: { expected: 0, actual: codes.length },
+        });
+      }
+      return null;
+    }
+    if (Math.abs(variance - Math.round(variance)) > 1e-9) {
+      throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+    }
+    const absQty = Math.abs(Math.round(variance));
+    if (codes.length !== absQty) {
+      throw new BadRequestException({
+        message: 'inventory.serial.countMismatch',
+        args: { expected: absQty, actual: codes.length },
+      });
+    }
+    const seen = new Set<string>();
+    for (const code of codes) {
+      if (code.length > 128) {
+        throw new BadRequestException('inventory.serial.codeTooLong');
+      }
+      if (seen.has(code)) {
+        throw new BadRequestException({
+          message: 'inventory.serial.duplicateInRequest',
+          args: { code },
+        });
+      }
+      seen.add(code);
+    }
+    return JSON.stringify(codes);
+  }
+
+  private parseSerialNumbersJson(raw: string | null | undefined): string[] {
+    if (!raw?.trim()) return [];
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map((code) => String(code ?? '').trim()).filter(Boolean);
+    } catch {
+      return [];
+    }
   }
 
   private async toStocktakeDto(
@@ -541,6 +696,7 @@ export class StocktakeService {
           countedQuantity,
           variance:
             countedQuantity == null ? 0 : countedQuantity - systemQuantity,
+          serialNumbers: this.parseSerialNumbersJson(line.serialNumbersJson),
         };
       }),
     };

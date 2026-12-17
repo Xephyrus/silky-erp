@@ -53,6 +53,10 @@ export class WorkOrderEntity extends TenantBaseEntity {
   @Column({ name: 'completed_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
   completedQuantity!: string;
 
+  /** Scraped FG qty (WIP written off; no FG inbound). */
+  @Column({ name: 'scraped_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
+  scrapedQuantity!: string;
+
   /** Capitalized material cost sitting in WIP (1403). */
   @Column({
     name: 'wip_amount',

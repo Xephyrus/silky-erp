@@ -55,7 +55,7 @@ function requireNonNegativeRate(value: unknown, field: string): number {
       args: { field },
     });
   }
-  return Math.round(n * 10000) / 10000;
+  return Math.round((n + Number.EPSILON) * 10000) / 10000;
 }
 
 const DEFAULT_CAPACITY_MINUTES_PER_DAY = 480;

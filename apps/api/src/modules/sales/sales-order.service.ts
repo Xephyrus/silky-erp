@@ -11,6 +11,7 @@ import {
   MAX_PAGE_SIZE,
   SalesInvoiceStatus,
   SalesOrderStatus,
+  SerialNumberSourceType,
   StockMovementType,
 } from '@silky/common';
 import {
@@ -575,6 +576,7 @@ export class SalesOrderService {
         quantity: number;
         binId?: string;
         lotCode?: string;
+        serialNumbers?: string[];
       }> =
         input.lines ??
         lines.map((line) => ({
@@ -616,6 +618,17 @@ export class SalesOrderService {
           itemId: line.itemId,
           warehouseId: order.warehouseId,
           quantity: qty,
+          manager,
+        });
+
+        await this.inventoryService.consumeSerialOutbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          sourceType: SerialNumberSourceType.SALES_ORDER,
+          sourceId: order.id,
+          sourceLineId: line.id,
           manager,
         });
 
@@ -703,6 +716,7 @@ export class SalesOrderService {
         quantity: number;
         binId?: string;
         lotCode?: string;
+        serialNumbers?: string[];
       }> =
         input.lines ??
         lines.map((line) => ({
@@ -731,6 +745,17 @@ export class SalesOrderService {
             args: { qty, shipped, lineId: line.id },
           });
         }
+
+        await this.inventoryService.restoreSerialOutbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          sourceType: SerialNumberSourceType.SALES_ORDER,
+          sourceId: order.id,
+          sourceLineId: line.id,
+          manager,
+        });
 
         const sliceBin = plan.binId ?? input.binId;
         const sliceLot = plan.lotCode ?? input.lotCode;
@@ -1101,10 +1126,12 @@ export class SalesOrderService {
 
     return orders.reduce(
       (sum, order) =>
-        sum +
-        computeUninvoicedAmount(
-          orderedByOrder.get(order.id) ?? 0,
-          invoicedByOrder.get(order.id) ?? 0,
+        roundUnitCost(
+          sum +
+            computeUninvoicedAmount(
+              orderedByOrder.get(order.id) ?? 0,
+              invoicedByOrder.get(order.id) ?? 0,
+            ),
         ),
       0,
     );

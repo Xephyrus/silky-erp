@@ -51,7 +51,8 @@ export function assertSameCalendarMonth(
 }
 
 export function round4(n: number): number {
-  return Math.round(n * 10000) / 10000;
+  if (!Number.isFinite(n)) return n;
+  return Math.round((n + Number.EPSILON) * 10000) / 10000;
 }
 
 /** Inclusive calendar day count between YYYY-MM-DD dates (UTC). */

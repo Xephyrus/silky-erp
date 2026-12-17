@@ -48,4 +48,8 @@ export class StockTransferLineEntity extends TenantBaseEntity {
 
   @Column({ name: 'received_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
   receivedQuantity!: string;
+
+  /** JSON string[] of serial codes when item is serialTracked; null otherwise. */
+  @Column({ name: 'serial_numbers_json', type: 'text', nullable: true })
+  serialNumbersJson!: string | null;
 }

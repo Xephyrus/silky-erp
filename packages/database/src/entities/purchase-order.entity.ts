@@ -21,6 +21,18 @@ export class PurchaseOrderEntity extends TenantBaseEntity {
   @Column({ name: 'warehouse_id', type: 'varchar', length: 36, nullable: true })
   warehouseId!: string | null;
 
+  /**
+   * When set, this PO tracks subcontract processing fees for AP only —
+   * stock moves belong to the subcontract order (normal receive is blocked).
+   */
+  @Column({
+    name: 'subcontract_order_id',
+    type: 'varchar',
+    length: 36,
+    nullable: true,
+  })
+  subcontractOrderId!: string | null;
+
   @Column({ type: 'varchar', length: 32 })
   status!: PurchaseOrderStatus;
 

@@ -518,6 +518,7 @@ export class PurchaseReturnService {
         quantity: number;
         binId?: string;
         lotCode?: string;
+        serialNumbers?: string[];
       }> =
         input.lines ??
         lines.map((line) => ({
@@ -551,6 +552,15 @@ export class PurchaseReturnService {
 
         const sliceBin = plan.binId?.trim() ?? input.binId?.trim();
         const sliceLot = plan.lotCode ?? input.lotCode;
+        // Void (delete) AVAILABLE codes so the same physical SN can re-enter later.
+        // Omit inbound source match — codes originated from PO/adjust/WO/etc.
+        await this.inventoryService.voidSerialInbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          manager,
+        });
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.itemId,

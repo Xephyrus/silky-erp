@@ -47,4 +47,8 @@ export class StocktakeLineEntity extends TenantBaseEntity {
   /** Physical counted qty; null until entered. */
   @Column({ name: 'counted_quantity', type: 'decimal', precision: 18, scale: 4, nullable: true })
   countedQuantity!: string | null;
+
+  /** JSON string[] of delta serial codes for |variance|; null when unused. */
+  @Column({ name: 'serial_numbers_json', type: 'text', nullable: true })
+  serialNumbersJson!: string | null;
 }

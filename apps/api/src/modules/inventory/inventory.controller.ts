@@ -1,6 +1,9 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   LotStatus,
+  QualityInspectionSourceType,
+  QualityInspectionStatus,
+  SerialNumberStatus,
   StockMovementType,
   StockTransferStatus,
   StocktakeStatus,
@@ -14,11 +17,14 @@ import type {
   CreateStocktakeRequest,
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
+  DecideQualityInspectionRequest,
   ItemDto,
   LotDto,
   PageMeta,
+  QualityInspectionDto,
   ReceiveStockTransferRequest,
   ReorderSuggestionDto,
+  SerialNumberDto,
   StockLevelDto,
   StockMovementDto,
   StockTransferDto,
@@ -664,6 +670,112 @@ export class InventoryController {
   async postStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
     return {
       data: await this.inventoryService.postStocktake(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Get('quality-inspections')
+  @RequirePermissions('quality_inspection:read')
+  async listQualityInspections(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: QualityInspectionStatus,
+    @Query('sourceType') sourceType?: QualityInspectionSourceType,
+    @Query('sourceId') sourceId?: string,
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+  ): Promise<{ data: QualityInspectionDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listQualityInspections(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status,
+        sourceType,
+        sourceId,
+        itemId,
+        warehouseId,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('quality-inspections/:id')
+  @RequirePermissions('quality_inspection:read')
+  async getQualityInspection(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<QualityInspectionDto>> {
+    return {
+      data: await this.inventoryService.getQualityInspection(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('quality-inspections/:id/pass')
+  @RequirePermissions('quality_inspection:update')
+  async passQualityInspection(
+    @Param('id') id: string,
+    @Body() body: DecideQualityInspectionRequest,
+  ): Promise<ApiSuccess<QualityInspectionDto>> {
+    return {
+      data: await this.inventoryService.passQualityInspection(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Post('quality-inspections/:id/fail')
+  @RequirePermissions('quality_inspection:update')
+  async failQualityInspection(
+    @Param('id') id: string,
+    @Body() body: DecideQualityInspectionRequest,
+  ): Promise<ApiSuccess<QualityInspectionDto>> {
+    return {
+      data: await this.inventoryService.failQualityInspection(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Get('serial-numbers')
+  @RequirePermissions('serial_number:read')
+  async listSerialNumbers(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: SerialNumberStatus,
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+    @Query('code') code?: string,
+  ): Promise<{ data: SerialNumberDto[]; meta: PageMeta }> {
+    const result = await this.inventoryService.listSerialNumbers(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status,
+        itemId,
+        warehouseId,
+        code,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('serial-numbers/:id')
+  @RequirePermissions('serial_number:read')
+  async getSerialNumber(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<SerialNumberDto>> {
+    return {
+      data: await this.inventoryService.getSerialNumber(
         RequestContext.currentTenantId(),
         id,
       ),

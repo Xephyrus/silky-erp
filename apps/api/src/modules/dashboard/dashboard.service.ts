@@ -21,6 +21,7 @@ import {
   SalesOrderLineEntity,
   VendorEntity,
 } from '@silky/database';
+import { round4 } from '../finance/gl-math.util.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 
@@ -59,10 +60,10 @@ export class DashboardService {
       where: { tenantId, purchaseOrderId: In(orderIds) },
     });
     for (const line of lines) {
-      const amount = Number(line.quantity) * Number(line.unitPrice);
+      const amount = round4(Number(line.quantity) * Number(line.unitPrice));
       totals.set(
         line.purchaseOrderId,
-        (totals.get(line.purchaseOrderId) ?? 0) + amount,
+        round4((totals.get(line.purchaseOrderId) ?? 0) + amount),
       );
     }
     return totals;
@@ -78,10 +79,10 @@ export class DashboardService {
       where: { tenantId, salesOrderId: In(orderIds) },
     });
     for (const line of lines) {
-      const amount = Number(line.quantity) * Number(line.unitPrice);
+      const amount = round4(Number(line.quantity) * Number(line.unitPrice));
       totals.set(
         line.salesOrderId,
-        (totals.get(line.salesOrderId) ?? 0) + amount,
+        round4((totals.get(line.salesOrderId) ?? 0) + amount),
       );
     }
     return totals;

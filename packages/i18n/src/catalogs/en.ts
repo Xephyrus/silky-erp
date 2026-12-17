@@ -375,6 +375,7 @@ export const en: Record<MessageKey, string> = {
   'approval.doc.PURCHASE_RETURN': 'Purchase return',
   'approval.doc.SALES_RETURN': 'Sales return',
   'approval.doc.WORK_ORDER': 'Work order',
+  'approval.doc.SUBCONTRACT_ORDER': 'Subcontract order',
   'approval.doc.LEAVE_REQUEST': 'Leave',
   'approval.doc.OVERTIME_REQUEST': 'Overtime',
   'approval.doc.GL_JOURNAL': 'GL journal',
@@ -907,9 +908,81 @@ export const en: Record<MessageKey, string> = {
   'inventory.loading': 'Loading inventory…',
   'inventory.tab.masters': 'Masters',
   'inventory.tab.stock': 'Stock levels',
+  'inventory.tab.quality': 'Quality',
+  'inventory.tab.serial': 'Serial numbers',
   'inventory.tab.stocktake': 'Stocktake',
   'inventory.tab.adjust': 'Adjust',
   'inventory.tab.transfer': 'Transfer',
+  'inventory.inspectionRequired': 'Inspection required',
+  'inventory.serialTracked': 'Serial tracked',
+  'inventory.quality.title': 'Quality inspection',
+  'inventory.quality.lede':
+    'Inbound for inspection-required items holds ATP until pass (release) or fail (scrap outbound).',
+  'inventory.quality.empty': 'No quality inspections yet',
+  'inventory.quality.colNumber': 'Number',
+  'inventory.quality.sourceType': 'Source',
+  'inventory.quality.source.purchase_order': 'PO receive',
+  'inventory.quality.source.work_order': 'WO complete',
+  'inventory.quality.source.subcontract_order': 'Subcontract receive',
+  'inventory.quality.pass': 'Pass',
+  'inventory.quality.fail': 'Fail',
+  'inventory.quality.confirmFail': 'Fail this qty and scrap outbound?',
+  'inventory.quality.confirmFailSerial':
+    'Fail and scrap? Will consume serials: {codes}',
+  'inventory.quality.passed': 'Quality inspection {number} passed',
+  'inventory.quality.failed': 'Quality inspection {number} failed',
+  'inventory.quality.invalidStatus': 'Invalid quality status: {status}',
+  'inventory.quality.invalidSourceType':
+    'Invalid quality source type: {sourceType}',
+  'inventory.quality.notFound': 'Quality inspection not found',
+  'inventory.quality.pendingBlocksAction':
+    'Source still has pending quality inspection {number}',
+  'inventory.quality.cannotDecideStatus':
+    'Cannot decide quality in status: {status}',
+  'inventory.quality.notesMax': 'notes max 200 characters',
+  'inventory.serial.title': 'Serial numbers',
+  'inventory.serial.lede':
+    'Serial-tracked items register on PO receive / positive adjust / WO·SCO FG inbound / stocktake plus and consume on SO ship / negative adjust / stocktake minus / QI fail. Purchase return voids AVAILABLE codes (reusable on later inbound). Sales return restores AVAILABLE. Warehouse transfer relocates AVAILABLE codes.',
+  'inventory.serial.empty': 'No serial numbers yet',
+  'inventory.serial.code': 'Serial code',
+  'inventory.serial.codeFilterPlaceholder': 'Filter by code…',
+  'inventory.serial.inboundSource': 'Inbound source',
+  'inventory.serial.source.purchase_order': 'PO receive',
+  'inventory.serial.source.sales_order': 'SO ship',
+  'inventory.serial.source.stock_adjustment': 'Stock adjust',
+  'inventory.serial.source.stock_transfer': 'Stock transfer',
+  'inventory.serial.source.work_order': 'WO complete',
+  'inventory.serial.source.subcontract_order': 'Subcontract receive',
+  'inventory.serial.source.purchase_return': 'Purchase return',
+  'inventory.serial.source.sales_return': 'Sales return',
+  'inventory.serial.source.stocktake': 'Stocktake',
+  'inventory.serial.source.quality_inspection': 'QI scrap',
+  'inventory.serial.notTracked':
+    'Item is not serial-tracked; serialNumbers not allowed',
+  'inventory.serial.qtyMustBeInteger':
+    'Serial-tracked quantity must be a positive integer',
+  'inventory.serial.notAvailable':
+    'Serial number not available: {codes}',
+  'inventory.serial.notConsumable':
+    'Serial number not in CONSUMED state: {codes}',
+  'inventory.serial.manufacturingInboundNotSupported':
+    'Serial-tracked items do not support WO/SCO inbound yet',
+  'inventory.serial.transferNotSupported':
+    'Serial-tracked items do not support warehouse transfer yet',
+  'inventory.serial.invalidStatus': 'Invalid serial status: {status}',
+  'inventory.serial.notFound': 'Serial number not found',
+  'inventory.serial.codeRequired': 'Serial code is required',
+  'inventory.serial.codeTooLong': 'Serial code max 128 characters',
+  'inventory.serial.duplicateInRequest':
+    'Duplicate serial code in request: {code}',
+  'inventory.serial.countMismatch':
+    'Serial code count must match quantity (expected {expected}, got {actual})',
+  'inventory.serial.codeExists': 'Serial code already exists: {codes}',
+  'inventory.serial.codesLabel': 'Serial codes',
+  'inventory.serial.codesPlaceholder':
+    'Comma or newline separated; count must match quantity',
+  'inventory.serial.codesRequired':
+    'Serial-tracked lines need serial codes matching the quantity',
   'inventory.sku': 'SKU',
   'inventory.unit': 'Unit',
   'inventory.category': 'Category',
@@ -1029,7 +1102,7 @@ export const en: Record<MessageKey, string> = {
 
   'inventory.stocktake.title': 'Stocktake',
   'inventory.stocktake.lede':
-    'Create by warehouse and enter counts; posting creates ADJUSTMENT (reservation unchanged). Negative variance cannot go below reserved.',
+    'Create by warehouse and enter counts; posting creates ADJUSTMENT (reservation unchanged). Negative variance cannot go below reserved. Serial-tracked lines need equal-length codes for |variance| (plus registers / minus consumes).',
   'inventory.stocktake.countedQty': 'Counted qty (optional)',
   'inventory.stocktake.countedPlaceholder': 'Can fill after create',
   'inventory.stocktake.create': 'Create stocktake',
@@ -1256,8 +1329,38 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.tab.routing': 'Routing',
   'manufacturing.tab.mrp': 'MRP',
   'manufacturing.tab.workOrders': 'Work orders',
+  'manufacturing.tab.subcontract': 'Subcontract',
   'manufacturing.finished': 'Finished good',
   'manufacturing.component': 'Component',
+
+  'manufacturing.subcontract.title': 'Subcontracting',
+  'manufacturing.subcontract.lede':
+    'Issue components to a vendor → receive FG and capitalize the processing fee; the linked DRAFT PO is for AP invoicing only (no second inbound).',
+  'manufacturing.subcontract.create': 'Create subcontract order',
+  'manufacturing.subcontract.plannedQty': 'Planned qty',
+  'manufacturing.subcontract.completedQty': 'Received',
+  'manufacturing.subcontract.processingPrice': 'Processing unit price',
+  'manufacturing.subcontract.wip': 'WIP amount',
+  'manufacturing.subcontract.linkedPo': 'Linked PO',
+  'manufacturing.subcontract.colNumber': 'Number',
+  'manufacturing.subcontract.empty': 'No subcontract orders yet',
+  'manufacturing.subcontract.issueRemaining': 'Issue remaining',
+  'manufacturing.subcontract.receive': 'Receive',
+  'manufacturing.subcontract.receiveQty': 'Receive qty',
+  'manufacturing.subcontract.backflush': 'Backflush (auto-issue shortfall)',
+  'manufacturing.subcontract.created': 'Subcontract order {number} created',
+  'manufacturing.subcontract.submitted':
+    'Subcontract order {number} submitted for approval',
+  'manufacturing.subcontract.issued': 'Subcontract order {number} issued',
+  'manufacturing.subcontract.received': 'Subcontract order {number} received',
+  'manufacturing.subcontract.cancelled': 'Subcontract order {number} cancelled',
+  'manufacturing.subcontract.deleted': 'Subcontract order {number} deleted',
+  'manufacturing.subcontract.confirmCancel':
+    'Cancel this subcontract order?',
+  'manufacturing.subcontract.confirmDelete':
+    'Delete this draft subcontract order?',
+  'manufacturing.subcontract.noIssuable': 'No remaining component qty to issue',
+  'manufacturing.subcontract.receiveQtyRequired': 'Enter a receive quantity',
 
   'manufacturing.bom.title': 'BOM',
   'manufacturing.bom.selectFinished': 'Select finished good',
@@ -1335,6 +1438,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.pegNone': 'No peg',
   'manufacturing.workOrder.col.planned': 'Planned',
   'manufacturing.workOrder.col.completed': 'Completed',
+  'manufacturing.workOrder.col.scraped': 'Scraped',
   'manufacturing.workOrder.col.wip': 'WIP amount',
   'manufacturing.workOrder.col.peg': 'Pegged SO',
   'manufacturing.workOrder.col.issue': 'Component issue',
@@ -1344,7 +1448,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.openManage': 'Manage',
   'manufacturing.workOrder.manageTitle': 'Work order {number}',
   'manufacturing.workOrder.manageOps': 'Operation reporting',
-  'manufacturing.workOrder.manageActions': 'Issue & complete',
+  'manufacturing.workOrder.manageActions': 'Issue, complete & scrap',
   'manufacturing.workOrder.completeOp': 'Complete step',
   'manufacturing.workOrder.operationDone': 'WO {number} operation marked done',
   'manufacturing.workOrder.actualMinutes': 'Actual minutes',
@@ -1472,6 +1576,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.cannotUnlockKitStatus':
     'Cannot unlock kit in status {status}',
   'manufacturing.workOrder.complete': 'Complete',
+  'manufacturing.workOrder.scrap': 'Scrap',
   'manufacturing.workOrder.backflush': 'Backflush (auto-issue shortfall)',
   'manufacturing.workOrder.created': 'Work order {number} created',
   'manufacturing.workOrder.missing': 'Work order missing',
@@ -1479,7 +1584,10 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.issued': '{number} issued',
   'manufacturing.workOrder.completeQtyRequired':
     'Enter a positive complete quantity',
+  'manufacturing.workOrder.scrapQtyRequired':
+    'Enter a positive scrap quantity',
   'manufacturing.workOrder.completed': '{number} completed {quantity}',
+  'manufacturing.workOrder.scraped': '{number} scraped {quantity}',
   'manufacturing.workOrder.confirmCancel': 'Cancel this work order?',
   'manufacturing.workOrder.confirmDeleteDraft': 'Delete draft work order?',
   'manufacturing.workOrder.draftDeleted': 'Draft work order deleted',
@@ -1568,12 +1676,16 @@ export const en: Record<MessageKey, string> = {
     'Work order operation not found',
   'manufacturing.workOrder.completeExceedsPlanned':
     'Complete quantity {qty} exceeds remaining planned {remaining}',
+  'manufacturing.workOrder.cannotScrapStatus':
+    'Cannot scrap work order in status {status}',
+  'manufacturing.workOrder.scrapExceedsRemaining':
+    'Scrap quantity {qty} exceeds remaining planned {remaining}',
   'manufacturing.workOrder.insufficientIssued':
     'Insufficient issued quantity for component {componentItemId}: need {needed}, issued {issued}',
   'manufacturing.workOrder.cannotCancelStatus':
     'Cannot cancel work order in status {status}',
   'manufacturing.workOrder.cannotCancelCompleted':
-    'Cannot cancel work order with completed quantity',
+    'Cannot cancel work order with completed or scraped quantity',
   'manufacturing.workOrder.cannotCancelIssued':
     'Cannot cancel work order with issued quantity',
   'manufacturing.workOrder.idempotencyKeyTooLong':
@@ -1593,6 +1705,52 @@ export const en: Record<MessageKey, string> = {
     'Sales line has no open quantity to peg',
   'manufacturing.workOrder.pegExceedsOpen':
     'Planned qty {planned} exceeds peggable open {available}',
+
+  'manufacturing.subcontract.positiveQtyRequired':
+    '{field} must be a positive number',
+  'manufacturing.subcontract.invalidStatus':
+    'Invalid subcontract order status: {status}',
+  'manufacturing.subcontract.notFound': 'Subcontract order not found',
+  'manufacturing.subcontract.bomIdRequired': 'bomId is required',
+  'manufacturing.subcontract.vendorIdRequired': 'vendorId is required',
+  'manufacturing.subcontract.warehouseIdRequired': 'warehouseId is required',
+  'manufacturing.subcontract.processingPriceInvalid':
+    'Processing unit price must be non-negative',
+  'manufacturing.subcontract.cannotUpdateStatus':
+    'Cannot update subcontract order in status {status}',
+  'manufacturing.subcontract.cannotDeleteStatus':
+    'Cannot delete subcontract order in status {status}',
+  'manufacturing.subcontract.cannotSubmitStatus':
+    'Cannot submit subcontract order in status {status}',
+  'manufacturing.subcontract.noLines':
+    'Subcontract order has no component lines',
+  'manufacturing.subcontract.cannotApproveStatus':
+    'Cannot approve subcontract order in status {status}',
+  'manufacturing.subcontract.cannotRevertStatus':
+    'Cannot revert subcontract approval in status {status}',
+  'manufacturing.subcontract.issueLinesRequired': 'Issue lines are required',
+  'manufacturing.subcontract.cannotIssueStatus':
+    'Cannot issue materials for subcontract order in status {status}',
+  'manufacturing.subcontract.lineIdRequired':
+    '{label}.subcontractOrderLineId is required',
+  'manufacturing.subcontract.duplicateLine':
+    'Duplicate subcontract line {lineId}',
+  'manufacturing.subcontract.lineNotOnDoc':
+    'Subcontract line {lineId} not found on document',
+  'manufacturing.subcontract.issueExceedsRemaining':
+    'Issue quantity {qty} exceeds remaining {remaining} for line {lineId}',
+  'manufacturing.subcontract.cannotReceiveStatus':
+    'Cannot receive subcontract order in status {status}',
+  'manufacturing.subcontract.receiveExceedsPlanned':
+    'Receive quantity {qty} exceeds remaining planned {remaining}',
+  'manufacturing.subcontract.insufficientIssued':
+    'Insufficient issued quantity for component {componentItemId}: need {needed}, issued {issued}',
+  'manufacturing.subcontract.cannotCancelStatus':
+    'Cannot cancel subcontract order in status {status}',
+  'manufacturing.subcontract.cannotCancelAfterIssue':
+    'Cannot cancel subcontract order after materials were issued',
+  'manufacturing.subcontract.notesMax': 'notes max 200 characters',
+  'manufacturing.subcontract.invalidDueDate': 'Invalid due date: {field}',
 
   'manufacturing.mrp.positiveNumber': '{field} must be a positive number',
   'manufacturing.mrp.warehouseIdRequired': 'warehouseId is required',
@@ -1809,6 +1967,10 @@ export const en: Record<MessageKey, string> = {
     'Cannot cancel purchase order with received quantity',
   'purchase.order.cannotReceiveStatus':
     'Cannot receive order in status {status}',
+  'purchase.order.subcontractReceiveBlocked':
+    'Subcontract-linked POs cannot use normal receive; receive FG on the subcontract order',
+  'purchase.order.notSubcontractLinked':
+    'Purchase order is not linked to a subcontract order',
   'purchase.order.receiveWarehouseMismatch':
     'Receive warehouse must match the warehouse locked on first receive',
   'purchase.order.lineNotFound': 'Purchase order line not found: {lineId}',

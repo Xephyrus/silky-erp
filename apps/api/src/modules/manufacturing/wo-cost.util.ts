@@ -1,8 +1,9 @@
 import { PurchaseOrderStatus } from '@silky/common';
 
-/** Money / qty rounding used by WIP GL lite. */
+/** Money / qty rounding used by WIP GL lite (collapse IEEE float noise). */
 export function roundWipAmount(n: number): number {
-  return Math.round(n * 10000) / 10000;
+  if (!Number.isFinite(n)) return n;
+  return Math.round((n + Number.EPSILON) * 10000) / 10000;
 }
 
 /**
@@ -26,30 +27,36 @@ export function issueLineAmount(quantity: number, unitPrice: number): number {
 }
 
 /**
- * Release WIP into FG on complete.
- * Final complete (covers remaining planned) drains all remaining WIP.
+ * Release WIP on complete (→ FG) or scrap (→ expense).
+ * Final release that covers remaining planned drains all remaining WIP.
+ * `accountedBefore` = completed + scraped before this action.
  */
 export function releaseWipAmount(input: {
   wipAmount: number;
   plannedQuantity: number;
-  completedBefore: number;
+  /** @deprecated Prefer accountedBefore; treated as accountedBefore when omitted. */
+  completedBefore?: number;
+  accountedBefore?: number;
+  /** Release qty this action (complete or scrap). */
   completeQty: number;
 }): number {
   const wip = roundWipAmount(Math.max(0, Number(input.wipAmount) || 0));
   const planned = Number(input.plannedQuantity);
-  const completedBefore = Number(input.completedBefore);
+  const accountedBefore = Number(
+    input.accountedBefore ?? input.completedBefore ?? 0,
+  );
   const completeQty = Number(input.completeQty);
   if (!(wip > 0) || !(planned > 0) || !(completeQty > 0)) {
     return 0;
   }
-  const remainingFg = roundWipAmount(planned - completedBefore);
-  if (!(remainingFg > 0)) {
+  const remaining = roundWipAmount(planned - accountedBefore);
+  if (!(remaining > 0)) {
     return 0;
   }
-  if (completeQty + 1e-9 >= remainingFg) {
+  if (completeQty + 1e-9 >= remaining) {
     return wip;
   }
-  return roundWipAmount((wip * completeQty) / remainingFg);
+  return roundWipAmount((wip * completeQty) / remaining);
 }
 
 export interface PurchasePriceRow {

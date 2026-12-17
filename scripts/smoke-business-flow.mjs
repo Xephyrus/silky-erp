@@ -28,6 +28,7 @@ const {
   submitAndApproveSalesReturn,
   submitAndApproveStockTransfer,
   submitAndApproveWorkOrder,
+  submitAndApproveSubcontractOrder,
   submitAndApproveGlJournal,
   submitAndApproveSalesInvoice,
   submitAndApprovePurchaseInvoice,
@@ -228,7 +229,7 @@ try {
   const softWhCode = `SOFT-WH-${softStamp}`;
   const softVendorCode = `SOFT-V-${softStamp}`;
   const softCustomerCode = `SOFT-C-${softStamp}`;
-  const softItem = await req('/items', {
+  const softDelItem = await req('/items', {
     method: 'POST',
     token,
     body: { sku: softItemSku, name: 'Soft Delete Item', unit: 'kg' },
@@ -248,7 +249,7 @@ try {
     token,
     body: { code: softCustomerCode, name: 'Soft Delete Customer' },
   });
-  await req(`/items/${softItem.id}`, { method: 'DELETE', token });
+  await req(`/items/${softDelItem.id}`, { method: 'DELETE', token });
   await req(`/warehouses/${softWarehouse.id}`, { method: 'DELETE', token });
   await req(`/vendors/${softVendor.id}`, { method: 'DELETE', token });
   await req(`/customers/${softCustomer.id}`, { method: 'DELETE', token });
@@ -262,22 +263,14 @@ try {
   results.push({
     step: 'soft-delete-masters',
     ok:
-      !itemsAfterSoft.some((row) => row.id === softItem.id) &&
+      !itemsAfterSoft.some((row) => row.id === softDelItem.id) &&
       !warehousesAfterSoft.some((row) => row.id === softWarehouse.id) &&
       !vendorsAfterSoft.some((row) => row.id === softVendor.id) &&
       !customersAfterSoft.some((row) => row.id === softCustomer.id),
   });
 
-  let reuseItemBlocked = false;
-  try {
-    await req('/items', {
-      method: 'POST',
-      token,
-      body: { sku: softItemSku, name: 'Reuse Soft Item', unit: 'kg' },
-    });
-  } catch (error) {
-    reuseItemBlocked = error.status === 400;
-  }
+  // Items allow same-SKU recreate after soft-delete (partial unique; covered above).
+  // Warehouse/vendor/customer codes stay reserved while the soft-deleted row exists.
   let reuseWarehouseBlocked = false;
   try {
     await req('/warehouses', {
@@ -311,7 +304,6 @@ try {
   results.push({
     step: 'soft-delete-code-reuse-blocked',
     ok:
-      reuseItemBlocked &&
       reuseWarehouseBlocked &&
       reuseVendorBlocked &&
       reuseCustomerBlocked,
@@ -320,10 +312,10 @@ try {
   const deletedOnlyBeforeRestore = await req('/items?deletedOnly=true', { token });
   results.push({
     step: 'list-deleted-only-items',
-    ok: deletedOnlyBeforeRestore.some((row) => row.id === softItem.id),
+    ok: deletedOnlyBeforeRestore.some((row) => row.id === softDelItem.id),
   });
 
-  const restoredItem = await req(`/items/${softItem.id}/restore`, {
+  const restoredItem = await req(`/items/${softDelItem.id}/restore`, {
     method: 'POST',
     token,
     body: {},
@@ -354,13 +346,13 @@ try {
       Boolean(restoredWarehouse?.id) &&
       Boolean(restoredVendor?.id) &&
       Boolean(restoredCustomer?.id) &&
-      itemsAfterRestore.some((row) => row.id === softItem.id) &&
-      !deletedOnlyAfterRestore.some((row) => row.id === softItem.id),
+      itemsAfterRestore.some((row) => row.id === softDelItem.id) &&
+      !deletedOnlyAfterRestore.some((row) => row.id === softDelItem.id),
   });
 
   let restoreActiveBlocked = false;
   try {
-    await req(`/items/${softItem.id}/restore`, { method: 'POST', token, body: {} });
+    await req(`/items/${softDelItem.id}/restore`, { method: 'POST', token, body: {} });
   } catch (error) {
     restoreActiveBlocked = error.status === 400;
   }
@@ -370,7 +362,7 @@ try {
   });
 
   // Soft-delete again so unique codes stay reserved without cluttering active pickers.
-  await req(`/items/${softItem.id}`, { method: 'DELETE', token });
+  await req(`/items/${softDelItem.id}`, { method: 'DELETE', token });
   await req(`/warehouses/${softWarehouse.id}`, { method: 'DELETE', token });
   await req(`/vendors/${softVendor.id}`, { method: 'DELETE', token });
   await req(`/customers/${softCustomer.id}`, { method: 'DELETE', token });
@@ -1027,6 +1019,875 @@ try {
     ok: Boolean(lotSliceAfterReceive?.id) && Number(lotSliceAfterReceive?.quantity) === 10,
     binId: lotSliceAfterReceive?.binId,
     lotCode: lotSliceAfterReceive?.lotCode,
+  });
+
+  // --- Quality inspection lite: hold ATP on receive → pass / fail scrap ---
+  const qiStamp = Date.now();
+  const qiPassItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `QI-PASS-${qiStamp}`,
+      name: 'Smoke QI Pass Item',
+      unit: 'pcs',
+      inspectionRequired: true,
+    },
+  });
+  const qiFailItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `QI-FAIL-${qiStamp}`,
+      name: 'Smoke QI Fail Item',
+      unit: 'pcs',
+      inspectionRequired: true,
+    },
+  });
+  const qiPassPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: qiPassItem.id, quantity: 5, unitPrice: 2 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, qiPassPoDraft.id);
+  const qiPassReceived = await req(
+    `/purchase-orders/${qiPassPoDraft.id}/receive`,
+    {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    },
+  );
+  const qiPassList = await reqPaged(
+    `/quality-inspections?status=PENDING&sourceType=purchase_order&sourceId=${encodeURIComponent(qiPassPoDraft.id)}`,
+    { token },
+  );
+  const qiPassRow = qiPassList.items[0];
+  const qiPassLevels = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiPassItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiPassLevel = (Array.isArray(qiPassLevels) ? qiPassLevels : qiPassLevels?.data ?? []).find(
+    (row) => row.itemId === qiPassItem.id,
+  );
+  results.push({
+    step: 'quality-hold-after-po-receive',
+    ok:
+      qiPassReceived.status === 'RECEIVED' &&
+      Boolean(qiPassRow?.id) &&
+      qiPassRow?.status === 'PENDING' &&
+      Number(qiPassRow?.quantity) === 5 &&
+      Math.abs(Number(qiPassLevel?.quantity) - 5) < 0.0001 &&
+      Math.abs(Number(qiPassLevel?.reservedQuantity) - 5) < 0.0001 &&
+      Math.abs(Number(qiPassLevel?.availableQuantity)) < 0.0001,
+    qiId: qiPassRow?.id,
+    reservedQuantity: qiPassLevel?.reservedQuantity,
+    availableQuantity: qiPassLevel?.availableQuantity,
+  });
+
+  let qiUnreceiveBlocked = false;
+  try {
+    await req(`/purchase-orders/${qiPassPoDraft.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    qiUnreceiveBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'quality-pending-blocks-unreceive',
+    ok: qiUnreceiveBlocked,
+  });
+
+  const qiPassed = await req(`/quality-inspections/${qiPassRow.id}/pass`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const qiPassLevelsAfter = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiPassItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiPassLevelAfter = (
+    Array.isArray(qiPassLevelsAfter)
+      ? qiPassLevelsAfter
+      : qiPassLevelsAfter?.data ?? []
+  ).find((row) => row.itemId === qiPassItem.id);
+  results.push({
+    step: 'quality-pass-releases-atp',
+    ok:
+      qiPassed.status === 'PASSED' &&
+      Math.abs(Number(qiPassLevelAfter?.quantity) - 5) < 0.0001 &&
+      Math.abs(Number(qiPassLevelAfter?.reservedQuantity)) < 0.0001 &&
+      Math.abs(Number(qiPassLevelAfter?.availableQuantity) - 5) < 0.0001,
+    status: qiPassed?.status,
+    availableQuantity: qiPassLevelAfter?.availableQuantity,
+  });
+
+  const qiFailPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: qiFailItem.id, quantity: 3, unitPrice: 1 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, qiFailPoDraft.id);
+  await req(`/purchase-orders/${qiFailPoDraft.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const qiFailList = await reqPaged(
+    `/quality-inspections?status=PENDING&sourceType=purchase_order&sourceId=${encodeURIComponent(qiFailPoDraft.id)}`,
+    { token },
+  );
+  const qiFailRow = qiFailList.items[0];
+  const qiFailed = await req(`/quality-inspections/${qiFailRow.id}/fail`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const qiFailLevelsAfter = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiFailItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiFailLevelAfter = (
+    Array.isArray(qiFailLevelsAfter)
+      ? qiFailLevelsAfter
+      : qiFailLevelsAfter?.data ?? []
+  ).find((row) => row.itemId === qiFailItem.id);
+  const qiFailQty = Number(qiFailLevelAfter?.quantity ?? 0);
+  results.push({
+    step: 'quality-fail-scraps-stock',
+    ok:
+      qiFailed.status === 'FAILED' &&
+      Math.abs(qiFailQty) < 0.0001 &&
+      Math.abs(Number(qiFailLevelAfter?.reservedQuantity ?? 0)) < 0.0001,
+    status: qiFailed?.status,
+    quantity: qiFailQty,
+  });
+
+  // --- Serial number lite: PO register → SO consume; transfer blocked ---
+  const snStamp = Date.now();
+  const snCodes = [`SN-${snStamp}-A`, `SN-${snStamp}-B`];
+  const snItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-ITEM-${snStamp}`,
+      name: 'Smoke Serial Item',
+      unit: 'pcs',
+      serialTracked: true,
+    },
+  });
+  results.push({
+    step: 'create-serial-tracked-item',
+    ok: Boolean(snItem?.id) && snItem.serialTracked === true,
+    id: snItem?.id,
+  });
+
+  const snPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: snItem.id, quantity: 2, unitPrice: 10 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, snPoDraft.id);
+  const snPo = await req(`/purchase-orders/${snPoDraft.id}`, { token });
+  const snPoLineId = snPo.lines?.[0]?.id;
+
+  let snReceiveMissingBlocked = false;
+  try {
+    await req(`/purchase-orders/${snPo.id}/receive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    snReceiveMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-receive-missing-codes-blocked',
+    ok: snReceiveMissingBlocked,
+  });
+
+  const snReceived = await req(`/purchase-orders/${snPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPoLineId,
+          quantity: 2,
+          serialNumbers: snCodes,
+        },
+      ],
+    },
+  });
+  const snAvailablePage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&status=AVAILABLE`,
+    { token },
+  );
+  const snAvailableCodes = new Set(
+    (snAvailablePage.items ?? []).map((row) => row.code),
+  );
+  results.push({
+    step: 'serial-register-on-po-receive',
+    ok:
+      snReceived.status === 'RECEIVED' &&
+      snAvailablePage.items?.length === 2 &&
+      snCodes.every((code) => snAvailableCodes.has(code)),
+    status: snReceived?.status,
+    count: snAvailablePage.items?.length,
+  });
+
+  let snTransferMissingBlocked = false;
+  try {
+    await req('/stock-transfers', {
+      method: 'POST',
+      token,
+      body: {
+        itemId: snItem.id,
+        fromWarehouseId: warehouse.id,
+        toWarehouseId: secondary.id,
+        quantity: 1,
+      },
+    });
+  } catch (error) {
+    snTransferMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-transfer-missing-codes-blocked',
+    ok: snTransferMissingBlocked,
+  });
+
+  const snXferCode = snCodes[0];
+  await req('/stock-transfers', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snItem.id,
+      fromWarehouseId: warehouse.id,
+      toWarehouseId: secondary.id,
+      quantity: 1,
+      serialNumbers: [snXferCode],
+    },
+  });
+  const snAtSecondary = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&warehouseId=${encodeURIComponent(secondary.id)}&status=AVAILABLE`,
+    { token },
+  );
+  results.push({
+    step: 'serial-transfer-relocate-to-dest',
+    ok:
+      snAtSecondary.items?.length === 1 &&
+      snAtSecondary.items[0]?.code === snXferCode &&
+      snAtSecondary.items[0]?.status === 'AVAILABLE',
+    warehouseId: snAtSecondary.items?.[0]?.warehouseId,
+    code: snAtSecondary.items?.[0]?.code,
+  });
+
+  await req('/stock-transfers', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snItem.id,
+      fromWarehouseId: secondary.id,
+      toWarehouseId: warehouse.id,
+      quantity: 1,
+      serialNumbers: [snXferCode],
+    },
+  });
+  const snBackAtSource = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&status=AVAILABLE`,
+    { token },
+  );
+  results.push({
+    step: 'serial-transfer-relocate-back',
+    ok:
+      snBackAtSource.items?.length === 2 &&
+      snCodes.every((code) =>
+        (snBackAtSource.items ?? []).some((row) => row.code === code),
+      ),
+    count: snBackAtSource.items?.length,
+  });
+
+  const snSoDraft = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: snItem.id, quantity: 2, unitPrice: 15 }],
+    },
+  });
+  await submitAndApproveSalesOrder(token, snSoDraft.id, warehouse.id);
+  const snSo = await req(`/sales-orders/${snSoDraft.id}`, { token });
+  const snSoLineId = snSo.lines?.[0]?.id;
+
+  let snShipMissingBlocked = false;
+  try {
+    await req(`/sales-orders/${snSo.id}/ship`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    snShipMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-ship-missing-codes-blocked',
+    ok: snShipMissingBlocked,
+  });
+
+  const snShipped = await req(`/sales-orders/${snSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snSoLineId,
+          quantity: 2,
+          serialNumbers: snCodes,
+        },
+      ],
+    },
+  });
+  const snConsumedPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&status=CONSUMED`,
+    { token },
+  );
+  results.push({
+    step: 'serial-consume-on-so-ship',
+    ok:
+      snShipped.status === 'SHIPPED' &&
+      snConsumedPage.items?.length === 2 &&
+      snConsumedPage.items.every((row) => row.status === 'CONSUMED'),
+    status: snShipped?.status,
+    count: snConsumedPage.items?.length,
+  });
+
+  const snUnshipped = await req(`/sales-orders/${snSo.id}/unship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snSoLineId,
+          quantity: 2,
+          serialNumbers: snCodes,
+        },
+      ],
+    },
+  });
+  const snRestoredPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&status=AVAILABLE`,
+    { token },
+  );
+  results.push({
+    step: 'serial-restore-on-so-unship',
+    ok:
+      snUnshipped.status === 'CONFIRMED' &&
+      snRestoredPage.items?.length === 2,
+    status: snUnshipped?.status,
+    count: snRestoredPage.items?.length,
+  });
+
+  const snUnreceived = await req(`/purchase-orders/${snPo.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPoLineId,
+          quantity: 2,
+          serialNumbers: snCodes,
+        },
+      ],
+    },
+  });
+  const snAfterVoidPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-void-on-po-unreceive',
+    ok:
+      snUnreceived.status === 'SUBMITTED' &&
+      (snAfterVoidPage.items?.length ?? 0) === 0,
+    status: snUnreceived?.status,
+    count: snAfterVoidPage.items?.length,
+  });
+
+  const snAdjCode = `SN-ADJ-${snStamp}`;
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snItem.id,
+      warehouseId: warehouse.id,
+      quantity: 1,
+      reason: 'smoke serial adjust inbound',
+      serialNumbers: [snAdjCode],
+    },
+  });
+  const snAdjPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&code=${encodeURIComponent(snAdjCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-register-on-adjust',
+    ok:
+      snAdjPage.items?.length === 1 &&
+      snAdjPage.items[0]?.status === 'AVAILABLE' &&
+      snAdjPage.items[0]?.inboundSourceType === 'stock_adjustment',
+    status: snAdjPage.items?.[0]?.status,
+  });
+
+  let snStrayOnNonTrackedBlocked = false;
+  try {
+    await req('/stock-adjustments', {
+      method: 'POST',
+      token,
+      body: {
+        itemId: item.id,
+        warehouseId: warehouse.id,
+        quantity: 1,
+        reason: 'smoke stray serial on non-tracked',
+        serialNumbers: [`SN-STRAY-${snStamp}`],
+      },
+    });
+  } catch (error) {
+    snStrayOnNonTrackedBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-stray-on-non-tracked-blocked',
+    ok: snStrayOnNonTrackedBlocked,
+  });
+
+  const snComp = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-COMP-${snStamp}`,
+      name: 'Smoke Serial WO Component',
+      unit: 'pcs',
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snComp.id,
+      warehouseId: warehouse.id,
+      quantity: 5,
+      reason: 'smoke serial wo component',
+    },
+  });
+  const snBom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-SN-${snStamp}`,
+      name: 'Smoke Serial BOM',
+      itemId: snItem.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: snComp.id, quantity: 1 }],
+    },
+  });
+  const snWoDraft = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: snBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke serial wo',
+    },
+  });
+  const snWo = await submitAndApproveWorkOrder(token, snWoDraft.id);
+  const snWoLineId = snWo.lines?.[0]?.id;
+  await req(`/work-orders/${snWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ workOrderLineId: snWoLineId, quantity: 1 }],
+    },
+  });
+  let snWoCompleteMissingBlocked = false;
+  try {
+    await req(`/work-orders/${snWo.id}/complete`, {
+      method: 'POST',
+      token,
+      body: { quantity: 1 },
+    });
+  } catch (error) {
+    snWoCompleteMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-wo-complete-missing-codes-blocked',
+    ok: snWoCompleteMissingBlocked,
+  });
+  const snWoCode = `SN-WO-${snStamp}`;
+  const snWoCompleted = await req(`/work-orders/${snWo.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1, serialNumbers: [snWoCode] },
+  });
+  const snWoPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&code=${encodeURIComponent(snWoCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-register-on-wo-complete',
+    ok:
+      Number(snWoCompleted.completedQuantity) === 1 &&
+      snWoPage.items?.length === 1 &&
+      snWoPage.items[0]?.status === 'AVAILABLE' &&
+      snWoPage.items[0]?.inboundSourceType === 'work_order',
+    status: snWoCompleted?.status,
+    inboundSourceType: snWoPage.items?.[0]?.inboundSourceType,
+  });
+
+  // --- Serial + QI fail consume ---
+  const snQiCode = `SN-QI-${snStamp}`;
+  const snQiItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-QI-${snStamp}`,
+      name: 'Smoke Serial QI Item',
+      unit: 'pcs',
+      serialTracked: true,
+      inspectionRequired: true,
+    },
+  });
+  const snQiPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: snQiItem.id, quantity: 1, unitPrice: 1 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, snQiPoDraft.id);
+  const snQiPo = await req(`/purchase-orders/${snQiPoDraft.id}`, { token });
+  await req(`/purchase-orders/${snQiPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snQiPo.lines?.[0]?.id,
+          quantity: 1,
+          serialNumbers: [snQiCode],
+        },
+      ],
+    },
+  });
+  const snQiList = await reqPaged(
+    `/quality-inspections?status=PENDING&sourceType=purchase_order&sourceId=${encodeURIComponent(snQiPo.id)}`,
+    { token },
+  );
+  const snQiRow = snQiList.items?.[0];
+  const snQiFailed = await req(`/quality-inspections/${snQiRow.id}/fail`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const snQiPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snQiItem.id)}&code=${encodeURIComponent(snQiCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-consume-on-qi-fail',
+    ok:
+      snQiFailed.status === 'FAILED' &&
+      snQiPage.items?.[0]?.status === 'CONSUMED' &&
+      snQiPage.items?.[0]?.outboundSourceType === 'quality_inspection' &&
+      (snQiRow.serialNumbers ?? []).includes(snQiCode),
+    status: snQiFailed?.status,
+    serialStatus: snQiPage.items?.[0]?.status,
+  });
+
+  // --- Serial PR void / SR restore / stocktake ± ---
+  const snRetItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-RET-${snStamp}`,
+      name: 'Smoke Serial Return/Stocktake Item',
+      unit: 'pcs',
+      serialTracked: true,
+    },
+  });
+  const snPrCode = `SN-PR-${snStamp}`;
+  const snSrCode = `SN-SR-${snStamp}`;
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snRetItem.id,
+      warehouseId: warehouse.id,
+      quantity: 2,
+      reason: 'smoke serial return seed',
+      serialNumbers: [snPrCode, snSrCode],
+    },
+  });
+
+  const snPrDraft = await req('/purchase-returns', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      reason: 'smoke serial purchase return',
+      lines: [{ itemId: snRetItem.id, quantity: 1, unitPrice: 10 }],
+    },
+  });
+  await submitAndApprovePurchaseReturn(token, snPrDraft.id);
+  const snPr = await req(`/purchase-returns/${snPrDraft.id}`, { token });
+  const snPrLineId = snPr.lines?.[0]?.id;
+
+  let snPrMissingBlocked = false;
+  try {
+    await req(`/purchase-returns/${snPr.id}/return`, {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        lines: [{ lineId: snPrLineId, quantity: 1 }],
+      },
+    });
+  } catch (error) {
+    snPrMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-pr-missing-codes-blocked',
+    ok: snPrMissingBlocked,
+  });
+
+  const snPrPosted = await req(`/purchase-returns/${snPr.id}/return`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPrLineId,
+          quantity: 1,
+          serialNumbers: [snPrCode],
+        },
+      ],
+    },
+  });
+  const snPrVoidedPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snPrCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-void-on-purchase-return',
+    ok:
+      snPrPosted.status === 'RETURNED' &&
+      (snPrVoidedPage.items?.length ?? 0) === 0,
+    status: snPrPosted?.status,
+    count: snPrVoidedPage.items?.length,
+  });
+
+  const snSrSoDraft = await req('/sales-orders', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      lines: [{ itemId: snRetItem.id, quantity: 1, unitPrice: 12 }],
+    },
+  });
+  await submitAndApproveSalesOrder(token, snSrSoDraft.id, warehouse.id);
+  const snSrSo = await req(`/sales-orders/${snSrSoDraft.id}`, { token });
+  const snSrSoLineId = snSrSo.lines?.[0]?.id;
+  await req(`/sales-orders/${snSrSo.id}/ship`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snSrSoLineId,
+          quantity: 1,
+          serialNumbers: [snSrCode],
+        },
+      ],
+    },
+  });
+
+  const snSrDraft = await req('/sales-returns', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      salesOrderId: snSrSo.id,
+      reason: 'smoke serial sales return',
+      lines: [
+        {
+          itemId: snRetItem.id,
+          quantity: 1,
+          unitPrice: 12,
+          salesOrderLineId: snSrSoLineId,
+        },
+      ],
+    },
+  });
+  await submitAndApproveSalesReturn(token, snSrDraft.id, warehouse.id);
+  const snSr = await req(`/sales-returns/${snSrDraft.id}`, { token });
+  const snSrLineId = snSr.lines?.[0]?.id;
+
+  let snSrMissingBlocked = false;
+  try {
+    await req(`/sales-returns/${snSr.id}/receive`, {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        lines: [{ lineId: snSrLineId, quantity: 1 }],
+      },
+    });
+  } catch (error) {
+    snSrMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-sr-missing-codes-blocked',
+    ok: snSrMissingBlocked,
+  });
+
+  const snSrReceived = await req(`/sales-returns/${snSr.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snSrLineId,
+          quantity: 1,
+          serialNumbers: [snSrCode],
+        },
+      ],
+    },
+  });
+  const snSrRestoredPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snSrCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-restore-on-sales-return',
+    ok:
+      snSrReceived.status === 'RECEIVED' &&
+      snSrRestoredPage.items?.[0]?.status === 'AVAILABLE',
+    status: snSrReceived?.status,
+    serialStatus: snSrRestoredPage.items?.[0]?.status,
+  });
+
+  const snStkPlusCode = `SN-STK-P-${snStamp}`;
+  let snStkMissingBlocked = false;
+  try {
+    await req('/stocktakes', {
+      method: 'POST',
+      token,
+      body: {
+        warehouseId: warehouse.id,
+        reason: 'smoke serial stocktake missing',
+        lines: [{ itemId: snRetItem.id, countedQuantity: 2 }],
+      },
+    });
+  } catch (error) {
+    snStkMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-stocktake-missing-codes-blocked',
+    ok: snStkMissingBlocked,
+  });
+
+  // After SR restore on-hand is 1 (snSrCode). Counted 2 → +1 register.
+  const snStkPlus = await req('/stocktakes', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      reason: 'smoke serial stocktake plus',
+      lines: [
+        {
+          itemId: snRetItem.id,
+          countedQuantity: 2,
+          serialNumbers: [snStkPlusCode],
+        },
+      ],
+    },
+  });
+  await req(`/stocktakes/${snStkPlus.id}/submit`, { method: 'POST', token });
+  const snStkPlusPosted = await req(`/stocktakes/${snStkPlus.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const snStkPlusPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snStkPlusCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-register-on-stocktake-plus',
+    ok:
+      snStkPlusPosted.status === 'POSTED' &&
+      snStkPlusPage.items?.[0]?.status === 'AVAILABLE' &&
+      snStkPlusPage.items?.[0]?.inboundSourceType === 'stocktake',
+    status: snStkPlusPosted?.status,
+    inboundSourceType: snStkPlusPage.items?.[0]?.inboundSourceType,
+  });
+
+  // Counted 1 → −1 consume snStkPlusCode (leave snSrCode AVAILABLE).
+  const snStkMinus = await req('/stocktakes', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      reason: 'smoke serial stocktake minus',
+      lines: [
+        {
+          itemId: snRetItem.id,
+          countedQuantity: 1,
+          serialNumbers: [snStkPlusCode],
+        },
+      ],
+    },
+  });
+  await req(`/stocktakes/${snStkMinus.id}/submit`, { method: 'POST', token });
+  const snStkMinusPosted = await req(`/stocktakes/${snStkMinus.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const snStkMinusPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snStkPlusCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-consume-on-stocktake-minus',
+    ok:
+      snStkMinusPosted.status === 'POSTED' &&
+      snStkMinusPage.items?.[0]?.status === 'CONSUMED' &&
+      snStkMinusPage.items?.[0]?.outboundSourceType === 'stocktake',
+    status: snStkMinusPosted?.status,
+    outboundSourceType: snStkMinusPage.items?.[0]?.outboundSourceType,
   });
 
   const lotsAfterReceive = await req(`/lots?itemId=${encodeURIComponent(item.id)}`, {
@@ -4691,6 +5552,8 @@ try {
     submitAndApprovePurchaseOrder,
     submitAndApproveSalesOrder,
     submitAndApproveWorkOrder,
+    submitAndApproveSubcontractOrder,
+    submitAndApprovePurchaseInvoice,
     completeAllWorkOrderOperations,
     sumStockQty,
   });

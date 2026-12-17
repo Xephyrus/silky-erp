@@ -10,6 +10,7 @@ import {
   ErrorCode,
   LotStatus,
   MAX_PAGE_SIZE,
+  SerialNumberSourceType,
   SilkyError,
   StockMovementType,
 } from '@silky/common';
@@ -33,6 +34,7 @@ import {
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryMasterService } from './inventory-master.service.js';
+import { SerialNumberService } from './serial-number.service.js';
 
 export interface StockAdjustInput {
   tenantId: string;
@@ -46,6 +48,10 @@ export interface StockAdjustInput {
   referenceType: string;
   referenceId: string;
   reason?: string | null;
+  /** When set on INBOUND for serialTracked items, registers AVAILABLE codes. */
+  serialNumbers?: string[];
+  /** Optional inbound source line for serial register (e.g. PO line id). */
+  sourceLineId?: string | null;
   manager?: EntityManager;
 }
 
@@ -54,6 +60,7 @@ export class StockEngineService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly master: InventoryMasterService,
+    private readonly serials: SerialNumberService,
     @InjectRepository(LotEntity)
     private readonly lots: Repository<LotEntity>,
     @InjectRepository(StockLevelEntity)
@@ -247,6 +254,26 @@ export class StockEngineService {
         await this.master.assertBin(input.tenantId, input.warehouseId, binId);
       }
 
+      if (!isOutbound) {
+        const sourceType = this.serialSourceTypeForReference(input.referenceType);
+        if (sourceType) {
+          await this.serials.registerInbound(input.tenantId, {
+            itemId: input.itemId,
+            warehouseId: input.warehouseId,
+            binId,
+            lotCode,
+            quantity: input.quantity,
+            serialNumbers: input.serialNumbers,
+            sourceType,
+            sourceId: input.referenceId,
+            sourceLineId: input.sourceLineId,
+            manager,
+          });
+        } else if (input.serialNumbers?.length) {
+          throw new BadRequestException('inventory.serial.notTracked');
+        }
+      }
+
       const delta = isOutbound ? -input.quantity : input.quantity;
       await this.applyLevelDelta(manager, {
         tenantId: input.tenantId,
@@ -300,12 +327,37 @@ export class StockEngineService {
         await this.master.assertBin(tenantId, input.warehouseId, binId);
       }
 
+      const absQty = Math.abs(input.quantity);
+      if (input.quantity > 0) {
+        await this.serials.registerInbound(tenantId, {
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          binId,
+          lotCode,
+          quantity: absQty,
+          serialNumbers: input.serialNumbers,
+          sourceType: SerialNumberSourceType.STOCK_ADJUSTMENT,
+          sourceId: referenceId,
+          manager,
+        });
+      } else {
+        await this.serials.consumeOutbound(tenantId, {
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          quantity: absQty,
+          serialNumbers: input.serialNumbers,
+          sourceType: SerialNumberSourceType.STOCK_ADJUSTMENT,
+          sourceId: referenceId,
+          manager,
+        });
+      }
+
       if (input.quantity < 0 && !input.binId?.trim() && input.lotCode == null) {
         await this.applyOutboundFifo(manager, {
           tenantId,
           itemId: input.itemId,
           warehouseId: input.warehouseId,
-          quantity: Math.abs(input.quantity),
+          quantity: absQty,
           movementType: StockMovementType.ADJUSTMENT,
           referenceType: 'stock_adjustment',
           referenceId,
@@ -1060,5 +1112,22 @@ export class StockEngineService {
       reservedQuantity,
       availableQuantity: quantity - reservedQuantity,
     };
+  }
+
+  private serialSourceTypeForReference(
+    referenceType: string,
+  ): SerialNumberSourceType | null {
+    switch (referenceType) {
+      case 'work_order':
+        return SerialNumberSourceType.WORK_ORDER;
+      case 'subcontract_order':
+        return SerialNumberSourceType.SUBCONTRACT_ORDER;
+      case 'purchase_order':
+        return SerialNumberSourceType.PURCHASE_ORDER;
+      case 'stock_adjustment':
+        return SerialNumberSourceType.STOCK_ADJUSTMENT;
+      default:
+        return null;
+    }
   }
 }

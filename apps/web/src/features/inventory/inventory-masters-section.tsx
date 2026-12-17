@@ -138,6 +138,8 @@ export function InventoryMastersSection() {
   const [category, setCategory] = useState('');
   const [safetyStock, setSafetyStock] = useState('');
   const [reorderPoint, setReorderPoint] = useState('');
+  const [inspectionRequired, setInspectionRequired] = useState(false);
+  const [serialTracked, setSerialTracked] = useState(false);
 
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editSku, setEditSku] = useState('');
@@ -146,6 +148,8 @@ export function InventoryMastersSection() {
   const [editCategory, setEditCategory] = useState('');
   const [editSafetyStock, setEditSafetyStock] = useState('');
   const [editReorderPoint, setEditReorderPoint] = useState('');
+  const [editInspectionRequired, setEditInspectionRequired] = useState(false);
+  const [editSerialTracked, setEditSerialTracked] = useState(false);
   const [editActive, setEditActive] = useState(true);
 
   const [whCode, setWhCode] = useState('');
@@ -615,6 +619,8 @@ export function InventoryMastersSection() {
     setEditCategory(item.category ?? '');
     setEditSafetyStock(item.safetyStock == null ? '' : String(item.safetyStock));
     setEditReorderPoint(item.reorderPoint == null ? '' : String(item.reorderPoint));
+    setEditInspectionRequired(Boolean(item.inspectionRequired));
+    setEditSerialTracked(Boolean(item.serialTracked));
     setEditActive(item.isActive);
   }
 
@@ -680,12 +686,16 @@ export function InventoryMastersSection() {
         category: category.trim() || undefined,
         safetyStock: parseOptionalQty(safetyStock),
         reorderPoint: parseOptionalQty(reorderPoint),
+        inspectionRequired,
+        serialTracked,
       });
       setSku('');
       setItemName('');
       setCategory('');
       setSafetyStock('');
       setReorderPoint('');
+      setInspectionRequired(false);
+      setSerialTracked(false);
       setMessage(t('inventory.items.created'));
       await refresh();
     } catch (err) {
@@ -706,6 +716,8 @@ export function InventoryMastersSection() {
         category: editCategory.trim() || null,
         safetyStock: parseOptionalQty(editSafetyStock),
         reorderPoint: parseOptionalQty(editReorderPoint),
+        inspectionRequired: editInspectionRequired,
+        serialTracked: editSerialTracked,
         isActive: editActive,
       });
       setEditingItemId(null);
@@ -1230,6 +1242,8 @@ export function InventoryMastersSection() {
                 <TableHead>{t('inventory.category')}</TableHead>
                 <TableHead className="num">{t('inventory.safetyStock')}</TableHead>
                 <TableHead className="num">{t('inventory.reorderPoint')}</TableHead>
+                <TableHead>{t('inventory.inspectionRequired')}</TableHead>
+                <TableHead>{t('inventory.serialTracked')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
@@ -1243,6 +1257,14 @@ export function InventoryMastersSection() {
                   <TableCell>{item.category ?? '—'}</TableCell>
                   <TableCell className="num">{item.safetyStock ?? '—'}</TableCell>
                   <TableCell className="num">{item.reorderPoint ?? '—'}</TableCell>
+                  <TableCell>
+                    {item.inspectionRequired
+                      ? t('common.yes')
+                      : t('common.no')}
+                  </TableCell>
+                  <TableCell>
+                    {item.serialTracked ? t('common.yes') : t('common.no')}
+                  </TableCell>
                   <TableCell>{item.isActive ? t('common.active') : t('common.inactive')}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-2">
@@ -1316,6 +1338,30 @@ export function InventoryMastersSection() {
               placeholder={t('common.optional')}
             />
           </label>
+          <Field orientation="horizontal" className="w-auto items-center gap-2">
+            <Checkbox
+              id="create-inspection-required"
+              checked={inspectionRequired}
+              onCheckedChange={(checked) =>
+                setInspectionRequired(checked === true)
+              }
+            />
+            <FieldLabel htmlFor="create-inspection-required">
+              {t('inventory.inspectionRequired')}
+            </FieldLabel>
+          </Field>
+          <Field orientation="horizontal" className="w-auto items-center gap-2">
+            <Checkbox
+              id="create-serial-tracked"
+              checked={serialTracked}
+              onCheckedChange={(checked) =>
+                setSerialTracked(checked === true)
+              }
+            />
+            <FieldLabel htmlFor="create-serial-tracked">
+              {t('inventory.serialTracked')}
+            </FieldLabel>
+          </Field>
           <div className="form-actions">
             <Button type="submit">{t('inventory.items.create')}</Button>
           </div>
@@ -1376,6 +1422,30 @@ export function InventoryMastersSection() {
                 placeholder={t('common.optional')}
               />
             </label>
+            <Field orientation="horizontal" className="w-auto items-center gap-2">
+              <Checkbox
+                id="edit-inspection-required"
+                checked={editInspectionRequired}
+                onCheckedChange={(checked) =>
+                  setEditInspectionRequired(checked === true)
+                }
+              />
+              <FieldLabel htmlFor="edit-inspection-required">
+                {t('inventory.inspectionRequired')}
+              </FieldLabel>
+            </Field>
+            <Field orientation="horizontal" className="w-auto items-center gap-2">
+              <Checkbox
+                id="edit-serial-tracked"
+                checked={editSerialTracked}
+                onCheckedChange={(checked) =>
+                  setEditSerialTracked(checked === true)
+                }
+              />
+              <FieldLabel htmlFor="edit-serial-tracked">
+                {t('inventory.serialTracked')}
+              </FieldLabel>
+            </Field>
             <Field orientation="horizontal" className="w-auto items-center gap-2">
               <Checkbox
                 id="edit-active-item"

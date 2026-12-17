@@ -11,6 +11,7 @@ import {
   MAX_PAGE_SIZE,
   SalesOrderStatus,
   SalesReturnStatus,
+  SerialNumberSourceType,
   StockMovementType,
 } from '@silky/common';
 import type {
@@ -544,12 +545,19 @@ export class SalesReturnService {
         quantity: number;
         binId?: string;
         lotCode?: string;
+        serialNumbers?: string[];
       }> =
         input.lines ??
         lines.map((line) => ({
           lineId: line.id,
           quantity: Number(line.quantity) - Number(line.receivedQuantity),
         }));
+
+      const defaultBin = await this.inventoryService.getDefaultBin(
+        tenantId,
+        input.warehouseId,
+        manager,
+      );
 
       for (const plan of receivePlan) {
         const qty = requireFiniteNumber(
@@ -575,12 +583,37 @@ export class SalesReturnService {
           });
         }
 
+        const receiveBinId =
+          plan.binId?.trim() || input.binId?.trim() || defaultBin.id;
+        const receiveLot =
+          plan.lotCode !== undefined
+            ? plan.lotCode
+            : input.lotCode !== undefined
+              ? input.lotCode
+              : undefined;
+        await this.inventoryService.restoreSerialConsumed(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          binId: receiveBinId,
+          ...(receiveLot !== undefined
+            ? { lotCode: this.inventoryService.normalizeLotCode(receiveLot) }
+            : {}),
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          ...(doc.salesOrderId
+            ? {
+                outboundSourceType: SerialNumberSourceType.SALES_ORDER,
+                outboundSourceId: doc.salesOrderId,
+              }
+            : {}),
+          manager,
+        });
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.itemId,
           warehouseId: input.warehouseId,
-          binId: plan.binId ?? input.binId,
-          lotCode: plan.lotCode ?? input.lotCode,
+          binId: receiveBinId,
+          ...(receiveLot !== undefined ? { lotCode: receiveLot } : {}),
           quantity: qty,
           type: StockMovementType.INBOUND,
           referenceType: 'sales_return',

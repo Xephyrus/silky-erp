@@ -29,7 +29,8 @@ export class BomExplodeError extends Error {
 }
 
 export function roundBomQty(n: number): number {
-  return Math.round(n * 10000) / 10000;
+  if (!Number.isFinite(n)) return n;
+  return Math.round((n + Number.EPSILON) * 10000) / 10000;
 }
 
 export function requireBomExplosionMode(

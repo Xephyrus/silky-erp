@@ -37,6 +37,13 @@ import {
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 
+/** Collapse IEEE float display noise at 4dp. */
+function formatMoney(value: number | string | null | undefined): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return String(Math.round((n + Number.EPSILON) * 10000) / 10000);
+}
+
 export function SalesBillingSection() {
   const t = useT();
   const [liveCustomers, setLiveCustomers] = useState<CustomerDto[]>([]);
@@ -509,11 +516,11 @@ export function SalesBillingSection() {
                       <StatusBadge status={doc.status} />
                     </TableCell>
                     <TableCell className="mono">{doc.currency}</TableCell>
-                    <TableCell className="num">{doc.exchangeRate}</TableCell>
-                    <TableCell className="num">{doc.netAmount}</TableCell>
-                    <TableCell className="num">{doc.taxAmount}</TableCell>
-                    <TableCell className="num">{doc.totalAmount}</TableCell>
-                    <TableCell className="num">{doc.paidAmount}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.netAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.taxAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
                     <TableCell>
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (
@@ -684,9 +691,9 @@ export function SalesBillingSection() {
                       <StatusBadge status={doc.status} />
                     </TableCell>
                     <TableCell className="mono">{doc.currency}</TableCell>
-                    <TableCell className="num">{doc.exchangeRate}</TableCell>
-                    <TableCell className="num">{doc.totalAmount}</TableCell>
-                    <TableCell className="num">{doc.paidAmount}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
                     <TableCell>
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (

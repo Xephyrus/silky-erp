@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
 } from '@silky/ui';
 
 import {
@@ -52,6 +53,7 @@ import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from './serial-codes';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
 const LOT_STATUSES = [
@@ -200,15 +202,20 @@ export function InventoryTransferSection() {
   const [fromWarehouseId, setFromWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [transferQty, setTransferQty] = useState('1');
+  const [transferSerials, setTransferSerials] = useState('');
   const [transferReason, setTransferReason] = useState('');
   const [transferOrders, setTransferOrders] = useState<StockTransferDto[]>([]);
   const [transferOrdersPage, setTransferOrdersPage] = useState(1);
   const [transferOrdersMeta, setTransferOrdersMeta] = useState<PageMeta | null>(null);
   const [receiveQtyByLine, setReceiveQtyByLine] = useState<Record<string, string>>({});
+  const [receiveSerialsByLine, setReceiveSerialsByLine] = useState<
+    Record<string, string>
+  >({});
   const [instantItemId, setInstantItemId] = useState('');
   const [instantFromId, setInstantFromId] = useState('');
   const [instantToId, setInstantToId] = useState('');
   const [instantQty, setInstantQty] = useState('1');
+  const [instantSerials, setInstantSerials] = useState('');
 
   const [stocktakes, setStocktakes] = useState<StocktakeDto[]>([]);
   const [stocktakesPage, setStocktakesPage] = useState(1);
@@ -1086,16 +1093,32 @@ export function InventoryTransferSection() {
       setError(t('inventory.transfer.qtyInvalidUi'));
       return;
     }
+    const transferItem = itemMap.get(transferItemId);
+    let serialNumbers: string[] | undefined;
+    if (transferItem?.serialTracked) {
+      serialNumbers = parseSerialCodesInput(transferSerials);
+      if (serialNumbers.length !== quantity) {
+        setError(t('inventory.serial.codesRequired'));
+        return;
+      }
+    }
     setBusyId('create-trf');
     try {
       const created = await stockTransferOrderApi.create({
         fromWarehouseId,
         toWarehouseId,
         reason: transferReason.trim() || undefined,
-        lines: [{ itemId: transferItemId, quantity }],
+        lines: [
+          {
+            itemId: transferItemId,
+            quantity,
+            ...(serialNumbers ? { serialNumbers } : {}),
+          },
+        ],
       });
       setMessage(t('inventory.transfer.created', { number: created.number }));
       setTransferReason('');
+      setTransferSerials('');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1120,7 +1143,11 @@ export function InventoryTransferSection() {
         await stockTransferOrderApi.submit(doc.id);
         setMessage(t('inventory.transfer.submitted', { number: doc.number }));
       } else if (action === 'receive') {
-        const linesPayload: Array<{ lineId: string; quantity: number }> = [];
+        const linesPayload: Array<{
+          lineId: string;
+          quantity: number;
+          serialNumbers?: string[];
+        }> = [];
         for (const line of doc.lines) {
           const remaining =
             Number(line.shippedQuantity) - Number(line.receivedQuantity);
@@ -1133,7 +1160,27 @@ export function InventoryTransferSection() {
           if (qty > remaining + 1e-9) {
             throw new Error(t('inventory.transfer.receiveQtyExceedsUi'));
           }
-          linesPayload.push({ lineId: line.id, quantity: qty });
+          const item = itemMap.get(line.itemId);
+          const locked = line.serialNumbers ?? [];
+          const isSerial = Boolean(item?.serialTracked) || locked.length > 0;
+          const isFullRemaining = Math.abs(qty - remaining) <= 1e-9;
+          let serialNumbers: string[] | undefined;
+          if (isSerial) {
+            const explicit = parseSerialCodesInput(receiveSerialsByLine[line.id]);
+            if (explicit.length > 0) {
+              if (explicit.length !== qty) {
+                throw new Error(t('inventory.serial.codesRequired'));
+              }
+              serialNumbers = explicit;
+            } else if (!isFullRemaining) {
+              throw new Error(t('inventory.serial.codesRequired'));
+            }
+          }
+          linesPayload.push({
+            lineId: line.id,
+            quantity: qty,
+            ...(serialNumbers ? { serialNumbers } : {}),
+          });
         }
         if (!linesPayload.length) {
           throw new Error(t('inventory.transfer.nothingToReceiveUi'));
@@ -1142,6 +1189,7 @@ export function InventoryTransferSection() {
           lines: linesPayload,
         });
         setReceiveQtyByLine({});
+        setReceiveSerialsByLine({});
         setMessage(t('inventory.transfer.received', { number: updated.number, status: updated.status }));
       } else {
         await stockTransferOrderApi.cancel(doc.id);
@@ -1164,13 +1212,24 @@ export function InventoryTransferSection() {
       setError(t('inventory.transfer.qtyInvalidUi'));
       return;
     }
+    const instantItem = itemMap.get(instantItemId);
+    let serialNumbers: string[] | undefined;
+    if (instantItem?.serialTracked) {
+      serialNumbers = parseSerialCodesInput(instantSerials);
+      if (serialNumbers.length !== quantity) {
+        setError(t('inventory.serial.codesRequired'));
+        return;
+      }
+    }
     try {
       await inventoryApi.transferStock({
         itemId: instantItemId,
         fromWarehouseId: instantFromId,
         toWarehouseId: instantToId,
         quantity,
+        ...(serialNumbers ? { serialNumbers } : {}),
       });
+      setInstantSerials('');
       setMessage(t('inventory.instant.success'));
       await refresh();
     } catch (err) {
@@ -1235,7 +1294,10 @@ export function InventoryTransferSection() {
             {t('inventory.item')}
             <NativeSelect name="transferItemId" className="w-full"
               value={transferItemId}
-              onChange={(e) => setTransferItemId(e.target.value)}
+              onChange={(e) => {
+                setTransferItemId(e.target.value);
+                setTransferSerials('');
+              }}
               required
             >
               {activeItems.map((item) => (
@@ -1253,6 +1315,18 @@ export function InventoryTransferSection() {
               required
             />
           </label>
+          {itemMap.get(transferItemId)?.serialTracked ? (
+            <label>
+              {t('inventory.serial.codesLabel')}
+              <Textarea
+                name="transferSerials"
+                className="min-h-16 font-mono text-xs"
+                value={transferSerials}
+                onChange={(e) => setTransferSerials(e.target.value)}
+                placeholder={t('inventory.serial.codesPlaceholder')}
+              />
+            </label>
+          ) : null}
           <label>
             {t('inventory.reasonOptional')}
             <Input name="transferReason"
@@ -1317,21 +1391,40 @@ export function InventoryTransferSection() {
                               r: line.receivedQuantity,
                             })}
                             {canReceive && remaining > 1e-9 ? (
-                              <label className="ml-2 inline-flex items-center gap-1 text-sm">
-                                {t('inventory.transfer.receiveThis')}
-                                <Input name="receiveQtyByLine"
-                                  style={{ width: '4.5rem' }}
-                                  value={
-                                    receiveQtyByLine[line.id] ?? String(remaining)
-                                  }
-                                  onChange={(e) =>
-                                    setReceiveQtyByLine((prev) => ({
-                                      ...prev,
-                                      [line.id]: e.target.value,
-                                    }))
-                                  }
-                                />
-                              </label>
+                              <div className="mt-1 flex flex-col gap-1">
+                                <label className="inline-flex items-center gap-1 text-sm">
+                                  {t('inventory.transfer.receiveThis')}
+                                  <Input name="receiveQtyByLine"
+                                    style={{ width: '4.5rem' }}
+                                    value={
+                                      receiveQtyByLine[line.id] ?? String(remaining)
+                                    }
+                                    onChange={(e) =>
+                                      setReceiveQtyByLine((prev) => ({
+                                        ...prev,
+                                        [line.id]: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                </label>
+                                {(item?.serialTracked ||
+                                  (line.serialNumbers?.length ?? 0) > 0) ? (
+                                  <Textarea
+                                    name={`receiveSerials-${line.id}`}
+                                    className="min-h-14 font-mono text-xs"
+                                    value={receiveSerialsByLine[line.id] ?? ''}
+                                    onChange={(e) =>
+                                      setReceiveSerialsByLine((prev) => ({
+                                        ...prev,
+                                        [line.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={t(
+                                      'inventory.serial.codesPlaceholder',
+                                    )}
+                                  />
+                                ) : null}
+                              </div>
                             ) : null}
                           </div>
                         );
@@ -1408,7 +1501,10 @@ export function InventoryTransferSection() {
             {t('inventory.item')}
             <NativeSelect name="instantItemId" className="w-full"
               value={instantItemId}
-              onChange={(e) => setInstantItemId(e.target.value)}
+              onChange={(e) => {
+                setInstantItemId(e.target.value);
+                setInstantSerials('');
+              }}
               required
             >
               {activeItems.map((item) => (
@@ -1454,6 +1550,18 @@ export function InventoryTransferSection() {
               required
             />
           </label>
+          {itemMap.get(instantItemId)?.serialTracked ? (
+            <label>
+              {t('inventory.serial.codesLabel')}
+              <Textarea
+                name="instantSerials"
+                className="min-h-16 font-mono text-xs"
+                value={instantSerials}
+                onChange={(e) => setInstantSerials(e.target.value)}
+                placeholder={t('inventory.serial.codesPlaceholder')}
+              />
+            </label>
+          ) : null}
           <div className="form-actions">
             <Button type="submit">{t('inventory.instant.submit')}</Button>
           </div>

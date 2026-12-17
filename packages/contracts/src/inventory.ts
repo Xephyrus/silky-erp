@@ -1,10 +1,14 @@
 import type {
   LotStatus,
+  QualityInspectionSourceType,
+  QualityInspectionStatus,
+  SerialNumberSourceType,
+  SerialNumberStatus,
   StockMovementType,
   StockTransferStatus,
   StocktakeStatus,
 } from '@silky/common';
-import type { TenantScoped } from './common.js';
+import type { PageQuery, TenantScoped } from './common.js';
 
 export interface ItemDto extends TenantScoped {
   id: string;
@@ -17,6 +21,10 @@ export interface ItemDto extends TenantScoped {
   /** Inventory unit cost used for ship-time COGS. */
   unitCost: number;
   isActive: boolean;
+  /** Inbound holds ATP until QI pass/fail. */
+  inspectionRequired: boolean;
+  /** PO receive / SO ship / adjust require matching serial codes. */
+  serialTracked: boolean;
 }
 
 export interface CreateItemRequest {
@@ -26,6 +34,8 @@ export interface CreateItemRequest {
   category?: string;
   safetyStock?: number | null;
   reorderPoint?: number | null;
+  inspectionRequired?: boolean;
+  serialTracked?: boolean;
 }
 
 /** At least one field required. sku must stay unique within tenant. */
@@ -37,6 +47,8 @@ export interface UpdateItemRequest {
   safetyStock?: number | null;
   reorderPoint?: number | null;
   isActive?: boolean;
+  inspectionRequired?: boolean;
+  serialTracked?: boolean;
 }
 
 export interface WarehouseDto extends TenantScoped {
@@ -205,6 +217,11 @@ export interface AdjustStockRequest {
   quantity: number;
   /** Required audit note for manual adjustments (max 200). */
   reason: string;
+  /**
+   * Required when item.serialTracked: length must equal |quantity| (integer).
+   * Positive qty registers AVAILABLE; negative consumes AVAILABLE → CONSUMED.
+   */
+  serialNumbers?: string[];
 }
 
 export interface TransferStockRequest {
@@ -212,6 +229,8 @@ export interface TransferStockRequest {
   fromWarehouseId: string;
   toWarehouseId: string;
   quantity: number;
+  /** Required when item.serialTracked: length must equal quantity (integer). */
+  serialNumbers?: string[];
 }
 
 export interface TransferStockResult {
@@ -228,6 +247,8 @@ export interface StocktakeLineDto {
   countedQuantity: number | null;
   /** countedQuantity - systemQuantity when counted; else 0. */
   variance: number;
+  /** Delta codes for |variance| when item is serialTracked. */
+  serialNumbers?: string[];
 }
 
 export interface StocktakeDto extends TenantScoped {
@@ -262,6 +283,8 @@ export interface CreateStocktakeRequest {
     binId?: string;
     lotCode?: string;
     countedQuantity?: number;
+    /** Required when serialTracked and |counted−system| > 0. */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -273,6 +296,8 @@ export interface UpdateStocktakeRequest {
     binId?: string;
     lotCode?: string;
     countedQuantity?: number;
+    /** Required when serialTracked and |counted−system| > 0. */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -282,6 +307,8 @@ export interface StockTransferLineDto {
   quantity: number;
   shippedQuantity: number;
   receivedQuantity: number;
+  /** Serial codes locked on the line when item is serialTracked. */
+  serialNumbers: string[];
 }
 
 export interface StockTransferDto extends TenantScoped {
@@ -314,6 +341,8 @@ export interface CreateStockTransferRequest {
   lines: Array<{
     itemId: string;
     quantity: number;
+    /** Required when item.serialTracked: length must equal quantity (integer). */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -325,6 +354,8 @@ export interface UpdateStockTransferRequest {
   lines?: Array<{
     itemId: string;
     quantity: number;
+    /** Required when item.serialTracked: length must equal quantity (integer). */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -333,5 +364,62 @@ export interface ReceiveStockTransferRequest {
   lines?: Array<{
     lineId: string;
     quantity: number;
+    /**
+     * Required for serialTracked lines on partial receive.
+     * Full remaining receive may omit and use codes still in transit.
+     */
+    serialNumbers?: string[];
   }>;
+}
+
+export interface QualityInspectionDto extends TenantScoped {
+  id: string;
+  number: string;
+  warehouseId: string;
+  itemId: string;
+  quantity: number;
+  binId: string;
+  lotCode: string;
+  sourceType: QualityInspectionSourceType;
+  sourceId: string;
+  sourceLineId: string | null;
+  status: QualityInspectionStatus;
+  notes: string | null;
+  /** Serial codes locked at inbound hold when item is serialTracked. */
+  serialNumbers: string[];
+}
+
+export interface ListQualityInspectionsQuery extends PageQuery {
+  status?: QualityInspectionStatus;
+  sourceType?: QualityInspectionSourceType;
+  sourceId?: string;
+  itemId?: string;
+  warehouseId?: string;
+}
+
+export interface DecideQualityInspectionRequest {
+  notes?: string;
+}
+
+export interface SerialNumberDto extends TenantScoped {
+  id: string;
+  code: string;
+  itemId: string;
+  warehouseId: string;
+  binId: string;
+  lotCode: string;
+  status: SerialNumberStatus;
+  inboundSourceType: SerialNumberSourceType;
+  inboundSourceId: string;
+  inboundSourceLineId: string | null;
+  outboundSourceType: SerialNumberSourceType | null;
+  outboundSourceId: string | null;
+  outboundSourceLineId: string | null;
+}
+
+export interface ListSerialNumbersQuery extends PageQuery {
+  status?: SerialNumberStatus;
+  itemId?: string;
+  warehouseId?: string;
+  code?: string;
 }

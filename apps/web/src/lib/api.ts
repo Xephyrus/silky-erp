@@ -19,6 +19,7 @@ import type {
   CapacityScheduleRequest,
   CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
+  ScrapWorkOrderRequest,
   CreateAttendanceRecordRequest,
   ImportPunchEventsRequest,
   ImportPunchEventsResult,
@@ -135,6 +136,12 @@ import type {
   ListGlJournalsQuery,
   ListTaxRatesQuery,
   ListWorkOrdersQuery,
+  ListSubcontractOrdersQuery,
+  CreateSubcontractOrderRequest,
+  UpdateSubcontractOrderRequest,
+  IssueSubcontractOrderRequest,
+  ReceiveSubcontractOrderRequest,
+  SubcontractOrderDto,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
@@ -195,8 +202,13 @@ import type {
   ResolveSalesPriceDto,
   ResolveSalesPriceRequest,
   ItemDto,
+  DecideQualityInspectionRequest,
   ListEmployeesQuery,
   ListMasterQuery,
+  ListQualityInspectionsQuery,
+  ListSerialNumbersQuery,
+  QualityInspectionDto,
+  SerialNumberDto,
   ListPurchaseOrdersQuery,
   ListPurchaseRfqsQuery,
   ListSalesOrdersQuery,
@@ -790,7 +802,54 @@ export const inventoryApi = {
     apiPost<StockLevelDto>('/stock-adjustments', body),
   transferStock: (body: TransferStockRequest) =>
     apiPost<TransferStockResult>('/stock-transfers', body),
+  listQualityInspections: (params?: ListQualityInspectionsQuery) =>
+    requestPaged<QualityInspectionDto>(
+      `/quality-inspections${qualityListQuery(params)}`,
+    ),
+  getQualityInspection: (id: string) =>
+    apiGet<QualityInspectionDto>(`/quality-inspections/${id}`),
+  passQualityInspection: (
+    id: string,
+    body: DecideQualityInspectionRequest = {},
+  ) =>
+    apiPost<QualityInspectionDto>(`/quality-inspections/${id}/pass`, body),
+  failQualityInspection: (
+    id: string,
+    body: DecideQualityInspectionRequest = {},
+  ) =>
+    apiPost<QualityInspectionDto>(`/quality-inspections/${id}/fail`, body),
+  listSerialNumbers: (params?: ListSerialNumbersQuery) =>
+    requestPaged<SerialNumberDto>(
+      `/serial-numbers${serialListQuery(params)}`,
+    ),
+  getSerialNumber: (id: string) =>
+    apiGet<SerialNumberDto>(`/serial-numbers/${id}`),
 };
+
+function qualityListQuery(params?: ListQualityInspectionsQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params?.status) q.set('status', params.status);
+  if (params?.sourceType) q.set('sourceType', params.sourceType);
+  if (params?.sourceId) q.set('sourceId', params.sourceId);
+  if (params?.itemId) q.set('itemId', params.itemId);
+  if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function serialListQuery(params?: ListSerialNumbersQuery): string {
+  const q = new URLSearchParams();
+  if (params?.page != null) q.set('page', String(params.page));
+  if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params?.status) q.set('status', params.status);
+  if (params?.itemId) q.set('itemId', params.itemId);
+  if (params?.warehouseId) q.set('warehouseId', params.warehouseId);
+  if (params?.code) q.set('code', params.code);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
 
 function stocktakeListQuery(params?: ListStocktakesQuery): string {
   const q = new URLSearchParams();
@@ -1938,6 +1997,8 @@ export const workOrderApi = {
     apiPost<WorkOrderDto>(`/work-orders/${id}/kit-unlock`, {}),
   complete: (id: string, body: CompleteWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/complete`, body),
+  scrap: (id: string, body: ScrapWorkOrderRequest) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/scrap`, body),
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
   completeOperation: (
     id: string,
@@ -1948,6 +2009,41 @@ export const workOrderApi = {
       `/work-orders/${id}/operations/${operationId}/complete`,
       body,
     ),
+};
+
+function subcontractListQuery(params?: ListSubcontractOrdersQuery): string {
+  if (!params) return '';
+  const q = new URLSearchParams();
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.search) q.set('search', params.search);
+  if (params.status) q.set('status', params.status);
+  if (params.vendorId) q.set('vendorId', params.vendorId);
+  if (params.itemId) q.set('itemId', params.itemId);
+  if (params.warehouseId) q.set('warehouseId', params.warehouseId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+export const subcontractOrderApi = {
+  list: (params?: ListSubcontractOrdersQuery) =>
+    requestPaged<SubcontractOrderDto>(
+      `/subcontract-orders${subcontractListQuery(params)}`,
+    ),
+  get: (id: string) => apiGet<SubcontractOrderDto>(`/subcontract-orders/${id}`),
+  create: (body: CreateSubcontractOrderRequest) =>
+    apiPost<SubcontractOrderDto>('/subcontract-orders', body),
+  update: (id: string, body: UpdateSubcontractOrderRequest) =>
+    apiPut<SubcontractOrderDto>(`/subcontract-orders/${id}`, body),
+  delete: (id: string) => apiDelete(`/subcontract-orders/${id}`),
+  submit: (id: string) =>
+    apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/submit`, {}),
+  issue: (id: string, body: IssueSubcontractOrderRequest) =>
+    apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/issue`, body),
+  receive: (id: string, body: ReceiveSubcontractOrderRequest) =>
+    apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/receive`, body),
+  cancel: (id: string) =>
+    apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/cancel`, {}),
 };
 
 export const mrpApi = {

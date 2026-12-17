@@ -103,8 +103,12 @@ export function normalizeJournalLines(
 export function assertJournalBalanced(
   lines: Array<{ debit: number; credit: number }>,
 ): void {
-  const debit = round4(lines.reduce((sum, line) => sum + line.debit, 0));
-  const credit = round4(lines.reduce((sum, line) => sum + line.credit, 0));
+  const debit = round4(
+    lines.reduce((sum, line) => round4(sum + line.debit), 0),
+  );
+  const credit = round4(
+    lines.reduce((sum, line) => round4(sum + line.credit), 0),
+  );
   if (Math.abs(debit - credit) > 1e-9) {
     throw new Error(
       JSON.stringify({

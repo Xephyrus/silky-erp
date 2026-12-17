@@ -38,6 +38,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
 } from '@silky/ui';
 import type {
   BomDto,
@@ -76,6 +77,7 @@ import {
 } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from '../inventory/serial-codes';
 
 type BomLineDraft = { componentItemId: string; quantity: string };
 type RoutingOpDraft = {
@@ -180,7 +182,14 @@ export function ManufacturingWorkOrdersSection() {
   const [woPegKey, setWoPegKey] = useState('');
   const [firmSalesOrders, setFirmSalesOrders] = useState<SalesOrderDto[]>([]);
   const [completeQtyById, setCompleteQtyById] = useState<Record<string, string>>({});
+  const [completeSerialsById, setCompleteSerialsById] = useState<
+    Record<string, string>
+  >({});
+  const [scrapQtyById, setScrapQtyById] = useState<Record<string, string>>({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
+  const [scrapBackflushById, setScrapBackflushById] = useState<
+    Record<string, boolean>
+  >({});
   const [requireKitById, setRequireKitById] = useState<Record<string, boolean>>(
     {},
   );
@@ -1090,7 +1099,7 @@ export function ManufacturingWorkOrdersSection() {
 
   async function runWoAction(
     id: string,
-    action: 'submit' | 'issue' | 'complete' | 'cancel' | 'delete',
+    action: 'submit' | 'issue' | 'complete' | 'scrap' | 'cancel' | 'delete',
     wo?: WorkOrderDto,
   ) {
     setBusyId(`${action}-${id}`);
@@ -1125,7 +1134,24 @@ export function ManufacturingWorkOrdersSection() {
           throw new Error(t('manufacturing.workOrder.completeQtyRequired'));
         }
         const backflush = backflushById[id] === true;
-        const updated = await workOrderApi.complete(id, { quantity, backflush });
+        const completeWo =
+          wo ?? workOrders.find((row) => row.id === id) ?? null;
+        if (!completeWo) {
+          throw new Error(t('manufacturing.workOrder.missing'));
+        }
+        const fgItem = itemMap.get(completeWo.itemId);
+        let serialNumbers: string[] | undefined;
+        if (fgItem?.serialTracked) {
+          serialNumbers = parseSerialCodesInput(completeSerialsById[id]);
+          if (serialNumbers.length !== quantity) {
+            throw new Error(t('inventory.serial.codesRequired'));
+          }
+        }
+        const updated = await workOrderApi.complete(id, {
+          quantity,
+          backflush,
+          ...(serialNumbers ? { serialNumbers } : {}),
+        });
         setMessage(
           t('manufacturing.workOrder.completed', {
             number: updated.number,
@@ -1137,7 +1163,36 @@ export function ManufacturingWorkOrdersSection() {
           delete next[id];
           return next;
         });
+        setCompleteSerialsById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
         setBackflushById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      } else if (action === 'scrap') {
+        const raw = scrapQtyById[id] ?? '';
+        const quantity = Number(raw);
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          throw new Error(t('manufacturing.workOrder.scrapQtyRequired'));
+        }
+        const backflush = scrapBackflushById[id] === true;
+        const updated = await workOrderApi.scrap(id, { quantity, backflush });
+        setMessage(
+          t('manufacturing.workOrder.scraped', {
+            number: updated.number,
+            quantity,
+          }),
+        );
+        setScrapQtyById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setScrapBackflushById((prev) => {
           const next = { ...prev };
           delete next[id];
           return next;
@@ -1346,6 +1401,9 @@ export function ManufacturingWorkOrdersSection() {
                   {t('manufacturing.workOrder.col.completed')}
                 </TableHead>
                 <TableHead className="num">
+                  {t('manufacturing.workOrder.col.scraped')}
+                </TableHead>
+                <TableHead className="num">
                   {t('manufacturing.workOrder.col.wip')}
                 </TableHead>
                 <TableHead>{t('manufacturing.workOrder.col.issue')}</TableHead>
@@ -1381,6 +1439,9 @@ export function ManufacturingWorkOrdersSection() {
                     </TableCell>
                     <TableCell className="num">{wo.plannedQuantity}</TableCell>
                     <TableCell className="num">{wo.completedQuantity}</TableCell>
+                    <TableCell className="num">
+                      {Number(wo.scrapedQuantity ?? 0)}
+                    </TableCell>
                     <TableCell className="num">
                       {Number(wo.wipAmount ?? 0)}
                     </TableCell>
@@ -1510,12 +1571,16 @@ export function ManufacturingWorkOrdersSection() {
                   wo.status === WorkOrderStatus.RELEASED ||
                   wo.status === WorkOrderStatus.IN_PROGRESS;
                 const canComplete = canIssue;
+                const canScrap = canIssue;
                 const pendingOps = (wo.operations ?? []).filter(
                   (op) => op.status === WorkOrderOperationStatus.PENDING,
                 ).length;
                 const remaining =
                   Math.round(
-                    (wo.plannedQuantity - wo.completedQuantity) * 10000,
+                    (wo.plannedQuantity -
+                      wo.completedQuantity -
+                      Number(wo.scrapedQuantity ?? 0)) *
+                      10000,
                   ) / 10000;
                 return (
                   <>
@@ -1792,12 +1857,29 @@ export function ManufacturingWorkOrdersSection() {
                                   busyId === `complete-${wo.id}`
                                 }
                                 onClick={() =>
-                                  void runWoAction(wo.id, 'complete')
+                                  void runWoAction(wo.id, 'complete', wo)
                                 }
                               >
                                 {t('manufacturing.workOrder.complete')}
                               </Button>
                             </div>
+                            {itemMap.get(wo.itemId)?.serialTracked ? (
+                              <Textarea
+                                name={`completeSerials-${wo.id}`}
+                                className="min-h-14 font-mono text-xs"
+                                value={completeSerialsById[wo.id] ?? ''}
+                                disabled={pendingOps > 0}
+                                onChange={(e) =>
+                                  setCompleteSerialsById((prev) => ({
+                                    ...prev,
+                                    [wo.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder={t(
+                                  'inventory.serial.codesPlaceholder',
+                                )}
+                              />
+                            ) : null}
                             <Field
                               orientation="horizontal"
                               className="w-auto items-center gap-2"
@@ -1816,6 +1898,54 @@ export function ManufacturingWorkOrdersSection() {
                               <FieldLabel
                                 htmlFor={`wo-backflush-dialog-${wo.id}`}
                               >
+                                {t('manufacturing.workOrder.backflush')}
+                              </FieldLabel>
+                            </Field>
+                          </div>
+                        ) : null}
+                        {canScrap && remaining > 0 ? (
+                          <div className="flex flex-col gap-2">
+                            <div className="flex flex-wrap items-end gap-2">
+                              <Input
+                                className="w-28"
+                                type="number"
+                                min="0.0001"
+                                step="any"
+                                placeholder={`<=${remaining}`}
+                                value={scrapQtyById[wo.id] ?? ''}
+                                onChange={(e) =>
+                                  setScrapQtyById((prev) => ({
+                                    ...prev,
+                                    [wo.id]: e.target.value,
+                                  }))
+                                }
+                              />
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busyId === `scrap-${wo.id}`}
+                                onClick={() =>
+                                  void runWoAction(wo.id, 'scrap')
+                                }
+                              >
+                                {t('manufacturing.workOrder.scrap')}
+                              </Button>
+                            </div>
+                            <Field
+                              orientation="horizontal"
+                              className="w-auto items-center gap-2"
+                            >
+                              <Checkbox
+                                id={`wo-scrap-backflush-${wo.id}`}
+                                checked={scrapBackflushById[wo.id] === true}
+                                onCheckedChange={(checked) =>
+                                  setScrapBackflushById((prev) => ({
+                                    ...prev,
+                                    [wo.id]: checked === true,
+                                  }))
+                                }
+                              />
+                              <FieldLabel htmlFor={`wo-scrap-backflush-${wo.id}`}>
                                 {t('manufacturing.workOrder.backflush')}
                               </FieldLabel>
                             </Field>

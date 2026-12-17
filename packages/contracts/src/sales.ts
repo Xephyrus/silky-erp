@@ -200,6 +200,8 @@ export interface ShipSalesOrderRequest {
     quantity: number;
     binId?: string;
     lotCode?: string;
+    /** Required when line item is serialTracked; length must equal quantity. */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -214,6 +216,8 @@ export interface UnshipSalesOrderRequest {
     quantity: number;
     binId?: string;
     lotCode?: string;
+    /** Required when line item is serialTracked; restores CONSUMED → AVAILABLE. */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -292,6 +296,10 @@ export interface ReceiveSalesReturnRequest {
     quantity: number;
     binId?: string;
     lotCode?: string;
+    /**
+     * Required when item.serialTracked: CONSUMED codes to restore (length === qty).
+     */
+    serialNumbers?: string[];
   }>;
 }
 

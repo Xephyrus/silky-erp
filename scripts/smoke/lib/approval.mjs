@@ -129,6 +129,16 @@ export function createApprovalHelpers({ req, reqPaged }) {
     return req(`/work-orders/${workOrderId}`, { token });
   };
 
+  const submitAndApproveSubcontractOrder = async (token, subcontractOrderId) => {
+    await submitThenApprove(
+      token,
+      `/subcontract-orders/${subcontractOrderId}/submit`,
+      'SUBCONTRACT_ORDER',
+      subcontractOrderId,
+    );
+    return req(`/subcontract-orders/${subcontractOrderId}`, { token });
+  };
+
   const submitAndApproveGlJournal = async (token, journalId) => {
     await submitThenApprove(
       token,
@@ -169,6 +179,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
     submitAndApproveSalesReturn,
     submitAndApproveStockTransfer,
     submitAndApproveWorkOrder,
+    submitAndApproveSubcontractOrder,
     submitAndApproveGlJournal,
     submitAndApproveSalesInvoice,
     submitAndApprovePurchaseInvoice,

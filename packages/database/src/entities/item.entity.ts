@@ -39,4 +39,18 @@ export class ItemEntity extends TenantBaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
+
+  /**
+   * When true, inbound (PO receive / WO·SCO complete) creates a PENDING
+   * quality inspection and holds ATP until pass/fail.
+   */
+  @Column({ name: 'inspection_required', type: 'boolean', default: false })
+  inspectionRequired!: boolean;
+
+  /**
+   * When true, PO receive / SO ship / stock adjust require matching serial
+   * codes (integer qty); registry lives in serial_numbers.
+   */
+  @Column({ name: 'serial_tracked', type: 'boolean', default: false })
+  serialTracked!: boolean;
 }

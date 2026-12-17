@@ -9,6 +9,7 @@ import {
   ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  SerialNumberStatus,
   StockMovementType,
   StockTransferStatus,
 } from '@silky/common';
@@ -24,6 +25,7 @@ import type {
   UpdateStockTransferRequest,
 } from '@silky/contracts';
 import {
+  SerialNumberEntity,
   StockLevelEntity,
   StockMovementEntity,
   StockTransferEntity,
@@ -33,6 +35,7 @@ import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
 import { InventoryMasterService } from './inventory-master.service.js';
+import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
 @Injectable()
@@ -41,6 +44,7 @@ export class StockTransferService {
     private readonly dataSource: DataSource,
     private readonly master: InventoryMasterService,
     private readonly engine: StockEngineService,
+    private readonly serials: SerialNumberService,
     private readonly approvalWriter: ApprovalWriterService,
     @InjectRepository(StockLevelEntity)
     private readonly stockLevels: Repository<StockLevelEntity>,
@@ -99,7 +103,13 @@ export class StockTransferService {
         {
           fromWarehouseId: input.fromWarehouseId,
           toWarehouseId: input.toWarehouseId,
-          lines: [{ itemId: input.itemId, quantity: input.quantity }],
+          lines: [
+            {
+              itemId: input.itemId,
+              quantity: input.quantity,
+              serialNumbers: input.serialNumbers,
+            },
+          ],
         },
         manager,
       );
@@ -249,6 +259,7 @@ export class StockTransferService {
     await this.master.assertWarehouse(tenantId, input.fromWarehouseId);
     await this.master.assertWarehouse(tenantId, input.toWarehouseId);
 
+    const lineSerialJson: Array<string | null> = [];
     const itemIds = new Set<string>();
     for (const line of input.lines) {
       if (itemIds.has(line.itemId)) {
@@ -256,6 +267,10 @@ export class StockTransferService {
       }
       itemIds.add(line.itemId);
       await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
+      const item = await this.master.getItem(tenantId, line.itemId);
+      lineSerialJson.push(
+        this.encodeLineSerialNumbers(item.serialTracked, line.quantity, line.serialNumbers),
+      );
     }
 
     const reason = this.normalizeTransferReason(input.reason);
@@ -278,7 +293,7 @@ export class StockTransferService {
       );
 
       await linesRepo.save(
-        input.lines.map((line) =>
+        input.lines.map((line, index) =>
           linesRepo.create({
             tenantId,
             stockTransferId: doc.id,
@@ -286,6 +301,7 @@ export class StockTransferService {
             quantity: String(line.quantity),
             shippedQuantity: '0',
             receivedQuantity: '0',
+            serialNumbersJson: lineSerialJson[index] ?? null,
           }),
         ),
       );
@@ -346,6 +362,7 @@ export class StockTransferService {
       await headers.save(doc);
 
       if (input.lines !== undefined) {
+        const lineSerialJson: Array<string | null> = [];
         const itemIds = new Set<string>();
         for (const line of input.lines) {
           if (itemIds.has(line.itemId)) {
@@ -353,10 +370,18 @@ export class StockTransferService {
           }
           itemIds.add(line.itemId);
           await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
+          const item = await this.master.getItem(tenantId, line.itemId);
+          lineSerialJson.push(
+            this.encodeLineSerialNumbers(
+              item.serialTracked,
+              line.quantity,
+              line.serialNumbers,
+            ),
+          );
         }
         await linesRepo.delete({ stockTransferId: doc.id, tenantId });
         await linesRepo.save(
-          input.lines.map((line) =>
+          input.lines.map((line, index) =>
             linesRepo.create({
               tenantId,
               stockTransferId: doc.id,
@@ -364,6 +389,7 @@ export class StockTransferService {
               quantity: String(line.quantity),
               shippedQuantity: '0',
               receivedQuantity: '0',
+              serialNumbersJson: lineSerialJson[index] ?? null,
             }),
           ),
         );
@@ -512,6 +538,7 @@ export class StockTransferService {
 
     for (const line of lines) {
       const qty = Number(line.quantity);
+      const serialCodes = this.parseLineSerialNumbers(line.serialNumbersJson);
       const slices = await this.engine.applyOutboundFifo(manager, {
         tenantId,
         itemId: line.itemId,
@@ -534,6 +561,17 @@ export class StockTransferService {
           referenceType: 'stock_transfer',
           referenceId: doc.id,
           reason: doc.reason,
+        });
+      }
+      if (serialCodes.length > 0) {
+        await this.serials.relocateTransfer(tenantId, {
+          itemId: line.itemId,
+          fromWarehouseId: doc.fromWarehouseId,
+          toWarehouseId: transit.id,
+          toBinId: transitBin.id,
+          quantity: qty,
+          serialNumbers: serialCodes,
+          manager,
         });
       }
       line.shippedQuantity = String(qty);
@@ -594,7 +632,11 @@ export class StockTransferService {
       }
 
       const lineById = new Map(lines.map((line) => [line.id, line]));
-      const receivePlan =
+      const receivePlan: Array<{
+        lineId: string;
+        quantity: number;
+        serialNumbers?: string[];
+      }> =
         input.lines ??
         lines
           .map((line) => ({
@@ -737,6 +779,34 @@ export class StockTransferService {
             reason: doc.reason,
           });
         }
+
+        const lineCodes = this.parseLineSerialNumbers(line.serialNumbersJson);
+        if (lineCodes.length > 0) {
+          const receiveCodes = await this.resolveReceiveSerialCodes(
+            tenantId,
+            {
+              itemId: line.itemId,
+              transitWarehouseId: transit.id,
+              lockedCodes: lineCodes,
+              quantity: plan.quantity,
+              remainingQty: remaining,
+              explicitCodes: plan.serialNumbers,
+            },
+            manager,
+          );
+          await this.serials.relocateTransfer(tenantId, {
+            itemId: line.itemId,
+            fromWarehouseId: transit.id,
+            toWarehouseId: doc.toWarehouseId,
+            toBinId: defaultBin.id,
+            quantity: plan.quantity,
+            serialNumbers: receiveCodes,
+            manager,
+          });
+        } else if (plan.serialNumbers?.length) {
+          throw new BadRequestException('inventory.serial.notTracked');
+        }
+
         line.receivedQuantity = String(received + plan.quantity);
       }
       await linesRepo.save(lines);
@@ -803,6 +873,7 @@ export class StockTransferService {
         quantity: Number(line.quantity),
         shippedQuantity: Number(line.shippedQuantity),
         receivedQuantity: Number(line.receivedQuantity),
+        serialNumbers: this.parseLineSerialNumbers(line.serialNumbersJson),
       })),
     };
   }
@@ -822,6 +893,130 @@ export class StockTransferService {
 
   private normalizeTransferReason(reason?: string | null): string | null {
     return this.normalizeOptionalText(reason, 200);
+  }
+
+  private encodeLineSerialNumbers(
+    serialTracked: boolean,
+    quantity: number,
+    serialNumbers?: string[],
+  ): string | null {
+    const codes = (serialNumbers ?? [])
+      .map((code) => String(code ?? '').trim())
+      .filter(Boolean);
+    if (!serialTracked) {
+      if (codes.length > 0) {
+        throw new BadRequestException('inventory.serial.notTracked');
+      }
+      return null;
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+    }
+    if (Math.abs(quantity - Math.round(quantity)) > 1e-9) {
+      throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+    }
+    const qty = Math.round(quantity);
+    if (codes.length !== qty) {
+      throw new BadRequestException({
+        message: 'inventory.serial.countMismatch',
+        args: { expected: qty, actual: codes.length },
+      });
+    }
+    const seen = new Set<string>();
+    for (const code of codes) {
+      if (code.length > 128) {
+        throw new BadRequestException('inventory.serial.codeTooLong');
+      }
+      if (seen.has(code)) {
+        throw new BadRequestException({
+          message: 'inventory.serial.duplicateInRequest',
+          args: { code },
+        });
+      }
+      seen.add(code);
+    }
+    return JSON.stringify(codes);
+  }
+
+  private parseLineSerialNumbers(raw: string | null | undefined): string[] {
+    if (!raw?.trim()) return [];
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map((code) => String(code ?? '').trim()).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Full remaining receive may omit codes and use line-locked codes still in transit.
+   * Partial receive requires an explicit equal-length subset.
+   */
+  private async resolveReceiveSerialCodes(
+    tenantId: string,
+    input: {
+      itemId: string;
+      transitWarehouseId: string;
+      lockedCodes: string[];
+      quantity: number;
+      remainingQty: number;
+      explicitCodes?: string[];
+    },
+    manager: EntityManager,
+  ): Promise<string[]> {
+    const qty = Math.round(input.quantity);
+    if (
+      !Number.isFinite(input.quantity) ||
+      Math.abs(input.quantity - qty) > 1e-9 ||
+      qty <= 0
+    ) {
+      throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+    }
+
+    const explicit = (input.explicitCodes ?? [])
+      .map((code) => String(code ?? '').trim())
+      .filter(Boolean);
+    if (explicit.length > 0) {
+      if (explicit.length !== qty) {
+        throw new BadRequestException({
+          message: 'inventory.serial.countMismatch',
+          args: { expected: qty, actual: explicit.length },
+        });
+      }
+      const locked = new Set(input.lockedCodes);
+      const notOnLine = explicit.filter((code) => !locked.has(code));
+      if (notOnLine.length > 0) {
+        throw new BadRequestException({
+          message: 'inventory.serial.notAvailable',
+          args: { codes: notOnLine.join(', ') },
+        });
+      }
+      return explicit;
+    }
+
+    const isFullRemaining = Math.abs(input.quantity - input.remainingQty) <= 1e-9;
+    if (!isFullRemaining) {
+      throw new BadRequestException('inventory.serial.codesRequired');
+    }
+
+    const snRepo = manager.getRepository(SerialNumberEntity);
+    const inTransit = await snRepo.find({
+      where: {
+        tenantId,
+        itemId: input.itemId,
+        warehouseId: input.transitWarehouseId,
+        code: In(input.lockedCodes),
+        status: SerialNumberStatus.AVAILABLE,
+      },
+    });
+    if (inTransit.length !== qty) {
+      throw new BadRequestException({
+        message: 'inventory.serial.countMismatch',
+        args: { expected: qty, actual: inTransit.length },
+      });
+    }
+    return inTransit.map((row) => row.code);
   }
 
   private applyStockTransferReceivedStatus(

@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
   Button,
+  Textarea,
 } from '@silky/ui';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
@@ -30,6 +31,7 @@ import type {
 import { inventoryApi, salesApi, salesReturnApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from '../inventory/serial-codes';
 
 export function SalesReturnsSection() {
   const t = useT();
@@ -59,6 +61,7 @@ export function SalesReturnsSection() {
   const [srItemId, setSrItemId] = useState('');
   const [receivingReturnId, setReceivingReturnId] = useState<string | null>(null);
   const [srReceiveQtys, setSrReceiveQtys] = useState<Record<string, string>>({});
+  const [srReceiveSerials, setSrReceiveSerials] = useState<Record<string, string>>({});
 
   const customerMap = useMemo(
     () => new Map(liveCustomers.map((customer) => [customer.id, customer])),
@@ -247,6 +250,7 @@ export function SalesReturnsSection() {
     }
     setReceivingReturnId(doc.id);
     setSrReceiveQtys(qtys);
+    setSrReceiveSerials({});
     if (doc.warehouseId) setShipWarehouseId(doc.warehouseId);
   }
 
@@ -255,12 +259,26 @@ export function SalesReturnsSection() {
     if (!receivingReturnId) return;
     const doc = returns.find((row) => row.id === receivingReturnId);
     if (!doc) return;
-    const lines = doc.lines
-      .map((line) => ({
-        lineId: line.id,
-        quantity: Number(srReceiveQtys[line.id] ?? '0'),
-      }))
-      .filter((line) => line.quantity > 0);
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of doc.lines) {
+      const quantity = Number(srReceiveQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(srReceiveSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity });
+      }
+    }
     if (lines.length === 0) {
       setError(t('sales.return.qtyRequired'));
       return;
@@ -281,6 +299,7 @@ export function SalesReturnsSection() {
       });
       setReceivingReturnId(null);
       setSrReceiveQtys({});
+      setSrReceiveSerials({});
       setReturnLotCode('');
       setMessage(
         updated.status === 'PARTIALLY_RECEIVED'
@@ -520,11 +539,13 @@ export function SalesReturnsSection() {
                   <TableHead>{t('inventory.item')}</TableHead>
                   <TableHead className="num">{t('sales.return.receivedExpected')}</TableHead>
                   <TableHead className="num">{t('sales.return.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {(returns.find((row) => row.id === receivingReturnId)?.lines ?? []).map((line) => {
                   const item = itemMap.get(line.itemId);
+                  const serialTracked = Boolean(item?.serialTracked);
                   return (
                     <TableRow key={line.id}>
                       <TableCell>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</TableCell>
@@ -538,6 +559,24 @@ export function SalesReturnsSection() {
                             setSrReceiveQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
                           }
                         />
+                      </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`srReceiveSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={srReceiveSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setSrReceiveSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   );
@@ -554,6 +593,7 @@ export function SalesReturnsSection() {
                 onClick={() => {
                   setReceivingReturnId(null);
                   setSrReceiveQtys({});
+                  setSrReceiveSerials({});
                   setReturnLotCode('');
                 }}
               >

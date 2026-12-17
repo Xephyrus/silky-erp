@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
 } from '@silky/ui';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
@@ -47,6 +48,7 @@ import {
 } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from '../inventory/serial-codes';
 
 const PO_STATUSES = [
   'DRAFT',
@@ -134,8 +136,10 @@ export function PurchaseOrdersSection() {
 
   const [receivingOrderId, setReceivingOrderId] = useState<string | null>(null);
   const [receiveQtys, setReceiveQtys] = useState<Record<string, string>>({});
+  const [receiveSerials, setReceiveSerials] = useState<Record<string, string>>({});
   const [unreceivingOrderId, setUnreceivingOrderId] = useState<string | null>(null);
   const [unreceiveQtys, setUnreceiveQtys] = useState<Record<string, string>>({});
+  const [unreceiveSerials, setUnreceiveSerials] = useState<Record<string, string>>({});
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editVendorId, setEditVendorId] = useState('');
@@ -527,6 +531,7 @@ export function PurchaseOrdersSection() {
     }
     setReceivingOrderId(order.id);
     setReceiveQtys(qtys);
+    setReceiveSerials({});
     setUnreceivingOrderId(null);
     setEditingOrderId(null);
     setError(null);
@@ -543,6 +548,7 @@ export function PurchaseOrdersSection() {
     }
     setUnreceivingOrderId(order.id);
     setUnreceiveQtys(qtys);
+    setUnreceiveSerials({});
     setReceivingOrderId(null);
     setEditingOrderId(null);
     setError(null);
@@ -825,12 +831,26 @@ export function PurchaseOrdersSection() {
     const order = orders.find((row) => row.id === receivingOrderId);
     if (!order) return;
 
-    const lines = order.lines
-      .map((line) => ({
-        lineId: line.id,
-        quantity: Number(receiveQtys[line.id] ?? '0'),
-      }))
-      .filter((line) => line.quantity > 0);
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of order.lines) {
+      const quantity = Number(receiveQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(receiveSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity });
+      }
+    }
 
     if (lines.length === 0) {
       setError(t('purchase.receive.qtyRequired'));
@@ -853,6 +873,7 @@ export function PurchaseOrdersSection() {
       });
       setReceivingOrderId(null);
       setReceiveQtys({});
+      setReceiveSerials({});
       setMessage(
         updated.status === 'PARTIALLY_RECEIVED'
           ? t('purchase.receive.partial', { number: order.number })
@@ -872,12 +893,26 @@ export function PurchaseOrdersSection() {
     const order = orders.find((row) => row.id === unreceivingOrderId);
     if (!order) return;
 
-    const lines = order.lines
-      .map((line) => ({
-        lineId: line.id,
-        quantity: Number(unreceiveQtys[line.id] ?? '0'),
-      }))
-      .filter((line) => line.quantity > 0);
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of order.lines) {
+      const quantity = Number(unreceiveQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(unreceiveSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity });
+      }
+    }
 
     if (lines.length === 0) {
       setError(t('purchase.unreceive.qtyRequired'));
@@ -898,6 +933,7 @@ export function PurchaseOrdersSection() {
       });
       setUnreceivingOrderId(null);
       setUnreceiveQtys({});
+      setUnreceiveSerials({});
       setMessage(
         updated.status === 'SUBMITTED'
           ? t('purchase.unreceive.full', { number: order.number })
@@ -1680,12 +1716,14 @@ export function PurchaseOrdersSection() {
                   <TableHead className="num">{t('purchase.receive.receivedOrdered')}</TableHead>
                   <TableHead className="num">{t('purchase.receive.remaining')}</TableHead>
                   <TableHead>{t('purchase.receive.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {receivingOrder.lines.map((line) => {
                   const item = itemMap.get(line.itemId);
                   const remaining = Math.max(0, line.quantity - line.receivedQuantity);
+                  const serialTracked = Boolean(item?.serialTracked);
                   return (
                     <TableRow key={line.id}>
                       <TableCell>
@@ -1710,6 +1748,25 @@ export function PurchaseOrdersSection() {
                           disabled={remaining <= 0}
                         />
                       </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`receiveSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={receiveSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setReceiveSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                            disabled={remaining <= 0}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -1726,6 +1783,7 @@ export function PurchaseOrdersSection() {
                 onClick={() => {
                   setReceivingOrderId(null);
                   setReceiveQtys({});
+                  setReceiveSerials({});
                 }}
               >
                 {t('common.cancel')}
@@ -1748,11 +1806,13 @@ export function PurchaseOrdersSection() {
                   <TableHead>{t('inventory.item')}</TableHead>
                   <TableHead className="num">{t('purchase.receive.receivedOrdered')}</TableHead>
                   <TableHead>{t('purchase.unreceive.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {unreceivingOrder.lines.map((line) => {
                   const item = itemMap.get(line.itemId);
+                  const serialTracked = Boolean(item?.serialTracked);
                   return (
                     <TableRow key={line.id}>
                       <TableCell>
@@ -1776,6 +1836,25 @@ export function PurchaseOrdersSection() {
                           disabled={line.receivedQuantity <= 0}
                         />
                       </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`unreceiveSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={unreceiveSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setUnreceiveSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                            disabled={line.receivedQuantity <= 0}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -1792,6 +1871,7 @@ export function PurchaseOrdersSection() {
                 onClick={() => {
                   setUnreceivingOrderId(null);
                   setUnreceiveQtys({});
+                  setUnreceiveSerials({});
                 }}
               >
                 {t('common.cancel')}

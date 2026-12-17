@@ -1,0 +1,414 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  QualityInspectionSourceType,
+  QualityInspectionStatus,
+  SerialNumberSourceType,
+  StockMovementType,
+} from '@silky/common';
+import type {
+  DecideQualityInspectionRequest,
+  ListQualityInspectionsQuery,
+  PageMeta,
+  QualityInspectionDto,
+} from '@silky/contracts';
+import {
+  ItemEntity,
+  QualityInspectionEntity,
+} from '@silky/database';
+import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
+import { round4 } from '../finance/gl-math.util.js';
+import { InventoryMasterService } from './inventory-master.service.js';
+import { SerialNumberService } from './serial-number.service.js';
+import { StockEngineService } from './stock-engine.service.js';
+
+export type QualityHoldInboundInput = {
+  warehouseId: string;
+  itemId: string;
+  quantity: number;
+  sourceType: QualityInspectionSourceType;
+  sourceId: string;
+  sourceLineId?: string | null;
+  binId?: string;
+  lotCode?: string | null;
+  /** Required equal-length codes when item is serialTracked. */
+  serialNumbers?: string[];
+  manager: EntityManager;
+};
+
+@Injectable()
+export class QualityInspectionService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly master: InventoryMasterService,
+    private readonly engine: StockEngineService,
+    private readonly serials: SerialNumberService,
+    @InjectRepository(QualityInspectionEntity)
+    private readonly inspections: Repository<QualityInspectionEntity>,
+  ) {}
+
+  async list(
+    tenantId: string,
+    query: ListQualityInspectionsQuery = {},
+  ): Promise<{ items: QualityInspectionDto[]; meta: PageMeta }> {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
+    );
+
+    const qb = this.inspections
+      .createQueryBuilder('qi')
+      .where('qi.tenantId = :tenantId', { tenantId });
+
+    if (query.status) {
+      if (!Object.values(QualityInspectionStatus).includes(query.status)) {
+        throw new BadRequestException({
+          message: 'inventory.quality.invalidStatus',
+          args: { status: query.status },
+        });
+      }
+      qb.andWhere('qi.status = :status', { status: query.status });
+    }
+    if (query.sourceType) {
+      if (
+        !Object.values(QualityInspectionSourceType).includes(query.sourceType)
+      ) {
+        throw new BadRequestException({
+          message: 'inventory.quality.invalidSourceType',
+          args: { sourceType: query.sourceType },
+        });
+      }
+      qb.andWhere('qi.sourceType = :sourceType', {
+        sourceType: query.sourceType,
+      });
+    }
+    if (query.sourceId?.trim()) {
+      qb.andWhere('qi.sourceId = :sourceId', {
+        sourceId: query.sourceId.trim(),
+      });
+    }
+    if (query.itemId?.trim()) {
+      qb.andWhere('qi.itemId = :itemId', { itemId: query.itemId.trim() });
+    }
+    if (query.warehouseId?.trim()) {
+      qb.andWhere('qi.warehouseId = :warehouseId', {
+        warehouseId: query.warehouseId.trim(),
+      });
+    }
+
+    qb.orderBy('qi.createdAt', 'DESC');
+    const total = await qb.getCount();
+    const rows = await qb
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getMany();
+
+    return {
+      items: rows.map((row) => this.toDto(row)),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  async get(tenantId: string, id: string): Promise<QualityInspectionDto> {
+    const row = await this.inspections.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('inventory.quality.notFound');
+    }
+    return this.toDto(row);
+  }
+
+  /**
+   * After inbound: if item.inspectionRequired, reserve ATP and create PENDING QI.
+   * No-op when inspection is not required.
+   */
+  async holdAfterInbound(
+    tenantId: string,
+    input: QualityHoldInboundInput,
+  ): Promise<QualityInspectionDto | null> {
+    const qty = round4(Number(input.quantity));
+    if (!(qty > 0)) return null;
+
+    const items = input.manager.getRepository(ItemEntity);
+    const item = await items.findOne({
+      where: { id: input.itemId, tenantId },
+    });
+    if (!item) {
+      throw new NotFoundException('inventory.item.notFound');
+    }
+    if (!item.inspectionRequired) {
+      return null;
+    }
+
+    const binId =
+      input.binId?.trim() ||
+      (
+        await this.master.getDefaultBin(
+          tenantId,
+          input.warehouseId,
+          input.manager,
+        )
+      ).id;
+    const lotCode = this.master.normalizeLotCode(input.lotCode);
+
+    await this.engine.reserveStock({
+      tenantId,
+      itemId: input.itemId,
+      warehouseId: input.warehouseId,
+      quantity: qty,
+      binId,
+      lotCode,
+      manager: input.manager,
+    });
+
+    const serialNumbersJson = this.encodeHoldSerialNumbers(
+      item.serialTracked,
+      qty,
+      input.serialNumbers,
+    );
+
+    const inspections = input.manager.getRepository(QualityInspectionEntity);
+    const row = inspections.create({
+      tenantId,
+      number: nextDocumentNumber('QI'),
+      warehouseId: input.warehouseId,
+      itemId: input.itemId,
+      quantity: String(qty),
+      binId,
+      lotCode,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      sourceLineId: input.sourceLineId?.trim() || null,
+      status: QualityInspectionStatus.PENDING,
+      notes: null,
+      serialNumbersJson,
+    });
+    const saved = await inspections.save(row);
+    return this.toDto(saved);
+  }
+
+  async assertNoPendingForSource(
+    tenantId: string,
+    sourceType: QualityInspectionSourceType,
+    sourceId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repo = manager
+      ? manager.getRepository(QualityInspectionEntity)
+      : this.inspections;
+    const pending = await repo.findOne({
+      where: {
+        tenantId,
+        sourceType,
+        sourceId,
+        status: QualityInspectionStatus.PENDING,
+      },
+    });
+    if (pending) {
+      throw new BadRequestException({
+        message: 'inventory.quality.pendingBlocksAction',
+        args: { number: pending.number },
+      });
+    }
+  }
+
+  async pass(
+    tenantId: string,
+    id: string,
+    input: DecideQualityInspectionRequest = {},
+  ): Promise<QualityInspectionDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(QualityInspectionEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('inventory.quality.notFound');
+      }
+      if (row.status !== QualityInspectionStatus.PENDING) {
+        throw new BadRequestException({
+          message: 'inventory.quality.cannotDecideStatus',
+          args: { status: row.status },
+        });
+      }
+      const qty = Number(row.quantity);
+      await this.engine.releaseReservation({
+        tenantId,
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        quantity: qty,
+        binId: row.binId,
+        lotCode: row.lotCode,
+        manager,
+      });
+      row.status = QualityInspectionStatus.PASSED;
+      if (input.notes !== undefined) {
+        row.notes = this.normalizeNotes(input.notes);
+      }
+      const saved = await repo.save(row);
+      return this.toDto(saved);
+    });
+  }
+
+  async fail(
+    tenantId: string,
+    id: string,
+    input: DecideQualityInspectionRequest = {},
+  ): Promise<QualityInspectionDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(QualityInspectionEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('inventory.quality.notFound');
+      }
+      if (row.status !== QualityInspectionStatus.PENDING) {
+        throw new BadRequestException({
+          message: 'inventory.quality.cannotDecideStatus',
+          args: { status: row.status },
+        });
+      }
+      const qty = Number(row.quantity);
+      await this.engine.releaseReservation({
+        tenantId,
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        quantity: qty,
+        binId: row.binId,
+        lotCode: row.lotCode,
+        manager,
+      });
+      const codes = this.parseSerialNumbersJson(row.serialNumbersJson);
+      const item = await this.master.getItem(tenantId, row.itemId);
+      if (item.serialTracked) {
+        if (codes.length === 0) {
+          throw new BadRequestException('inventory.serial.codesRequired');
+        }
+        await this.serials.consumeOutbound(tenantId, {
+          itemId: row.itemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          serialNumbers: codes,
+          sourceType: SerialNumberSourceType.QUALITY_INSPECTION,
+          sourceId: row.id,
+          manager,
+        });
+      } else if (codes.length > 0) {
+        throw new BadRequestException('inventory.serial.notTracked');
+      }
+      await this.engine.adjustStock({
+        tenantId,
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        binId: row.binId,
+        lotCode: row.lotCode,
+        quantity: qty,
+        type: StockMovementType.OUTBOUND,
+        referenceType: 'quality_inspection',
+        referenceId: row.id,
+        reason: `QI fail ${row.number}`,
+        manager,
+      });
+      row.status = QualityInspectionStatus.FAILED;
+      if (input.notes !== undefined) {
+        row.notes = this.normalizeNotes(input.notes);
+      } else if (!row.notes) {
+        row.notes = 'Failed inspection';
+      }
+      const saved = await repo.save(row);
+      return this.toDto(saved);
+    });
+  }
+
+  private normalizeNotes(value: string | undefined): string | null {
+    if (value === undefined) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.length > 200) {
+      throw new BadRequestException('inventory.quality.notesMax');
+    }
+    return trimmed;
+  }
+
+  private encodeHoldSerialNumbers(
+    serialTracked: boolean,
+    quantity: number,
+    serialNumbers?: string[],
+  ): string | null {
+    const codes = (serialNumbers ?? [])
+      .map((code) => String(code ?? '').trim())
+      .filter(Boolean);
+    if (!serialTracked) {
+      if (codes.length > 0) {
+        throw new BadRequestException('inventory.serial.notTracked');
+      }
+      return null;
+    }
+    const qty = Math.round(quantity);
+    if (!Number.isFinite(quantity) || Math.abs(quantity - qty) > 1e-9 || qty <= 0) {
+      throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+    }
+    if (codes.length !== qty) {
+      throw new BadRequestException({
+        message: 'inventory.serial.countMismatch',
+        args: { expected: qty, actual: codes.length },
+      });
+    }
+    const seen = new Set<string>();
+    for (const code of codes) {
+      if (code.length > 128) {
+        throw new BadRequestException('inventory.serial.codeTooLong');
+      }
+      if (seen.has(code)) {
+        throw new BadRequestException({
+          message: 'inventory.serial.duplicateInRequest',
+          args: { code },
+        });
+      }
+      seen.add(code);
+    }
+    return JSON.stringify(codes);
+  }
+
+  private parseSerialNumbersJson(raw: string | null | undefined): string[] {
+    if (!raw?.trim()) return [];
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map((code) => String(code ?? '').trim())
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  private toDto(row: QualityInspectionEntity): QualityInspectionDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      number: row.number,
+      warehouseId: row.warehouseId,
+      itemId: row.itemId,
+      quantity: Number(row.quantity),
+      binId: row.binId,
+      lotCode: row.lotCode ?? '',
+      sourceType: row.sourceType,
+      sourceId: row.sourceId,
+      sourceLineId: row.sourceLineId ?? null,
+      status: row.status,
+      notes: row.notes ?? null,
+      serialNumbers: this.parseSerialNumbersJson(row.serialNumbersJson),
+    };
+  }
+}

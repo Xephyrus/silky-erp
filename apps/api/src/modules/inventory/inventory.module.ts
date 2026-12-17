@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   ItemEntity,
   LotEntity,
+  QualityInspectionEntity,
+  SerialNumberEntity,
   StockLevelEntity,
   StockMovementEntity,
   StockTransferEntity,
@@ -16,6 +18,8 @@ import { ApprovalModule } from '../approval/approval.module.js';
 import { InventoryController } from './inventory.controller.js';
 import { InventoryMasterService } from './inventory-master.service.js';
 import { InventoryService } from './inventory.service.js';
+import { QualityInspectionService } from './quality-inspection.service.js';
+import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 import { StockTransferService } from './stock-transfer.service.js';
 import { StocktakeService } from './stocktake.service.js';
@@ -34,6 +38,8 @@ import { StocktakeService } from './stocktake.service.js';
       StocktakeLineEntity,
       StockTransferEntity,
       StockTransferLineEntity,
+      QualityInspectionEntity,
+      SerialNumberEntity,
     ]),
   ],
   controllers: [InventoryController],
@@ -42,6 +48,8 @@ import { StocktakeService } from './stocktake.service.js';
     StockEngineService,
     StockTransferService,
     StocktakeService,
+    QualityInspectionService,
+    SerialNumberService,
     InventoryService,
   ],
   exports: [InventoryService],

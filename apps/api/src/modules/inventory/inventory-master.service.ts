@@ -132,6 +132,8 @@ export class InventoryMasterService {
       safetyStock: planning.safetyStock,
       reorderPoint: planning.reorderPoint,
       isActive: true,
+      inspectionRequired: Boolean(input.inspectionRequired),
+      serialTracked: Boolean(input.serialTracked),
     });
     const saved = await this.items.save(entity);
     this.referenceCache.deletePrefix(`items:${tenantId}:`);
@@ -154,7 +156,9 @@ export class InventoryMasterService {
       input.category === undefined &&
       input.safetyStock === undefined &&
       input.reorderPoint === undefined &&
-      input.isActive === undefined
+      input.isActive === undefined &&
+      input.inspectionRequired === undefined &&
+      input.serialTracked === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -201,6 +205,12 @@ export class InventoryMasterService {
     }
     if (input.isActive !== undefined) {
       row.isActive = input.isActive;
+    }
+    if (input.inspectionRequired !== undefined) {
+      row.inspectionRequired = Boolean(input.inspectionRequired);
+    }
+    if (input.serialTracked !== undefined) {
+      row.serialTracked = Boolean(input.serialTracked);
     }
     const saved = await this.items.save(row);
     this.referenceCache.deletePrefix(`items:${tenantId}:`);
@@ -1063,6 +1073,8 @@ export class InventoryMasterService {
       reorderPoint: row.reorderPoint == null ? null : Number(row.reorderPoint),
       unitCost: Number(row.unitCost ?? 0),
       isActive: row.isActive,
+      inspectionRequired: Boolean(row.inspectionRequired),
+      serialTracked: Boolean(row.serialTracked),
     };
   }
 

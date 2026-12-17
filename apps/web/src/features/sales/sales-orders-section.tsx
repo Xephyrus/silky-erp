@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
   Button,
+  Textarea,
 } from '@silky/ui';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
@@ -31,6 +32,7 @@ import type {
 import { inventoryApi, purchaseApi, salesApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from '../inventory/serial-codes';
 import { SO_STATUSES, newDraftLine, type DraftLine } from './sales-helpers';
 
 export function SalesOrdersSection() {
@@ -64,8 +66,10 @@ export function SalesOrdersSection() {
 
   const [shippingOrderId, setShippingOrderId] = useState<string | null>(null);
   const [shipQtys, setShipQtys] = useState<Record<string, string>>({});
+  const [shipSerials, setShipSerials] = useState<Record<string, string>>({});
   const [unshippingOrderId, setUnshippingOrderId] = useState<string | null>(null);
   const [unshipQtys, setUnshipQtys] = useState<Record<string, string>>({});
+  const [unshipSerials, setUnshipSerials] = useState<Record<string, string>>({});
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editCustomerId, setEditCustomerId] = useState('');
@@ -270,6 +274,7 @@ export function SalesOrdersSection() {
     }
     setShippingOrderId(order.id);
     setShipQtys(qtys);
+    setShipSerials({});
     setUnshippingOrderId(null);
     setEditingOrderId(null);
     setError(null);
@@ -286,6 +291,7 @@ export function SalesOrdersSection() {
     }
     setUnshippingOrderId(order.id);
     setUnshipQtys(qtys);
+    setUnshipSerials({});
     setShippingOrderId(null);
     setEditingOrderId(null);
     setError(null);
@@ -533,15 +539,31 @@ export function SalesOrdersSection() {
     if (!order) return;
 
     const useSlice = Boolean(shipBinId);
-    const lines = order.lines
-      .map((line) => ({
-        lineId: line.id,
-        quantity: Number(shipQtys[line.id] ?? '0'),
-        ...(useSlice
-          ? { binId: shipBinId, lotCode: shipLotCode.trim() }
-          : {}),
-      }))
-      .filter((line) => line.quantity > 0);
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      binId?: string;
+      lotCode?: string;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of order.lines) {
+      const quantity = Number(shipQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      const slice = useSlice
+        ? { binId: shipBinId, lotCode: shipLotCode.trim() }
+        : {};
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(shipSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, ...slice, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity, ...slice });
+      }
+    }
 
     if (lines.length === 0) {
       setError(t('sales.ship.qtyRequired'));
@@ -562,6 +584,7 @@ export function SalesOrdersSection() {
       });
       setShippingOrderId(null);
       setShipQtys({});
+      setShipSerials({});
       setShipLotCode('');
       setMessage(
         updated.status === 'PARTIALLY_SHIPPED'
@@ -583,15 +606,31 @@ export function SalesOrdersSection() {
     if (!order) return;
 
     const useSlice = Boolean(shipBinId);
-    const lines = order.lines
-      .map((line) => ({
-        lineId: line.id,
-        quantity: Number(unshipQtys[line.id] ?? '0'),
-        ...(useSlice
-          ? { binId: shipBinId, lotCode: shipLotCode.trim() }
-          : {}),
-      }))
-      .filter((line) => line.quantity > 0);
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      binId?: string;
+      lotCode?: string;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of order.lines) {
+      const quantity = Number(unshipQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      const slice = useSlice
+        ? { binId: shipBinId, lotCode: shipLotCode.trim() }
+        : {};
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(unshipSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, ...slice, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity, ...slice });
+      }
+    }
 
     if (lines.length === 0) {
       setError(t('sales.unship.qtyRequired'));
@@ -615,6 +654,7 @@ export function SalesOrdersSection() {
       });
       setUnshippingOrderId(null);
       setUnshipQtys({});
+      setUnshipSerials({});
       setShipLotCode('');
       setMessage(
         updated.status === 'CONFIRMED'
@@ -1195,12 +1235,14 @@ export function SalesOrdersSection() {
                   <TableHead className="num">{t('sales.ship.shippedOrdered')}</TableHead>
                   <TableHead className="num">{t('sales.ship.remaining')}</TableHead>
                   <TableHead>{t('sales.ship.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {shippingOrder.lines.map((line) => {
                   const item = itemMap.get(line.itemId);
                   const remaining = Math.max(0, line.quantity - line.shippedQuantity);
+                  const serialTracked = Boolean(item?.serialTracked);
                   return (
                     <TableRow key={line.id}>
                       <TableCell>
@@ -1225,6 +1267,25 @@ export function SalesOrdersSection() {
                           disabled={remaining <= 0}
                         />
                       </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`shipSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={shipSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setShipSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                            disabled={remaining <= 0}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -1241,6 +1302,7 @@ export function SalesOrdersSection() {
                 onClick={() => {
                   setShippingOrderId(null);
                   setShipQtys({});
+                  setShipSerials({});
                 }}
               >
                 {t('common.cancel')}
@@ -1263,11 +1325,13 @@ export function SalesOrdersSection() {
                   <TableHead>{t('inventory.item')}</TableHead>
                   <TableHead className="num">{t('sales.ship.shippedOrdered')}</TableHead>
                   <TableHead>{t('sales.unship.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {unshippingOrder.lines.map((line) => {
                   const item = itemMap.get(line.itemId);
+                  const serialTracked = Boolean(item?.serialTracked);
                   return (
                     <TableRow key={line.id}>
                       <TableCell>
@@ -1291,6 +1355,25 @@ export function SalesOrdersSection() {
                           disabled={line.shippedQuantity <= 0}
                         />
                       </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`unshipSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={unshipSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setUnshipSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                            disabled={line.shippedQuantity <= 0}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -1307,6 +1390,7 @@ export function SalesOrdersSection() {
                 onClick={() => {
                   setUnshippingOrderId(null);
                   setUnshipQtys({});
+                  setUnshipSerials({});
                 }}
               >
                 {t('common.cancel')}

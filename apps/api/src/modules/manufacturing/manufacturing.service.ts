@@ -7,20 +7,26 @@ import type {
   CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   CreateBomRequest,
+  ScrapWorkOrderRequest,
   CreateMrpPurchaseOrderRequest,
   CreateRoutingRequest,
+  CreateSubcontractOrderRequest,
   CreateWorkCenterChangeoverRuleRequest,
   CreateWorkCenterRequest,
   CreateWorkOrderRequest,
+  IssueSubcontractOrderRequest,
   IssueWorkOrderRequest,
   ListBomsQuery,
   ListRoutingsQuery,
+  ListSubcontractOrdersQuery,
   ListWorkCentersQuery,
   ListWorkOrdersQuery,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsRequest,
+  ReceiveSubcontractOrderRequest,
   UpdateBomRequest,
   UpdateRoutingRequest,
+  UpdateSubcontractOrderRequest,
   UpdateWorkCenterChangeoverRuleRequest,
   UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
@@ -30,6 +36,7 @@ import { BomService } from './bom.service.js';
 import { CapacityService } from './capacity.service.js';
 import { MrpService } from './mrp.service.js';
 import { RoutingService } from './routing.service.js';
+import { SubcontractOrderService } from './subcontract-order.service.js';
 import { WorkCenterService } from './work-center.service.js';
 import { WorkOrderService } from './work-order.service.js';
 
@@ -41,6 +48,7 @@ export class ManufacturingService {
     private readonly capacity: CapacityService,
     private readonly routings: RoutingService,
     private readonly workOrders: WorkOrderService,
+    private readonly subcontractOrders: SubcontractOrderService,
     private readonly mrp: MrpService,
   ) {}
 
@@ -221,6 +229,19 @@ export class ManufacturingService {
       idempotencyKey,
     );
   }
+  scrapWorkOrder(
+    tenantId: string,
+    workOrderId: string,
+    input: ScrapWorkOrderRequest,
+    idempotencyKey?: string,
+  ) {
+    return this.workOrders.scrapWorkOrder(
+      tenantId,
+      workOrderId,
+      input,
+      idempotencyKey,
+    );
+  }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrders.cancelWorkOrder(tenantId, workOrderId);
   }
@@ -249,5 +270,67 @@ export class ManufacturingService {
   }
   createMrpPurchaseOrder(tenantId: string, input: CreateMrpPurchaseOrderRequest) {
     return this.mrp.createPurchaseOrder(tenantId, input);
+  }
+
+  listSubcontractOrders(tenantId: string, query: ListSubcontractOrdersQuery = {}) {
+    return this.subcontractOrders.listSubcontractOrders(tenantId, query);
+  }
+  getSubcontractOrder(tenantId: string, id: string) {
+    return this.subcontractOrders.getSubcontractOrder(tenantId, id);
+  }
+  createSubcontractOrder(tenantId: string, input: CreateSubcontractOrderRequest) {
+    return this.subcontractOrders.createSubcontractOrder(tenantId, input);
+  }
+  updateSubcontractOrder(
+    tenantId: string,
+    id: string,
+    input: UpdateSubcontractOrderRequest,
+  ) {
+    return this.subcontractOrders.updateSubcontractOrder(tenantId, id, input);
+  }
+  deleteSubcontractOrder(tenantId: string, id: string) {
+    return this.subcontractOrders.deleteSubcontractOrder(tenantId, id);
+  }
+  submitSubcontractOrder(tenantId: string, id: string) {
+    return this.subcontractOrders.submitSubcontractOrder(tenantId, id);
+  }
+  applyApprovedSubcontractOrder(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ) {
+    return this.subcontractOrders.applyApprovedSubcontractOrder(
+      tenantId,
+      id,
+      manager,
+    );
+  }
+  revertSubcontractOrderApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ) {
+    return this.subcontractOrders.revertSubcontractOrderApproval(
+      tenantId,
+      id,
+      manager,
+    );
+  }
+  issueSubcontractOrder(
+    tenantId: string,
+    id: string,
+    input: IssueSubcontractOrderRequest,
+  ) {
+    return this.subcontractOrders.issueSubcontractOrder(tenantId, id, input);
+  }
+  receiveSubcontractOrder(
+    tenantId: string,
+    id: string,
+    input: ReceiveSubcontractOrderRequest,
+  ) {
+    return this.subcontractOrders.receiveSubcontractOrder(tenantId, id, input);
+  }
+  cancelSubcontractOrder(tenantId: string, id: string) {
+    return this.subcontractOrders.cancelSubcontractOrder(tenantId, id);
   }
 }

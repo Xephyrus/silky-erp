@@ -582,6 +582,13 @@ export class ApprovalService {
           manager,
         );
         return;
+      case ApprovalDocumentType.SUBCONTRACT_ORDER:
+        await this.manufacturing().applyApprovedSubcontractOrder(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
       case ApprovalDocumentType.LEAVE_REQUEST:
         await this.hr().applyApprovedLeaveRequest(tenantId, documentId, manager);
         return;
@@ -661,6 +668,13 @@ export class ApprovalService {
         return;
       case ApprovalDocumentType.WORK_ORDER:
         await this.manufacturing().revertWorkOrderApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.SUBCONTRACT_ORDER:
+        await this.manufacturing().revertSubcontractOrderApproval(
           tenantId,
           documentId,
           manager,

@@ -13,6 +13,9 @@ import {
   SalesOrderEntity,
   SalesOrderLineEntity,
   StockLevelEntity,
+  SubcontractOrderEntity,
+  SubcontractOrderLineEntity,
+  VendorEntity,
   WorkCenterChangeoverRuleEntity,
   WorkCenterEntity,
   WorkOrderActionRequestEntity,
@@ -30,6 +33,7 @@ import { ManufacturingController } from './manufacturing.controller.js';
 import { ManufacturingService } from './manufacturing.service.js';
 import { MrpService } from './mrp.service.js';
 import { RoutingService } from './routing.service.js';
+import { SubcontractOrderService } from './subcontract-order.service.js';
 import { WorkCenterService } from './work-center.service.js';
 import { WorkOrderService } from './work-order.service.js';
 
@@ -46,6 +50,8 @@ import { WorkOrderService } from './work-order.service.js';
       WorkOrderLineEntity,
       WorkOrderOperationEntity,
       WorkOrderActionRequestEntity,
+      SubcontractOrderEntity,
+      SubcontractOrderLineEntity,
       WorkCenterEntity,
       WorkCenterChangeoverRuleEntity,
       RoutingEntity,
@@ -58,6 +64,7 @@ import { WorkOrderService } from './work-order.service.js';
       SalesOrderEntity,
       SalesOrderLineEntity,
       EmployeeEntity,
+      VendorEntity,
     ]),
   ],
   controllers: [ManufacturingController],
@@ -67,6 +74,7 @@ import { WorkOrderService } from './work-order.service.js';
     CapacityService,
     RoutingService,
     WorkOrderService,
+    SubcontractOrderService,
     MrpService,
     ManufacturingService,
   ],

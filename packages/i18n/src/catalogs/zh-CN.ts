@@ -363,6 +363,7 @@ export const zhCN = {
   'approval.doc.PURCHASE_RETURN': '采购退货',
   'approval.doc.SALES_RETURN': '销售退货',
   'approval.doc.WORK_ORDER': '工单',
+  'approval.doc.SUBCONTRACT_ORDER': '委外加工单',
   'approval.doc.LEAVE_REQUEST': '请假',
   'approval.doc.OVERTIME_REQUEST': '加班',
   'approval.doc.GL_JOURNAL': '总账凭证',
@@ -865,9 +866,72 @@ export const zhCN = {
   'inventory.loading': '加载库存…',
   'inventory.tab.masters': '主数据',
   'inventory.tab.stock': '库存水位',
+  'inventory.tab.quality': '质检',
+  'inventory.tab.serial': '序列号',
   'inventory.tab.stocktake': '盘点',
   'inventory.tab.adjust': '调整',
   'inventory.tab.transfer': '调拨',
+  'inventory.inspectionRequired': '入库需质检',
+  'inventory.serialTracked': '序列号跟踪',
+  'inventory.quality.title': '质检',
+  'inventory.quality.lede':
+    '需质检物料入库后预留 ATP；通过释放预留，不通过报废出库。',
+  'inventory.quality.empty': '暂无质检单',
+  'inventory.quality.colNumber': '单号',
+  'inventory.quality.sourceType': '来源',
+  'inventory.quality.source.purchase_order': '采购收货',
+  'inventory.quality.source.work_order': '工单完工',
+  'inventory.quality.source.subcontract_order': '委外收回',
+  'inventory.quality.pass': '通过',
+  'inventory.quality.fail': '不通过',
+  'inventory.quality.confirmFail': '确认不合格并报废该数量？',
+  'inventory.quality.confirmFailSerial':
+    '确认不合格并报废？将消耗序列号：{codes}',
+  'inventory.quality.passed': '质检单 {number} 已通过',
+  'inventory.quality.failed': '质检单 {number} 已判定不合格',
+  'inventory.quality.invalidStatus': '无效的质检状态：{status}',
+  'inventory.quality.invalidSourceType': '无效的质检来源：{sourceType}',
+  'inventory.quality.notFound': '质检单不存在',
+  'inventory.quality.pendingBlocksAction':
+    '来源单据仍有待检质检单 {number}，请先判定',
+  'inventory.quality.cannotDecideStatus':
+    '当前状态不可判定：{status}',
+  'inventory.quality.notesMax': 'notes 最多 200 个字符',
+  'inventory.serial.title': '序列号',
+  'inventory.serial.lede':
+    '序列号跟踪物料在采购收货/手工调整/工单·委外成品入库/盘点盘盈登记，销售出货/负向调整/盘点盘亏/质检不合格消耗；采购退货删除 AVAILABLE 码（可再入库）；销售退货恢复 AVAILABLE；仓间调拨迁转 AVAILABLE 仓位。',
+  'inventory.serial.empty': '暂无序列号',
+  'inventory.serial.code': '序列号',
+  'inventory.serial.codeFilterPlaceholder': '按码筛选…',
+  'inventory.serial.inboundSource': '入库来源',
+  'inventory.serial.source.purchase_order': '采购收货',
+  'inventory.serial.source.sales_order': '销售出货',
+  'inventory.serial.source.stock_adjustment': '库存调整',
+  'inventory.serial.source.stock_transfer': '仓间调拨',
+  'inventory.serial.source.work_order': '工单完工',
+  'inventory.serial.source.subcontract_order': '委外收回',
+  'inventory.serial.source.purchase_return': '采购退货',
+  'inventory.serial.source.sales_return': '销售退货',
+  'inventory.serial.source.stocktake': '盘点',
+  'inventory.serial.source.quality_inspection': '质检报废',
+  'inventory.serial.notTracked': '该物料未启用序列号跟踪，不可提交序列号',
+  'inventory.serial.qtyMustBeInteger': '序列号物料数量须为正整数',
+  'inventory.serial.notAvailable': '序列号不可用或不存在：{codes}',
+  'inventory.serial.notConsumable': '序列号未处于已消耗状态：{codes}',
+  'inventory.serial.manufacturingInboundNotSupported':
+    '序列号跟踪物料暂不支持工单/委外入库',
+  'inventory.serial.transferNotSupported': '序列号跟踪物料暂不支持仓间调拨',
+  'inventory.serial.invalidStatus': '无效的序列号状态：{status}',
+  'inventory.serial.notFound': '序列号不存在',
+  'inventory.serial.codeRequired': '序列号不能为空',
+  'inventory.serial.codeTooLong': '序列号最长 128 个字符',
+  'inventory.serial.duplicateInRequest': '请求中序列号重复：{code}',
+  'inventory.serial.countMismatch':
+    '序列号数量须与出入库数量一致（期望 {expected}，实际 {actual}）',
+  'inventory.serial.codeExists': '序列号已存在：{codes}',
+  'inventory.serial.codesLabel': '序列号',
+  'inventory.serial.codesPlaceholder': '逗号或换行分隔；数量须与码数一致',
+  'inventory.serial.codesRequired': '序列号跟踪物料须填写与数量等量的序列号',
   'inventory.sku': 'SKU',
   'inventory.unit': '单位',
   'inventory.category': '分类',
@@ -984,7 +1048,7 @@ export const zhCN = {
 
   'inventory.stocktake.title': '盘点',
   'inventory.stocktake.lede':
-    '按仓建单并录入实盘；提交后过账生成 ADJUSTMENT（不改预留）。负差异不得低于预留量。',
+    '按仓建单并录入实盘；提交后过账生成 ADJUSTMENT（不改预留）。负差异不得低于预留量。序列号跟踪物料须按 |差异| 填写等量序列号（盘盈登记 / 盘亏消耗）。',
   'inventory.stocktake.countedQty': '实盘数量（可空）',
   'inventory.stocktake.countedPlaceholder': '创建后可再填',
   'inventory.stocktake.create': '新建盘点单',
@@ -1177,8 +1241,35 @@ export const zhCN = {
   'manufacturing.tab.routing': '工艺路线',
   'manufacturing.tab.mrp': 'MRP',
   'manufacturing.tab.workOrders': '工单',
+  'manufacturing.tab.subcontract': '委外',
   'manufacturing.finished': '成品',
   'manufacturing.component': '组件',
+
+  'manufacturing.subcontract.title': '委外加工',
+  'manufacturing.subcontract.lede':
+    '发料给供应商 → 收回成品并资本化加工费；关联 DRAFT PO 仅用于应付开票（不二次入库）。',
+  'manufacturing.subcontract.create': '新建委外单',
+  'manufacturing.subcontract.plannedQty': '计划数量',
+  'manufacturing.subcontract.completedQty': '已收回',
+  'manufacturing.subcontract.processingPrice': '加工单价',
+  'manufacturing.subcontract.wip': '在制金额',
+  'manufacturing.subcontract.linkedPo': '关联 PO',
+  'manufacturing.subcontract.colNumber': '单号',
+  'manufacturing.subcontract.empty': '暂无委外单',
+  'manufacturing.subcontract.issueRemaining': '发剩余料',
+  'manufacturing.subcontract.receive': '收回',
+  'manufacturing.subcontract.receiveQty': '收回数量',
+  'manufacturing.subcontract.backflush': '倒冲发料（自动补发缺口）',
+  'manufacturing.subcontract.created': '委外单 {number} 已创建',
+  'manufacturing.subcontract.submitted': '委外单 {number} 已提交审批',
+  'manufacturing.subcontract.issued': '委外单 {number} 已发料',
+  'manufacturing.subcontract.received': '委外单 {number} 已收回',
+  'manufacturing.subcontract.cancelled': '委外单 {number} 已取消',
+  'manufacturing.subcontract.deleted': '委外单 {number} 已删除',
+  'manufacturing.subcontract.confirmCancel': '确认取消该委外单？',
+  'manufacturing.subcontract.confirmDelete': '确认删除该草稿委外单？',
+  'manufacturing.subcontract.noIssuable': '没有可发料的剩余组件',
+  'manufacturing.subcontract.receiveQtyRequired': '请填写收回数量',
 
   'manufacturing.bom.title': 'BOM',
   'manufacturing.bom.selectFinished': '选择成品',
@@ -1249,6 +1340,7 @@ export const zhCN = {
   'manufacturing.workOrder.pegNone': '不钉扎',
   'manufacturing.workOrder.col.planned': '计划',
   'manufacturing.workOrder.col.completed': '完工',
+  'manufacturing.workOrder.col.scraped': '报废',
   'manufacturing.workOrder.col.wip': '在制金额',
   'manufacturing.workOrder.col.peg': '钉扎 SO',
   'manufacturing.workOrder.col.issue': '组件领料',
@@ -1258,7 +1350,7 @@ export const zhCN = {
   'manufacturing.workOrder.openManage': '管理',
   'manufacturing.workOrder.manageTitle': '工单 {number}',
   'manufacturing.workOrder.manageOps': '工序报工',
-  'manufacturing.workOrder.manageActions': '领料与完工',
+  'manufacturing.workOrder.manageActions': '领料、完工与报废',
   'manufacturing.workOrder.completeOp': '报工完成',
   'manufacturing.workOrder.operationDone': '工单 {number} 工序已报工',
   'manufacturing.workOrder.actualMinutes': '实作分钟',
@@ -1376,13 +1468,16 @@ export const zhCN = {
   'manufacturing.workOrder.cannotLockKitStatus': '状态 {status} 不可齐套锁库',
   'manufacturing.workOrder.cannotUnlockKitStatus': '状态 {status} 不可释放齐套锁',
   'manufacturing.workOrder.complete': '完工',
+  'manufacturing.workOrder.scrap': '报废',
   'manufacturing.workOrder.backflush': '倒冲领料（自动补领缺口）',
   'manufacturing.workOrder.created': '工单 {number} 已创建',
   'manufacturing.workOrder.missing': '缺少工单',
   'manufacturing.workOrder.noIssuable': '没有可领料数量',
   'manufacturing.workOrder.issued': '{number} 已领料',
   'manufacturing.workOrder.completeQtyRequired': '请填写正数完工数量',
+  'manufacturing.workOrder.scrapQtyRequired': '请填写正数报废数量',
   'manufacturing.workOrder.completed': '{number} 已完工 {quantity}',
+  'manufacturing.workOrder.scraped': '{number} 已报废 {quantity}',
   'manufacturing.workOrder.confirmCancel': '确认取消该工单？',
   'manufacturing.workOrder.confirmDeleteDraft': '确认删除草稿工单？',
   'manufacturing.workOrder.draftDeleted': '草稿工单已删除',
@@ -1456,12 +1551,16 @@ export const zhCN = {
   'manufacturing.workOrder.operationNotFound': '工单工序不存在',
   'manufacturing.workOrder.completeExceedsPlanned':
     '完工数量 {qty} 超过剩余计划 {remaining}',
+  'manufacturing.workOrder.cannotScrapStatus':
+    '不能报废状态为 {status} 的工单',
+  'manufacturing.workOrder.scrapExceedsRemaining':
+    '报废数量 {qty} 超过剩余计划 {remaining}',
   'manufacturing.workOrder.insufficientIssued':
     '组件 {componentItemId} 已领不足：需要 {needed}，已领 {issued}',
   'manufacturing.workOrder.cannotCancelStatus':
     '不能取消状态为 {status} 的工单',
   'manufacturing.workOrder.cannotCancelCompleted':
-    '已有完工数量时不能取消工单',
+    '已有完工或报废数量时不能取消工单',
   'manufacturing.workOrder.cannotCancelIssued':
     '已有领料数量时不能取消工单',
   'manufacturing.workOrder.idempotencyKeyTooLong':
@@ -1478,6 +1577,47 @@ export const zhCN = {
   'manufacturing.workOrder.salesOrderLineNoOpen': '销售行没有未发数量可钉扎',
   'manufacturing.workOrder.pegExceedsOpen':
     '计划产量 {planned} 超过可钉扎余量 {available}',
+
+  'manufacturing.subcontract.positiveQtyRequired': '{field} 必须为正数',
+  'manufacturing.subcontract.invalidStatus': '无效的委外单状态：{status}',
+  'manufacturing.subcontract.notFound': '委外单不存在',
+  'manufacturing.subcontract.bomIdRequired': 'bomId 为必填',
+  'manufacturing.subcontract.vendorIdRequired': 'vendorId 为必填',
+  'manufacturing.subcontract.warehouseIdRequired': 'warehouseId 为必填',
+  'manufacturing.subcontract.processingPriceInvalid':
+    '加工单价必须为非负数',
+  'manufacturing.subcontract.cannotUpdateStatus':
+    '不能更新状态为 {status} 的委外单',
+  'manufacturing.subcontract.cannotDeleteStatus':
+    '不能删除状态为 {status} 的委外单',
+  'manufacturing.subcontract.cannotSubmitStatus':
+    '不能提交状态为 {status} 的委外单',
+  'manufacturing.subcontract.noLines': '委外单没有组件行',
+  'manufacturing.subcontract.cannotApproveStatus':
+    '不能批准状态为 {status} 的委外单',
+  'manufacturing.subcontract.cannotRevertStatus':
+    '不能在状态 {status} 下回退委外审批',
+  'manufacturing.subcontract.issueLinesRequired': '发料行不能为空',
+  'manufacturing.subcontract.cannotIssueStatus':
+    '不能对状态为 {status} 的委外单发料',
+  'manufacturing.subcontract.lineIdRequired':
+    '{label}.subcontractOrderLineId 为必填',
+  'manufacturing.subcontract.duplicateLine': '委外行重复：{lineId}',
+  'manufacturing.subcontract.lineNotOnDoc': '委外行 {lineId} 不在本单据上',
+  'manufacturing.subcontract.issueExceedsRemaining':
+    '发料数量 {qty} 超过行 {lineId} 剩余 {remaining}',
+  'manufacturing.subcontract.cannotReceiveStatus':
+    '不能收回状态为 {status} 的委外单',
+  'manufacturing.subcontract.receiveExceedsPlanned':
+    '收回数量 {qty} 超过剩余计划 {remaining}',
+  'manufacturing.subcontract.insufficientIssued':
+    '组件 {componentItemId} 已发不足：需要 {needed}，已发 {issued}',
+  'manufacturing.subcontract.cannotCancelStatus':
+    '不能取消状态为 {status} 的委外单',
+  'manufacturing.subcontract.cannotCancelAfterIssue':
+    '已有发料数量时不能取消委外单',
+  'manufacturing.subcontract.notesMax': 'notes 最多 200 个字符',
+  'manufacturing.subcontract.invalidDueDate': '无效的交期：{field}',
 
   'manufacturing.mrp.positiveNumber': '{field} 必须为正数',
   'manufacturing.mrp.warehouseIdRequired': 'warehouseId 为必填',
@@ -1675,6 +1815,9 @@ export const zhCN = {
   'purchase.order.cannotCancelWithReceivedQty':
     '已有收货数量时不能取消采购单',
   'purchase.order.cannotReceiveStatus': '不能对状态为 {status} 的采购单收货',
+  'purchase.order.subcontractReceiveBlocked':
+    '委外关联采购单不可普通收货；请在委外单收回成品',
+  'purchase.order.notSubcontractLinked': '采购单未关联委外单',
   'purchase.order.receiveWarehouseMismatch':
     '收货仓库必须与首次收货锁定的仓库一致',
   'purchase.order.lineNotFound': '采购单行不存在：{lineId}',

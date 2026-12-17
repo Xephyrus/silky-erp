@@ -170,6 +170,16 @@ export enum WorkOrderStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Subcontract (委外) order: issue components → receive FG + processing fee. */
+export enum SubcontractOrderStatus {
+  DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
+  RELEASED = 'RELEASED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
 /** Snapshot operation on a work order (routing step). */
 export enum WorkOrderOperationStatus {
   PENDING = 'PENDING',
@@ -201,6 +211,7 @@ export enum ApprovalDocumentType {
   PURCHASE_RETURN = 'PURCHASE_RETURN',
   SALES_RETURN = 'SALES_RETURN',
   WORK_ORDER = 'WORK_ORDER',
+  SUBCONTRACT_ORDER = 'SUBCONTRACT_ORDER',
   LEAVE_REQUEST = 'LEAVE_REQUEST',
   OVERTIME_REQUEST = 'OVERTIME_REQUEST',
   GL_JOURNAL = 'GL_JOURNAL',
@@ -331,7 +342,42 @@ export enum PermissionResource {
   PAYROLL_RUN = 'payroll_run',
   BOM = 'bom',
   WORK_ORDER = 'work_order',
+  SUBCONTRACT_ORDER = 'subcontract_order',
   WORK_CENTER = 'work_center',
   ROUTING = 'routing',
   APPROVAL_REQUEST = 'approval_request',
+  QUALITY_INSPECTION = 'quality_inspection',
+  SERIAL_NUMBER = 'serial_number',
+}
+
+/** Phase-lite QI after inbound (PO receive / WO·SCO complete). */
+export enum QualityInspectionStatus {
+  PENDING = 'PENDING',
+  PASSED = 'PASSED',
+  FAILED = 'FAILED',
+}
+
+export enum QualityInspectionSourceType {
+  PURCHASE_ORDER = 'purchase_order',
+  WORK_ORDER = 'work_order',
+  SUBCONTRACT_ORDER = 'subcontract_order',
+}
+
+/** Phase-lite serial registry: in-stock vs consumed (ship / adjust-out). */
+export enum SerialNumberStatus {
+  AVAILABLE = 'AVAILABLE',
+  CONSUMED = 'CONSUMED',
+}
+
+export enum SerialNumberSourceType {
+  PURCHASE_ORDER = 'purchase_order',
+  SALES_ORDER = 'sales_order',
+  STOCK_ADJUSTMENT = 'stock_adjustment',
+  STOCK_TRANSFER = 'stock_transfer',
+  WORK_ORDER = 'work_order',
+  SUBCONTRACT_ORDER = 'subcontract_order',
+  PURCHASE_RETURN = 'purchase_return',
+  SALES_RETURN = 'sales_return',
+  STOCKTAKE = 'stocktake',
+  QUALITY_INSPECTION = 'quality_inspection',
 }

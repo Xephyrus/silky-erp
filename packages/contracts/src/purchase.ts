@@ -49,6 +49,8 @@ export interface PurchaseOrderDto extends TenantScoped {
   vendorId: string;
   /** Set when created from a sales-order shortage flow. */
   salesOrderId: string | null;
+  /** Set when PO tracks subcontract processing fee (no stock receive). */
+  subcontractOrderId: string | null;
   /** Locked on first receive; subsequent receive/unreceive must match. */
   warehouseId: string | null;
   status: PurchaseOrderStatus;
@@ -162,6 +164,8 @@ export interface ReceivePurchaseOrderRequest {
     quantity: number;
     binId?: string;
     lotCode?: string;
+    /** Required when line item is serialTracked; length must equal quantity. */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -176,6 +180,8 @@ export interface UnreceivePurchaseOrderRequest {
     quantity: number;
     binId?: string;
     lotCode?: string;
+    /** Required when line item is serialTracked; voids matching AVAILABLE SNs. */
+    serialNumbers?: string[];
   }>;
 }
 
@@ -247,5 +253,10 @@ export interface PostPurchaseReturnRequest {
     quantity: number;
     binId?: string;
     lotCode?: string;
+    /**
+     * Required when item.serialTracked: length must equal quantity.
+     * Voids AVAILABLE codes (hard delete) so the same code can re-enter later.
+     */
+    serialNumbers?: string[];
   }>;
 }

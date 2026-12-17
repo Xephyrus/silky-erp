@@ -116,6 +116,33 @@ export class PurchaseService {
   ): ReturnType<PurchaseOrderService['createPurchaseOrder']> {
     return this.orders.createPurchaseOrder(tenantId, input);
   }
+  createLinkedSubcontractPo(
+    tenantId: string,
+    input: {
+      subcontractOrderId: string;
+      vendorId: string;
+      warehouseId: string;
+      itemId: string;
+      quantity: number;
+      unitPrice: number;
+    },
+    manager: EntityManager,
+  ): ReturnType<PurchaseOrderService['createLinkedSubcontractPo']> {
+    return this.orders.createLinkedSubcontractPo(tenantId, input, manager);
+  }
+  markReceivedFromSubcontract(
+    tenantId: string,
+    purchaseOrderId: string,
+    quantity: number,
+    manager: EntityManager,
+  ): ReturnType<PurchaseOrderService['markReceivedFromSubcontract']> {
+    return this.orders.markReceivedFromSubcontract(
+      tenantId,
+      purchaseOrderId,
+      quantity,
+      manager,
+    );
+  }
   updatePurchaseOrder(
     tenantId: string,
     orderId: string,

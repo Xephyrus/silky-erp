@@ -11,6 +11,8 @@ export * from './stock-level.entity.js';
 export * from './stock-movement.entity.js';
 export * from './stocktake.entity.js';
 export * from './stock-transfer.entity.js';
+export * from './quality-inspection.entity.js';
+export * from './serial-number.entity.js';
 export * from './vendor.entity.js';
 export * from './purchase-order.entity.js';
 export * from './purchase-rfq.entity.js';
@@ -44,6 +46,7 @@ export * from './payroll-run.entity.js';
 export * from './payroll-gl-mapping.entity.js';
 export * from './bom.entity.js';
 export * from './work-order.entity.js';
+export * from './subcontract-order.entity.js';
 export * from './work-center.entity.js';
 export * from './work-center-changeover-rule.entity.js';
 export * from './routing.entity.js';
@@ -70,6 +73,8 @@ import {
   StockTransferEntity,
   StockTransferLineEntity,
 } from './stock-transfer.entity.js';
+import { QualityInspectionEntity } from './quality-inspection.entity.js';
+import { SerialNumberEntity } from './serial-number.entity.js';
 import { VendorEntity } from './vendor.entity.js';
 import { PurchaseOrderEntity, PurchaseOrderLineEntity } from './purchase-order.entity.js';
 import { PurchaseRfqEntity, PurchaseRfqLineEntity } from './purchase-rfq.entity.js';
@@ -128,6 +133,10 @@ import {
   WorkOrderEntity,
   WorkOrderLineEntity,
 } from './work-order.entity.js';
+import {
+  SubcontractOrderEntity,
+  SubcontractOrderLineEntity,
+} from './subcontract-order.entity.js';
 import { WorkCenterEntity } from './work-center.entity.js';
 import { WorkCenterChangeoverRuleEntity } from './work-center-changeover-rule.entity.js';
 import {
@@ -160,6 +169,8 @@ export const ALL_ENTITIES = [
   StocktakeLineEntity,
   StockTransferEntity,
   StockTransferLineEntity,
+  QualityInspectionEntity,
+  SerialNumberEntity,
   VendorEntity,
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
@@ -211,6 +222,8 @@ export const ALL_ENTITIES = [
   BomLineEntity,
   WorkOrderEntity,
   WorkOrderLineEntity,
+  SubcontractOrderEntity,
+  SubcontractOrderLineEntity,
   WorkCenterEntity,
   WorkCenterChangeoverRuleEntity,
   RoutingEntity,

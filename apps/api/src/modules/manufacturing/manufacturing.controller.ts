@@ -9,7 +9,7 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import type { WorkOrderStatus } from '@silky/common';
+import type { SubcontractOrderStatus, WorkOrderStatus } from '@silky/common';
 import type {
   ApiSuccess,
   BomDto,
@@ -20,21 +20,27 @@ import type {
   CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   CreateBomRequest,
+  ScrapWorkOrderRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
   CreateRoutingRequest,
+  CreateSubcontractOrderRequest,
   CreateWorkCenterChangeoverRuleRequest,
   CreateWorkCenterRequest,
   CreateWorkOrderRequest,
+  IssueSubcontractOrderRequest,
   IssueWorkOrderRequest,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
   MrpNetRequirementsRequest,
   PageMeta,
+  ReceiveSubcontractOrderRequest,
   RoutingDto,
+  SubcontractOrderDto,
   UpdateBomRequest,
   UpdateRoutingRequest,
+  UpdateSubcontractOrderRequest,
   UpdateWorkCenterChangeoverRuleRequest,
   UpdateWorkCenterRequest,
   UpdateWorkOrderRequest,
@@ -538,6 +544,23 @@ export class ManufacturingController {
     };
   }
 
+  @Post('work-orders/:id/scrap')
+  @RequirePermissions('work_order:update')
+  async scrapWorkOrder(
+    @Param('id') id: string,
+    @Body() body: ScrapWorkOrderRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.scrapWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+        idempotencyKey,
+      ),
+    };
+  }
+
   @Post('work-orders/:id/cancel')
   @RequirePermissions('work_order:update')
   async cancelWorkOrder(
@@ -603,6 +626,141 @@ export class ManufacturingController {
       data: await this.manufacturingService.createMrpPurchaseOrder(
         RequestContext.currentTenantId(),
         body ?? ({} as CreateMrpPurchaseOrderRequest),
+      ),
+    };
+  }
+
+  @Get('subcontract-orders')
+  @RequirePermissions('subcontract_order:read')
+  async listSubcontractOrders(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('status') status?: SubcontractOrderStatus,
+    @Query('vendorId') vendorId?: string,
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+    @Query('search') search?: string,
+  ): Promise<{ data: SubcontractOrderDto[]; meta: PageMeta }> {
+    const result = await this.manufacturingService.listSubcontractOrders(
+      RequestContext.currentTenantId(),
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        status,
+        vendorId,
+        itemId,
+        warehouseId,
+        search,
+      },
+    );
+    return { data: result.items, meta: result.meta };
+  }
+
+  @Get('subcontract-orders/:id')
+  @RequirePermissions('subcontract_order:read')
+  async getSubcontractOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.getSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('subcontract-orders')
+  @RequirePermissions('subcontract_order:create')
+  async createSubcontractOrder(
+    @Body() body: CreateSubcontractOrderRequest,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.createSubcontractOrder(
+        RequestContext.currentTenantId(),
+        body,
+      ),
+    };
+  }
+
+  @Put('subcontract-orders/:id')
+  @RequirePermissions('subcontract_order:update')
+  async updateSubcontractOrder(
+    @Param('id') id: string,
+    @Body() body: UpdateSubcontractOrderRequest,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.updateSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Delete('subcontract-orders/:id')
+  @RequirePermissions('subcontract_order:delete')
+  async deleteSubcontractOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteSubcontractOrder(
+      RequestContext.currentTenantId(),
+      id,
+    );
+    return { data: { ok: true } };
+  }
+
+  @Post('subcontract-orders/:id/submit')
+  @RequirePermissions('subcontract_order:update')
+  async submitSubcontractOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.submitSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('subcontract-orders/:id/issue')
+  @RequirePermissions('subcontract_order:update')
+  async issueSubcontractOrder(
+    @Param('id') id: string,
+    @Body() body: IssueSubcontractOrderRequest,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.issueSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('subcontract-orders/:id/receive')
+  @RequirePermissions('subcontract_order:update')
+  async receiveSubcontractOrder(
+    @Param('id') id: string,
+    @Body() body: ReceiveSubcontractOrderRequest,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.receiveSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('subcontract-orders/:id/cancel')
+  @RequirePermissions('subcontract_order:update')
+  async cancelSubcontractOrder(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.cancelSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
       ),
     };
   }

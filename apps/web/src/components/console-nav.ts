@@ -95,6 +95,16 @@ export const CONSOLE_NAV: ConsoleNavItem[] = [
         anyOf: ['stock:read'],
       },
       {
+        href: '/inventory/quality',
+        labelKey: 'inventory.tab.quality',
+        anyOf: ['quality_inspection:read'],
+      },
+      {
+        href: '/inventory/serial',
+        labelKey: 'inventory.tab.serial',
+        anyOf: ['serial_number:read'],
+      },
+      {
         href: '/inventory/stocktake',
         labelKey: 'inventory.tab.stocktake',
         anyOf: ['stocktake:read'],
@@ -140,6 +150,11 @@ export const CONSOLE_NAV: ConsoleNavItem[] = [
         href: '/manufacturing/work-orders',
         labelKey: 'manufacturing.tab.workOrders',
         anyOf: ['work_order:read'],
+      },
+      {
+        href: '/manufacturing/subcontract',
+        labelKey: 'manufacturing.tab.subcontract',
+        anyOf: ['subcontract_order:read'],
       },
     ],
   },
