@@ -1,0 +1,402 @@
+# Silky ERP business flows
+
+> [中文](./BUSINESS_FLOWS.md) · English
+
+Mermaid overview of Phase 1 **end-to-end statuses and cross-domain links**. Implementation and APIs: [Architecture](./ARCHITECTURE_EN.md), [Dev notes](./DEV_NOTES_EN.md).
+
+## Contents
+
+1. [Domain overview](#1-domain-overview)
+2. [Shared approval](#2-shared-approval)
+3. [Procure-to-pay](#3-procure-to-pay)
+4. [Order-to-cash](#4-order-to-cash)
+5. [Inventory fulfillment](#5-inventory-fulfillment)
+6. [Quality and serials](#6-quality-and-serials)
+7. [Manufacturing and subcontract](#7-manufacturing-and-subcontract)
+8. [Finance deepen](#8-finance-deepen)
+9. [HR and payroll](#9-hr-and-payroll)
+
+---
+
+## 1. Domain overview
+
+```mermaid
+flowchart LR
+  subgraph trading [Trading]
+    RFQ[PurchaseRFQ]
+    PO[PurchaseOrder]
+    Quote[SalesQuote]
+    SO[SalesOrder]
+    PR[PurchaseReturn]
+    SR[SalesReturn]
+  end
+  subgraph stock [Inventory]
+    WH[StockLevels]
+    Xfer[StockTransfer]
+    STK[Stocktake]
+    QI[QualityInspection]
+    SN[SerialNumbers]
+  end
+  subgraph mfg [Manufacturing]
+    BOM[BOM]
+    WO[WorkOrder]
+    SCO[SubcontractOrder]
+    MRP[MRP]
+  end
+  subgraph fin [Finance]
+    PI[PurchaseInvoice]
+    SI[SalesInvoice]
+    GL[GLJournals]
+    Bank[BankRecon]
+  end
+  subgraph people [HR]
+    Leave[LeaveRequest]
+    OT[OvertimeRequest]
+    Pay[PayrollRun]
+  end
+  Approval[ApprovalRequest]
+
+  RFQ --> PO
+  Quote --> SO
+  SO -->|shortage| PO
+  PO -->|receive| WH
+  SO -->|ship| WH
+  PO --> PR
+  SO --> SR
+  PR --> WH
+  SR --> WH
+  WO -->|issue_complete| WH
+  SCO -->|issue_receive| WH
+  MRP -->|DRAFT_PO| PO
+  MRP -->|DRAFT_WO| WO
+  WO -.->|peg| SO
+  SCO -->|linked_DRAFT_PO| PO
+  PO -->|receive| QI
+  WO -->|complete| QI
+  SCO -->|receive| QI
+  WH --- SN
+  PO --> PI
+  SO --> SI
+  PR -->|debit_note| GL
+  SR -->|credit_note| GL
+  PO --> Approval
+  SO --> Approval
+  Xfer --> Approval
+  PR --> Approval
+  SR --> Approval
+  WO --> Approval
+  SCO --> Approval
+  Leave --> Approval
+  OT --> Approval
+  SI --> Approval
+  PI --> Approval
+  GL --> Approval
+  Leave --> Pay
+  OT --> Pay
+  WO -->|labor_hours| Pay
+  PI --> GL
+  SI --> GL
+  Bank --> GL
+```
+
+---
+
+## 2. Shared approval
+
+Trading / manufacturing / finance / HR docs share `ApprovalRequest`. Submit → `PENDING`; multi-step flows (amount threshold, roles, users; ANY/ALL). **Final approve** runs domain side effects.
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> PENDING_APPROVAL: submit
+  PENDING_APPROVAL --> DRAFT: reject_or_cancelPending
+  PENDING_APPROVAL --> Activated: finalApprove
+  note right of Activated
+    PO_PR: SUBMITTED
+    SO_SR: CONFIRMED
+    Transfer: ISSUED
+    WO_SCO: RELEASED
+    Leave_OT: APPROVED
+    Journal: POSTED
+    Invoice_Credit_Debit: ISSUED
+  end note
+```
+
+Covered docs: PO, SO, transfer, purchase/sales return, work order, subcontract, leave, OT, manual journal, sales/purchase invoice, sales credit note, purchase debit note.
+
+---
+
+## 3. Procure-to-pay
+
+### 3.1 RFQ → PO → receive → invoice
+
+```mermaid
+flowchart TD
+  RFQ_Draft[RFQ_DRAFT] --> RFQ_Sent[RFQ_SENT]
+  RFQ_Sent --> RFQ_Accepted[RFQ_ACCEPTED]
+  RFQ_Accepted -->|convert| PO_Draft[PO_DRAFT]
+  PO_Draft -->|submit| PO_Pending[PO_PENDING_APPROVAL]
+  PO_Pending -->|approve| PO_Submitted[PO_SUBMITTED]
+  PO_Submitted -->|receive| PO_Partial[PO_PARTIALLY_RECEIVED]
+  PO_Partial -->|receive| PO_Received[PO_RECEIVED]
+  PO_Submitted -->|receive_full| PO_Received
+  PO_Received -->|create_invoice| InvDraft[PurchaseInvoice_DRAFT]
+  InvDraft -->|submitApprove| InvIssued[PurchaseInvoice_ISSUED]
+  InvIssued -->|payments| InvPaid[PARTIALLY_PAID_or_PAID]
+```
+
+Notes: first receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
+
+### 3.2 Purchase return → debit note
+
+```mermaid
+flowchart TD
+  PR_Draft[PR_DRAFT] -->|submitApprove| PR_Submitted[PR_SUBMITTED]
+  PR_Submitted -->|return_OUTBOUND| PR_Partial[PR_PARTIALLY_RETURNED]
+  PR_Partial -->|return| PR_Returned[PR_RETURNED]
+  PR_Submitted -->|return_full| PR_Returned
+  PR_Returned -->|create| DN_Draft[DebitNote_DRAFT]
+  DN_Draft -->|submitApprove| DN_Issued[DebitNote_ISSUED]
+  DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
+```
+
+Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL.
+
+---
+
+## 4. Order-to-cash
+
+### 4.1 Quote → SO → ship → invoice
+
+```mermaid
+flowchart TD
+  Q_Draft[Quote_DRAFT] --> Q_Sent[Quote_SENT]
+  Q_Sent --> Q_Accepted[Quote_ACCEPTED]
+  Q_Accepted -->|convert| SO_Draft[SO_DRAFT]
+  SO_Draft -->|optional_shortage_PO| LinkedPO[Linked_DRAFT_PO]
+  SO_Draft -->|submit| SO_Pending[SO_PENDING_APPROVAL]
+  SO_Pending -->|approve| SO_Confirmed[SO_CONFIRMED]
+  SO_Confirmed -.-> NoteConf[ATP_reserve_plus_credit_check]
+  SO_Confirmed -->|ship| SO_Partial[SO_PARTIALLY_SHIPPED]
+  SO_Partial -->|ship| SO_Shipped[SO_SHIPPED]
+  SO_Confirmed -->|ship_full| SO_Shipped
+  SO_Shipped -->|create_invoice| SI_Draft[SalesInvoice_DRAFT]
+  SI_Draft -->|submitApprove| SI_Issued[SalesInvoice_ISSUED]
+  SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
+```
+
+Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty.
+
+### 4.2 Sales return → credit note
+
+```mermaid
+flowchart TD
+  SR_Draft[SR_DRAFT] -->|submitApprove| SR_Confirmed[SR_CONFIRMED]
+  SR_Confirmed -->|receive_INBOUND| SR_Partial[SR_PARTIALLY_RECEIVED]
+  SR_Partial -->|receive| SR_Received[SR_RECEIVED]
+  SR_Confirmed -->|receive_full| SR_Received
+  SR_Received -->|create| CN_Draft[CreditNote_DRAFT]
+  CN_Draft -->|submitApprove| CN_Issued[CreditNote_ISSUED]
+  CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
+```
+
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL.
+
+---
+
+## 5. Inventory fulfillment
+
+### 5.1 Transfer order
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> PENDING_APPROVAL: submit
+  PENDING_APPROVAL --> DRAFT: reject_or_cancel
+  PENDING_APPROVAL --> ISSUED: approve_issue_to_transit
+  ISSUED --> PARTIALLY_RECEIVED: partial_receive
+  ISSUED --> RECEIVED: receive_all
+  PARTIALLY_RECEIVED --> RECEIVED: receive_rest
+```
+
+Approve: source FIFO → `IN_TRANSIT`; receive: transit → dest DEFAULT. Instant transfer wraps create→issue→receive. Serials relocate while AVAILABLE.
+
+### 5.2 Stocktake
+
+```mermaid
+flowchart TD
+  Create[Create_DRAFT] --> Count[Enter_counts]
+  Count --> Submit[Submit_COUNTED]
+  Submit --> Post[Post_POSTED]
+  Post --> Adj[ADJUSTMENT_movements]
+  Post -.-> NotePost["NonSerial refresh_system_qty / SerialTracked keep_COUNTED_snapshot"]
+```
+
+Negative variance cannot go below reserved. Serial: equal codes for `|variance|` (plus register / minus consume).
+
+### 5.3 Reorder → DRAFT PO
+
+```mermaid
+flowchart LR
+  Levels[Available_plus_open_PO] --> Compare{Below_reorderPoint}
+  Compare -->|yes| Suggest[ReorderSuggestion]
+  Suggest -->|create| DraftPO[DRAFT_PO]
+```
+
+---
+
+## 6. Quality and serials
+
+### 6.1 Quality lite
+
+For `inspectionRequired`: after PO receive / WO complete / SCO receive → PENDING + ATP hold.
+
+```mermaid
+flowchart TD
+  Inbound[Inbound_stock] --> Hold[QI_PENDING_plus_ATP_reserve]
+  Hold --> Pass["pass release_reserve"]
+  Hold --> Fail["fail release_then_OUTBOUND_scrap"]
+  Fail -->|serialTracked| ConsumeSN[SN_CONSUMED]
+```
+
+PENDING QI blocks PO `unreceive`.
+
+### 6.2 Serial lite
+
+```mermaid
+stateDiagram-v2
+  [*] --> AVAILABLE: register
+  AVAILABLE --> CONSUMED: ship_adjustMinus_stocktakeMinus_qiFail
+  CONSUMED --> AVAILABLE: unship_or_salesReturn
+  AVAILABLE --> [*]: void_unreceive_or_purchaseReturn
+  AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
+```
+
+| Action | SN effect |
+| --- | --- |
+| PO receive / +adjust / WO·SCO FG / stocktake plus | register AVAILABLE |
+| SO ship / −adjust / stocktake minus / QI fail | CONSUMED |
+| Purchase return / PO unreceive | void delete |
+| Sales return / SO unship | restore AVAILABLE |
+| WH transfer | relocate, stay AVAILABLE |
+
+---
+
+## 7. Manufacturing and subcontract
+
+### 7.1 Work order
+
+```mermaid
+flowchart TD
+  BOM[Active_BOM] --> WO_Draft[WO_DRAFT]
+  Routing[Active_Routing] -.->|snapshot_ops| WO_Draft
+  WO_Draft -->|submitApprove| WO_Released[WO_RELEASED]
+  WO_Released -->|optional_kit_lock| Kit[Reserved_components]
+  WO_Released -->|issue| WO_Progress[WO_IN_PROGRESS]
+  WO_Progress -->|op_report_DONE| Ops[All_ops_DONE]
+  Ops -->|complete_INBOUND| WO_Done[WO_COMPLETED]
+  WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
+```
+
+Kit-status/lock; issue/complete GL WIP/FG; optional SO peg and backflush; APS FORWARD/BACKWARD + changeover.
+
+### 7.2 Subcontract lite
+
+```mermaid
+flowchart TD
+  SCO_Draft[SCO_DRAFT] -->|submitApprove| SCO_Released[SCO_RELEASED]
+  SCO_Released -->|create| LinkedPO[Linked_DRAFT_PO_AP_only]
+  SCO_Released -->|issue_components| SCO_Progress[SCO_IN_PROGRESS]
+  SCO_Progress -->|receive_FG_plus_fee| SCO_Done[SCO_COMPLETED]
+  LinkedPO -->|invoice_only| AP[PurchaseInvoice]
+```
+
+Linked PO: **no normal receive** (AP qty only).
+
+### 7.3 MRP
+
+```mermaid
+flowchart TD
+  Demand[Manual_FG_or_open_WO_SO] --> Explode[BOM_explode_LEAF_or_STOP_AT_MAKE]
+  Explode --> Net[Net_vs_ATP_open_PO_and_planned_WO]
+  Net -->|buy_parts| DraftPO[Create_DRAFT_PO]
+  Net -->|make_parts| DraftWO[Create_DRAFT_WO]
+```
+
+Buy lines → `POST /mrp/purchase-orders`; make-parts (active BOM) → `POST /mrp/work-orders`. DRAFT / PENDING_APPROVAL unfinished FG counts as planned supply (mirrors DRAFT PO); component demand still only from RELEASED / IN_PROGRESS.
+
+---
+
+## 8. Finance deepen
+
+### 8.1 Journals and periods
+
+```mermaid
+flowchart TD
+  J_Draft[Journal_DRAFT] -->|submitApprove| J_Posted[Journal_POSTED]
+  J_Posted -->|reverse| J_Reversal[Reversal_POSTED]
+  PeriodOpen[Period_OPEN] -->|close| PeriodClosed[Period_CLOSED]
+  PeriodClosed -->|reopen| PeriodOpen
+  MonthEnd[Month_end_PL] -->|to_3103| RetainedYTD[Current_year_earnings]
+  YearEnd[Year_end] -->|3103_to_3104| RetainedEarn[Retained_earnings]
+```
+
+### 8.2 Bank recon
+
+```mermaid
+flowchart TD
+  Stmt[BankStatement_DRAFT] -->|import_CSV_TSV| Lines[Statement_lines]
+  Lines -->|match_partial| Matched[Matched_open_amounts]
+  Matched -->|complete| Recon[RECONCILED]
+  Recon -->|reopen| Stmt
+```
+
+### 8.3 FX and cash flow
+
+- Month-end FX revaluation for open foreign AR/AP and foreign cash ↔ `6603`.
+- Cash-flow direct/indirect + account mapping master.
+
+---
+
+## 9. HR and payroll
+
+### 9.1 Leave / OT
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> SUBMITTED: submit_plus_ApprovalPENDING
+  SUBMITTED --> DRAFT: reject_or_cancelPending
+  SUBMITTED --> APPROVED: finalApprove
+  APPROVED --> [*]: cancel_with_balance_restore
+```
+
+### 9.2 Attendance and shifts
+
+```mermaid
+flowchart LR
+  Device[Punch_device_ingest] --> Events[punch_events]
+  Import[CSV_JSON_import] --> Events
+  Events -->|upsert_if_empty| Day[Attendance_PRESENT]
+  Roster[Shift_roster] --> Report[Shift_report]
+  DefaultShift[Employee_defaultShift] --> Report
+  Events --> Report
+```
+
+### 9.3 Monthly payroll
+
+```mermaid
+flowchart TD
+  Accrue[Ensure_leave_balances] --> Calc[Payroll_recalculate]
+  Calc --> Post[post_GL_mapped]
+  Post --> Partial[payout_partial_net]
+  Partial --> Paid[PARTIALLY_PAID_or_PAID]
+```
+
+---
+
+## Related docs
+
+- [Architecture](./ARCHITECTURE_EN.md)
+- [Dev notes](./DEV_NOTES_EN.md)
+- [Deployment](./DEPLOYMENT_EN.md)

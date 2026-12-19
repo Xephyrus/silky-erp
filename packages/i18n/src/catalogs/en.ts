@@ -381,6 +381,8 @@ export const en: Record<MessageKey, string> = {
   'approval.doc.GL_JOURNAL': 'GL journal',
   'approval.doc.SALES_INVOICE': 'Sales invoice',
   'approval.doc.PURCHASE_INVOICE': 'Purchase invoice',
+  'approval.doc.SALES_CREDIT_NOTE': 'Sales credit note',
+  'approval.doc.PURCHASE_DEBIT_NOTE': 'Purchase debit note',
 
   'approval.status.PENDING': 'Pending',
   'approval.status.APPROVED': 'Approved',
@@ -1233,6 +1235,10 @@ export const en: Record<MessageKey, string> = {
   'inventory.lot.expiryDateInvalid': 'expiryDate is invalid',
   'inventory.lot.closedCannotMove':
     'Lot {code} is CLOSED and cannot be used for stock moves',
+  'inventory.lot.blockedCannotMove':
+    'Lot {code} is {status} and cannot be used for stock moves',
+  'inventory.lot.expiredCannotMove':
+    'Lot {code} expired on {expiryDate} and cannot be used for stock moves',
 
   'inventory.movement.invalidType': 'Invalid movement type: {type}',
   'inventory.query.invalidFromDatetime': 'Invalid from datetime: {from}',
@@ -1322,7 +1328,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.pageLedeShort':
     'Multi-level BOM, routing, work orders (incl. WIP GL), and lite MRP.',
   'manufacturing.pageLede':
-    'Multi-level BOM: default leaf flatten for issue; optional STOP_AT_MAKE stops on intermediates with an active BOM (complete child WOs first). Complete can backflush component shortfall. Lite MRP net can create DRAFT POs (LEAF explode level-nets intermediates; warehouse open PO counts that WH only). Issue/complete posts WIP (1403) and finished goods (1405) at last firm PO unit price. Work centers + routing steps snapshot onto WOs; reporting posts standard labor Dr 1403/Cr 2211; FG complete requires all operations DONE.',
+    'Multi-level BOM: default leaf flatten for issue; optional STOP_AT_MAKE stops on intermediates with an active BOM (complete child WOs first). Complete can backflush component shortfall. Lite MRP: buy net → DRAFT PO, make net → DRAFT WO (LEAF explode level-nets intermediates; warehouse open PO / planned WO supply counts that WH only). Issue/complete posts WIP (1403) and finished goods (1405) at last firm PO unit price. Work centers + routing steps snapshot onto WOs; reporting posts standard labor Dr 1403/Cr 2211; FG complete requires all operations DONE.',
   'manufacturing.loading': 'Loading manufacturing…',
   'manufacturing.tab.bom': 'BOM',
   'manufacturing.tab.resources': 'Resources',
@@ -1390,17 +1396,19 @@ export const en: Record<MessageKey, string> = {
 
   'manufacturing.mrp.title': 'Lite MRP',
   'manufacturing.mrp.lede':
-    'Explode gross from an active BOM, or net open WO/SO demand by warehouse; net lines can create a DRAFT PO (open PO scoped to this warehouse).',
+    'Explode gross from an active BOM, or net open WO/SO demand by warehouse; buy net → DRAFT PO, make net → DRAFT WO (open/planned supply scoped to this warehouse).',
   'manufacturing.mrp.activeBom': 'Active BOM',
   'manufacturing.mrp.selectActiveBom': 'Select active BOM',
   'manufacturing.mrp.demandQty': 'Demand qty',
   'manufacturing.mrp.runManual': 'Run manual MRP',
   'manufacturing.mrp.gross': 'Gross',
   'manufacturing.mrp.openPo': 'Open PO (incl. draft)',
+  'manufacturing.mrp.openWo': 'Planned WO (incl. draft)',
   'manufacturing.mrp.net': 'Net',
   'manufacturing.mrp.selectVendor': 'Select vendor',
   'manufacturing.mrp.unitPrice': 'Unit price',
-  'manufacturing.mrp.createDraftPo': 'Create DRAFT PO ({n} net lines)',
+  'manufacturing.mrp.createDraftPo': 'Create DRAFT PO ({n} buyable lines)',
+  'manufacturing.mrp.createDraftWo': 'Create DRAFT WO ({n} make lines)',
   'manufacturing.mrp.demandDrivenTitle': 'Demand-driven by warehouse',
   'manufacturing.mrp.includeOpenWo': 'Open work orders (RELEASED / IN_PROGRESS)',
   'manufacturing.mrp.includeOpenSo':
@@ -1412,20 +1420,29 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.mrp.buy': 'Buy',
   'manufacturing.mrp.createDemandDraftPo':
     'Create DRAFT PO ({n} buyable lines)',
+  'manufacturing.mrp.createDemandDraftWo':
+    'Create DRAFT WO ({n} make lines)',
   'manufacturing.mrp.ranManual':
     'MRP ran: {lines} leaves, {net} net lines',
   'manufacturing.mrp.noNet': 'No net demand to purchase',
   'manufacturing.mrp.draftPoCreated':
     'Created DRAFT purchase order {number}{skipped}',
+  'manufacturing.mrp.draftWoCreated':
+    'Created {n} DRAFT work order(s): {numbers}{skipped}',
   'manufacturing.mrp.skippedMake': ' (skipped {n} make-parts)',
+  'manufacturing.mrp.skippedBuy': ' (skipped {n} buy parts)',
   'manufacturing.mrp.selectSource':
     'Select at least work-order or sales-order source',
   'manufacturing.mrp.ranDemand':
-    'Demand MRP: WO {wo} / SO {so}, {lines} gross lines, {buyable} buyable net',
+    'Demand MRP: WO {wo} / SO {so}, {lines} gross lines, buy {buyable} / make {makeable}',
   'manufacturing.mrp.noBuyableNet':
-    'No buyable net (open child WOs for make intermediates)',
+    'No buyable net (create DRAFT WOs for make-parts)',
+  'manufacturing.mrp.noMakeNet':
+    'No makeable net (buy parts without an active BOM)',
   'manufacturing.mrp.demandDraftPoCreated':
     'Created DRAFT purchase order {number}',
+  'manufacturing.mrp.demandDraftWoCreated':
+    'Created {n} DRAFT work order(s): {numbers}',
 
   'manufacturing.workOrder.title': 'Work orders',
   'manufacturing.workOrder.plannedQty': 'Planned qty',
@@ -1762,7 +1779,9 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.mrp.unitPriceNonNegative':
     '{label}.unitPrice must be a non-negative number',
   'manufacturing.mrp.allMakeParts':
-    'All lines are make-parts with an active BOM; create work orders instead of purchase orders',
+    'All lines are make-parts with an active BOM; create DRAFT work orders instead of purchase orders',
+  'manufacturing.mrp.allBuyParts':
+    'All lines are buy parts without an active BOM; create DRAFT POs instead of work orders',
   'manufacturing.mrp.itemNotFound': 'Item not found: {itemId}',
   'manufacturing.mrp.bomOrItemRequired': 'bomId or itemId is required',
   'manufacturing.mrp.itemNoActiveBom': 'Item has no active BOM',
@@ -1905,17 +1924,20 @@ export const en: Record<MessageKey, string> = {
 
   'purchase.debitNote.title': 'Debit notes',
   'purchase.debitNote.lede':
-    'Returned / partially returned PRs can open a debit note; amount = Σ(returned qty × unit price); at most one non-cancelled debit note per return; refund does not change stock or original invoice amounts. Issued and posted notes cannot be cancelled.',
+    'Returned / partially returned PRs can open a debit note; amount = Σ(returned qty × unit price); at most one non-cancelled debit note per return; refund does not change stock or original invoice amounts. Submit for approval; final approve issues and posts GL.',
   'purchase.debitNote.selectReturn': 'Select return',
   'purchase.debitNote.createDraft': 'Create debit draft',
   'purchase.debitNote.empty': 'No debit notes yet',
   'purchase.debitNote.colAmount': 'Amount',
   'purchase.debitNote.colRefunded': 'Refunded',
+  'purchase.debitNote.submit': 'Submit for approval',
   'purchase.debitNote.issue': 'Issue',
   'purchase.debitNote.refundPlaceholder': 'Refund',
   'purchase.debitNote.refund': 'Refund',
   'purchase.debitNote.returnRequired': 'Select a posted purchase return',
   'purchase.debitNote.created': 'Debit note {number} created (DRAFT)',
+  'purchase.debitNote.submitted':
+    '{number} submitted for approval, amount {amount}',
   'purchase.debitNote.issued': '{number} issued, amount {amount}',
   'purchase.debitNote.refundAmountInvalid':
     'Enter a positive refund amount',
@@ -2205,7 +2227,7 @@ export const en: Record<MessageKey, string> = {
   'sales.return.received': "{number} received into stock",
   'sales.creditNote.title': "Credit notes",
   'sales.creditNote.lede':
-    "Received / partially received returns can open a credit note; amount = Σ(received qty × unit price); at most one non-cancelled credit note per return; refund does not change stock or original invoice amounts. Issued and posted notes cannot be cancelled.",
+    "Received / partially received returns can open a credit note; amount = Σ(received qty × unit price); at most one non-cancelled credit note per return; refund does not change stock or original invoice amounts. Submit for approval; final approve issues and posts GL.",
   'sales.creditNote.selectReturn': "Select return",
   'sales.creditNote.returnLabel': "Sales return",
   'sales.creditNote.createDraft': "Create credit draft",
@@ -2213,11 +2235,13 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.colAmount': "Amount",
   'sales.creditNote.colRefunded': "Refunded",
   'sales.creditNote.colReturn': "Return",
+  'sales.creditNote.submit': "Submit for approval",
   'sales.creditNote.issue': "Issue",
   'sales.creditNote.refundPlaceholder': "Refund",
   'sales.creditNote.refund': "Refund",
   'sales.creditNote.returnRequired': "Select a received sales return",
   'sales.creditNote.created': "Credit note {number} created (DRAFT)",
+  'sales.creditNote.submitted': "{number} submitted for approval, amount {amount}",
   'sales.creditNote.issued': "{number} issued, amount {amount}",
   'sales.creditNote.refundAmountInvalid': "Enter a positive refund amount",
   'sales.creditNote.refunded': "{number} refunded {amount}, cumulative {paid}/{total} ({status})",
@@ -2736,6 +2760,11 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.cannotUpdateStatus': "Cannot update credit note in status {status}",
   'sales.creditNote.cannotDeleteStatus': "Cannot delete credit note in status {status}",
   'sales.creditNote.cannotIssueStatus': "Cannot issue credit note in status {status}",
+  'sales.creditNote.mustSubmitForApproval':
+    "Sales credit notes must be submitted for approval; issue runs on approve",
+  'sales.creditNote.cannotSubmitStatus': "Cannot submit credit note in status {status}",
+  'sales.creditNote.cannotRevertStatus':
+    "Cannot revert credit note approval in status {status}",
   'sales.creditNote.cannotCancelStatus': "Cannot cancel credit note in status {status}",
   'sales.creditNote.cannotCancelWithPayments': "Cannot cancel credit note with payments",
   'sales.creditNote.paymentAmountMustBePositive': "Payment amount must be positive",
@@ -2769,6 +2798,11 @@ export const en: Record<MessageKey, string> = {
   'purchase.debitNote.cannotUpdateStatus': "Cannot update debit note in status {status}",
   'purchase.debitNote.cannotDeleteStatus': "Cannot delete debit note in status {status}",
   'purchase.debitNote.cannotIssueStatus': "Cannot issue debit note in status {status}",
+  'purchase.debitNote.mustSubmitForApproval':
+    "Purchase debit notes must be submitted for approval; issue runs on approve",
+  'purchase.debitNote.cannotSubmitStatus': "Cannot submit debit note in status {status}",
+  'purchase.debitNote.cannotRevertStatus':
+    "Cannot revert debit note approval in status {status}",
   'purchase.debitNote.cannotCancelStatus': "Cannot cancel debit note in status {status}",
   'purchase.debitNote.cannotCancelWithPayments': "Cannot cancel debit note with payments",
   'purchase.debitNote.paymentAmountMustBePositive': "Payment amount must be positive",

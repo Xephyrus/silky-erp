@@ -103,6 +103,12 @@ export class ReceiveSalesReturnLineDto {
   @IsOptional()
   @IsString()
   lotCode?: string;
+
+  /** CONSUMED serials to restore when the returned item is serial-tracked. */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  serialNumbers?: string[];
 }
 
 export class ReceiveSalesReturnDto implements ReceiveSalesReturnRequest {

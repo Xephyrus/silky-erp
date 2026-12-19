@@ -438,6 +438,8 @@ export interface UpdateWorkOrderRequest {
 export interface IssueWorkOrderLineRequest {
   workOrderLineId: string;
   quantity: number;
+  /** Required when component item.serialTracked: length must equal quantity (integer). */
+  serialNumbers?: string[];
 }
 
 export interface IssueWorkOrderRequest {
@@ -492,7 +494,11 @@ export interface MrpNetRequirementLineDto {
   grossQuantity: number;
   availableQuantity: number;
   openPurchaseQuantity: number;
+  /** Open work-order FG remaining (DRAFT / PENDING / RELEASED / IN_PROGRESS). */
+  openWorkOrderQuantity: number;
   netQuantity: number;
+  /** True when item has an active BOM (make-part; prefer DRAFT WO over PO). */
+  hasActiveBom: boolean;
 }
 
 export interface MrpNetRequirementsDto {
@@ -512,10 +518,7 @@ export interface MrpDemandNetRequirementsRequest {
   includeSalesOrders?: boolean;
 }
 
-export interface MrpDemandNetRequirementLineDto extends MrpNetRequirementLineDto {
-  /** True when item has an active BOM (make-part; skip when creating DRAFT PO). */
-  hasActiveBom: boolean;
-}
+export type MrpDemandNetRequirementLineDto = MrpNetRequirementLineDto;
 
 export interface MrpDemandNetRequirementsDto {
   warehouseId: string;
@@ -541,6 +544,23 @@ export interface CreateMrpPurchaseOrderRequest {
 export interface CreateMrpPurchaseOrderResultDto {
   purchaseOrder: PurchaseOrderDto;
   skippedMakePartItemIds: string[];
+}
+
+/** Create DRAFT work orders for make-parts (active BOM); buy lines are skipped. */
+export interface CreateMrpWorkOrderRequest {
+  /** Planning warehouse from the MRP run; stamped on each DRAFT WO. */
+  warehouseId: string;
+  lines: Array<{
+    itemId: string;
+    quantity: number;
+    dueDate?: string | null;
+  }>;
+  notes?: string | null;
+}
+
+export interface CreateMrpWorkOrderResultDto {
+  workOrders: WorkOrderDto[];
+  skippedBuyPartItemIds: string[];
 }
 
 export interface SubcontractOrderLineDto {
@@ -603,6 +623,8 @@ export interface IssueSubcontractOrderRequest {
   lines: Array<{
     subcontractOrderLineId: string;
     quantity: number;
+    /** Required when component item.serialTracked: length must equal quantity (integer). */
+    serialNumbers?: string[];
   }>;
 }
 

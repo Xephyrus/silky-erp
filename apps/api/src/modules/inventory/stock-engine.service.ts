@@ -8,16 +8,18 @@ import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   ErrorCode,
-  LotStatus,
   MAX_PAGE_SIZE,
   SerialNumberSourceType,
   SilkyError,
   StockMovementType,
 } from '@silky/common';
 import {
-  excludeClosedLotSlices,
-  isClosedLotStatus,
+  excludeBlockedLotSlices,
+  isBlockedLotStatus,
+  isExpiredLotDate,
+  sortSlicesFefoThenFifo,
 } from './lot-filter.util.js';
+import { businessTodayIsoDate } from '../../common/business-date.js';
 import type {
   AdjustStockRequest,
   ListStockLevelsQuery,
@@ -457,22 +459,11 @@ export class StockEngineService {
     }
 
     const levelsRepo = input.manager.getRepository(StockLevelEntity);
-    const closedLots = await this.closedLotCodes(
-      input.tenantId,
-      input.itemId,
-      input.manager,
-    );
-    const rows = excludeClosedLotSlices(
-      await levelsRepo.find({
-        where: {
-          tenantId: input.tenantId,
-          itemId: input.itemId,
-          warehouseId: input.warehouseId,
-        },
-        order: { createdAt: 'ASC' },
-      }),
-      closedLots,
-    );
+    const rows = await this.loadPickableLevels(input.manager, {
+      tenantId: input.tenantId,
+      itemId: input.itemId,
+      warehouseId: input.warehouseId,
+    });
 
     let availableTotal = 0;
     for (const row of rows) {
@@ -804,21 +795,97 @@ export class StockEngineService {
     }
     const lots = manager ? manager.getRepository(LotEntity) : this.lots;
     const row = await lots.findOne({ where: { tenantId, itemId, code } });
-    if (isClosedLotStatus(row?.status)) {
-      throw new BadRequestException({ message: 'inventory.lot.closedCannotMove', args: { code } });
+    if (isBlockedLotStatus(row?.status)) {
+      throw new BadRequestException({
+        message: 'inventory.lot.blockedCannotMove',
+        args: { code, status: row?.status },
+      });
+    }
+    if (isExpiredLotDate(row?.expiryDate, businessTodayIsoDate())) {
+      throw new BadRequestException({
+        message: 'inventory.lot.expiredCannotMove',
+        args: { code, expiryDate: row?.expiryDate },
+      });
     }
   }
 
-  async closedLotCodes(
+  async blockedLotCodes(
     tenantId: string,
     itemId: string,
     manager: EntityManager,
   ): Promise<Set<string>> {
     const rows = await manager.getRepository(LotEntity).find({
-      where: { tenantId, itemId, status: LotStatus.CLOSED },
-      select: ['code'],
+      where: { tenantId, itemId },
+      select: ['code', 'status', 'expiryDate'],
     });
-    return new Set(rows.map((row) => row.code));
+    const today = businessTodayIsoDate();
+    return new Set(
+      rows
+        .filter(
+          (row) =>
+            isBlockedLotStatus(row.status) ||
+            isExpiredLotDate(row.expiryDate, today),
+        )
+        .map((row) => row.code),
+    );
+  }
+
+  /** @deprecated Prefer blockedLotCodes. */
+  async closedLotCodes(
+    tenantId: string,
+    itemId: string,
+    manager: EntityManager,
+  ): Promise<Set<string>> {
+    return this.blockedLotCodes(tenantId, itemId, manager);
+  }
+
+  private async lotExpiryByCode(
+    tenantId: string,
+    itemId: string,
+    manager: EntityManager,
+  ): Promise<Map<string, string | null>> {
+    const rows = await manager.getRepository(LotEntity).find({
+      where: { tenantId, itemId },
+      select: ['code', 'expiryDate'],
+    });
+    return new Map(rows.map((row) => [row.code, row.expiryDate ?? null]));
+  }
+
+  private async loadPickableLevels(
+    manager: EntityManager,
+    params: {
+      tenantId: string;
+      itemId: string;
+      warehouseId: string;
+      binId?: string;
+      lotCode?: string;
+    },
+  ): Promise<StockLevelEntity[]> {
+    const levelsRepo = manager.getRepository(StockLevelEntity);
+    const blockedLots = await this.blockedLotCodes(
+      params.tenantId,
+      params.itemId,
+      manager,
+    );
+    const rows = excludeBlockedLotSlices(
+      await levelsRepo.find({
+        where: {
+          tenantId: params.tenantId,
+          itemId: params.itemId,
+          warehouseId: params.warehouseId,
+          ...(params.binId ? { binId: params.binId } : {}),
+          ...(params.lotCode !== undefined ? { lotCode: params.lotCode } : {}),
+        },
+        order: { createdAt: 'ASC' },
+      }),
+      blockedLots,
+    );
+    const expiryByCode = await this.lotExpiryByCode(
+      params.tenantId,
+      params.itemId,
+      manager,
+    );
+    return sortSlicesFefoThenFifo(rows, expiryByCode);
   }
 
   async findStockLevelLocked(
@@ -913,25 +980,13 @@ export class StockEngineService {
       reason?: string | null;
     },
   ): Promise<Array<{ binId: string; lotCode: string; quantity: number }>> {
-    const levelsRepo = manager.getRepository(StockLevelEntity);
-    const closedLots = await this.closedLotCodes(
-      params.tenantId,
-      params.itemId,
-      manager,
-    );
-    const rows = excludeClosedLotSlices(
-      await levelsRepo.find({
-        where: {
-          tenantId: params.tenantId,
-          itemId: params.itemId,
-          warehouseId: params.warehouseId,
-          ...(params.binId ? { binId: params.binId } : {}),
-          ...(params.lotCode !== undefined ? { lotCode: params.lotCode } : {}),
-        },
-        order: { createdAt: 'ASC' },
-      }),
-      closedLots,
-    );
+    const rows = await this.loadPickableLevels(manager, {
+      tenantId: params.tenantId,
+      itemId: params.itemId,
+      warehouseId: params.warehouseId,
+      binId: params.binId,
+      lotCode: params.lotCode,
+    });
 
     let availableTotal = 0;
     for (const row of rows) {

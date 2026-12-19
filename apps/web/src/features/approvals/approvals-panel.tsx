@@ -52,6 +52,8 @@ const DOC_TYPE_KEYS: Record<ApprovalDocumentType, MessageKey> = {
   [ApprovalDocumentType.GL_JOURNAL]: 'approval.doc.GL_JOURNAL',
   [ApprovalDocumentType.SALES_INVOICE]: 'approval.doc.SALES_INVOICE',
   [ApprovalDocumentType.PURCHASE_INVOICE]: 'approval.doc.PURCHASE_INVOICE',
+  [ApprovalDocumentType.SALES_CREDIT_NOTE]: 'approval.doc.SALES_CREDIT_NOTE',
+  [ApprovalDocumentType.PURCHASE_DEBIT_NOTE]: 'approval.doc.PURCHASE_DEBIT_NOTE',
 };
 
 const STATUS_FILTERS: Array<ApprovalRequestStatus | ''> = [

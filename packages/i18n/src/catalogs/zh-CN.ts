@@ -369,6 +369,8 @@ export const zhCN = {
   'approval.doc.GL_JOURNAL': '总账凭证',
   'approval.doc.SALES_INVOICE': '销售发票',
   'approval.doc.PURCHASE_INVOICE': '采购账单',
+  'approval.doc.SALES_CREDIT_NOTE': '销售贷项',
+  'approval.doc.PURCHASE_DEBIT_NOTE': '采购借项',
 
   'approval.status.PENDING': '待审',
   'approval.status.APPROVED': '已批准',
@@ -995,7 +997,7 @@ export const zhCN = {
 
   'inventory.lots.title': '批次主档',
   'inventory.lots.lede':
-    '按物料+批次码唯一；空批次仍表示无主档。入库非空批次会自动 ensure。出库暂不按状态拦截。',
+    '按物料+批次码唯一；空批次仍表示无主档。入库非空批次会自动 ensure。CLOSED / EXPIRED / QUARANTINE 拦截出入库与预留；ACTIVE 出库按 FEFO（到期日）再 FIFO。',
   'inventory.lots.filterItem': '筛选物料',
   'inventory.lots.empty': '暂无批次主档',
   'inventory.lots.create': '新建批次',
@@ -1160,6 +1162,8 @@ export const zhCN = {
   'inventory.lot.expiryDateFormat': 'expiryDate 必须为 YYYY-MM-DD',
   'inventory.lot.expiryDateInvalid': 'expiryDate 无效',
   'inventory.lot.closedCannotMove': '批次 {code} 为 CLOSED，不能用于库存移动',
+  'inventory.lot.blockedCannotMove': '批次 {code} 状态为 {status}，不能用于库存移动',
+  'inventory.lot.expiredCannotMove': '批次 {code} 已过有效期（{expiryDate}），不能用于库存移动',
 
   'inventory.movement.invalidType': '无效的流水类型：{type}',
   'inventory.query.invalidFromDatetime': '无效的起始时间：{from}',
@@ -1234,7 +1238,7 @@ export const zhCN = {
   'manufacturing.pageLedeShort':
     '多层 BOM、工艺路线、工单（含在制总账）、简易 MRP（Phase-lite）。',
   'manufacturing.pageLede':
-    '多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE 停在有活动 BOM 的中间件（需先子工单完工入库）；完工可倒冲补领组件缺口；简易 MRP 净需求可生成 DRAFT PO（LEAF 展开时按中间件库存/在途/开放工单分层净算；按仓在途 PO 仅计本仓）；领料/完工按最近已确认采购价过账在制品（1403）与产成品（1405）；工作中心 + 工艺路线工序快照到工单（报工按标准工时×时薪 Dr 1403/Cr 2211；有工序时须全部 DONE 才可成品完工）。',
+    '多层 BOM：默认压平叶子领料；可选 STOP_AT_MAKE 停在有活动 BOM 的中间件（需先子工单完工入库）；完工可倒冲补领组件缺口；简易 MRP 外购净需求→DRAFT PO、自制净需求→DRAFT 工单（LEAF 展开时按中间件库存/在途/计划工单分层净算；按仓供应仅计本仓）；领料/完工按最近已确认采购价过账在制品（1403）与产成品（1405）；工作中心 + 工艺路线工序快照到工单（报工按标准工时×时薪 Dr 1403/Cr 2211；有工序时须全部 DONE 才可成品完工）。',
   'manufacturing.loading': '加载制造…',
   'manufacturing.tab.bom': 'BOM',
   'manufacturing.tab.resources': '资源产能',
@@ -1298,17 +1302,19 @@ export const zhCN = {
 
   'manufacturing.mrp.title': '简易 MRP',
   'manufacturing.mrp.lede':
-    '手工按活动 BOM 展开毛需求，或按仓汇总开放工单/销售单需求后净算；净需求可生成 DRAFT PO（仅本仓在途）。',
+    '手工按活动 BOM 展开毛需求，或按仓汇总开放工单/销售单需求后净算；外购净需求生成 DRAFT PO，自制净需求生成 DRAFT 工单（仅本仓在途/计划供应）。',
   'manufacturing.mrp.activeBom': '活动 BOM',
   'manufacturing.mrp.selectActiveBom': '选择活动 BOM',
   'manufacturing.mrp.demandQty': '需求数量',
   'manufacturing.mrp.runManual': '手工运行 MRP',
   'manufacturing.mrp.gross': '毛需求',
   'manufacturing.mrp.openPo': '在途 PO（含草稿）',
+  'manufacturing.mrp.openWo': '计划工单（含草稿）',
   'manufacturing.mrp.net': '净需求',
   'manufacturing.mrp.selectVendor': '选择供应商',
   'manufacturing.mrp.unitPrice': '统一单价',
-  'manufacturing.mrp.createDraftPo': '生成 DRAFT PO（{n} 行净需求）',
+  'manufacturing.mrp.createDraftPo': '生成 DRAFT PO（{n} 行可外购）',
+  'manufacturing.mrp.createDraftWo': '生成 DRAFT 工单（{n} 行自制）',
   'manufacturing.mrp.demandDrivenTitle': '按仓需求驱动',
   'manufacturing.mrp.includeOpenWo': '开放工单（RELEASED / IN_PROGRESS）',
   'manufacturing.mrp.includeOpenSo': '开放销售单（CONFIRMED / 部分出货）',
@@ -1318,17 +1324,24 @@ export const zhCN = {
   'manufacturing.mrp.make': '自制',
   'manufacturing.mrp.buy': '外购',
   'manufacturing.mrp.createDemandDraftPo': '生成 DRAFT PO（{n} 行可外购）',
+  'manufacturing.mrp.createDemandDraftWo': '生成 DRAFT 工单（{n} 行自制）',
   'manufacturing.mrp.ranManual':
     'MRP 已运行：{lines} 个叶子件，净需求 {net} 行',
   'manufacturing.mrp.noNet': '没有净需求可采购',
   'manufacturing.mrp.draftPoCreated': '已创建 DRAFT 采购单 {number}{skipped}',
+  'manufacturing.mrp.draftWoCreated':
+    '已创建 {n} 张 DRAFT 工单：{numbers}{skipped}',
   'manufacturing.mrp.skippedMake': '（已跳过 {n} 个自制件）',
+  'manufacturing.mrp.skippedBuy': '（已跳过 {n} 个外购件）',
   'manufacturing.mrp.selectSource': '请至少勾选工单或销售单来源',
   'manufacturing.mrp.ranDemand':
-    '需求 MRP：WO {wo} / SO {so}，{lines} 行毛需求，可外购净需求 {buyable} 行',
+    '需求 MRP：WO {wo} / SO {so}，{lines} 行毛需求，可外购 {buyable} / 自制 {makeable}',
   'manufacturing.mrp.noBuyableNet':
-    '没有可外购净需求（自制中间件请开子工单）',
+    '没有可外购净需求（自制件请生成 DRAFT 工单）',
+  'manufacturing.mrp.noMakeNet': '没有可自制净需求（无活动 BOM 的料请外购）',
   'manufacturing.mrp.demandDraftPoCreated': '已创建 DRAFT 采购单 {number}',
+  'manufacturing.mrp.demandDraftWoCreated':
+    '已创建 {n} 张 DRAFT 工单：{numbers}',
 
   'manufacturing.workOrder.title': '工单',
   'manufacturing.workOrder.plannedQty': '计划产量',
@@ -1629,7 +1642,9 @@ export const zhCN = {
   'manufacturing.mrp.unitPriceNonNegative':
     '{label}.unitPrice 必须为非负数',
   'manufacturing.mrp.allMakeParts':
-    '全部行为有活动 BOM 的自制件；请开子工单而非采购单',
+    '全部行为有活动 BOM 的自制件；请生成 DRAFT 工单而非采购单',
+  'manufacturing.mrp.allBuyParts':
+    '全部行为无活动 BOM 的外购件；请生成 DRAFT PO 而非工单',
   'manufacturing.mrp.itemNotFound': '物料不存在：{itemId}',
   'manufacturing.mrp.bomOrItemRequired': 'bomId 或 itemId 为必填',
   'manufacturing.mrp.itemNoActiveBom': '物料没有活动 BOM',
@@ -1765,17 +1780,19 @@ export const zhCN = {
 
   'purchase.debitNote.title': '借项通知',
   'purchase.debitNote.lede':
-    '已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。已签发并过账后不可取消。',
+    '已退货/部分退货采购退货单可开借项；金额 = Σ(已退数量 × 单价)；同一退货单至多一张未取消借项；冲账不改库存与原账单金额。须提交审批，末步批准后签发过账。',
   'purchase.debitNote.selectReturn': '选择退货单',
   'purchase.debitNote.createDraft': '新建借项草稿',
   'purchase.debitNote.empty': '暂无借项通知',
   'purchase.debitNote.colAmount': '金额',
   'purchase.debitNote.colRefunded': '已冲',
+  'purchase.debitNote.submit': '提交审批',
   'purchase.debitNote.issue': '签发',
   'purchase.debitNote.refundPlaceholder': '冲账',
   'purchase.debitNote.refund': '冲账',
   'purchase.debitNote.returnRequired': '请选择已过账采购退货单',
   'purchase.debitNote.created': '借项通知 {number} 已创建（DRAFT）',
+  'purchase.debitNote.submitted': '{number} 已提交审批，金额 {amount}',
   'purchase.debitNote.issued': '{number} 已签发，金额 {amount}',
   'purchase.debitNote.refundAmountInvalid': '请填写正数冲账金额',
   'purchase.debitNote.refunded':
@@ -2031,7 +2048,7 @@ export const zhCN = {
   'sales.return.received': "{number} 已收货入库",
   'sales.creditNote.title': "贷项通知",
   'sales.creditNote.lede':
-    "已入库/部分入库退货可开贷项；金额 = Σ(已收数量 × 单价)；同一退货单至多一张未取消贷项；退款不改库存与原发票金额。已签发并过账后不可取消。",
+    "已入库/部分入库退货可开贷项；金额 = Σ(已收数量 × 单价)；同一退货单至多一张未取消贷项；退款不改库存与原发票金额。须提交审批，末步批准后签发过账。",
   'sales.creditNote.selectReturn': "选择退货单",
   'sales.creditNote.returnLabel': "销售退货单",
   'sales.creditNote.createDraft': "新建贷项草稿",
@@ -2039,11 +2056,13 @@ export const zhCN = {
   'sales.creditNote.colAmount': "金额",
   'sales.creditNote.colRefunded': "已退",
   'sales.creditNote.colReturn': "退货单",
+  'sales.creditNote.submit': "提交审批",
   'sales.creditNote.issue': "签发",
   'sales.creditNote.refundPlaceholder': "退款",
   'sales.creditNote.refund': "退款",
   'sales.creditNote.returnRequired': "请选择已入库销售退货单",
   'sales.creditNote.created': "贷项通知 {number} 已创建（DRAFT）",
+  'sales.creditNote.submitted': "{number} 已提交审批，金额 {amount}",
   'sales.creditNote.issued': "{number} 已签发，金额 {amount}",
   'sales.creditNote.refundAmountInvalid': "请填写正数退款金额",
   'sales.creditNote.refunded': "{number} 已退款 {amount}，累计 {paid}/{total}（{status}）",
@@ -2541,6 +2560,9 @@ export const zhCN = {
   'sales.creditNote.cannotUpdateStatus': "不能更新状态为 {status} 的贷项通知",
   'sales.creditNote.cannotDeleteStatus': "不能删除状态为 {status} 的贷项通知",
   'sales.creditNote.cannotIssueStatus': "不能签发状态为 {status} 的贷项通知",
+  'sales.creditNote.mustSubmitForApproval': "销售贷项须提交审批；签发在批准时执行",
+  'sales.creditNote.cannotSubmitStatus': "不能提交状态为 {status} 的贷项通知",
+  'sales.creditNote.cannotRevertStatus': "不能回退状态为 {status} 的贷项审批",
   'sales.creditNote.cannotCancelStatus': "不能取消状态为 {status} 的贷项通知",
   'sales.creditNote.cannotCancelWithPayments': "已有退款时不能取消贷项通知",
   'sales.creditNote.paymentAmountMustBePositive': "退款金额必须为正数",
@@ -2573,6 +2595,9 @@ export const zhCN = {
   'purchase.debitNote.cannotUpdateStatus': "不能更新状态为 {status} 的借项通知",
   'purchase.debitNote.cannotDeleteStatus': "不能删除状态为 {status} 的借项通知",
   'purchase.debitNote.cannotIssueStatus': "不能签发状态为 {status} 的借项通知",
+  'purchase.debitNote.mustSubmitForApproval': "采购借项须提交审批；签发在批准时执行",
+  'purchase.debitNote.cannotSubmitStatus': "不能提交状态为 {status} 的借项通知",
+  'purchase.debitNote.cannotRevertStatus': "不能回退状态为 {status} 的借项审批",
   'purchase.debitNote.cannotCancelStatus': "不能取消状态为 {status} 的借项通知",
   'purchase.debitNote.cannotCancelWithPayments': "已有冲账时不能取消借项通知",
   'purchase.debitNote.paymentAmountMustBePositive': "冲账金额必须为正数",

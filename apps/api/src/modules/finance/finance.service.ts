@@ -161,6 +161,29 @@ export class FinanceService {
     return this.arDocuments.issueSalesCreditNote(tenantId, id);
   }
 
+  submitSalesCreditNote(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ArDocumentService['submitSalesCreditNote']> {
+    return this.arDocuments.submitSalesCreditNote(tenantId, id);
+  }
+
+  applyApprovedSalesCreditNote(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ArDocumentService['applyApprovedSalesCreditNote']>[2],
+  ): ReturnType<ArDocumentService['applyApprovedSalesCreditNote']> {
+    return this.arDocuments.applyApprovedSalesCreditNote(tenantId, id, manager);
+  }
+
+  revertSalesCreditNoteApproval(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ArDocumentService['revertSalesCreditNoteApproval']>[2],
+  ): ReturnType<ArDocumentService['revertSalesCreditNoteApproval']> {
+    return this.arDocuments.revertSalesCreditNoteApproval(tenantId, id, manager);
+  }
+
   cancelSalesCreditNote(
     tenantId: string,
     id: string,
@@ -309,6 +332,37 @@ export class FinanceService {
     id: string,
   ): ReturnType<ApDocumentService['issuePurchaseDebitNote']> {
     return this.apDocuments.issuePurchaseDebitNote(tenantId, id);
+  }
+
+  submitPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ApDocumentService['submitPurchaseDebitNote']> {
+    return this.apDocuments.submitPurchaseDebitNote(tenantId, id);
+  }
+
+  applyApprovedPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ApDocumentService['applyApprovedPurchaseDebitNote']>[2],
+  ): ReturnType<ApDocumentService['applyApprovedPurchaseDebitNote']> {
+    return this.apDocuments.applyApprovedPurchaseDebitNote(
+      tenantId,
+      id,
+      manager,
+    );
+  }
+
+  revertPurchaseDebitNoteApproval(
+    tenantId: string,
+    id: string,
+    manager: Parameters<ApDocumentService['revertPurchaseDebitNoteApproval']>[2],
+  ): ReturnType<ApDocumentService['revertPurchaseDebitNoteApproval']> {
+    return this.apDocuments.revertPurchaseDebitNoteApproval(
+      tenantId,
+      id,
+      manager,
+    );
   }
 
   cancelPurchaseDebitNote(

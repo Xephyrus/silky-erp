@@ -547,6 +547,12 @@ export class InventoryService {
   ): ReturnType<SerialNumberService['restoreOutbound']> {
     return this.serials.restoreOutbound(tenantId, input);
   }
+  restoreAllSerialsForOutboundSource(
+    tenantId: string,
+    input: Parameters<SerialNumberService['restoreAllForOutboundSource']>[1],
+  ): ReturnType<SerialNumberService['restoreAllForOutboundSource']> {
+    return this.serials.restoreAllForOutboundSource(tenantId, input);
+  }
   relocateSerialTransfer(
     tenantId: string,
     input: Parameters<SerialNumberService['relocateTransfer']>[1],

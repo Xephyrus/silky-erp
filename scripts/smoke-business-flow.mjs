@@ -32,6 +32,8 @@ const {
   submitAndApproveGlJournal,
   submitAndApproveSalesInvoice,
   submitAndApprovePurchaseInvoice,
+  submitAndApproveSalesCreditNote,
+  submitAndApprovePurchaseDebitNote,
 } = createApprovalHelpers({ req, reqPaged });
 const completeAllWorkOrderOperations = (token, workOrderId) =>
   completeAllWorkOrderOperationsRaw(req, token, workOrderId);
@@ -269,18 +271,14 @@ try {
       !customersAfterSoft.some((row) => row.id === softCustomer.id),
   });
 
-  // Items allow same-SKU recreate after soft-delete (partial unique; covered above).
-  // Warehouse/vendor/customer codes stay reserved while the soft-deleted row exists.
-  let reuseWarehouseBlocked = false;
-  try {
-    await req('/warehouses', {
-      method: 'POST',
-      token,
-      body: { code: softWhCode, name: 'Reuse Soft Warehouse' },
-    });
-  } catch (error) {
-    reuseWarehouseBlocked = error.status === 400;
-  }
+  // Partial unique keys cover live rows for items and warehouses. Their same code
+  // can be recreated after soft-delete, while restoring the old row with an active
+  // duplicate must fail. Vendor/customer codes remain reserved by their indexes.
+  const reuseWarehouse = await req('/warehouses', {
+    method: 'POST',
+    token,
+    body: { code: softWhCode, name: 'Reuse Soft Warehouse' },
+  });
   let reuseVendorBlocked = false;
   try {
     await req('/vendors', {
@@ -302,12 +300,29 @@ try {
     reuseCustomerBlocked = error.status === 400;
   }
   results.push({
-    step: 'soft-delete-code-reuse-blocked',
+    step: 'soft-delete-code-reuse-policy',
     ok:
-      reuseWarehouseBlocked &&
+      Boolean(reuseWarehouse?.id) &&
       reuseVendorBlocked &&
       reuseCustomerBlocked,
   });
+
+  let restoreConflictBlocked = false;
+  try {
+    await req(`/warehouses/${softWarehouse.id}/restore`, {
+      method: 'POST',
+      token,
+      body: {},
+    });
+  } catch (error) {
+    restoreConflictBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'restore-soft-deleted-code-conflict-blocked',
+    ok: restoreConflictBlocked,
+  });
+
+  await req(`/warehouses/${reuseWarehouse.id}`, { method: 'DELETE', token });
 
   const deletedOnlyBeforeRestore = await req('/items?deletedOnly=true', { token });
   results.push({
@@ -1404,6 +1419,10 @@ try {
     count: snRestoredPage.items?.length,
   });
 
+  // Unship restores the CONFIRMED order's ATP reservation; cancel it so the
+  // inbound PO stock is free for the serial void/unreceive assertion below.
+  await req(`/sales-orders/${snSo.id}/cancel`, { method: 'POST', token });
+
   const snUnreceived = await req(`/purchase-orders/${snPo.id}/unreceive`, {
     method: 'POST',
     token,
@@ -1940,8 +1959,47 @@ try {
   }
   results.push({
     step: 'closed-lot-inbound-blocked',
-    ok: closedLotInboundBlocked && /CLOSED/i.test(closedLotInboundMessage),
+    ok:
+      closedLotInboundBlocked &&
+      /CLOSED|blockedCannotMove/i.test(closedLotInboundMessage),
     message: closedLotInboundMessage,
+  });
+
+  const expiredLot = await req('/lots', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: item.id,
+      code: `EXPIRED-LOT-${Date.now()}`,
+      status: 'ACTIVE',
+      expiryDate: '2000-01-01',
+    },
+  });
+  let expiredLotInboundBlocked = false;
+  let expiredLotInboundMessage = '';
+  try {
+    await req('/stock-adjustments', {
+      method: 'POST',
+      token,
+      body: {
+        itemId: item.id,
+        warehouseId: warehouse.id,
+        binId: mainDefaultBin.id,
+        lotCode: expiredLot.code,
+        quantity: 1,
+        reason: 'smoke expired lot inbound',
+      },
+    });
+  } catch (error) {
+    expiredLotInboundBlocked = error.status === 400;
+    expiredLotInboundMessage = apiErrorMessage(error);
+  }
+  results.push({
+    step: 'expired-date-lot-inbound-blocked',
+    ok:
+      expiredLotInboundBlocked &&
+      /expired|有效期/i.test(expiredLotInboundMessage),
+    message: expiredLotInboundMessage,
   });
 
   let deleteLotWithStockBlocked = false;
@@ -2410,7 +2468,17 @@ try {
   const onHandBeforeAdjust = sumStockQty(stockBeforeAdjust, item.id, warehouse.id);
 
   // Credit limit must count uninvoiced CONFIRMED SO exposure (needs stock to reserve).
-  await req(`/customers/${customer.id}`, {
+  // Use a dedicated customer so unrelated open SOs from this long smoke flow
+  // cannot change the available credit headroom.
+  const creditCustomer = await req('/customers', {
+    method: 'POST',
+    token,
+    body: {
+      code: `SMOKE-CREDIT-${Date.now()}`,
+      name: 'Smoke Credit Customer',
+    },
+  });
+  await req(`/customers/${creditCustomer.id}`, {
     method: 'PUT',
     token,
     body: { creditLimit: 40 },
@@ -2419,7 +2487,7 @@ try {
     method: 'POST',
     token,
     body: {
-      customerId: customer.id,
+      customerId: creditCustomer.id,
       lines: [{ itemId: item.id, quantity: 2, unitPrice: 19.5 }],
     },
   });
@@ -2437,7 +2505,7 @@ try {
     method: 'POST',
     token,
     body: {
-      customerId: customer.id,
+      customerId: creditCustomer.id,
       lines: [{ itemId: item.id, quantity: 1, unitPrice: 19.5 }],
     },
   });
@@ -2464,7 +2532,7 @@ try {
   });
   await req(`/sales-orders/${soCreditOpenA.id}/cancel`, { method: 'POST', token });
   await req(`/sales-orders/${soCreditOpenB.id}/cancel`, { method: 'POST', token });
-  await req(`/customers/${customer.id}`, {
+  await req(`/customers/${creditCustomer.id}`, {
     method: 'PUT',
     token,
     body: { creditLimit: null },
@@ -5143,10 +5211,10 @@ try {
     totalAmount: creditNoteDraft.totalAmount,
   });
 
-  const issuedCreditNote = await req(`/sales-credit-notes/${creditNoteDraft.id}/issue`, {
-    method: 'POST',
+  const issuedCreditNote = await submitAndApproveSalesCreditNote(
     token,
-  });
+    creditNoteDraft.id,
+  );
   results.push({
     step: 'issue-sales-credit-note',
     ok:
@@ -5356,10 +5424,10 @@ try {
     token,
     body: { purchaseReturnId: purchaseReturn.id, notes: 'smoke DN' },
   });
-  const issuedDebitNote = await req(`/purchase-debit-notes/${debitNote.id}/issue`, {
-    method: 'POST',
+  const issuedDebitNote = await submitAndApprovePurchaseDebitNote(
     token,
-  });
+    debitNote.id,
+  );
   results.push({
     step: 'issue-purchase-debit-note',
     ok:

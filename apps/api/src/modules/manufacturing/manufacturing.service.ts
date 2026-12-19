@@ -9,6 +9,7 @@ import type {
   CreateBomRequest,
   ScrapWorkOrderRequest,
   CreateMrpPurchaseOrderRequest,
+  CreateMrpWorkOrderRequest,
   CreateRoutingRequest,
   CreateSubcontractOrderRequest,
   CreateWorkCenterChangeoverRuleRequest,
@@ -270,6 +271,9 @@ export class ManufacturingService {
   }
   createMrpPurchaseOrder(tenantId: string, input: CreateMrpPurchaseOrderRequest) {
     return this.mrp.createPurchaseOrder(tenantId, input);
+  }
+  createMrpWorkOrders(tenantId: string, input: CreateMrpWorkOrderRequest) {
+    return this.mrp.createWorkOrders(tenantId, input);
   }
 
   listSubcontractOrders(tenantId: string, query: ListSubcontractOrdersQuery = {}) {

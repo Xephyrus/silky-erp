@@ -616,6 +616,20 @@ export class ApprovalService {
           manager,
         );
         return;
+      case ApprovalDocumentType.SALES_CREDIT_NOTE:
+        await this.finance().applyApprovedSalesCreditNote(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.PURCHASE_DEBIT_NOTE:
+        await this.finance().applyApprovedPurchaseDebitNote(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
       default:
         throw new BadRequestException({
           message: 'approval.unsupportedDocumentType',
@@ -706,6 +720,20 @@ export class ApprovalService {
         return;
       case ApprovalDocumentType.PURCHASE_INVOICE:
         await this.finance().revertPurchaseInvoiceApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.SALES_CREDIT_NOTE:
+        await this.finance().revertSalesCreditNoteApproval(
+          tenantId,
+          documentId,
+          manager,
+        );
+        return;
+      case ApprovalDocumentType.PURCHASE_DEBIT_NOTE:
+        await this.finance().revertPurchaseDebitNoteApproval(
           tenantId,
           documentId,
           manager,

@@ -5,10 +5,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
-import { LotStatus, SalesOrderStatus, WorkOrderStatus } from '@silky/common';
+import { SalesOrderStatus, WorkOrderStatus } from '@silky/common';
 import type {
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
+  CreateMrpWorkOrderRequest,
+  CreateMrpWorkOrderResultDto,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
@@ -27,6 +29,11 @@ import {
   WorkOrderLineEntity,
 } from '@silky/database';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { businessTodayIsoDate } from '../../common/business-date.js';
+import {
+  isBlockedLotStatus,
+  isExpiredLotDate,
+} from '../inventory/lot-filter.util.js';
 import {
   OPEN_PURCHASE_SUPPLY_STATUSES,
   openPurchaseRemaining,
@@ -39,6 +46,7 @@ import {
   explodeBomWithLevelNetting,
   roundBomQty,
 } from './bom-explode.util.js';
+import { WorkOrderService } from './work-order.service.js';
 import {
   applySoFgCoverage,
   workOrderFgRemaining,
@@ -55,7 +63,16 @@ function rethrowBomExplode(error: unknown): never {
   throw error;
 }
 
+/** Open WO component demand (issued path only). */
 const FIRM_WORK_ORDER_STATUSES = [
+  WorkOrderStatus.RELEASED,
+  WorkOrderStatus.IN_PROGRESS,
+] as const;
+
+/** Planned FG supply for level-net / cover (mirrors DRAFT PO as open buy supply). */
+const OPEN_WORK_ORDER_SUPPLY_STATUSES = [
+  WorkOrderStatus.DRAFT,
+  WorkOrderStatus.PENDING_APPROVAL,
   WorkOrderStatus.RELEASED,
   WorkOrderStatus.IN_PROGRESS,
 ] as const;
@@ -99,6 +116,7 @@ export class MrpService {
   constructor(
     private readonly inventoryService: InventoryService,
     private readonly purchaseService: PurchaseService,
+    private readonly workOrderService: WorkOrderService,
     private readonly bomService: BomService,
     @InjectRepository(BomEntity)
     private readonly boms: Repository<BomEntity>,
@@ -198,19 +216,19 @@ export class MrpService {
       for (const [itemId, qty] of quantities) {
         gross.set(itemId, roundBomQty((gross.get(itemId) ?? 0) + qty));
       }
-      if (includeSalesOrders) {
-        woFgCoverByItem = await this.sumUnpeggedWorkOrderFgCover(
-          tenantId,
-          warehouseId,
-        );
-        woPeggedCoverByLine = await this.sumPeggedWorkOrderFgCover(
-          tenantId,
-          warehouseId,
-        );
-      }
     }
 
     if (includeSalesOrders) {
+      // Planned/firm WO output is a supply source for SO demand even when the
+      // caller is not exploding the WOs' own component demand.
+      woFgCoverByItem = await this.sumUnpeggedWorkOrderFgCover(
+        tenantId,
+        warehouseId,
+      );
+      woPeggedCoverByLine = await this.sumPeggedWorkOrderFgCover(
+        tenantId,
+        warehouseId,
+      );
       const { count, quantities } = await this.sumOpenSalesOrderDemand(
         tenantId,
         warehouseId,
@@ -228,15 +246,11 @@ export class MrpService {
       .filter((row) => row.quantity > 1e-9)
       .sort((a, b) => a.itemId.localeCompare(b.itemId));
 
-    const baseLines = await this.buildNetLines(
+    const lines = await this.buildNetLines(
       tenantId,
       warehouseId,
       leaves,
       true,
-    );
-    const activeBomItemIds = await this.activeBomItemIdSet(
-      tenantId,
-      baseLines.map((line) => line.itemId),
     );
 
     return {
@@ -245,10 +259,7 @@ export class MrpService {
       includeSalesOrders,
       workOrderCount,
       salesOrderCount,
-      lines: baseLines.map((line) => ({
-        ...line,
-        hasActiveBom: activeBomItemIds.has(line.itemId),
-      })),
+      lines,
     };
   }
 
@@ -316,6 +327,73 @@ export class MrpService {
     return { purchaseOrder, skippedMakePartItemIds };
   }
 
+  async createWorkOrders(
+    tenantId: string,
+    input: CreateMrpWorkOrderRequest,
+  ): Promise<CreateMrpWorkOrderResultDto> {
+    const warehouseId = String(input.warehouseId ?? '').trim();
+    if (!warehouseId) {
+      throw new BadRequestException('manufacturing.mrp.warehouseIdRequired');
+    }
+    await this.inventoryService.assertFulfillmentWarehouse(
+      tenantId,
+      warehouseId,
+    );
+    if (!Array.isArray(input.lines) || input.lines.length === 0) {
+      throw new BadRequestException('manufacturing.mrp.linesRequired');
+    }
+    const notes = input.notes == null ? undefined : String(input.notes).trim() || undefined;
+    const parsed = input.lines.map((line, index) => {
+      const label = `lines[${index}]`;
+      const itemId = String(line?.itemId ?? '').trim();
+      if (!itemId) {
+        throw new BadRequestException({
+          message: 'manufacturing.mrp.lineItemIdRequired',
+          args: { label },
+        });
+      }
+      const quantity = requirePositiveQty(line.quantity, `${label}.quantity`);
+      const dueDate =
+        line.dueDate === undefined || line.dueDate === null
+          ? undefined
+          : String(line.dueDate).trim() || undefined;
+      return { itemId, quantity, dueDate };
+    });
+
+    const itemIds = [...new Set(parsed.map((line) => line.itemId))];
+    const activeBoms = await this.boms.find({
+      where: {
+        tenantId,
+        itemId: In(itemIds),
+        isActive: true,
+      },
+      select: ['id', 'itemId'],
+    });
+    const bomByItemId = new Map(activeBoms.map((row) => [row.itemId, row.id]));
+    const skippedBuyPartItemIds = [
+      ...new Set(parsed.filter((line) => !bomByItemId.has(line.itemId)).map((l) => l.itemId)),
+    ];
+    const makeLines = parsed.filter((line) => bomByItemId.has(line.itemId));
+    if (makeLines.length === 0) {
+      throw new BadRequestException('manufacturing.mrp.allBuyParts');
+    }
+
+    const workOrders = [];
+    for (const line of makeLines) {
+      const bomId = bomByItemId.get(line.itemId)!;
+      workOrders.push(
+        await this.workOrderService.createWorkOrder(tenantId, {
+          bomId,
+          warehouseId,
+          plannedQuantity: line.quantity,
+          dueDate: line.dueDate,
+          notes,
+        }),
+      );
+    }
+    return { workOrders, skippedBuyPartItemIds };
+  }
+
   private async sumOpenWorkOrderDemand(
     tenantId: string,
     warehouseId: string,
@@ -352,7 +430,8 @@ export class MrpService {
   }
 
   /**
-   * Unpegged firm WO unfinished FG by item — covers any open SO of that FG.
+   * Unpegged planned WO unfinished FG by item — covers any open SO of that FG.
+   * Includes DRAFT/PENDING (same idea as DRAFT PO open buy supply).
    */
   private async sumUnpeggedWorkOrderFgCover(
     tenantId: string,
@@ -363,7 +442,7 @@ export class MrpService {
       where: {
         tenantId,
         warehouseId,
-        status: In([...FIRM_WORK_ORDER_STATUSES]),
+        status: In([...OPEN_WORK_ORDER_SUPPLY_STATUSES]),
         salesOrderId: IsNull(),
       },
       select: ['itemId', 'plannedQuantity', 'completedQuantity'],
@@ -382,7 +461,7 @@ export class MrpService {
     return cover;
   }
 
-  /** Pegged firm WO unfinished FG keyed by salesOrderLineId. */
+  /** Pegged planned WO unfinished FG keyed by salesOrderLineId. */
   private async sumPeggedWorkOrderFgCover(
     tenantId: string,
     warehouseId: string,
@@ -392,7 +471,7 @@ export class MrpService {
       where: {
         tenantId,
         warehouseId,
-        status: In([...FIRM_WORK_ORDER_STATUSES]),
+        status: In([...OPEN_WORK_ORDER_SUPPLY_STATUSES]),
         salesOrderLineId: Not(IsNull()),
       },
       select: ['salesOrderLineId', 'plannedQuantity', 'completedQuantity'],
@@ -544,7 +623,7 @@ export class MrpService {
     return supply;
   }
 
-  /** Firm WO unfinished FG by finished-good item (any peg). */
+  /** Planned WO unfinished FG by finished-good item (any peg; incl. DRAFT). */
   private async sumFirmWorkOrderFgByItem(
     tenantId: string,
     warehouseId: string,
@@ -554,7 +633,7 @@ export class MrpService {
       where: {
         tenantId,
         warehouseId,
-        status: In([...FIRM_WORK_ORDER_STATUSES]),
+        status: In([...OPEN_WORK_ORDER_SUPPLY_STATUSES]),
       },
       select: ['itemId', 'plannedQuantity', 'completedQuantity'],
     });
@@ -597,6 +676,11 @@ export class MrpService {
       warehouseId,
       itemIds,
     );
+    const openWoByItem = await this.sumFirmWorkOrderFgByItem(
+      tenantId,
+      warehouseId,
+    );
+    const activeBomItemIds = await this.activeBomItemIdSet(tenantId, itemIds);
 
     return leaves.map((leaf) => {
       const item = itemMap.get(leaf.itemId);
@@ -605,8 +689,15 @@ export class MrpService {
       }
       const availableQuantity = availableByItem.get(leaf.itemId) ?? 0;
       const openPurchaseQuantity = openPoByItem.get(leaf.itemId) ?? 0;
+      const openWorkOrderQuantity = openWoByItem.get(leaf.itemId) ?? 0;
       const netQuantity = roundBomQty(
-        Math.max(0, leaf.quantity - availableQuantity - openPurchaseQuantity),
+        Math.max(
+          0,
+          leaf.quantity -
+            availableQuantity -
+            openPurchaseQuantity -
+            openWorkOrderQuantity,
+        ),
       );
       return {
         itemId: leaf.itemId,
@@ -616,7 +707,9 @@ export class MrpService {
         grossQuantity: leaf.quantity,
         availableQuantity: roundBomQty(availableQuantity),
         openPurchaseQuantity: roundBomQty(openPurchaseQuantity),
+        openWorkOrderQuantity: roundBomQty(openWorkOrderQuantity),
         netQuantity,
+        hasActiveBom: activeBomItemIds.has(leaf.itemId),
       };
     });
   }
@@ -684,21 +777,27 @@ export class MrpService {
         itemId: In(itemIds),
       },
     });
-    const closedLots = await this.lots.find({
+    const lotRows = await this.lots.find({
       where: {
         tenantId,
         itemId: In(itemIds),
-        status: LotStatus.CLOSED,
       },
-      select: ['itemId', 'code'],
+      select: ['itemId', 'code', 'status', 'expiryDate'],
     });
-    const closedKeys = new Set(
-      closedLots.map((lot) => `${lot.itemId}::${lot.code}`),
+    const today = businessTodayIsoDate();
+    const blockedKeys = new Set(
+      lotRows
+        .filter(
+          (lot) =>
+            isBlockedLotStatus(lot.status) ||
+            isExpiredLotDate(lot.expiryDate, today),
+        )
+        .map((lot) => `${lot.itemId}::${lot.code}`),
     );
     for (const level of levels) {
       if (
         level.lotCode &&
-        closedKeys.has(`${level.itemId}::${level.lotCode}`)
+        blockedKeys.has(`${level.itemId}::${level.lotCode}`)
       ) {
         continue;
       }

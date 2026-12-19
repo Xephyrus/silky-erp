@@ -5,7 +5,11 @@ export enum StockMovementType {
   TRANSFER = 'TRANSFER',
 }
 
-/** Lot master lifecycle status. CLOSED blocks inbound, outbound, and reserve. */
+/**
+ * Lot master lifecycle status.
+ * CLOSED / EXPIRED / QUARANTINE block inbound, outbound, and reserve.
+ * ACTIVE pick order is FEFO (expiryDate) then FIFO (createdAt).
+ */
 export enum LotStatus {
   ACTIVE = 'ACTIVE',
   QUARANTINE = 'QUARANTINE',
@@ -110,6 +114,7 @@ export enum PurchaseInvoiceStatus {
 /** AR credit note (from posted sales return); paidAmount = refunded. */
 export enum SalesCreditNoteStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   ISSUED = 'ISSUED',
   PARTIALLY_PAID = 'PARTIALLY_PAID',
   PAID = 'PAID',
@@ -119,6 +124,7 @@ export enum SalesCreditNoteStatus {
 /** AP debit note (from posted purchase return); paidAmount = vendor credit applied. */
 export enum PurchaseDebitNoteStatus {
   DRAFT = 'DRAFT',
+  PENDING_APPROVAL = 'PENDING_APPROVAL',
   ISSUED = 'ISSUED',
   PARTIALLY_PAID = 'PARTIALLY_PAID',
   PAID = 'PAID',
@@ -217,6 +223,8 @@ export enum ApprovalDocumentType {
   GL_JOURNAL = 'GL_JOURNAL',
   SALES_INVOICE = 'SALES_INVOICE',
   PURCHASE_INVOICE = 'PURCHASE_INVOICE',
+  SALES_CREDIT_NOTE = 'SALES_CREDIT_NOTE',
+  PURCHASE_DEBIT_NOTE = 'PURCHASE_DEBIT_NOTE',
 }
 
 export enum ApprovalRequestStatus {

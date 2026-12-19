@@ -908,7 +908,18 @@ export class ArDocumentService {
     });
   }
 
-  async issueSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
+  /** Kept for API clarity — issue runs on final approval. */
+  async issueSalesCreditNote(
+    _tenantId: string,
+    _id: string,
+  ): Promise<SalesCreditNoteDto> {
+    throw new BadRequestException('sales.creditNote.mustSubmitForApproval');
+  }
+
+  async submitSalesCreditNote(
+    tenantId: string,
+    id: string,
+  ): Promise<SalesCreditNoteDto> {
     return this.dataSource.transaction(async (manager) => {
       const notes = manager.getRepository(SalesCreditNoteEntity);
       const returns = manager.getRepository(SalesReturnEntity);
@@ -919,7 +930,10 @@ export class ArDocumentService {
         throw new NotFoundException('sales.creditNote.notFound');
       }
       if (row.status !== SalesCreditNoteStatus.DRAFT) {
-        throw new BadRequestException({ message: 'sales.creditNote.cannotIssueStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.creditNote.cannotSubmitStatus',
+          args: { status: row.status },
+        });
       }
 
       const doc = await findOneForUpdate(manager, returns, {
@@ -972,25 +986,128 @@ export class ArDocumentService {
       row.taxRateId = tax.taxRateId;
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
-      row.status = SalesCreditNoteStatus.ISSUED;
-      row.activeSourceKey = doc.id;
-      row.issuedAt = new Date();
+      row.status = SalesCreditNoteStatus.PENDING_APPROVAL;
       const saved = await notes.save(row);
-      await this.glService.postSalesCreditNoteIssue(
+      await this.approvalWriter.createPending(
         tenantId,
         {
-          id: saved.id,
-          number: saved.number,
-          totalAmount: Number(saved.totalAmount),
-          netAmount: Number(saved.netAmount),
-          taxAmount: Number(saved.taxAmount),
-          exchangeRate: Number(saved.exchangeRate ?? 1),
-          entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+          documentType: ApprovalDocumentType.SALES_CREDIT_NOTE,
+          documentId: saved.id,
+          documentAmount: totalBase,
         },
         manager,
       );
       return this.toSalesCreditNoteDto(saved);
     });
+  }
+
+  async applyApprovedSalesCreditNote(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const notes = manager.getRepository(SalesCreditNoteEntity);
+    const returns = manager.getRepository(SalesReturnEntity);
+    const returnLines = manager.getRepository(SalesReturnLineEntity);
+
+    const row = await findOneForUpdate(manager, notes, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('sales.creditNote.notFound');
+    }
+    if (row.status !== SalesCreditNoteStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'sales.creditNote.cannotIssueStatus',
+        args: { status: row.status },
+      });
+    }
+
+    const doc = await findOneForUpdate(manager, returns, {
+      id: row.salesReturnId,
+      tenantId,
+    });
+    if (!doc) {
+      throw new NotFoundException('sales.return.notFound');
+    }
+    this.assertSalesReturnCreditable(doc);
+
+    const lines = await returnLines.find({
+      where: { salesReturnId: doc.id, tenantId },
+    });
+    const totalBase = this.sumSalesReturnReceivedAmount(lines);
+    if (totalBase <= 0) {
+      throw new BadRequestException('sales.creditNote.noReceivedAmount');
+    }
+
+    const fx = await this.resolveFx(
+      manager,
+      tenantId,
+      row.currency,
+      row.exchangeRate,
+    );
+    const totalAmount =
+      fx.currency === fx.baseCurrency
+        ? totalBase
+        : round4(totalBase / fx.exchangeRate);
+    if (totalAmount <= 0) {
+      throw new BadRequestException('sales.creditNote.noReceivedAmount');
+    }
+
+    const creditLimit = await this.resolveCreditNoteLimit(
+      manager,
+      tenantId,
+      doc,
+      totalBase,
+      row.id,
+    );
+    row.salesInvoiceId = creditLimit.salesInvoiceId;
+
+    row.totalAmount = String(totalAmount);
+    const tax = await this.glService.resolveTaxSplit(
+      tenantId,
+      totalAmount,
+      row.taxRateId,
+      manager,
+    );
+    row.taxRateId = tax.taxRateId;
+    row.taxAmount = String(tax.taxAmount);
+    row.netAmount = String(tax.netAmount);
+    row.status = SalesCreditNoteStatus.ISSUED;
+    row.activeSourceKey = doc.id;
+    row.issuedAt = new Date();
+    const saved = await notes.save(row);
+    await this.glService.postSalesCreditNoteIssue(
+      tenantId,
+      {
+        id: saved.id,
+        number: saved.number,
+        totalAmount: Number(saved.totalAmount),
+        netAmount: Number(saved.netAmount),
+        taxAmount: Number(saved.taxAmount),
+        exchangeRate: Number(saved.exchangeRate ?? 1),
+        entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+      },
+      manager,
+    );
+  }
+
+  async revertSalesCreditNoteApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const notes = manager.getRepository(SalesCreditNoteEntity);
+    const row = await findOneForUpdate(manager, notes, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('sales.creditNote.notFound');
+    }
+    if (row.status !== SalesCreditNoteStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'sales.creditNote.cannotRevertStatus',
+        args: { status: row.status },
+      });
+    }
+    row.status = SalesCreditNoteStatus.DRAFT;
+    await notes.save(row);
   }
 
   async cancelSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
@@ -1002,12 +1119,21 @@ export class ArDocumentService {
       }
       if (
         row.status !== SalesCreditNoteStatus.DRAFT &&
+        row.status !== SalesCreditNoteStatus.PENDING_APPROVAL &&
         row.status !== SalesCreditNoteStatus.ISSUED
       ) {
         throw new BadRequestException({ message: 'sales.creditNote.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('sales.creditNote.cannotCancelWithPayments');
+      }
+      if (row.status === SalesCreditNoteStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.SALES_CREDIT_NOTE,
+          row.id,
+          manager,
+        );
       }
       if (row.status === SalesCreditNoteStatus.ISSUED) {
         await this.glService.assertCancelAllowed(

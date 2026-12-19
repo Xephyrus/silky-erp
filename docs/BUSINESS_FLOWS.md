@@ -1,0 +1,420 @@
+# Silky ERP 业务流程
+
+> 中文（默认） · [English](./BUSINESS_FLOWS_EN.md)
+
+本文用 Mermaid 概括 Phase 1 **端到端业务状态与跨域衔接**。实现细节与 API 以 [架构](./ARCHITECTURE.md)、[开发笔记](./DEV_NOTES.md) 为准。
+
+## 目录
+
+1. [全域关系总览](#1-全域关系总览)
+2. [统一审批](#2-统一审批)
+3. [采购到付款](#3-采购到付款)
+4. [销售到收款](#4-销售到收款)
+5. [库存履约](#5-库存履约)
+6. [质检与序列号](#6-质检与序列号)
+7. [制造与委外](#7-制造与委外)
+8. [财务加深](#8-财务加深)
+9. [人事与薪资](#9-人事与薪资)
+
+---
+
+## 1. 全域关系总览
+
+```mermaid
+flowchart LR
+  subgraph trading [Trading]
+    RFQ[PurchaseRFQ]
+    PO[PurchaseOrder]
+    Quote[SalesQuote]
+    SO[SalesOrder]
+    PR[PurchaseReturn]
+    SR[SalesReturn]
+  end
+  subgraph stock [Inventory]
+    WH[StockLevels]
+    Xfer[StockTransfer]
+    STK[Stocktake]
+    QI[QualityInspection]
+    SN[SerialNumbers]
+  end
+  subgraph mfg [Manufacturing]
+    BOM[BOM]
+    WO[WorkOrder]
+    SCO[SubcontractOrder]
+    MRP[MRP]
+  end
+  subgraph fin [Finance]
+    PI[PurchaseInvoice]
+    SI[SalesInvoice]
+    GL[GLJournals]
+    Bank[BankRecon]
+  end
+  subgraph people [HR]
+    Leave[LeaveRequest]
+    OT[OvertimeRequest]
+    Pay[PayrollRun]
+  end
+  Approval[ApprovalRequest]
+
+  RFQ --> PO
+  Quote --> SO
+  SO -->|shortage| PO
+  PO -->|receive| WH
+  SO -->|ship| WH
+  PO --> PR
+  SO --> SR
+  PR --> WH
+  SR --> WH
+  WO -->|issue_complete| WH
+  SCO -->|issue_receive| WH
+  MRP -->|DRAFT_PO| PO
+  MRP -->|DRAFT_WO| WO
+  WO -.->|peg| SO
+  SCO -->|linked_DRAFT_PO| PO
+  PO -->|receive| QI
+  WO -->|complete| QI
+  SCO -->|receive| QI
+  WH --- SN
+  PO --> PI
+  SO --> SI
+  PR -->|debit_note| GL
+  SR -->|credit_note| GL
+  PO --> Approval
+  SO --> Approval
+  Xfer --> Approval
+  PR --> Approval
+  SR --> Approval
+  WO --> Approval
+  SCO --> Approval
+  Leave --> Approval
+  OT --> Approval
+  SI --> Approval
+  PI --> Approval
+  GL --> Approval
+  Leave --> Pay
+  OT --> Pay
+  WO -->|labor_hours| Pay
+  PI --> GL
+  SI --> GL
+  Bank --> GL
+```
+
+---
+
+## 2. 统一审批
+
+交易 / 制造 / 财务 / 人事单据共用 `ApprovalRequest`。提交后进入 `PENDING`；可按单据类型配置多步流（金额阈值、角色、指定用户；或签 ANY / 会签 ALL）。**末步批准**才执行域副作用。
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> PENDING_APPROVAL: submit
+  PENDING_APPROVAL --> DRAFT: reject_or_cancelPending
+  PENDING_APPROVAL --> Activated: finalApprove
+  note right of Activated
+    PO_PR: SUBMITTED
+    SO_SR: CONFIRMED
+    Transfer: ISSUED
+    WO_SCO: RELEASED
+    Leave_OT: APPROVED
+    Journal: POSTED
+    Invoice_Credit_Debit: ISSUED
+  end note
+```
+
+挂接单据：PO、SO、调拨、采退、销退、工单、委外、请假、加班、手录凭证、销采发票、销售贷项、采购借项。
+
+---
+
+## 3. 采购到付款
+
+### 3.1 询价 → 订单 → 收货 → 账单
+
+```mermaid
+flowchart TD
+  RFQ_Draft[RFQ_DRAFT] --> RFQ_Sent[RFQ_SENT]
+  RFQ_Sent --> RFQ_Accepted[RFQ_ACCEPTED]
+  RFQ_Accepted -->|convert| PO_Draft[PO_DRAFT]
+  PO_Draft -->|submit| PO_Pending[PO_PENDING_APPROVAL]
+  PO_Pending -->|approve| PO_Submitted[PO_SUBMITTED]
+  PO_Submitted -->|receive| PO_Partial[PO_PARTIALLY_RECEIVED]
+  PO_Partial -->|receive| PO_Received[PO_RECEIVED]
+  PO_Submitted -->|receive_full| PO_Received
+  PO_Received -->|create_invoice| InvDraft[PurchaseInvoice_DRAFT]
+  InvDraft -->|submitApprove| InvIssued[PurchaseInvoice_ISSUED]
+  InvIssued -->|payments| InvPaid[PARTIALLY_PAID_or_PAID]
+```
+
+说明：
+
+- 收货锁定履约仓；可部分收；`unreceive` 反向出库（有 PENDING 质检或未取消账单则拦）。
+- 账单金额按已收未开票量；签发过账本位币。
+
+### 3.2 采购退货 → 借项
+
+```mermaid
+flowchart TD
+  PR_Draft[PR_DRAFT] -->|submitApprove| PR_Submitted[PR_SUBMITTED]
+  PR_Submitted -->|return_OUTBOUND| PR_Partial[PR_PARTIALLY_RETURNED]
+  PR_Partial -->|return| PR_Returned[PR_RETURNED]
+  PR_Submitted -->|return_full| PR_Returned
+  PR_Returned -->|create| DN_Draft[DebitNote_DRAFT]
+  DN_Draft -->|submitApprove| DN_Issued[DebitNote_ISSUED]
+  DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
+```
+
+采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。
+
+---
+
+## 4. 销售到收款
+
+### 4.1 报价 → 订单 → 出货 → 发票
+
+```mermaid
+flowchart TD
+  Q_Draft[Quote_DRAFT] --> Q_Sent[Quote_SENT]
+  Q_Sent --> Q_Accepted[Quote_ACCEPTED]
+  Q_Accepted -->|convert| SO_Draft[SO_DRAFT]
+  SO_Draft -->|optional_shortage_PO| LinkedPO[Linked_DRAFT_PO]
+  SO_Draft -->|submit| SO_Pending[SO_PENDING_APPROVAL]
+  SO_Pending -->|approve| SO_Confirmed[SO_CONFIRMED]
+  SO_Confirmed -.-> NoteConf[ATP_reserve_plus_credit_check]
+  SO_Confirmed -->|ship| SO_Partial[SO_PARTIALLY_SHIPPED]
+  SO_Partial -->|ship| SO_Shipped[SO_SHIPPED]
+  SO_Confirmed -->|ship_full| SO_Shipped
+  SO_Shipped -->|create_invoice| SI_Draft[SalesInvoice_DRAFT]
+  SI_Draft -->|submitApprove| SI_Issued[SalesInvoice_ISSUED]
+  SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
+```
+
+说明：
+
+- 确认锁仓并 FIFO 预留；出货先释放预留再 OUTBOUND，并按 `unitCost` 过 COGS（`Dr 6402/Cr 1405`）。
+- `unship` 反向入库并恢复预留；有未取消发票则拦。
+- 发票可按未开票已发量分批开；同一 SO 同时至多一张草稿。
+
+### 4.2 销售退货 → 贷项
+
+```mermaid
+flowchart TD
+  SR_Draft[SR_DRAFT] -->|submitApprove| SR_Confirmed[SR_CONFIRMED]
+  SR_Confirmed -->|receive_INBOUND| SR_Partial[SR_PARTIALLY_RECEIVED]
+  SR_Partial -->|receive| SR_Received[SR_RECEIVED]
+  SR_Confirmed -->|receive_full| SR_Received
+  SR_Received -->|create| CN_Draft[CreditNote_DRAFT]
+  CN_Draft -->|submitApprove| CN_Issued[CreditNote_ISSUED]
+  CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
+```
+
+销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。
+
+---
+
+## 5. 库存履约
+
+### 5.1 调拨单
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> PENDING_APPROVAL: submit
+  PENDING_APPROVAL --> DRAFT: reject_or_cancel
+  PENDING_APPROVAL --> ISSUED: approve_issue_to_transit
+  ISSUED --> PARTIALLY_RECEIVED: partial_receive
+  ISSUED --> RECEIVED: receive_all
+  PARTIALLY_RECEIVED --> RECEIVED: receive_rest
+```
+
+批准时源仓 FIFO → 系统在途仓 `IN_TRANSIT`；接收时在途 → 目标 DEFAULT。即时调拨 `POST /stock-transfers` 为同事务 create→issue→receive。序列号跟踪料迁转仓位，状态保持 AVAILABLE。
+
+### 5.2 盘点
+
+```mermaid
+flowchart TD
+  Create[Create_DRAFT] --> Count[Enter_counts]
+  Count --> Submit[Submit_COUNTED]
+  Submit --> Post[Post_POSTED]
+  Post --> Adj[ADJUSTMENT_movements]
+  Post -.-> NotePost["NonSerial refresh_system_qty / SerialTracked keep_COUNTED_snapshot"]
+```
+
+负差异不得使在手低于预留。序列号：`|差异|` 等量码；盘盈 register / 盘亏 consume。
+
+### 5.3 补货 → DRAFT PO
+
+```mermaid
+flowchart LR
+  Levels[Available_plus_open_PO] --> Compare{Below_reorderPoint}
+  Compare -->|yes| Suggest[ReorderSuggestion]
+  Suggest -->|create| DraftPO[DRAFT_PO]
+```
+
+---
+
+## 6. 质检与序列号
+
+### 6.1 质检 lite
+
+适用于 `inspectionRequired` 物料：PO 收货 / WO 完工 / 委外收回后创建 PENDING 并预留 ATP。
+
+```mermaid
+flowchart TD
+  Inbound[Inbound_stock] --> Hold[QI_PENDING_plus_ATP_reserve]
+  Hold --> Pass["pass release_reserve"]
+  Hold --> Fail["fail release_then_OUTBOUND_scrap"]
+  Fail -->|serialTracked| ConsumeSN[SN_CONSUMED]
+```
+
+PO 存在 PENDING 质检时禁止 `unreceive`。
+
+### 6.2 序列号 lite
+
+```mermaid
+stateDiagram-v2
+  [*] --> AVAILABLE: register
+  AVAILABLE --> CONSUMED: ship_adjustMinus_stocktakeMinus_qiFail
+  CONSUMED --> AVAILABLE: unship_or_salesReturn
+  AVAILABLE --> [*]: void_unreceive_or_purchaseReturn
+  AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
+```
+
+| 动作 | SN 效果 |
+| --- | --- |
+| PO 收货 / 正调整 / WO·SCO 成品入库 / 盘点盘盈 | 登记 AVAILABLE |
+| SO 出货 / 负调整 / 盘点盘亏 / 质检 fail | CONSUMED |
+| 采购退货过账 / PO unreceive | void 删除（可再入库） |
+| 销售退货收货 / SO unship | restore AVAILABLE |
+| 仓间调拨 | 迁仓，仍为 AVAILABLE |
+
+---
+
+## 7. 制造与委外
+
+### 7.1 工单
+
+```mermaid
+flowchart TD
+  BOM[Active_BOM] --> WO_Draft[WO_DRAFT]
+  Routing[Active_Routing] -.->|snapshot_ops| WO_Draft
+  WO_Draft -->|submitApprove| WO_Released[WO_RELEASED]
+  WO_Released -->|optional_kit_lock| Kit[Reserved_components]
+  WO_Released -->|issue| WO_Progress[WO_IN_PROGRESS]
+  WO_Progress -->|op_report_DONE| Ops[All_ops_DONE]
+  Ops -->|complete_INBOUND| WO_Done[WO_COMPLETED]
+  WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
+```
+
+要点：
+
+- 齐套：`kit-status` / `kit-lock`；`issue.requireKit` 未齐套拦领料。
+- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`；报废 `Dr 6401/Cr 1403`。
+- 可选钉扎销售行；可选 `backflush`。
+- 产能 APS：FORWARD/BACKWARD + 拆分 + 换型矩阵 / `objective`。
+
+### 7.2 委外加工 lite
+
+```mermaid
+flowchart TD
+  SCO_Draft[SCO_DRAFT] -->|submitApprove| SCO_Released[SCO_RELEASED]
+  SCO_Released -->|create| LinkedPO[Linked_DRAFT_PO_AP_only]
+  SCO_Released -->|issue_components| SCO_Progress[SCO_IN_PROGRESS]
+  SCO_Progress -->|receive_FG_plus_fee| SCO_Done[SCO_COMPLETED]
+  LinkedPO -->|invoice_only| AP[PurchaseInvoice]
+```
+
+关联 PO **禁止普通收货**（避免二次入库）；仅推进已收量供开票。
+
+### 7.3 MRP
+
+```mermaid
+flowchart TD
+  Demand[Manual_FG_or_open_WO_SO] --> Explode[BOM_explode_LEAF_or_STOP_AT_MAKE]
+  Explode --> Net[Net_vs_ATP_open_PO_and_planned_WO]
+  Net -->|buy_parts| DraftPO[Create_DRAFT_PO]
+  Net -->|make_parts| DraftWO[Create_DRAFT_WO]
+```
+
+说明：有活动 BOM 的自制件走 `POST /mrp/work-orders`；外购件走 `POST /mrp/purchase-orders`。DRAFT / PENDING_APPROVAL 工单未完工量计入分层净算供应（与 DRAFT PO 对称）；组件领料需求仍仅统计 RELEASED / IN_PROGRESS。
+
+---
+
+## 8. 财务加深
+
+### 8.1 手录凭证与期间
+
+```mermaid
+flowchart TD
+  J_Draft[Journal_DRAFT] -->|submitApprove| J_Posted[Journal_POSTED]
+  J_Posted -->|reverse| J_Reversal[Reversal_POSTED]
+  PeriodOpen[Period_OPEN] -->|close| PeriodClosed[Period_CLOSED]
+  PeriodClosed -->|reopen| PeriodOpen
+  MonthEnd[Month_end_PL] -->|to_3103| RetainedYTD["本年利润"]
+  YearEnd[Year_end] -->|3103_to_3104| RetainedEarn["未分配利润"]
+```
+
+关账拦该月 `entryDate` 过账；月结不自动软关账。
+
+### 8.2 银行对账
+
+```mermaid
+flowchart TD
+  Stmt[BankStatement_DRAFT] -->|import_CSV_TSV| Lines[Statement_lines]
+  Lines -->|match_partial| Matched[Matched_open_amounts]
+  Matched -->|complete| Recon[RECONCILED]
+  Recon -->|reopen| Stmt
+```
+
+### 8.3 汇兑与现金流
+
+- 外币 AR/AP / 外币现金：月末重估 ↔ `6603`。
+- 现金流：直接法 / 间接法 + 科目分类主档。
+
+---
+
+## 9. 人事与薪资
+
+### 9.1 请假 / 加班
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> SUBMITTED: submit_plus_ApprovalPENDING
+  SUBMITTED --> DRAFT: reject_or_cancelPending
+  SUBMITTED --> APPROVED: finalApprove
+  APPROVED --> [*]: cancel_with_balance_restore
+```
+
+有额度类型：批准扣减，已批 cancel 退回；`UNPAID` 不走额度。
+
+### 9.2 考勤与班次
+
+```mermaid
+flowchart LR
+  Device[Punch_device_ingest] --> Events[punch_events]
+  Import[CSV_JSON_import] --> Events
+  Events -->|upsert_if_empty| Day[Attendance_PRESENT]
+  Roster[Shift_roster] --> Report[Shift_report]
+  DefaultShift[Employee_defaultShift] --> Report
+  Events --> Report
+```
+
+### 9.3 月薪
+
+```mermaid
+flowchart TD
+  Accrue[Ensure_leave_balances] --> Calc[Payroll_recalculate]
+  Calc --> Post[post_GL_mapped]
+  Post --> Partial[payout_partial_net]
+  Partial --> Paid[PARTIALLY_PAID_or_PAID]
+```
+
+应发含底薪、加班、WO 生产工时、计件、提成；扣个人社保公积金得实发；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款。
+
+---
+
+## 相关文档
+
+- [架构](./ARCHITECTURE.md) — 模块边界与领域约定
+- [开发笔记](./DEV_NOTES.md) — API 表与本地坑
+- [部署](./DEPLOYMENT.md) — Docker / CI

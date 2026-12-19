@@ -491,6 +491,19 @@ export class FinanceController {
     };
   }
 
+  @Post('sales-credit-notes/:id/submit')
+  @RequirePermissions('sales_credit_note:update')
+  async submitSalesCreditNote(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<SalesCreditNoteDto>> {
+    return {
+      data: await this.financeService.submitSalesCreditNote(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Post('sales-credit-notes/:id/cancel')
   @RequirePermissions('sales_credit_note:update')
   async cancelSalesCreditNote(
@@ -607,6 +620,19 @@ export class FinanceController {
   ): Promise<ApiSuccess<PurchaseDebitNoteDto>> {
     return {
       data: await this.financeService.issuePurchaseDebitNote(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
+  @Post('purchase-debit-notes/:id/submit')
+  @RequirePermissions('purchase_debit_note:update')
+  async submitPurchaseDebitNote(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<PurchaseDebitNoteDto>> {
+    return {
+      data: await this.financeService.submitPurchaseDebitNote(
         RequestContext.currentTenantId(),
         id,
       ),

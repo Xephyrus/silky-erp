@@ -23,6 +23,8 @@ import type {
   ScrapWorkOrderRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
+  CreateMrpWorkOrderRequest,
+  CreateMrpWorkOrderResultDto,
   CreateRoutingRequest,
   CreateSubcontractOrderRequest,
   CreateWorkCenterChangeoverRuleRequest,
@@ -626,6 +628,19 @@ export class ManufacturingController {
       data: await this.manufacturingService.createMrpPurchaseOrder(
         RequestContext.currentTenantId(),
         body ?? ({} as CreateMrpPurchaseOrderRequest),
+      ),
+    };
+  }
+
+  @Post('mrp/work-orders')
+  @RequirePermissions('work_order:create')
+  async createMrpWorkOrders(
+    @Body() body: CreateMrpWorkOrderRequest,
+  ): Promise<ApiSuccess<CreateMrpWorkOrderResultDto>> {
+    return {
+      data: await this.manufacturingService.createMrpWorkOrders(
+        RequestContext.currentTenantId(),
+        body ?? ({} as CreateMrpWorkOrderRequest),
       ),
     };
   }

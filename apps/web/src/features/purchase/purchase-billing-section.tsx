@@ -1055,7 +1055,7 @@ export function PurchaseBillingSection() {
 
   async function runPurchaseDebitNoteAction(
     doc: PurchaseDebitNoteDto,
-    action: 'issue' | 'cancel' | 'delete',
+    action: 'submit' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     setError(null);
@@ -1065,9 +1065,14 @@ export function PurchaseBillingSection() {
         if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await purchaseDebitNoteApi.delete(doc.id);
         setMessage(t('inventory.docDeleted', { number: doc.number }));
-      } else if (action === 'issue') {
-        const issued = await purchaseDebitNoteApi.issue(doc.id);
-        setMessage(t('purchase.debitNote.issued', { number: issued.number, amount: issued.totalAmount }));
+      } else if (action === 'submit') {
+        const submitted = await purchaseDebitNoteApi.submit(doc.id);
+        setMessage(
+          t('purchase.debitNote.submitted', {
+            number: submitted.number,
+            amount: submitted.totalAmount,
+          }),
+        );
       } else {
         await purchaseDebitNoteApi.cancel(doc.id);
         setMessage(t('inventory.docCancelled', { number: doc.number }));
@@ -1552,9 +1557,9 @@ export function PurchaseBillingSection() {
                           <>
                             <Button
                               disabled={busyId === doc.id}
-                              onClick={() => void runPurchaseDebitNoteAction(doc, 'issue')}
+                              onClick={() => void runPurchaseDebitNoteAction(doc, 'submit')}
                             >
-                              {t('purchase.debitNote.issue')}
+                              {t('purchase.debitNote.submit')}
                             </Button>
                             <Button
                               variant="secondary"
@@ -1571,6 +1576,15 @@ export function PurchaseBillingSection() {
                               {t('common.delete')}
                             </Button>
                           </>
+                        ) : null}
+                        {doc.status === 'PENDING_APPROVAL' ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
+                          >
+                            {t('common.cancel')}
+                          </Button>
                         ) : null}
                         {canRefund ? (
                           <>

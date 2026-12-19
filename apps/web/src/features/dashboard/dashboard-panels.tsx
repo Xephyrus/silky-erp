@@ -377,7 +377,7 @@ export function ApprovalOverviewPanel({
               type="button"
               aria-pressed={pinnedKey === segment.key}
               className={cn(
-                'focus-visible:ring-ring/50 hover:bg-muted/70 grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] cursor-pointer items-center gap-2 rounded-md px-1.5 py-2 text-left text-xs leading-none transition-colors focus-visible:outline-none focus-visible:ring-2',
+                'focus-visible:ring-ring/50 hover:bg-muted/70 grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] cursor-pointer items-center gap-2 rounded-md px-1.5 py-2 text-left text-xs leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2',
                 active && 'bg-muted/80',
               )}
               onMouseEnter={() => setHoveredKey(segment.key)}
@@ -395,10 +395,10 @@ export function ApprovalOverviewPanel({
                 className="block size-2 -translate-y-px self-center rounded-full"
                 style={{ backgroundColor: segment.color }}
               />
-              <span className="text-muted-foreground min-w-0 truncate leading-none">
+              <span className="text-muted-foreground min-w-0 truncate leading-snug">
                 {t(APPROVAL_LABEL_KEYS[segment.key])}
               </span>
-              <span className="num leading-none font-medium">
+              <span className="num leading-snug font-medium">
                 {stats[segment.key]}
                 <span className="text-muted-foreground ml-1 font-normal">
                   ·{' '}
@@ -410,7 +410,7 @@ export function ApprovalOverviewPanel({
           })}
         </div>
       </div>
-      <p className="text-muted-foreground text-center text-[11px]">
+      <p className="text-muted-foreground text-center text-[11px] leading-snug">
         {t('dashboard.approvals.hint')}
       </p>
     </section>

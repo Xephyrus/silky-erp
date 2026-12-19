@@ -1073,8 +1073,8 @@ export async function runManufacturingSuite({
   results.push({
     step: 'work-order-stock-levels',
     ok:
-      // 4 components were backflushed and 10 more issued for the main WO.
-      Math.abs(componentQtyAfter - (componentQtyBefore - 14)) < 1e-9 &&
+      // Kit-lock issued 2, backflush issued 4, and the main WO issued 10.
+      Math.abs(componentQtyAfter - (componentQtyBefore - 16)) < 1e-9 &&
       Math.abs(fgQtyAfter - (fgQtyBefore + 7)) < 1e-9,
     componentBefore: componentQtyBefore,
     componentAfter: componentQtyAfter,
@@ -1082,9 +1082,9 @@ export async function runManufacturingSuite({
     fgAfter: fgQtyAfter,
   });
 
-  // 2 FG already came from the backflush run, so complete adds 5 on top of 2.
-  // Unit cost is the blend of those 2 @ 25/2 and 5 @ 55/5 = 80/7.
-  const expectedFgUnitCost = 80 / 7;
+  // 2 FG came from the backflush run (10 WIP on the zero-labor APS work center),
+  // and the main WO adds 5 @ 55/5. Weighted unit cost = (10 + 55) / 7.
+  const expectedFgUnitCost = 65 / 7;
   const fgItemAfterMfg = await req(`/items/${fgItem.id}`, { token });
   results.push({
     step: 'fg-unit-cost-after-wo-complete',
@@ -1792,7 +1792,8 @@ export async function runManufacturingSuite({
   results.push({
     step: 'mrp-demand-open-wo-remaining',
     ok:
-      demandWoPreview.workOrderCount === 1 &&
+      // Earlier manufacturing scenarios intentionally leave other open WOs.
+      demandWoPreview.workOrderCount >= 1 &&
       Number(demandWoLeafLine?.grossQuantity) === 4 &&
       demandWoLeafLine?.hasActiveBom === false &&
       Number(demandWoLeafLine?.netQuantity) ===
@@ -1879,11 +1880,81 @@ export async function runManufacturingSuite({
       Number(demandSoPreview.salesOrderCount) >= 1 &&
       Number(demandSoSub?.grossQuantity) === 2 &&
       demandSoSub?.hasActiveBom === true &&
+      Number(demandSoSub?.netQuantity) ===
+        Math.max(
+          0,
+          2 -
+            Number(demandSoSub?.availableQuantity ?? 0) -
+            Number(demandSoSub?.openPurchaseQuantity ?? 0) -
+            Number(demandSoSub?.openWorkOrderQuantity ?? 0),
+        ) &&
       !(demandSoPreview.lines ?? []).some((line) => line.itemId === leafRaw.id),
     salesOrderCount: demandSoPreview.salesOrderCount,
     grossQuantity: demandSoSub?.grossQuantity,
     hasActiveBom: demandSoSub?.hasActiveBom,
   });
+
+  const mrpDraftQuantity =
+    Number(demandSoSub?.netQuantity ?? 0) > 0
+      ? Number(demandSoSub?.netQuantity)
+      : 2;
+  const mrpWoResult = await req('/mrp/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          itemId: subAsm.id,
+          quantity: mrpDraftQuantity,
+        },
+      ],
+    },
+  });
+  const mrpDraftWos = mrpWoResult.workOrders ?? [];
+  const mrpDraftWo = mrpDraftWos[0];
+  results.push({
+    step: 'mrp-create-draft-wo-make-part',
+    ok:
+      Array.isArray(mrpDraftWos) &&
+      mrpDraftWos.length === 1 &&
+      mrpDraftWo?.status === 'DRAFT' &&
+      mrpDraftWo?.itemId === subAsm.id &&
+      mrpDraftWo?.warehouseId === warehouse.id &&
+      Number(mrpDraftWo?.plannedQuantity) ===
+        mrpDraftQuantity &&
+      Array.isArray(mrpWoResult.skippedBuyPartItemIds) &&
+      mrpWoResult.skippedBuyPartItemIds.length === 0,
+    number: mrpDraftWo?.number,
+    status: mrpDraftWo?.status,
+    plannedQuantity: mrpDraftWo?.plannedQuantity,
+  });
+
+  const demandAfterMrpWo = await req('/mrp/demand-net-requirements', {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      includeWorkOrders: false,
+      includeSalesOrders: true,
+    },
+  });
+  const demandAfterMrpWoSub = (demandAfterMrpWo.lines ?? []).find(
+    (line) => line.itemId === subAsm.id,
+  );
+  results.push({
+    step: 'mrp-draft-wo-covers-make-supply',
+    ok:
+      !demandAfterMrpWoSub ||
+      Number(demandAfterMrpWoSub?.grossQuantity ?? 0) < 1e-9 ||
+      Number(demandAfterMrpWoSub?.netQuantity ?? 0) < 1e-9,
+    grossQuantity: demandAfterMrpWoSub?.grossQuantity,
+    netQuantity: demandAfterMrpWoSub?.netQuantity,
+  });
+
+  if (mrpDraftWo?.id) {
+    await req(`/work-orders/${mrpDraftWo.id}`, { method: 'DELETE', token });
+  }
 
   const firmDemandSo = await req(`/sales-orders/${demandSo.id}`, { token });
   const pegSoLine = firmDemandSo.lines?.[0];

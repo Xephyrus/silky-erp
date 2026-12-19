@@ -222,10 +222,25 @@ export function ManufacturingMrpSection() {
     () => mrpLines.filter((line) => line.netQuantity > 1e-9),
     [mrpLines],
   );
+  const mrpBuyLines = useMemo(
+    () => mrpNetLines.filter((line) => !line.hasActiveBom),
+    [mrpNetLines],
+  );
+  const mrpMakeLines = useMemo(
+    () => mrpNetLines.filter((line) => line.hasActiveBom),
+    [mrpNetLines],
+  );
   const demandBuyLines = useMemo(
     () =>
       demandLines.filter(
         (line) => line.netQuantity > 1e-9 && !line.hasActiveBom,
+      ),
+    [demandLines],
+  );
+  const demandMakeLines = useMemo(
+    () =>
+      demandLines.filter(
+        (line) => line.netQuantity > 1e-9 && line.hasActiveBom,
       ),
     [demandLines],
   );
@@ -952,13 +967,13 @@ export function ManufacturingMrpSection() {
       setError(t('inventory.reorder.vendorRequired'));
       return;
     }
-    const lines = mrpNetLines.map((line) => ({
+    const lines = mrpBuyLines.map((line) => ({
       itemId: line.itemId,
       quantity: line.netQuantity,
       unitPrice: Number(mrpUnitPrice) || 0,
     }));
     if (lines.length === 0) {
-      setError(t('manufacturing.mrp.noNet'));
+      setError(t('manufacturing.mrp.noBuyableNet'));
       return;
     }
     setBusyId('mrp-po');
@@ -989,6 +1004,44 @@ export function ManufacturingMrpSection() {
     }
   }
 
+  async function onCreateMrpWo() {
+    const lines = mrpMakeLines.map((line) => ({
+      itemId: line.itemId,
+      quantity: line.netQuantity,
+    }));
+    if (lines.length === 0) {
+      setError(t('manufacturing.mrp.noMakeNet'));
+      return;
+    }
+    setBusyId('mrp-wo');
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await mrpApi.createWorkOrders({
+        warehouseId: mrpWarehouseId,
+        lines,
+      });
+      const skipped = result.skippedBuyPartItemIds?.length
+        ? t('manufacturing.mrp.skippedBuy', {
+            n: result.skippedBuyPartItemIds.length,
+          })
+        : '';
+      setMessage(
+        t('manufacturing.mrp.draftWoCreated', {
+          n: result.workOrders.length,
+          numbers: result.workOrders.map((wo) => wo.number).join(', '),
+          skipped,
+        }),
+      );
+      setMrpLines([]);
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onRunDemandMrp(event: SubmitEvent) {
     event.preventDefault();
     if (!demandIncludeWo && !demandIncludeSo) {
@@ -1012,12 +1065,16 @@ export function ManufacturingMrpSection() {
       const buyable = result.lines.filter(
         (line) => line.netQuantity > 1e-9 && !line.hasActiveBom,
       ).length;
+      const makeable = result.lines.filter(
+        (line) => line.netQuantity > 1e-9 && line.hasActiveBom,
+      ).length;
       setMessage(
         t('manufacturing.mrp.ranDemand', {
           wo: result.workOrderCount,
           so: result.salesOrderCount,
           lines: result.lines.length,
           buyable,
+          makeable,
         }),
       );
     } catch (err) {
@@ -1057,6 +1114,39 @@ export function ManufacturingMrpSection() {
       );
       setDemandLines([]);
       setDemandMeta(null);
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onCreateDemandMrpWo() {
+    const lines = demandMakeLines.map((line) => ({
+      itemId: line.itemId,
+      quantity: line.netQuantity,
+    }));
+    if (lines.length === 0) {
+      setError(t('manufacturing.mrp.noMakeNet'));
+      return;
+    }
+    setBusyId('demand-mrp-wo');
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await mrpApi.createWorkOrders({
+        warehouseId: demandWarehouseId,
+        lines,
+      });
+      setMessage(
+        t('manufacturing.mrp.demandDraftWoCreated', {
+          n: result.workOrders.length,
+          numbers: result.workOrders.map((wo) => wo.number).join(', '),
+        }),
+      );
+      setDemandLines([]);
+      setDemandMeta(null);
+      await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -1276,9 +1366,11 @@ export function ManufacturingMrpSection() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead>{t('common.type')}</TableHead>
                   <TableHead className="num">{t('manufacturing.mrp.gross')}</TableHead>
                   <TableHead className="num">{t('inventory.available')}</TableHead>
                   <TableHead className="num">{t('manufacturing.mrp.openPo')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.openWo')}</TableHead>
                   <TableHead className="num">{t('manufacturing.mrp.net')}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1288,10 +1380,18 @@ export function ManufacturingMrpSection() {
                     <TableCell>
                       {line.sku} · {line.name}
                     </TableCell>
+                    <TableCell>
+                      {line.hasActiveBom
+                        ? t('manufacturing.mrp.make')
+                        : t('manufacturing.mrp.buy')}
+                    </TableCell>
                     <TableCell className="num">{line.grossQuantity}</TableCell>
                     <TableCell className="num">{line.availableQuantity}</TableCell>
                     <TableCell className="num">
                       {line.openPurchaseQuantity}
+                    </TableCell>
+                    <TableCell className="num">
+                      {line.openWorkOrderQuantity}
                     </TableCell>
                     <TableCell className="num">{line.netQuantity}</TableCell>
                   </TableRow>
@@ -1328,11 +1428,21 @@ export function ManufacturingMrpSection() {
               <div className="form-actions col-span-full">
                 <Button
                   type="button"
-                  disabled={busyId === 'mrp-po' || mrpNetLines.length === 0}
+                  disabled={busyId === 'mrp-po' || mrpBuyLines.length === 0}
                   onClick={() => void onCreateMrpPo()}
                 >
                   {t('manufacturing.mrp.createDraftPo', {
-                    n: mrpNetLines.length,
+                    n: mrpBuyLines.length,
+                  })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busyId === 'mrp-wo' || mrpMakeLines.length === 0}
+                  onClick={() => void onCreateMrpWo()}
+                >
+                  {t('manufacturing.mrp.createDraftWo', {
+                    n: mrpMakeLines.length,
                   })}
                 </Button>
               </div>
@@ -1416,6 +1526,7 @@ export function ManufacturingMrpSection() {
                   <TableHead className="num">{t('manufacturing.mrp.gross')}</TableHead>
                   <TableHead className="num">{t('inventory.available')}</TableHead>
                   <TableHead className="num">{t('manufacturing.mrp.openPo')}</TableHead>
+                  <TableHead className="num">{t('manufacturing.mrp.openWo')}</TableHead>
                   <TableHead className="num">{t('manufacturing.mrp.net')}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1434,6 +1545,9 @@ export function ManufacturingMrpSection() {
                     <TableCell className="num">{line.availableQuantity}</TableCell>
                     <TableCell className="num">
                       {line.openPurchaseQuantity}
+                    </TableCell>
+                    <TableCell className="num">
+                      {line.openWorkOrderQuantity}
                     </TableCell>
                     <TableCell className="num">{line.netQuantity}</TableCell>
                   </TableRow>
@@ -1477,6 +1591,18 @@ export function ManufacturingMrpSection() {
                 >
                   {t('manufacturing.mrp.createDemandDraftPo', {
                     n: demandBuyLines.length,
+                  })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={
+                    busyId === 'demand-mrp-wo' || demandMakeLines.length === 0
+                  }
+                  onClick={() => void onCreateDemandMrpWo()}
+                >
+                  {t('manufacturing.mrp.createDemandDraftWo', {
+                    n: demandMakeLines.length,
                   })}
                 </Button>
               </div>

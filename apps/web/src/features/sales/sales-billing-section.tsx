@@ -325,7 +325,7 @@ export function SalesBillingSection() {
 
   async function runSalesCreditNoteAction(
     doc: SalesCreditNoteDto,
-    action: 'issue' | 'cancel' | 'delete',
+    action: 'submit' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     setError(null);
@@ -335,9 +335,14 @@ export function SalesBillingSection() {
         if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
         await salesCreditNoteApi.delete(doc.id);
         setMessage(t('inventory.docDeleted', { number: doc.number }));
-      } else if (action === 'issue') {
-        const issued = await salesCreditNoteApi.issue(doc.id);
-        setMessage(t('sales.creditNote.issued', { number: issued.number, amount: issued.totalAmount }));
+      } else if (action === 'submit') {
+        const submitted = await salesCreditNoteApi.submit(doc.id);
+        setMessage(
+          t('sales.creditNote.submitted', {
+            number: submitted.number,
+            amount: submitted.totalAmount,
+          }),
+        );
       } else {
         await salesCreditNoteApi.cancel(doc.id);
         setMessage(t('inventory.docCancelled', { number: doc.number }));
@@ -700,9 +705,9 @@ export function SalesBillingSection() {
                           <>
                             <Button
                               disabled={busyId === doc.id}
-                              onClick={() => void runSalesCreditNoteAction(doc, 'issue')}
+                              onClick={() => void runSalesCreditNoteAction(doc, 'submit')}
                             >
-                              {t('sales.creditNote.issue')}
+                              {t('sales.creditNote.submit')}
                             </Button>
                             <Button
                               variant="secondary"
@@ -719,6 +724,15 @@ export function SalesBillingSection() {
                               {t('common.delete')}
                             </Button>
                           </>
+                        ) : null}
+                        {doc.status === 'PENDING_APPROVAL' ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runSalesCreditNoteAction(doc, 'cancel')}
+                          >
+                            {t('common.cancel')}
+                          </Button>
                         ) : null}
                         {canRefund ? (
                           <>

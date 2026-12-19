@@ -4,6 +4,8 @@
 
 借鉴 [Ever Gauzy](https://github.com/ever-co/ever-gauzy) 的模式（多租户、CQRS、模块化 API），以**全新代码**实现。**不要**拷贝 Gauzy 源码；Silky 原创代码不适用 AGPL。
 
+端到端业务状态与跨域衔接见独立文档：[业务流程（Mermaid）](./BUSINESS_FLOWS.md)。
+
 ## 目标
 
 - Phase 1：组织 / RBAC、库存、采购、销售的多租户 ERP
@@ -96,7 +98,7 @@ flowchart TB
 | `approval` | 通用审批：`ApprovalRequest` + 按单据类型可配多步流（可选金额阈值 `amountMin`、审批角色）；同单据仅一条 PENDING；末步批准才执行激活副作用；挂接 PO/SO/调拨/采退/销退/工单/委外加工单/请假/加班 |
 | `finance` | 简易应收/应付：销售发票与收款、采购账单与付款；退货贷项/借项与退款冲账；单据外币 lite（租户本位币 + 发票/贷借项 `currency`·`exchangeRate`，签发/收付折算本位入账）+ 月末汇兑重估（未结 AR/AP 与外币现金↔6603）；外币现金科目双币分录/余额；AR/AP 账龄汇总（按签发日；贷/借项 open 为负计入净额）；Phase-lite 总账/税务（COA + 复式凭证 + 税率；签发/收付自动过账；`entryDate`/冲销；按月会计期间软关账；月结损益至 3103 本年利润、年结再转 3104 未分配利润；现金流量表直接法+间接法（科目→分类主档）；银行账户+对账单双向部分勾对+多格式 CSV/TSV；财务台科目/凭证/余额/期间/月结/年结/现金流/银行；开票仍在采销面板） |
 | `hr` | Phase-lite 人事：员工主档（挂组织、可选关联用户、`baseSalary`/`pieceRate`/`commissionRate`/`contributionBase`+社保公积金费率、可选 `defaultShiftId`、软删/恢复）+ 班次主档 lite（`work_shifts`：HH:mm 窗口/宽限/工作日掩码）+ 手工考勤日记录 + 请假/加班统一 `ApprovalRequest`（DRAFT→SUBMITTED+PENDING→APPROVED；拒绝/取消待审回 DRAFT；已批 CANCEL）+ 自然年假期额度（政策 FULL/MONTHLY 计提 + `carryoverMaxDays` 年终结转；员工覆盖年天数；末步批准扣减、cancel 退回；UNPAID 不走额度）+ 按月简易薪资（底薪+加班1.5×+WO 生产工时1.0×+计件×DONE 工序数+生产提成%−无薪假；个人社保公积金从应发扣得实发；`post` 按租户科目映射借费用/贷应付职工与社保公积金→POSTED；`payout` 按实发部分代发贷银行或 1001）；打卡导入 + 设备主档/token 推送（GENERIC/ATTLOG/HIK_JSON→`punch_events`→无日记录则 PRESENT）+ 班次对照报表（按日排班优先，否则默认班次；班次窗按 BUSINESS_TIMEZONE；跨夜按班次窗归集打卡→迟到/早退/缺卡；不改薪资）+ 按日排班 lite；不做 SDK/生物特征/自动轮转·一日多班与按员工银行明细 |
-| `manufacturing` | Phase-lite 制造：多层 BOM（组件可挂中间件活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）+ 工作中心/工艺路线（成品活动路线工序快照到工单；报工 DONE；有工序时须全部 DONE 才可成品完工；产能负荷+FORWARD/BACKWARD 跨日拆分排程日历 APS lite + `objective`/`optimizeBest`；WC `changeoverMinutes` + `changeover-rules` FG→FG/`*` 矩阵）+ 工单（可选 `dueDate`；`GET .../kit-status` 齐套；`kit-lock`/`kit-unlock` 预留/释放；`issue.requireKit` 未齐套拦领料；DRAFT→提交审批→下达→领料出库→完工入库或报废；完工/报废可选 `backflush`；领料/完工过账 WIP `1403` / FG `1405`；报废 `Dr 6401/Cr 1403`（`scrapedQuantity`，无 FG 入库））+ **委外加工 lite**（`subcontract_orders`：BOM 发料→WIP；收回成品+加工费资本化；收回可选 `backflush`；关联 DRAFT PO 仅 AP 开票、禁止普通收货入库）+ MRP（手工成品需求；或按仓开放 WO/SO 需求驱动净需求→DRAFT PO，自制件跳过外购；LEAF 展开时按中间件可用/在途 PO/开放 WO 未完工量分层净算后再下压）；库存经 `InventoryService` |
+| `manufacturing` | Phase-lite 制造：多层 BOM（组件可挂中间件活动 BOM；`explosionMode` 默认 LEAF 压平叶子，可选 STOP_AT_MAKE 停靠中间件库存）+ 工作中心/工艺路线（成品活动路线工序快照到工单；报工 DONE；有工序时须全部 DONE 才可成品完工；产能负荷+FORWARD/BACKWARD 跨日拆分排程日历 APS lite + `objective`/`optimizeBest`；WC `changeoverMinutes` + `changeover-rules` FG→FG/`*` 矩阵）+ 工单（可选 `dueDate`；`GET .../kit-status` 齐套；`kit-lock`/`kit-unlock` 预留/释放；`issue.requireKit` 未齐套拦领料；DRAFT→提交审批→下达→领料出库→完工入库或报废；完工/报废可选 `backflush`；领料/完工过账 WIP `1403` / FG `1405`；报废 `Dr 6401/Cr 1403`（`scrapedQuantity`，无 FG 入库））+ **委外加工 lite**（`subcontract_orders`：BOM 发料→WIP；收回成品+加工费资本化；收回可选 `backflush`；关联 DRAFT PO 仅 AP 开票、禁止普通收货入库）+ MRP（手工成品需求；或按仓开放 WO/SO 需求驱动净需求→DRAFT PO / 自制件→DRAFT 工单；LEAF 展开时按中间件可用/在途 PO/计划 WO 未完工量（含 DRAFT）分层净算后再下压）；库存经 `InventoryService` |
 | `dashboard` | 运营看板：采销开放单数、补货建议数、AR/AP 未结金额与笔数、近六个月采销趋势、审批状态、近期订单和权限相关待办（只读） |
 
 四大交易域采用 **门面 + 子服务**：Controller / 跨模块 DI 只注入 `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService`；业务落在同模块子服务（如 `StockEngineService`、`QualityInspectionService`、`SerialNumberService`、`SalesOrderService`、`ArDocumentService`、`PurchaseOrderService`）。`manufacturing` 同模式（`ManufacturingService` → `BomService` / `WorkOrderService` / `SubcontractOrderService` / `MrpService`）。`hr` 同模式（`HrService` → `HrEmployeeService` / `LeaveRequestService` / `OvertimeRequestService` / `PayrollService`）。`finance` 另并列 `GlService` / `AccountingPeriodService` / `BankReconService`（Controller 直注）。
@@ -158,6 +160,6 @@ flowchart TB
 - MikroORM 双 ORM 层
 - 每租户独立 schema 或独立库
 - 制造加深：有限产能排程（负荷 lite + FORWARD/BACKWARD + 跨日拆分 APS lite + 报工实作分钟/员工 → 薪资 production 工时 1.0× — 已落地）；齐套/换型 lite 已落地（`GET /work-orders/:id/kit-status` + `issue.requireKit`；WC `changeoverMinutes` 排程相邻异 WO 占用）；换型矩阵 lite 已落地（`work_center_changeover_rules` FG→FG/`*`；优先于 WC 默认）；齐套锁库 lite 已落地（`POST .../kit-lock|kit-unlock`；行 `reservedQuantity` + 仓 FIFO 预留；领料/取消/COMPLETED 释放；kit-status 同料共享 free ATP）；全局 APS 启发式 lite 已落地（`objective=SEQUENCE|DUE_DATE|MIN_CHANGEOVER` + `optimizeBest` 三目标择优评分；MIN_CHANGEOVER 仅用首道 PENDING WC；仍非 MIP/求解器）
-- 财务加深：（单据外币 1A + 未结 AR/AP 月末汇兑重估 1B 已落地：`GET /gl/fx-exposure` / `POST /gl/fx-revaluation`→1122/2202↔6603；外币现金科目双币分录/余额与现金汇兑重估已落地；间接法现金流与自定义现金流分类主档已落地；银行对账单多格式 CSV/TSV 导入已落地；本年利润 3103 / 未分配利润 3104 拆分已落地；对账冲销已落地；凭证/发票多级审批已落地）
+- 财务加深：（单据外币 1A + 未结 AR/AP 月末汇兑重估 1B 已落地：`GET /gl/fx-exposure` / `POST /gl/fx-revaluation`→1122/2202↔6603；外币现金科目双币分录/余额与现金汇兑重估已落地；间接法现金流与自定义现金流分类主档已落地；银行对账单多格式 CSV/TSV 导入已落地；本年利润 3103 / 未分配利润 3104 拆分已落地；对账冲销已落地；凭证/发票/贷项/借项多级审批已落地）
 - 人事加深：多级审批人矩阵（按日轮班 lite 已落地：`shift_roster_entries` + 对照优先排班；厂商打卡协议 lite 已落地：`punch_devices` + `POST /attendance/punches/device-ingest` GENERIC/ATTLOG/HIK_JSON；班次规则 lite 已落地：`work_shifts` + `employee.defaultShiftId` + `GET /attendance/shift-report`；部分出款/银行账户 + 计件/提成 + 假期 FULL/MONTHLY 计提与年终结转 + 社保公积金费率/实发 + 薪资科目映射 UI 已落地）
-- 审批加深：会签 ALL / 或签 ANY + 按用户审批矩阵 + 财务凭证/发票审批均已落地
+- 审批加深：会签 ALL / 或签 ANY + 按用户审批矩阵 + 财务凭证/发票/贷项/借项审批均已落地

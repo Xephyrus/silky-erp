@@ -918,7 +918,15 @@ export class ApDocumentService {
     });
   }
 
+  /** Kept for API clarity — issue runs on final approval. */
   async issuePurchaseDebitNote(
+    _tenantId: string,
+    _id: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    throw new BadRequestException('purchase.debitNote.mustSubmitForApproval');
+  }
+
+  async submitPurchaseDebitNote(
     tenantId: string,
     id: string,
   ): Promise<PurchaseDebitNoteDto> {
@@ -932,7 +940,10 @@ export class ApDocumentService {
         throw new NotFoundException('purchase.debitNote.notFound');
       }
       if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
-        throw new BadRequestException({ message: 'purchase.debitNote.cannotIssueStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'purchase.debitNote.cannotSubmitStatus',
+          args: { status: row.status },
+        });
       }
 
       const doc = await findOneForUpdate(manager, returns, {
@@ -962,25 +973,105 @@ export class ApDocumentService {
       row.taxRateId = tax.taxRateId;
       row.taxAmount = String(tax.taxAmount);
       row.netAmount = String(tax.netAmount);
-      row.status = PurchaseDebitNoteStatus.ISSUED;
-      row.activeSourceKey = doc.id;
-      row.issuedAt = new Date();
+      row.status = PurchaseDebitNoteStatus.PENDING_APPROVAL;
       const saved = await notes.save(row);
-      await this.glService.postPurchaseDebitNoteIssue(
+      await this.approvalWriter.createPending(
         tenantId,
         {
-          id: saved.id,
-          number: saved.number,
-          totalAmount: Number(saved.totalAmount),
-          netAmount: Number(saved.netAmount),
-          taxAmount: Number(saved.taxAmount),
-          exchangeRate: Number(saved.exchangeRate ?? 1),
-          entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+          documentType: ApprovalDocumentType.PURCHASE_DEBIT_NOTE,
+          documentId: saved.id,
+          documentAmount: totalAmount,
         },
         manager,
       );
       return this.toPurchaseDebitNoteDto(saved);
     });
+  }
+
+  async applyApprovedPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const notes = manager.getRepository(PurchaseDebitNoteEntity);
+    const returns = manager.getRepository(PurchaseReturnEntity);
+    const returnLines = manager.getRepository(PurchaseReturnLineEntity);
+
+    const row = await findOneForUpdate(manager, notes, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('purchase.debitNote.notFound');
+    }
+    if (row.status !== PurchaseDebitNoteStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'purchase.debitNote.cannotIssueStatus',
+        args: { status: row.status },
+      });
+    }
+
+    const doc = await findOneForUpdate(manager, returns, {
+      id: row.purchaseReturnId,
+      tenantId,
+    });
+    if (!doc) {
+      throw new NotFoundException('purchase.return.notFound');
+    }
+    this.assertPurchaseReturnDebitable(doc);
+
+    const lines = await returnLines.find({
+      where: { purchaseReturnId: doc.id, tenantId },
+    });
+    const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+    if (totalAmount <= 0) {
+      throw new BadRequestException('purchase.debitNote.noReturnedAmount');
+    }
+
+    row.totalAmount = String(totalAmount);
+    const tax = await this.glService.resolveTaxSplit(
+      tenantId,
+      totalAmount,
+      row.taxRateId,
+      manager,
+    );
+    row.taxRateId = tax.taxRateId;
+    row.taxAmount = String(tax.taxAmount);
+    row.netAmount = String(tax.netAmount);
+    row.status = PurchaseDebitNoteStatus.ISSUED;
+    row.activeSourceKey = doc.id;
+    row.issuedAt = new Date();
+    const saved = await notes.save(row);
+    await this.glService.postPurchaseDebitNoteIssue(
+      tenantId,
+      {
+        id: saved.id,
+        number: saved.number,
+        totalAmount: Number(saved.totalAmount),
+        netAmount: Number(saved.netAmount),
+        taxAmount: Number(saved.taxAmount),
+        exchangeRate: Number(saved.exchangeRate ?? 1),
+        entryDate: toIsoDateOnly(saved.issuedAt ?? new Date()),
+      },
+      manager,
+    );
+  }
+
+  async revertPurchaseDebitNoteApproval(
+    tenantId: string,
+    id: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const notes = manager.getRepository(PurchaseDebitNoteEntity);
+    const row = await findOneForUpdate(manager, notes, { id, tenantId });
+    if (!row) {
+      throw new NotFoundException('purchase.debitNote.notFound');
+    }
+    if (row.status !== PurchaseDebitNoteStatus.PENDING_APPROVAL) {
+      throw new BadRequestException({
+        message: 'purchase.debitNote.cannotRevertStatus',
+        args: { status: row.status },
+      });
+    }
+    row.status = PurchaseDebitNoteStatus.DRAFT;
+    await notes.save(row);
   }
 
   async cancelPurchaseDebitNote(
@@ -995,12 +1086,21 @@ export class ApDocumentService {
       }
       if (
         row.status !== PurchaseDebitNoteStatus.DRAFT &&
+        row.status !== PurchaseDebitNoteStatus.PENDING_APPROVAL &&
         row.status !== PurchaseDebitNoteStatus.ISSUED
       ) {
         throw new BadRequestException({ message: 'purchase.debitNote.cannotCancelStatus', args: { status: row.status } });
       }
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('purchase.debitNote.cannotCancelWithPayments');
+      }
+      if (row.status === PurchaseDebitNoteStatus.PENDING_APPROVAL) {
+        await this.approvalWriter.cancelPendingForDocument(
+          tenantId,
+          ApprovalDocumentType.PURCHASE_DEBIT_NOTE,
+          row.id,
+          manager,
+        );
       }
       if (row.status === PurchaseDebitNoteStatus.ISSUED) {
         await this.glService.assertCancelAllowed(

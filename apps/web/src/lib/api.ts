@@ -31,6 +31,8 @@ import type {
   CreateWorkCenterRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
+  CreateMrpWorkOrderRequest,
+  CreateMrpWorkOrderResultDto,
   CreateCustomerRequest,
   CreateEmployeeRequest,
   ClearShiftRosterRequest,
@@ -1238,6 +1240,8 @@ export const salesCreditNoteApi = {
   delete: (id: string) => apiDelete(`/sales-credit-notes/${id}`),
   issue: (id: string) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/issue`, {}),
+  submit: (id: string) =>
+    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/submit`, {}),
   cancel: (id: string) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordSalesCreditNotePaymentRequest) =>
@@ -1271,6 +1275,8 @@ export const purchaseDebitNoteApi = {
   delete: (id: string) => apiDelete(`/purchase-debit-notes/${id}`),
   issue: (id: string) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/issue`, {}),
+  submit: (id: string) =>
+    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/submit`, {}),
   cancel: (id: string) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordPurchaseDebitNotePaymentRequest) =>
@@ -2053,6 +2059,8 @@ export const mrpApi = {
     apiPost<MrpDemandNetRequirementsDto>('/mrp/demand-net-requirements', body),
   createPurchaseOrder: (body: CreateMrpPurchaseOrderRequest) =>
     apiPost<CreateMrpPurchaseOrderResultDto>('/mrp/purchase-orders', body),
+  createWorkOrders: (body: CreateMrpWorkOrderRequest) =>
+    apiPost<CreateMrpWorkOrderResultDto>('/mrp/work-orders', body),
 };
 
 function approvalListQuery(params?: ListApprovalRequestsQuery): string {

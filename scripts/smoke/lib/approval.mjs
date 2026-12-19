@@ -169,6 +169,26 @@ export function createApprovalHelpers({ req, reqPaged }) {
     return req(`/purchase-invoices/${invoiceId}`, { token });
   };
 
+  const submitAndApproveSalesCreditNote = async (token, noteId) => {
+    await submitThenApprove(
+      token,
+      `/sales-credit-notes/${noteId}/submit`,
+      'SALES_CREDIT_NOTE',
+      noteId,
+    );
+    return req(`/sales-credit-notes/${noteId}`, { token });
+  };
+
+  const submitAndApprovePurchaseDebitNote = async (token, noteId) => {
+    await submitThenApprove(
+      token,
+      `/purchase-debit-notes/${noteId}/submit`,
+      'PURCHASE_DEBIT_NOTE',
+      noteId,
+    );
+    return req(`/purchase-debit-notes/${noteId}`, { token });
+  };
+
   return {
     findPendingApproval,
     approveDocument,
@@ -183,5 +203,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
     submitAndApproveGlJournal,
     submitAndApproveSalesInvoice,
     submitAndApprovePurchaseInvoice,
+    submitAndApproveSalesCreditNote,
+    submitAndApprovePurchaseDebitNote,
   };
 }

@@ -350,6 +350,51 @@ export class SerialNumberService {
   }
 
   /**
+   * Restore every CONSUMED serial for an outbound source (e.g. WO cancel).
+   * Optional itemId narrows to one component line.
+   */
+  async restoreAllForOutboundSource(
+    tenantId: string,
+    input: {
+      warehouseId: string;
+      sourceType: SerialNumberSourceType;
+      sourceId: string;
+      itemId?: string;
+      manager: EntityManager;
+    },
+  ): Promise<number> {
+    const repo = input.manager.getRepository(SerialNumberEntity);
+    const where: {
+      tenantId: string;
+      status: SerialNumberStatus;
+      outboundSourceType: SerialNumberSourceType;
+      outboundSourceId: string;
+      itemId?: string;
+    } = {
+      tenantId,
+      status: SerialNumberStatus.CONSUMED,
+      outboundSourceType: input.sourceType,
+      outboundSourceId: input.sourceId,
+    };
+    if (input.itemId) {
+      where.itemId = input.itemId;
+    }
+    const rows = await repo.find({ where });
+    if (rows.length === 0) {
+      return 0;
+    }
+    for (const row of rows) {
+      row.status = SerialNumberStatus.AVAILABLE;
+      row.warehouseId = input.warehouseId;
+      row.outboundSourceType = null;
+      row.outboundSourceId = null;
+      row.outboundSourceLineId = null;
+    }
+    await repo.save(rows);
+    return rows.length;
+  }
+
+  /**
    * Restore CONSUMED → AVAILABLE for sales return.
    * When outboundSourceType/Id set, only those outbound rows match (linked SO).
    * Relocates to the receive warehouse/bin.
