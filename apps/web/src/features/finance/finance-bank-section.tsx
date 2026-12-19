@@ -1671,7 +1671,7 @@ export function FinanceBankSection() {
                       <p className="status-msg m-0 text-xs">
                         {t('finance.bank.csvFormatsHint')}
                       </p>
-                      <label className="grid gap-1">
+                      <label className="grid gap-2.5">
                         <span className="text-muted-foreground text-xs">
                           {t('finance.bank.csvFormat')}
                         </span>
@@ -1694,7 +1694,7 @@ export function FinanceBankSection() {
                           </NativeSelectOption>
                         </NativeSelect>
                       </label>
-                      <label className="grid gap-1">
+                      <label className="grid gap-2.5">
                         <span className="text-muted-foreground text-xs">
                           {t('finance.bank.csvFileHint')}
                         </span>
@@ -1709,7 +1709,7 @@ export function FinanceBankSection() {
                           }}
                         />
                       </label>
-                      <label className="grid gap-1">
+                      <label className="grid gap-2.5">
                         <span className="text-muted-foreground text-xs">
                           {t('finance.bank.csvPasteHint')}
                         </span>

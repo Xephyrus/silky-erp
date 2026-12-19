@@ -29,7 +29,7 @@ Phase 1 modules: **organization / RBAC**, **approvals** (trading/leave/OT/manual
 | Validation | class-validator / class-transformer | 0.14.x / 0.5.x |
 | Auth | Passport + JWT | 0.7.x / 4.x |
 | i18n | `@silky/i18n` (zh-CN / en-US) | workspace |
-| Reverse proxy | nginx | 1.30.8-alpine |
+| Reverse proxy | nginx | 1.30.9-alpine-slim |
 
 ## Docs
 
@@ -44,6 +44,7 @@ Phase 1 modules: **organization / RBAC**, **approvals** (trading/leave/OT/manual
 | [Secrets & env](docs/SECRETS.md) | [SECRETS_EN.md](docs/SECRETS_EN.md) |
 | [Dev notes](docs/DEV_NOTES.md) | [DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) |
 | [Docker deployment](docs/DEPLOYMENT.md) | [DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md) |
+| [Ops notes: Windows → Linux lite deployment](docs/OPS_NOTES.md) | — |
 
 ## Prerequisites
 
@@ -196,9 +197,16 @@ docker compose --env-file .env.docker up --build
 # http://localhost:8080  → nginx → web + /api/*
 ```
 
-Reverse proxy is pinned to **`nginx:1.30.8-alpine`** (CVE-2026-132779+). Details: [docs/DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md).
+Reverse proxy is pinned to **`nginx:1.30.9-alpine-slim`** (CVE-2026-137663+ / prior 1.30.8 fixes). Details: [docs/DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md).
 
 CI: `.github/workflows/ci.yml` (typecheck, test, npmjs audit, web build, Docker image builds + nginx version assert).
+
+### Deployment and operations
+
+- **Self-hosted Docker**: `api` + `web` + `nginx`; only nginx port 80 is public — never expose 3333/3000 directly.
+- **Aliyun lite 2C2G**: build `*:lite` images locally/CI and upload them; `scripts/aliyun-lite-upload.ps1` supports `-SkipImageUpload -SkipLoadImages` for text-only config updates. See [Aliyun lite deployment](docs/DEPLOYMENT_ALIYUN_LITE.md).
+- **Netlify frontend + Aliyun backend**: `netlify.toml` proxies same-origin `/api/*` to Aliyun nginx port 80, so the HTTPS browser only talks to `/api/v1` on its own origin. No need to expose 3333/3000 or rebuild the backend image. Login readiness checks at most 3 times (no infinite polling).
+- **Reusable ops/troubleshooting notes**: [OPS_NOTES.md](docs/OPS_NOTES.md) (Windows→Linux line endings/paths, Compose `$` interpolation, unhealthy containers, seed/bootstrap, Netlify proxy).
 
 ## License
 

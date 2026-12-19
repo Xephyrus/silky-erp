@@ -20,7 +20,7 @@
 | Hover / deep | `#0040b0` |
 | 边框 | 实用 hairline（浅 `#d0d5da`；深 `#2c3a49`） |
 | 圆角 | 控件 `8px`；**禁止** button/nav 使用 pill |
-| 品牌字体 | UI：**Source Sans 3**；SKU / 数字：**IBM Plex Mono** |
+| 品牌字体 | UI：优先 **苹方 PingFang SC**（系统字体）；拉丁回退 Source Sans 3；SKU / 数字：**IBM Plex Mono** |
 
 ## 视觉系统
 
@@ -59,7 +59,9 @@
 
 ## 字体与密度
 
-- UI 用 Source Sans 3；编码/SKU 用 IBM Plex Mono — 避免 Inter/Roboto/Arial 默认脸。
+- UI 优先苹方（`PingFang SC` → 冬青黑体 / 微软雅黑）；Windows 拉丁优先 Segoe UI，再回退 Source Sans 3；编码/SKU 用 IBM Plex Mono — 避免 Inter/Roboto/Arial 默认脸。
+- 勿对全局套 Tailwind `antialiased`（灰度抗锯齿会让中文发虚）；保持系统 ClearType / 亚像素渲染。
+- 标签与控件垂直间距默认 `0.625rem`（`Field` / `.field` / 堆叠 `label`）；勿再把 label→input 压成 `gap-1`。
 - 默认舒适密度；可选紧凑模式给重度用户。
 - 表格数字右对齐；币种与数量格式统一。
 

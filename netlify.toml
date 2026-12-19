@@ -1,0 +1,8 @@
+# Netlify frontend on HTTPS proxies API calls server-side to the Aliyun nginx
+# port 80. The browser stays same-origin, so no 3333/3000 exposure or mixed
+# content issue is needed. The backend address is public, not a secret.
+[[redirects]]
+  from = "/api/*"
+  to = "http://120.79.224.130/api/:splat"
+  status = 200
+  force = true

@@ -272,10 +272,40 @@ import type {
   SubmitSalesReturnRequest,
 } from '@silky/contracts';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api/v1';
+/**
+ * Resolve the API base for browser clients.
+ *
+ * - HTTPS pages must not call an HTTP backend directly (mixed content). For
+ *   non-local hosted frontends (Netlify), use the same-origin `/api/v1` route
+ *   that Netlify proxies to the Aliyun nginx port 80.
+ * - Local dev keeps calling the local API on :3333.
+ * - An explicit absolute HTTPS API base is still respected.
+ */
+function resolveApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (configured) {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:' &&
+      configured.startsWith('http://')
+    ) {
+      return '/api/v1';
+    }
+    return configured.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') {
+      return '/api/v1';
+    }
+  }
+  return 'http://localhost:3333/api/v1';
+}
+
+const API_BASE = resolveApiBase();
 export const AUTH_STORAGE_KEY = 'silky.auth';
 export const AUTH_SESSION_EVENT = 'silky:auth-session-changed';
-const API_READY_TIMEOUT_MS = 30_000;
+const API_READY_MAX_ATTEMPTS = 3;
 const API_READY_RETRY_MS = 750;
 const API_READY_REQUEST_TIMEOUT_MS = 2_500;
 /** Short-lived GET cache: kills StrictMode/parallel-panel duplicate reads. */
@@ -438,9 +468,7 @@ function acceptLanguageHeaders(init?: HeadersInit): Headers {
 }
 
 async function waitForApiReady(): Promise<void> {
-  const deadline = Date.now() + API_READY_TIMEOUT_MS;
-
-  while (Date.now() < deadline) {
+  for (let attempt = 0; attempt < API_READY_MAX_ATTEMPTS; attempt += 1) {
     const controller = new AbortController();
     const requestTimeout = setTimeout(
       () => controller.abort(),
@@ -464,11 +492,8 @@ async function waitForApiReady(): Promise<void> {
       clearTimeout(requestTimeout);
     }
 
-    const remaining = deadline - Date.now();
-    if (remaining > 0) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.min(API_READY_RETRY_MS, remaining)),
-      );
+    if (attempt < API_READY_MAX_ATTEMPTS - 1) {
+      await new Promise((resolve) => setTimeout(resolve, API_READY_RETRY_MS));
     }
   }
 

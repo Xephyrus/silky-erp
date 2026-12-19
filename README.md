@@ -29,7 +29,7 @@ Phase 1 模块：**组织 / RBAC**、**审批**（交易单据/请假/加班/手
 | 校验 | class-validator / class-transformer | 0.14.x / 0.5.x |
 | 认证 | Passport + JWT | 0.7.x / 4.x |
 | 国际化 | `@silky/i18n`（zh-CN / en-US） | workspace |
-| 反向代理 | nginx | 1.30.8-alpine |
+| 反向代理 | nginx | 1.30.9-alpine-slim |
 
 ## 文档
 
@@ -44,6 +44,8 @@ Phase 1 模块：**组织 / RBAC**、**审批**（交易单据/请假/加班/手
 | [密钥与环境](docs/SECRETS.md) | [SECRETS_EN.md](docs/SECRETS_EN.md) |
 | [开发笔记](docs/DEV_NOTES.md) | [DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) |
 | [Docker 部署](docs/DEPLOYMENT.md) | [DEPLOYMENT_EN.md](docs/DEPLOYMENT_EN.md) |
+| [阿里云轻量 2C2G / IP 验证](docs/DEPLOYMENT_ALIYUN_LITE.md) | — |
+| [运维笔记：Windows → Linux 轻量部署](docs/OPS_NOTES.md) | — |
 
 ## 前置条件
 
@@ -196,9 +198,16 @@ docker compose --env-file .env.docker up --build
 # http://localhost:8080  → nginx → web + /api/*
 ```
 
-反向代理钉扎 **`nginx:1.30.8-alpine`**。详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+反向代理钉扎 **`nginx:1.30.9-alpine-slim`**。详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
 CI：`.github/workflows/ci.yml`（typecheck、test、npmjs audit、web build、镜像构建 + nginx 版本断言）。
+
+### 部署形态与运维
+
+- **自托管 Docker**：`api` + `web` + `nginx`，API 与 Web 只走 nginx 的 80 端口，不直接暴露 3333/3000。
+- **阿里云轻量 2C2G**：本机/CI 打包 `*:lite` 镜像后上传；`scripts/aliyun-lite-upload.ps1` 支持上传脚本、Compose、env 与镜像，也支持 `-SkipImageUpload -SkipLoadImages` 只更新文本配置。详见 [阿里云轻量部署](docs/DEPLOYMENT_ALIYUN_LITE.md)。
+- **Netlify 前端 + 阿里云后端**：`netlify.toml` 将同源 `/api/*` 代理到阿里云 nginx 80 端口；浏览器只访问 HTTPS 站点与同源 `/api/v1`，无需开放 3333/3000 或重打后端镜像。登录前 `/health/ready` 最多尝试 3 次，不会无限轮询。
+- **通用运维/排障经验**：见 [OPS_NOTES.md](docs/OPS_NOTES.md)（Windows→Linux 换行与路径、Compose `$` 插值、容器健康、种子/Bootstrap、Netlify 代理等）。
 
 ## 许可证
 

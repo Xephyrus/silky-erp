@@ -11,6 +11,9 @@
 
   body {
     background: var(--background);
+    /* Reinforce subpixel AA — some Chromium builds inherit grayscale from UA sheets. */
+    -webkit-font-smoothing: auto !important;
+    -moz-osx-font-smoothing: auto !important;
   }
 
   main {
@@ -74,7 +77,7 @@
   }
 
   .table th {
-    @apply text-muted-foreground bg-muted font-medium;
+    @apply bg-muted font-bold text-foreground;
   }
 
   .table tbody tr:hover td {
@@ -83,12 +86,34 @@
 
   /* Layout wrapper for label + control. Do not put on Input/NativeSelect — those own their chrome. */
   .field {
-    @apply flex w-full min-w-0 flex-col gap-1.5 text-sm;
+    @apply flex w-full min-w-0 flex-col gap-2.5 text-sm;
   }
 
   .form-grid {
     @apply grid items-end gap-3;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  }
+
+  /*
+   * Project-wide: stacked <label>Text + control</label> had no gap (payroll / masters / filters).
+   * Skip horizontal checkbox/radio rows.
+   */
+  label:has(
+    > :is(
+      [data-slot='input'],
+      [data-slot='native-select-wrapper'],
+      [data-slot='select-trigger'],
+      [data-slot='textarea'],
+      [data-slot='input-group'],
+      input:not([type='checkbox']):not([type='radio']),
+      select,
+      textarea
+    )
+  ):not(:has(> [data-slot='checkbox'])):not(:has(> [role='checkbox'])) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    min-width: 0;
   }
 
   .form-actions {

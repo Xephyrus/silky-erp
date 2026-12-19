@@ -159,19 +159,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           Silky ERP
         </div>
       </aside>
-      <div className="relative grid min-h-0 min-w-0 grid-rows-[52px_auto_minmax(0,1fr)] overflow-hidden">
+      <div className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[52px_auto_minmax(0,1fr)] overflow-hidden">
         {routeBusy ? (
           <div
             className="bg-primary pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 origin-left animate-[silky-route-progress_0.52s_ease-out_forwards]"
             aria-hidden
           />
         ) : null}
-        <header className="bg-muted flex items-center justify-between gap-4 border-b px-5">
-          <span className="text-muted-foreground text-[15px]">{t('shell.opsConsole')}</span>
-          <div className="flex items-center gap-2">
+        <header className="bg-muted flex min-w-0 items-center justify-between gap-4 border-b px-5">
+          <span className="text-muted-foreground min-w-0 truncate text-[15px]">
+            {t('shell.opsConsole')}
+          </span>
+          <div className="flex min-w-0 items-center justify-end gap-2">
             <LocaleSwitcher />
             <ThemeToggle />
-            <span className="text-muted-foreground mono text-xs sm:text-sm">
+            <span className="text-muted-foreground mono max-w-40 truncate text-xs sm:text-sm">
               {session?.email ?? '—'}
             </span>
             <span className="flex items-center">

@@ -21,7 +21,7 @@ Confirmed choices:
 - `docs/NAMING_CONVENTIONS.md`
 - `docs/UI_GUIDELINES.md`
 - `docs/DEV_NOTES.md` — dependency security floors, pnpm overrides, dual-DB pitfalls
-- `docs/DEPLOYMENT.md` — Docker compose; **nginx:1.30.8-alpine** security pin
+- `docs/DEPLOYMENT.md` — Docker compose; **nginx:1.30.9-alpine-slim** security pin
 - `.cursor/rules/*`
 
 ## Hard rules

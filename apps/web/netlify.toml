@@ -1,0 +1,7 @@
+# Keep the same proxy rule when Netlify's base directory is configured as
+# apps/web instead of the repository root.
+[[redirects]]
+  from = "/api/*"
+  to = "http://120.79.224.130/api/:splat"
+  status = 200
+  force = true

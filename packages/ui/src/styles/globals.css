@@ -68,7 +68,9 @@
   --silky-radius-sm: 4px;
   --silky-radius-md: 8px;
   --silky-radius-lg: 12px;
-  --silky-font-sans: var(--font-silky-sans), "Source Sans 3", "Segoe UI", sans-serif;
+  /* System CJK first (sharp ClearType); Segoe for Win Latin; Source Sans last resort. */
+  --silky-font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
+    "Segoe UI", var(--font-silky-sans), "Source Sans 3", system-ui, sans-serif;
   --silky-font-mono: var(--font-silky-mono), "IBM Plex Mono", ui-monospace, monospace;
 
   /* shadcn semantic tokens */
@@ -182,11 +184,20 @@
   *::-webkit-scrollbar-thumb:hover {
     background-color: var(--ring);
   }
-  body {
-    @apply bg-background text-foreground font-sans antialiased;
-  }
   html {
     @apply font-sans;
+    /* Prefer ClearType / subpixel — Tailwind `antialiased` (grayscale) makes CJK look soft. */
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+    text-rendering: auto;
+    font-synthesis: none;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+    text-rendering: auto;
+    font-synthesis: none;
   }
   a {
     @apply text-inherit no-underline;

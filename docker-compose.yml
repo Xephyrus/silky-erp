@@ -1,5 +1,5 @@
 # Silky ERP local / self-host stack
-# Reverse proxy: nginx 1.30.8-alpine (secure stable pin — see deploy/nginx/Dockerfile)
+# Reverse proxy: nginx 1.30.9-alpine-slim (secure stable pin — see deploy/nginx/Dockerfile)
 #
 # Usage:
 #   cp .env.docker.example .env.docker
@@ -8,6 +8,7 @@
 
 services:
   api:
+    image: silky-erp/api:lite
     build:
       context: .
       dockerfile: deploy/api/Dockerfile
@@ -17,7 +18,7 @@ services:
       NODE_ENV: production
       PORT: 3333
       API_PREFIX: /api/v1
-      # Prefer Neon in compose; override DB_TYPE in .env.docker if needed
+      # Prefer managed Postgres in compose; override in .env.docker if needed
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
       WEB_URL: ${WEB_URL:-http://localhost}
     expose:
@@ -31,6 +32,7 @@ services:
     restart: unless-stopped
 
   web:
+    image: silky-erp/web:lite
     build:
       context: .
       dockerfile: deploy/web/Dockerfile
@@ -48,6 +50,7 @@ services:
     restart: unless-stopped
 
   nginx:
+    image: silky-erp/nginx:lite
     build:
       context: ./deploy/nginx
       dockerfile: Dockerfile

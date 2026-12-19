@@ -1,0 +1,45 @@
+# 阿里云轻量 2C2G 叠加配置（与 docker-compose.yml 一起用）
+#
+# 内存预算（约）：
+#   OS+Docker ≈ 450–550MB
+#   api ≤ 640MB（Nest + TypeORM + pg）
+#   web ≤ 448MB（Next standalone）
+#   nginx ≤ 48MB
+#   合计运行 ≈ 1.5–1.7GB；务必加 2GB swap 防尖峰 OOM
+#
+# 禁止在 2G 机器上 --build（Next 编译易 OOM）。
+# 本机/CI 构建后 docker save / 推仓库，服务器只 pull/load + up。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.lite.yml \
+#     --env-file .env.docker up -d
+
+services:
+  api:
+    image: silky-erp/api:lite
+    volumes:
+      # Allow entrypoint fixes without rebuilding/re-uploading the lite image.
+      - ./scripts/api-entrypoint.sh:/app/scripts/api-entrypoint.sh:ro
+    mem_limit: 640m
+    cpus: "1.0"
+    environment:
+      NODE_OPTIONS: --max-old-space-size=448
+      DB_POOL_MAX: "5"
+      DB_CONNECT_TIMEOUT_MS: "30000"
+      DB_KEEPALIVE_MINUTES: "0"
+      CACHE_TTL_MS: "300000"
+    healthcheck:
+      start_period: 90s
+
+  web:
+    image: silky-erp/web:lite
+    mem_limit: 448m
+    cpus: "0.75"
+    environment:
+      NODE_OPTIONS: --max-old-space-size=320
+
+  nginx:
+    image: silky-erp/nginx:lite
+    mem_limit: 48m
+    cpus: "0.25"
+    ports:
+      - "${SILKY_HTTP_PORT:-80}:80"

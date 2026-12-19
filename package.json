@@ -26,7 +26,8 @@
     "migration:revert": "pnpm --filter @silky/database migration:revert",
     "migration:generate": "pnpm --filter @silky/database migration:generate",
     "docker:up": "docker compose --env-file .env.docker up --build",
-    "docker:down": "docker compose --env-file .env.docker down"
+    "docker:down": "docker compose --env-file .env.docker down",
+    "docker:pack:lite": "docker compose -f docker-compose.yml -f docker-compose.lite.yml build"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

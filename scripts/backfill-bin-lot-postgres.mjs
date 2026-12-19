@@ -11,6 +11,7 @@ import { resolve, dirname } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { buildPgClientOptions } from './lib/pg-client-options.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
@@ -68,11 +69,7 @@ if (!url) {
   process.exit(1);
 }
 
-const client = new Client({
-  connectionString: url,
-  ssl: { rejectUnauthorized: false },
-  connectionTimeoutMillis: 20000,
-});
+const client = new Client(buildPgClientOptions(url, { connectionTimeoutMillis: 20_000 }));
 
 await client.connect();
 

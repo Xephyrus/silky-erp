@@ -133,8 +133,8 @@ jobs:
         run: |
           set -euo pipefail
           # Must stay on a patched stable — do not float to nginx:latest / alpine.
-          grep -E 'FROM nginx:1\.30\.8-alpine' deploy/nginx/Dockerfile
+          grep -E 'FROM nginx:1\.30\.9-alpine(-slim)?' deploy/nginx/Dockerfile
           # Image must be loaded into the local daemon (see load: true above).
           docker image inspect silky-erp-nginx:ci >/dev/null
           docker run --rm silky-erp-nginx:ci nginx -v 2>&1 | tee /tmp/nginx-v.txt
-          grep -E 'nginx/1\.30\.8' /tmp/nginx-v.txt
+          grep -E 'nginx/1\.30\.9' /tmp/nginx-v.txt

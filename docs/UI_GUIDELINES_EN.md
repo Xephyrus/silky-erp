@@ -20,7 +20,7 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 | Hover / deep | `#0040b0` |
 | Borders | Practical hairline (light `#d0d5da`; dark `#2c3a49`) |
 | Radius | Controls `8px`; **no** pills on buttons/nav |
-| Type | UI: **Source Sans 3**; SKU / numbers: **IBM Plex Mono** |
+| Type | UI: prefer **PingFang SC** (system CJK); Latin fallback Source Sans 3; SKU / numbers: **IBM Plex Mono** |
 
 ## Visual system
 

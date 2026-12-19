@@ -95,14 +95,14 @@ export default function LoginPage() {
             </p>
           </div>
         </div>
-        <Card className="w-full">
+        <Card className="w-full gap-0 py-0">
           <CardHeader className="sr-only">
             <CardTitle>{t('auth.login.title')}</CardTitle>
             <CardDescription>{t('auth.login.description')}</CardDescription>
           </CardHeader>
-          <form onSubmit={onSubmit}>
-            <CardContent className="pt-6">
-              <FieldGroup>
+          <form onSubmit={onSubmit} className="flex flex-col">
+            <CardContent className="px-6 pt-6 pb-5">
+              <FieldGroup className="gap-6">
                 <Field>
                   <FieldLabel htmlFor="tenant">{t('auth.login.tenant')}</FieldLabel>
                   <Input
@@ -143,14 +143,14 @@ export default function LoginPage() {
                 ) : null}
               </FieldGroup>
             </CardContent>
-            <CardFooter className="flex flex-col items-stretch gap-3">
+            <CardFooter className="flex flex-col items-stretch gap-3.5 px-6 pt-5 pb-6">
               <Button type="submit" disabled={submitting}>
                 {submitting ? <Spinner data-icon="inline-start" /> : null}
                 {submitting
                   ? t('auth.login.submitting')
                   : t('auth.login.submit')}
               </Button>
-              <p className="text-muted-foreground text-center text-xs leading-relaxed">
+              <p className="text-muted-foreground text-pretty text-center text-xs leading-relaxed">
                 {t('auth.login.demoHint')}
               </p>
             </CardFooter>

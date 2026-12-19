@@ -34,21 +34,40 @@ function buildSqliteOptions(env: SilkyEnv): DataSourceOptions {
   };
 }
 
+/**
+ * Managed Postgres (Aiven / Neon) needs TLS. node-pg ≥8.16 treats
+ * `sslmode=require` in the URL as verify-full, which fails on provider CAs
+ * unless we strip sslmode and pass `rejectUnauthorized: false` ourselves.
+ */
+function postgresUrlForSslOption(url: string, useSsl: boolean): string {
+  if (!useSsl) return url;
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.delete('sslmode');
+    parsed.searchParams.delete('ssl');
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 function buildPostgresOptions(env: SilkyEnv): DataSourceOptions {
   if (!env.DATABASE_URL) {
     throw new Error('DATABASE_URL is required for postgres mode');
   }
 
+  const useSsl = env.DB_SSL;
+
   return {
     type: 'postgres',
-    url: env.DATABASE_URL,
-    ssl: env.DB_SSL ? { rejectUnauthorized: false } : false,
+    url: postgresUrlForSslOption(env.DATABASE_URL, useSsl),
+    ssl: useSsl ? { rejectUnauthorized: false } : false,
     entities: [...ALL_ENTITIES],
     migrations: postgresMigrationGlobs(),
     migrationsTableName: 'typeorm_migrations',
     synchronize: env.NODE_ENV !== 'production',
     logging: env.NODE_ENV === 'development',
-    // node-postgres pool tuning: cross-region Neon links need a generous
+    // node-postgres pool tuning: cross-region links need a generous
     // connect timeout and TCP keepalive.
     extra: {
       max: env.DB_POOL_MAX,

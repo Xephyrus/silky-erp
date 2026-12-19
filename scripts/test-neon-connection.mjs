@@ -2,6 +2,7 @@ import { resolve, dirname } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { buildPgClientOptions } from './lib/pg-client-options.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
@@ -52,11 +53,7 @@ try {
   process.exit(1);
 }
 
-const client = new Client({
-  connectionString: url,
-  ssl: dbSsl ? { rejectUnauthorized: false } : false,
-  connectionTimeoutMillis: 15000,
-});
+const client = new Client(buildPgClientOptions(url, { ssl: dbSsl, connectionTimeoutMillis: 15_000 }));
 
 const started = Date.now();
 try {
@@ -77,8 +74,8 @@ try {
         dbTypeInEnv: dbType,
         note:
           dbType === 'postgres'
-            ? 'App will use Neon when API starts'
-            : 'Neon reachable, but DB_TYPE is still sqlite — set DB_TYPE=postgres to use it in the app',
+            ? 'App will use this Postgres when API starts (Neon/Aiven/etc.)'
+            : 'Postgres reachable, but DB_TYPE is still sqlite — set DB_TYPE=postgres to use it in the app',
       },
       null,
       2,

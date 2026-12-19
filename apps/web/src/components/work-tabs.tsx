@@ -267,7 +267,7 @@ export function WorkTabs({
   if (!ready) return <div className="bg-background h-10 border-b" />;
 
   return (
-    <div className="bg-background relative flex h-10 shrink-0 items-center gap-1.5 border-b px-2.5">
+    <div className="bg-background relative flex h-10 w-full min-w-0 max-w-full shrink-0 items-center gap-1.5 border-b px-2.5">
       <div
         ref={scrollRef}
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none [&::-webkit-scrollbar]:hidden"

@@ -307,9 +307,9 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 
 - Compose: `docker-compose.yml` + `.env.docker.example` → copy to `.env.docker`
 - Images: `deploy/api`, `deploy/web`, `deploy/nginx`
-- **Nginx must stay `nginx:1.30.8-alpine`**; no floating `latest` / `alpine` / `stable`. See [`DEPLOYMENT_EN.md`](./DEPLOYMENT_EN.md)
+- **Nginx must stay `nginx:1.30.9-alpine-slim`**; no floating `latest` / `alpine` / `stable`. See [`DEPLOYMENT_EN.md`](./DEPLOYMENT_EN.md)
 - CI: `.github/workflows/ci.yml` (typecheck + audit; Docker matrix builds api/web/nginx in parallel)
-- Nginx CI step needs `load: true` so `docker run` can assert `1.30.8` on the local daemon
+- Nginx CI step needs `load: true` so `docker run` can assert `1.30.9` on the local daemon
 
 ---
 
@@ -357,7 +357,7 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 - [ ] No real `DATABASE_URL` / JWT in docs or commits
 - [ ] New entities use portable column types and are registered in `ALL_ENTITIES`
 - [ ] Tenant-scoped APIs use `RequestContext` / JWT — never restore `x-tenant-id`
-- [ ] nginx Dockerfile remains the patched exact tag (`1.30.8-alpine`)
+- [ ] nginx Dockerfile remains the patched exact tag (`1.30.9-alpine-slim`)
 
 ---
 
@@ -379,6 +379,6 @@ Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no lo
 | `scripts/test-neon-connection.mjs` | Neon connectivity |
 | `scripts/bench-neon-latency.mjs` | Neon real RTT (`pnpm smoke:neon:latency`) |
 | `scripts/reinit-postgres.mjs` | Wipe Neon `public` schema (destructive; then `pnpm dev:api` sync+seed) |
-| `deploy/nginx/Dockerfile` | nginx **1.30.8-alpine** pin |
+| `deploy/nginx/Dockerfile` | nginx **1.30.9-alpine-slim** pin |
 | `docs/DEPLOYMENT.md` | container deploy notes |
 | `.github/workflows/ci.yml` | CI |

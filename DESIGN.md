@@ -7,7 +7,7 @@ Before creating or changing any UI, read this file and follow its tokens, typogr
 - Dark theme is an ERP adaptation: deep slate surfaces with solid `#3b82f6` primary and white labels (avoid bright sky fills that look cheap on dark chrome).
 - Application frame, not marketing: no navy hero bands, glass, or giant display type.
 - Controls use `8px` radius (`rounded.md`); never pill (`rounded-full`) for buttons or nav.
-- Font substitute: Source Sans 3 (for 72 Brand) + IBM Plex Mono for SKU/numbers.
+- Font: prefer **PingFang SC** (system CJK); Latin fallback Source Sans 3 (for 72 Brand) + IBM Plex Mono for SKU/numbers.
 ---
 version: alpha
 name: SAP Analysis

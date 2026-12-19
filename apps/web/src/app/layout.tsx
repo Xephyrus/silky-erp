@@ -10,6 +10,8 @@ const sans = Source_Sans_3({
   subsets: ['latin'],
   variable: '--font-silky-sans',
   display: 'swap',
+  // Avoid size-adjust overrides that soften mixed CJK/Latin metrics.
+  adjustFontFallback: false,
 });
 
 const mono = IBM_Plex_Mono({
@@ -17,6 +19,7 @@ const mono = IBM_Plex_Mono({
   weight: ['400', '500'],
   variable: '--font-silky-mono',
   display: 'swap',
+  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {
@@ -39,7 +42,8 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className={`${sans.variable} ${mono.variable}`}>
-      <body className={sans.className}>
+      {/* CSS vars only — do not apply sans.className or Source Sans overrides PingFang. */}
+      <body>
         <ThemeProvider>
           <LocaleProvider>
             <AuthProvider>{children}</AuthProvider>
