@@ -23,6 +23,7 @@ import type {
   ReceiveSubcontractOrderRequest,
   SubcontractOrderDto,
   SubcontractOrderLineDto,
+  UnissueSubcontractOrderRequest,
   UpdateSubcontractOrderRequest,
 } from '@silky/contracts';
 import {
@@ -662,6 +663,139 @@ export class SubcontractOrderService {
     });
   }
 
+  /**
+   * Return previously issued components before any FG receive.
+   * Restores serials, reverses stock + material WIP (SO-unship style).
+   */
+  async unissueSubcontractOrder(
+    tenantId: string,
+    id: string,
+    input: UnissueSubcontractOrderRequest,
+  ): Promise<SubcontractOrderDto> {
+    if (!Array.isArray(input.lines) || input.lines.length === 0) {
+      throw new BadRequestException(
+        'manufacturing.subcontract.unissueLinesRequired',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(SubcontractOrderEntity);
+      const linesRepo = manager.getRepository(SubcontractOrderLineEntity);
+      const row = await findOneForUpdate(manager, orders, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('manufacturing.subcontract.notFound');
+      }
+      if (
+        row.status !== SubcontractOrderStatus.RELEASED &&
+        row.status !== SubcontractOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.subcontract.cannotUnissueStatus',
+          args: { status: row.status },
+        });
+      }
+      if (Number(row.completedQuantity) > 1e-9) {
+        throw new BadRequestException(
+          'manufacturing.subcontract.cannotUnissueAfterReceive',
+        );
+      }
+
+      const lines = await linesRepo.find({
+        where: { subcontractOrderId: row.id, tenantId },
+      });
+      const lineMap = new Map(lines.map((line) => [line.id, line]));
+      const seen = new Set<string>();
+      const unissueQtys: Array<{ itemId: string; quantity: number }> = [];
+
+      for (const [index, entry] of input.lines.entries()) {
+        const label = `lines[${index}]`;
+        const lineId = String(entry.subcontractOrderLineId ?? '').trim();
+        if (!lineId) {
+          throw new BadRequestException({
+            message: 'manufacturing.subcontract.lineIdRequired',
+            args: { label },
+          });
+        }
+        if (seen.has(lineId)) {
+          throw new BadRequestException({
+            message: 'manufacturing.subcontract.duplicateLine',
+            args: { lineId },
+          });
+        }
+        seen.add(lineId);
+        const line = lineMap.get(lineId);
+        if (!line) {
+          throw new BadRequestException({
+            message: 'manufacturing.subcontract.lineNotOnDoc',
+            args: { lineId },
+          });
+        }
+        const qty = requirePositiveQty(entry.quantity, `${label}.quantity`);
+        const issued = Number(line.issuedQuantity);
+        if (qty > issued + 1e-9) {
+          throw new BadRequestException({
+            message: 'manufacturing.subcontract.unissueExceedsIssued',
+            args: { qty, issued, subcontractOrderLineId: lineId },
+          });
+        }
+
+        // Restore serials first; reverse stock on those exact bin/lot slices.
+        const serialSlices =
+          await this.inventoryService.restoreSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            serialNumbers: entry.serialNumbers,
+            sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
+        if (serialSlices.length > 0) {
+          for (const slice of serialSlices) {
+            await this.inventoryService.reversePriorOutbound({
+              tenantId,
+              itemId: line.componentItemId,
+              warehouseId: row.warehouseId,
+              quantity: slice.quantity,
+              outboundReferenceType: 'subcontract_order',
+              reverseReferenceType: 'subcontract_unissue',
+              referenceId: row.id,
+              reason: `SCO unissue ${row.number}`,
+              manager,
+              binId: slice.binId,
+              lotCode: slice.lotCode,
+            });
+          }
+        } else {
+          await this.inventoryService.reversePriorOutbound({
+            tenantId,
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            outboundReferenceType: 'subcontract_order',
+            reverseReferenceType: 'subcontract_unissue',
+            referenceId: row.id,
+            reason: `SCO unissue ${row.number}`,
+            manager,
+          });
+        }
+        line.issuedQuantity = String(round4(issued - qty));
+        unissueQtys.push({ itemId: line.componentItemId, quantity: qty });
+      }
+
+      await linesRepo.save(lines);
+      await this.postUnissueWipGl(tenantId, row, unissueQtys, manager);
+
+      const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
+      row.status = anyIssued
+        ? SubcontractOrderStatus.IN_PROGRESS
+        : SubcontractOrderStatus.RELEASED;
+      const saved = await orders.save(row);
+      return this.toDto(saved, lines);
+    });
+  }
+
   async receiveSubcontractOrder(
     tenantId: string,
     id: string,
@@ -998,6 +1132,46 @@ export class SubcontractOrderService {
     row.wipAmount = String(
       roundWipAmount(Number(row.wipAmount ?? 0) + amount),
     );
+  }
+
+  /** Reverse material WIP for unissue at last firm PO price. */
+  private async postUnissueWipGl(
+    tenantId: string,
+    row: SubcontractOrderEntity,
+    unissueQtys: Array<{ itemId: string; quantity: number }>,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (unissueQtys.length === 0) return;
+    const prices = await this.resolveLastPurchaseUnitPrices(
+      tenantId,
+      unissueQtys.map((entry) => entry.itemId),
+      manager,
+    );
+    let amount = 0;
+    for (const entry of unissueQtys) {
+      amount = roundWipAmount(
+        amount +
+          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
+      );
+    }
+    if (!(amount > 0)) return;
+
+    const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
+    amount = roundWipAmount(Math.min(amount, wipAmount));
+    if (!(amount > 0)) return;
+
+    const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+    await this.glService.postSubcontractUnissue(
+      tenantId,
+      {
+        number: row.number,
+        sourceId: nextGlEventSourceId(row.id, nextSeq),
+        amount,
+      },
+      manager,
+    );
+    row.glEventSeq = nextSeq;
+    row.wipAmount = String(roundWipAmount(wipAmount - amount));
   }
 
   private async postCompleteWipGl(

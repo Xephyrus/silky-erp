@@ -1353,6 +1353,9 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.subcontract.colNumber': 'Number',
   'manufacturing.subcontract.empty': 'No subcontract orders yet',
   'manufacturing.subcontract.issueRemaining': 'Issue remaining',
+  'manufacturing.subcontract.unissueIssued': 'Return issued',
+  'manufacturing.subcontract.unissued': '{number} unissued',
+  'manufacturing.subcontract.noUnissuable': 'Nothing left to unissue',
   'manufacturing.subcontract.receive': 'Receive',
   'manufacturing.subcontract.receiveQty': 'Receive qty',
   'manufacturing.subcontract.backflush': 'Backflush (auto-issue shortfall)',
@@ -1602,6 +1605,24 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.missing': 'Work order missing',
   'manufacturing.workOrder.noIssuable': 'Nothing left to issue',
   'manufacturing.workOrder.issued': '{number} issued',
+  'manufacturing.workOrder.unissueIssued': 'Return issued',
+  'manufacturing.workOrder.unissueSerials': 'Unissue serials',
+  'manufacturing.workOrder.unissued': '{number} unissued',
+  'manufacturing.workOrder.noUnissuable': 'Nothing left to unissue',
+  'manufacturing.workOrder.unissueLinesRequired': 'Unissue lines are required',
+  'manufacturing.workOrder.cannotUnissueStatus':
+    'Cannot unissue work order in status {status}',
+  'manufacturing.workOrder.cannotUnissueAfterComplete':
+    'Cannot unissue after completed or scraped quantity exists',
+  'manufacturing.workOrder.unissueExceedsIssued':
+    'Unissue quantity {qty} exceeds issued {issued} for line {workOrderLineId}',
+  'manufacturing.workOrder.cannotUncompleteOpStatus':
+    'Cannot uncomplete operation on work order in status {status}',
+  'manufacturing.workOrder.cannotUncompleteOpAfterComplete':
+    'Cannot uncomplete operation after completed or scraped quantity exists',
+  'manufacturing.workOrder.uncompleteOp': 'Undo report',
+  'manufacturing.workOrder.operationUndone':
+    '{number} operation report undone',
   'manufacturing.workOrder.completeQtyRequired':
     'Enter a positive complete quantity',
   'manufacturing.workOrder.scrapQtyRequired':
@@ -1751,6 +1772,13 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.subcontract.issueLinesRequired': 'Issue lines are required',
   'manufacturing.subcontract.cannotIssueStatus':
     'Cannot issue materials for subcontract order in status {status}',
+  'manufacturing.subcontract.unissueLinesRequired': 'Unissue lines are required',
+  'manufacturing.subcontract.cannotUnissueStatus':
+    'Cannot unissue subcontract order in status {status}',
+  'manufacturing.subcontract.cannotUnissueAfterReceive':
+    'Cannot unissue after FG was received',
+  'manufacturing.subcontract.unissueExceedsIssued':
+    'Unissue quantity {qty} exceeds issued {issued} for line {subcontractOrderLineId}',
   'manufacturing.subcontract.lineIdRequired':
     '{label}.subcontractOrderLineId is required',
   'manufacturing.subcontract.duplicateLine':

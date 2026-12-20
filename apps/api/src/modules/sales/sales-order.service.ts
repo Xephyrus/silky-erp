@@ -766,34 +766,60 @@ export class SalesOrderService {
           });
         }
 
-        await this.inventoryService.restoreSerialOutbound(tenantId, {
-          itemId: line.itemId,
-          warehouseId: input.warehouseId,
-          quantity: qty,
-          serialNumbers: plan.serialNumbers,
-          sourceType: SerialNumberSourceType.SALES_ORDER,
-          sourceId: order.id,
-          sourceLineId: line.id,
-          manager,
-        });
+        const serialSlices =
+          await this.inventoryService.restoreSerialOutbound(tenantId, {
+            itemId: line.itemId,
+            warehouseId: input.warehouseId,
+            quantity: qty,
+            serialNumbers: plan.serialNumbers,
+            sourceType: SerialNumberSourceType.SALES_ORDER,
+            sourceId: order.id,
+            sourceLineId: line.id,
+            manager,
+          });
 
-        const sliceBin = plan.binId ?? input.binId;
-        const sliceLot = plan.lotCode ?? input.lotCode;
-        const sliceSpecified =
-          Boolean(sliceBin?.trim()) && sliceLot !== undefined;
-        const restored = await this.inventoryService.reversePriorOutbound({
-          tenantId,
-          itemId: line.itemId,
-          warehouseId: input.warehouseId,
-          quantity: qty,
-          outboundReferenceType: 'sales_order',
-          reverseReferenceType: 'sales_order_unship',
-          referenceId: order.id,
-          manager,
-          ...(sliceSpecified
-            ? { binId: sliceBin!.trim(), lotCode: sliceLot }
-            : {}),
-        });
+        const restored: Array<{
+          binId: string;
+          lotCode: string;
+          quantity: number;
+        }> = [];
+        if (serialSlices.length > 0) {
+          // Prefer serial bin/lot allocations over LIFO / caller slice hints.
+          for (const slice of serialSlices) {
+            const part = await this.inventoryService.reversePriorOutbound({
+              tenantId,
+              itemId: line.itemId,
+              warehouseId: input.warehouseId,
+              quantity: slice.quantity,
+              outboundReferenceType: 'sales_order',
+              reverseReferenceType: 'sales_order_unship',
+              referenceId: order.id,
+              manager,
+              binId: slice.binId,
+              lotCode: slice.lotCode,
+            });
+            restored.push(...part);
+          }
+        } else {
+          const sliceBin = plan.binId ?? input.binId;
+          const sliceLot = plan.lotCode ?? input.lotCode;
+          const sliceSpecified =
+            Boolean(sliceBin?.trim()) && sliceLot !== undefined;
+          const part = await this.inventoryService.reversePriorOutbound({
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: input.warehouseId,
+            quantity: qty,
+            outboundReferenceType: 'sales_order',
+            reverseReferenceType: 'sales_order_unship',
+            referenceId: order.id,
+            manager,
+            ...(sliceSpecified
+              ? { binId: sliceBin!.trim(), lotCode: sliceLot }
+              : {}),
+          });
+          restored.push(...part);
+        }
 
         // Re-reserve on the same slices stock was restored to.
         for (const slice of restored) {

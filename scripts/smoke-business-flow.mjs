@@ -1681,6 +1681,49 @@ try {
     status: snIssueWoPage.items?.[0]?.status,
     outboundSourceType: snIssueWoPage.items?.[0]?.outboundSourceType,
   });
+  const snIssueWoUnissued = await req(`/work-orders/${snIssueWo.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: snIssueWoLineId,
+          quantity: 1,
+          serialNumbers: [snIssueCompCode],
+        },
+      ],
+    },
+  });
+  const snIssueWoUnissuePage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snIssueComp.id)}&code=${encodeURIComponent(snIssueCompCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-restore-on-wo-unissue',
+    ok:
+      snIssueWoUnissued.status === 'RELEASED' &&
+      Number(snIssueWoUnissued.lines?.[0]?.issuedQuantity) === 0 &&
+      snIssueWoUnissuePage.items?.length === 1 &&
+      snIssueWoUnissuePage.items[0]?.status === 'AVAILABLE' &&
+      snIssueWoUnissuePage.items[0]?.outboundSourceType == null &&
+      snIssueWoUnissuePage.items[0]?.outboundSourceId == null,
+    status: snIssueWoUnissued?.status,
+    issuedQuantity: snIssueWoUnissued?.lines?.[0]?.issuedQuantity,
+    serialStatus: snIssueWoUnissuePage.items?.[0]?.status,
+  });
+  await req(`/work-orders/${snIssueWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: snIssueWoLineId,
+          quantity: 1,
+          serialNumbers: [snIssueCompCode],
+        },
+      ],
+    },
+  });
   const snIssueWoCancelled = await req(`/work-orders/${snIssueWo.id}/cancel`, {
     method: 'POST',
     token,
@@ -1758,6 +1801,49 @@ try {
       snScoIssuePage.items[0]?.outboundSourceId === snSco.id,
     status: snScoIssuePage.items?.[0]?.status,
     outboundSourceType: snScoIssuePage.items?.[0]?.outboundSourceType,
+  });
+  const snScoUnissued = await req(`/subcontract-orders/${snSco.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          subcontractOrderLineId: snScoLineId,
+          quantity: 1,
+          serialNumbers: [snScoCompCode],
+        },
+      ],
+    },
+  });
+  const snScoUnissuePage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snIssueComp.id)}&code=${encodeURIComponent(snScoCompCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-restore-on-sco-unissue',
+    ok:
+      snScoUnissued.status === 'RELEASED' &&
+      Number(snScoUnissued.lines?.[0]?.issuedQuantity) === 0 &&
+      snScoUnissuePage.items?.length === 1 &&
+      snScoUnissuePage.items[0]?.status === 'AVAILABLE' &&
+      snScoUnissuePage.items[0]?.outboundSourceType == null &&
+      snScoUnissuePage.items[0]?.outboundSourceId == null,
+    status: snScoUnissued?.status,
+    issuedQuantity: snScoUnissued?.lines?.[0]?.issuedQuantity,
+    serialStatus: snScoUnissuePage.items?.[0]?.status,
+  });
+  await req(`/subcontract-orders/${snSco.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          subcontractOrderLineId: snScoLineId,
+          quantity: 1,
+          serialNumbers: [snScoCompCode],
+        },
+      ],
+    },
   });
   const snScoLinkedPoId = snSco.purchaseOrderId;
   const snScoCancelled = await req(`/subcontract-orders/${snSco.id}/cancel`, {

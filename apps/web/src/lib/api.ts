@@ -129,6 +129,7 @@ import type {
   GlAccountDto,
   GlJournalDto,
   IssueWorkOrderRequest,
+  UnissueWorkOrderRequest,
   ListAttendanceRecordsQuery,
   ListShiftAttendanceReportQuery,
   ListBankAccountsQuery,
@@ -142,6 +143,7 @@ import type {
   CreateSubcontractOrderRequest,
   UpdateSubcontractOrderRequest,
   IssueSubcontractOrderRequest,
+  UnissueSubcontractOrderRequest,
   ReceiveSubcontractOrderRequest,
   SubcontractOrderDto,
   MrpDemandNetRequirementsDto,
@@ -2020,6 +2022,8 @@ export const workOrderApi = {
   release: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/release`, {}),
   issue: (id: string, body: IssueWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/issue`, body),
+  unissue: (id: string, body: UnissueWorkOrderRequest) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/unissue`, body),
   kitStatus: (id: string) =>
     apiGet<WorkOrderKitStatusDto>(`/work-orders/${id}/kit-status`),
   lockKit: (id: string) =>
@@ -2039,6 +2043,11 @@ export const workOrderApi = {
     apiPost<WorkOrderDto>(
       `/work-orders/${id}/operations/${operationId}/complete`,
       body,
+    ),
+  uncompleteOperation: (id: string, operationId: string) =>
+    apiPost<WorkOrderDto>(
+      `/work-orders/${id}/operations/${operationId}/uncomplete`,
+      {},
     ),
 };
 
@@ -2071,6 +2080,8 @@ export const subcontractOrderApi = {
     apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/submit`, {}),
   issue: (id: string, body: IssueSubcontractOrderRequest) =>
     apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/issue`, body),
+  unissue: (id: string, body: UnissueSubcontractOrderRequest) =>
+    apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/unissue`, body),
   receive: (id: string, body: ReceiveSubcontractOrderRequest) =>
     apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/receive`, body),
   cancel: (id: string) =>

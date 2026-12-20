@@ -451,6 +451,18 @@ export interface IssueWorkOrderRequest {
   requireKit?: boolean;
 }
 
+/** Return previously issued components (before any FG complete/scrap). */
+export interface UnissueWorkOrderLineRequest {
+  workOrderLineId: string;
+  quantity: number;
+  /** Required when component item.serialTracked: length must equal quantity (integer). */
+  serialNumbers?: string[];
+}
+
+export interface UnissueWorkOrderRequest {
+  lines: UnissueWorkOrderLineRequest[];
+}
+
 export interface CompleteWorkOrderRequest {
   quantity: number;
   /**
@@ -620,6 +632,16 @@ export interface UpdateSubcontractOrderRequest {
 }
 
 export interface IssueSubcontractOrderRequest {
+  lines: Array<{
+    subcontractOrderLineId: string;
+    quantity: number;
+    /** Required when component item.serialTracked: length must equal quantity (integer). */
+    serialNumbers?: string[];
+  }>;
+}
+
+/** Return previously issued components (before any FG receive). */
+export interface UnissueSubcontractOrderRequest {
   lines: Array<{
     subcontractOrderLineId: string;
     quantity: number;

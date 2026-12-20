@@ -26,6 +26,7 @@ import type {
   ListWorkOrdersQuery,
   PageMeta,
   ScrapWorkOrderRequest,
+  UnissueWorkOrderRequest,
   UpdateWorkOrderRequest,
   WorkOrderDto,
   WorkOrderKitStatusDto,
@@ -726,6 +727,115 @@ export class WorkOrderService {
     });
   }
 
+  /**
+   * Reverse a DONE routing step: clear report fields and reverse labor WIP.
+   * Allowed only before FG complete/scrap.
+   */
+  async uncompleteWorkOrderOperation(
+    tenantId: string,
+    workOrderId: string,
+    operationId: string,
+  ): Promise<WorkOrderDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotUncompleteOpStatus',
+          args: { status: row.status },
+        });
+      }
+      if (
+        Number(row.completedQuantity) > 1e-9 ||
+        Number(row.scrapedQuantity ?? 0) > 1e-9
+      ) {
+        throw new BadRequestException(
+          'manufacturing.workOrder.cannotUncompleteOpAfterComplete',
+        );
+      }
+
+      const op = await findOneForUpdate(manager, workOrderOps, {
+        id: operationId,
+        tenantId,
+        workOrderId: row.id,
+      });
+      if (!op) {
+        throw new NotFoundException('manufacturing.workOrder.operationNotFound');
+      }
+      if (op.status !== WorkOrderOperationStatus.DONE) {
+        return this.toWorkOrderDto(
+          row,
+          workOrderLines,
+          undefined,
+          workOrderOps,
+        );
+      }
+
+      const laborAmount = laborCostAmount({
+        plannedMinutes: Number(op.actualMinutes ?? 0),
+        laborRatePerHour: Number(op.laborRatePerHour ?? 0),
+      });
+      const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
+      const reverseAmount = roundWipAmount(
+        Math.min(laborAmount, Math.max(0, wipAmount)),
+      );
+      if (reverseAmount > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postWorkOrderLaborReverse(
+          tenantId,
+          {
+            workOrderId: row.id,
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            amount: reverseAmount,
+            operationName: op.name,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = String(roundWipAmount(wipAmount - reverseAmount));
+      }
+
+      op.status = WorkOrderOperationStatus.PENDING;
+      op.actualMinutes = null;
+      op.employeeId = null;
+      op.completedAt = null;
+      await workOrderOps.save(op);
+
+      const lines = await workOrderLines.find({
+        where: { workOrderId: row.id, tenantId },
+        select: ['issuedQuantity'],
+      });
+      const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
+      const remainingOps = await workOrderOps.find({
+        where: { workOrderId: row.id, tenantId },
+        select: ['id', 'status'],
+      });
+      const anyDoneOp = remainingOps.some(
+        (entry) =>
+          entry.id !== op.id &&
+          entry.status === WorkOrderOperationStatus.DONE,
+      );
+      row.status =
+        !anyIssued && !anyDoneOp
+          ? WorkOrderStatus.RELEASED
+          : WorkOrderStatus.IN_PROGRESS;
+      await workOrders.save(row);
+      return this.toWorkOrderDto(row, workOrderLines, undefined, workOrderOps);
+    });
+  }
+
   async submitWorkOrder(
     tenantId: string,
     workOrderId: string,
@@ -981,6 +1091,157 @@ export class WorkOrderService {
         lines,
         manager.getRepository(WorkOrderOperationEntity),
       );
+    });
+  }
+
+  /**
+   * Return previously issued components (SO-unship style) before any
+   * complete/scrap. Restores serials, reverses stock + material WIP.
+   */
+  async unissueWorkOrder(
+    tenantId: string,
+    workOrderId: string,
+    input: UnissueWorkOrderRequest,
+  ): Promise<WorkOrderDto> {
+    if (!Array.isArray(input.lines) || input.lines.length === 0) {
+      throw new BadRequestException(
+        'manufacturing.workOrder.unissueLinesRequired',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.RELEASED &&
+        row.status !== WorkOrderStatus.IN_PROGRESS
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotUnissueStatus',
+          args: { status: row.status },
+        });
+      }
+      if (
+        Number(row.completedQuantity) > 1e-9 ||
+        Number(row.scrapedQuantity ?? 0) > 1e-9
+      ) {
+        throw new BadRequestException(
+          'manufacturing.workOrder.cannotUnissueAfterComplete',
+        );
+      }
+
+      const lines = await workOrderLines.find({
+        where: { workOrderId: row.id, tenantId },
+      });
+      const lineMap = new Map(lines.map((line) => [line.id, line]));
+      const seen = new Set<string>();
+      const unissueQtys: Array<{ itemId: string; quantity: number }> = [];
+
+      for (const [index, entry] of input.lines.entries()) {
+        const label = `lines[${index}]`;
+        const workOrderLineId = String(entry.workOrderLineId ?? '').trim();
+        if (!workOrderLineId) {
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.lineIdRequired',
+            args: { label },
+          });
+        }
+        if (seen.has(workOrderLineId)) {
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.duplicateLine',
+            args: { workOrderLineId },
+          });
+        }
+        seen.add(workOrderLineId);
+        const line = lineMap.get(workOrderLineId);
+        if (!line) {
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.lineNotOnDoc',
+            args: { workOrderLineId },
+          });
+        }
+        const qty = requirePositiveQty(entry.quantity, `${label}.quantity`);
+        const issued = Number(line.issuedQuantity);
+        if (qty > issued + 1e-9) {
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.unissueExceedsIssued',
+            args: { qty, issued, workOrderLineId },
+          });
+        }
+
+        // Restore serials first and reverse stock on those exact bin/lot
+        // slices (issue deducted from serial locations; LIFO alone can miss).
+        const serialSlices =
+          await this.inventoryService.restoreSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            serialNumbers: entry.serialNumbers,
+            sourceType: SerialNumberSourceType.WORK_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
+        if (serialSlices.length > 0) {
+          for (const slice of serialSlices) {
+            await this.inventoryService.reversePriorOutbound({
+              tenantId,
+              itemId: line.componentItemId,
+              warehouseId: row.warehouseId,
+              quantity: slice.quantity,
+              outboundReferenceType: 'work_order',
+              reverseReferenceType: 'work_order_unissue',
+              referenceId: row.id,
+              reason: `WO unissue ${row.number}`,
+              manager,
+              binId: slice.binId,
+              lotCode: slice.lotCode,
+            });
+          }
+        } else {
+          await this.inventoryService.reversePriorOutbound({
+            tenantId,
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            outboundReferenceType: 'work_order',
+            reverseReferenceType: 'work_order_unissue',
+            referenceId: row.id,
+            reason: `WO unissue ${row.number}`,
+            manager,
+          });
+        }
+        line.issuedQuantity = String(round4(issued - qty));
+        unissueQtys.push({ itemId: line.componentItemId, quantity: qty });
+      }
+
+      await workOrderLines.save(lines);
+      await this.postUnissueWipGl(tenantId, row, unissueQtys, manager);
+
+      const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
+      const ops = await workOrderOps.find({
+        where: { workOrderId: row.id, tenantId },
+        select: ['status'],
+      });
+      const anyDoneOp = ops.some(
+        (op) => op.status === WorkOrderOperationStatus.DONE,
+      );
+      if (!anyIssued && !anyDoneOp) {
+        row.status = WorkOrderStatus.RELEASED;
+      } else {
+        row.status = WorkOrderStatus.IN_PROGRESS;
+      }
+
+      const saved = await workOrders.save(row);
+      return this.toWorkOrderDto(saved, workOrderLines, lines, workOrderOps);
     });
   }
 
@@ -1771,6 +2032,67 @@ export class WorkOrderService {
     row.wipAmount = String(
       roundWipAmount(Number(row.wipAmount ?? 0) + amount),
     );
+  }
+
+  /**
+   * Reverse material WIP for unissue at last firm PO price.
+   * Clamped so remaining WIP never drops below booked labor.
+   */
+  private async postUnissueWipGl(
+    tenantId: string,
+    row: WorkOrderEntity,
+    unissueQtys: Array<{ itemId: string; quantity: number }>,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (unissueQtys.length === 0) return;
+    const prices = await this.resolveLastPurchaseUnitPrices(
+      tenantId,
+      unissueQtys.map((entry) => entry.itemId),
+      manager,
+    );
+    let amount = 0;
+    for (const entry of unissueQtys) {
+      amount = roundWipAmount(
+        amount +
+          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
+      );
+    }
+    if (!(amount > 0)) return;
+
+    const ops = await manager.getRepository(WorkOrderOperationEntity).find({
+      where: { workOrderId: row.id, tenantId },
+    });
+    const laborWip = roundWipAmount(
+      ops
+        .filter((op) => op.status === WorkOrderOperationStatus.DONE)
+        .reduce(
+          (sum, op) =>
+            sum +
+            laborCostAmount({
+              plannedMinutes: Number(op.actualMinutes ?? 0),
+              laborRatePerHour: Number(op.laborRatePerHour ?? 0),
+            }),
+          0,
+        ),
+    );
+    const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
+    const materialCap = roundWipAmount(Math.max(0, wipAmount - laborWip));
+    amount = roundWipAmount(Math.min(amount, materialCap));
+    if (!(amount > 0)) return;
+
+    const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+    await this.glService.postWorkOrderUnissue(
+      tenantId,
+      {
+        workOrderId: row.id,
+        number: row.number,
+        sourceId: nextGlEventSourceId(row.id, nextSeq),
+        amount,
+      },
+      manager,
+    );
+    row.glEventSeq = nextSeq;
+    row.wipAmount = String(roundWipAmount(wipAmount - amount));
   }
 
   /**

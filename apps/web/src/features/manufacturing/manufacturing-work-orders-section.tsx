@@ -189,6 +189,10 @@ export function ManufacturingWorkOrdersSection() {
   const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<
     Record<string, string>
   >({});
+  /** Per work-order line id → serial codes text for unissue. */
+  const [unissueSerialsByLineId, setUnissueSerialsByLineId] = useState<
+    Record<string, string>
+  >({});
   const [scrapQtyById, setScrapQtyById] = useState<Record<string, string>>({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
   const [scrapBackflushById, setScrapBackflushById] = useState<
@@ -923,6 +927,25 @@ export function ManufacturingWorkOrdersSection() {
     }
   }
 
+  async function onUncompleteOperation(woId: string, operationId: string) {
+    setBusyId(`op-un-${operationId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await workOrderApi.uncompleteOperation(woId, operationId);
+      setMessage(
+        t('manufacturing.workOrder.operationUndone', {
+          number: updated.number,
+        }),
+      );
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function onSubmitWorkOrder(event: SubmitEvent) {
     event.preventDefault();
     setBusyId('create-wo');
@@ -1103,7 +1126,14 @@ export function ManufacturingWorkOrdersSection() {
 
   async function runWoAction(
     id: string,
-    action: 'submit' | 'issue' | 'complete' | 'scrap' | 'cancel' | 'delete',
+    action:
+      | 'submit'
+      | 'issue'
+      | 'unissue'
+      | 'complete'
+      | 'scrap'
+      | 'cancel'
+      | 'delete',
     wo?: WorkOrderDto,
   ) {
     setBusyId(`${action}-${id}`);
@@ -1154,6 +1184,54 @@ export function ManufacturingWorkOrdersSection() {
         });
         setMessage(t('manufacturing.workOrder.issued', { number: updated.number }));
         setIssueSerialsByLineId((prev) => {
+          const next = { ...prev };
+          for (const line of lines) {
+            delete next[line.workOrderLineId];
+          }
+          return next;
+        });
+      } else if (action === 'unissue') {
+        if (!wo) throw new Error(t('manufacturing.workOrder.missing'));
+        if (
+          Number(wo.completedQuantity) > 1e-9 ||
+          Number(wo.scrapedQuantity ?? 0) > 1e-9
+        ) {
+          throw new Error(t('manufacturing.workOrder.cannotUnissueAfterComplete'));
+        }
+        const lines: Array<{
+          workOrderLineId: string;
+          quantity: number;
+          serialNumbers?: string[];
+        }> = [];
+        for (const line of wo.lines) {
+          const quantity =
+            Math.round(Number(line.issuedQuantity) * 10000) / 10000;
+          if (!(quantity > 0)) continue;
+          const item = itemMap.get(line.componentItemId);
+          if (item?.serialTracked) {
+            const serialNumbers = parseSerialCodesInput(
+              unissueSerialsByLineId[line.id],
+            );
+            if (serialNumbers.length !== quantity) {
+              throw new Error(t('inventory.serial.codesRequired'));
+            }
+            lines.push({
+              workOrderLineId: line.id,
+              quantity,
+              serialNumbers,
+            });
+          } else {
+            lines.push({ workOrderLineId: line.id, quantity });
+          }
+        }
+        if (lines.length === 0) {
+          throw new Error(t('manufacturing.workOrder.noUnissuable'));
+        }
+        const updated = await workOrderApi.unissue(id, { lines });
+        setMessage(
+          t('manufacturing.workOrder.unissued', { number: updated.number }),
+        );
+        setUnissueSerialsByLineId((prev) => {
           const next = { ...prev };
           for (const line of lines) {
             delete next[line.workOrderLineId];
@@ -1748,6 +1826,28 @@ export function ManufacturingWorkOrdersSection() {
                                       </Button>
                                     </div>
                                   ) : null}
+                                  {canIssue &&
+                                  op.status ===
+                                    WorkOrderOperationStatus.DONE &&
+                                  Number(wo.completedQuantity) <= 1e-9 &&
+                                  Number(wo.scrapedQuantity ?? 0) <= 1e-9 ? (
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      className="w-fit"
+                                      disabled={busyId === `op-un-${op.id}`}
+                                      onClick={() =>
+                                        void onUncompleteOperation(
+                                          wo.id,
+                                          op.id,
+                                        )
+                                      }
+                                    >
+                                      {t(
+                                        'manufacturing.workOrder.uncompleteOp',
+                                      )}
+                                    </Button>
+                                  ) : null}
                                 </div>
                               );
                             })}
@@ -1876,6 +1976,61 @@ export function ManufacturingWorkOrdersSection() {
                             >
                               {t('manufacturing.workOrder.issueRemaining')}
                             </Button>
+                            {Number(wo.completedQuantity) <= 1e-9 &&
+                            Number(wo.scrapedQuantity ?? 0) <= 1e-9 &&
+                            wo.lines.some(
+                              (line) => Number(line.issuedQuantity) > 1e-9,
+                            ) ? (
+                              <div className="flex flex-col gap-2">
+                                {wo.lines
+                                  .filter(
+                                    (line) =>
+                                      Number(line.issuedQuantity) > 1e-9 &&
+                                      itemMap.get(line.componentItemId)
+                                        ?.serialTracked === true,
+                                  )
+                                  .map((line) => (
+                                    <Field key={`unissue-sn-${line.id}`}>
+                                      <FieldLabel
+                                        htmlFor={`wo-unissue-serials-${line.id}`}
+                                      >
+                                        {t('manufacturing.workOrder.unissueSerials')}{' '}
+                                        ·{' '}
+                                        {itemMap.get(line.componentItemId)
+                                          ?.sku ?? line.componentItemId}
+                                      </FieldLabel>
+                                      <Textarea
+                                        id={`wo-unissue-serials-${line.id}`}
+                                        name={`unissueSerials-${line.id}`}
+                                        className="min-h-14 font-mono text-xs"
+                                        value={
+                                          unissueSerialsByLineId[line.id] ?? ''
+                                        }
+                                        onChange={(e) =>
+                                          setUnissueSerialsByLineId((prev) => ({
+                                            ...prev,
+                                            [line.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder={t(
+                                          'inventory.serial.codesPlaceholder',
+                                        )}
+                                      />
+                                    </Field>
+                                  ))}
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  className="w-fit"
+                                  disabled={busyId === `unissue-${wo.id}`}
+                                  onClick={() =>
+                                    void runWoAction(wo.id, 'unissue', wo)
+                                  }
+                                >
+                                  {t('manufacturing.workOrder.unissueIssued')}
+                                </Button>
+                              </div>
+                            ) : null}
                             {kitStatusById[wo.id] ? (
                               <p className="text-muted-foreground m-0 text-xs leading-snug">
                                 {kitStatusById[wo.id]!.locked

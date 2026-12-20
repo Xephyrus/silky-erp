@@ -267,7 +267,7 @@ PENDING QI blocks PO `unreceive`.
 stateDiagram-v2
   [*] --> AVAILABLE: register
   AVAILABLE --> CONSUMED: ship_woScoIssue_adjustMinus_stocktakeMinus_qiFail
-  CONSUMED --> AVAILABLE: unship_salesReturn_or_woScoCancel
+  CONSUMED --> AVAILABLE: unship_unissue_salesReturn_or_woScoCancel
   AVAILABLE --> [*]: void_unreceive_or_purchaseReturn
   AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
 ```
@@ -277,7 +277,7 @@ stateDiagram-v2
 | PO receive / +adjust / WO·SCO FG / stocktake plus | register AVAILABLE |
 | SO ship / WO·SCO component issue / −adjust / stocktake minus / QI fail | CONSUMED |
 | Purchase return / PO unreceive | void delete |
-| Sales return / SO unship / **WO·SCO cancel after issue** | restore AVAILABLE |
+| Sales return / SO unship / **WO·SCO unissue / cancel after issue** | restore AVAILABLE |
 | WH transfer | relocate, stay AVAILABLE |
 | Backflush | serial-tracked components blocked (issue with codes first) |
 
@@ -294,12 +294,14 @@ flowchart TD
   WO_Draft -->|submitApprove| WO_Released[WO_RELEASED]
   WO_Released -->|optional_kit_lock| Kit[Reserved_components]
   WO_Released -->|issue| WO_Progress[WO_IN_PROGRESS]
+  WO_Progress -->|unissue| WO_Released
   WO_Progress -->|op_report_DONE| Ops[All_ops_DONE]
+  Ops -->|op_uncomplete| WO_Progress
   Ops -->|complete_INBOUND| WO_Done[WO_COMPLETED]
   WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
 ```
 
-Kit-status/lock; issue/complete GL WIP/FG; `serialTracked` components need `lines[].serialNumbers` on issue (CONSUMED like SO ship; stock is deducted from the selected serial's exact bin/lot slice; backflush blocked); cancel-after-issue restores issued serials → AVAILABLE and reverses the same slices. Legacy pre-upgrade work orders without serial outbound records may still cancel (missing records do not block; only restoring more serials than issued is rejected). Optional SO peg and `backflush` (non-serial; only `true` enables it — the string `"false"` must not trigger it); APS FORWARD/BACKWARD + changeover.
+Kit-status/lock; issue/complete GL WIP/FG; `serialTracked` components need `lines[].serialNumbers` on issue (CONSUMED like SO ship; stock is deducted from the selected serial's exact bin/lot slice; `POST .../unissue` reverses the selected serials’ exact bin/lot slices (same as issue); cancel reverses the same slices; backflush blocked). **Partial unissue** (before complete/scrap): return issued qty + restore serials + reverse material WIP; status returns to RELEASED when no issued qty and no DONE ops remain. **Op uncomplete** (before FG complete/scrap): DONE→PENDING and reverse labor WIP (`work_order_labor_reverse` Dr 6602/Cr 1403). Cancel-after-issue restores issued serials → AVAILABLE. Legacy pre-upgrade work orders without serial outbound records may still cancel (missing records do not block; only restoring more serials than issued is rejected). Optional SO peg and `backflush` (non-serial; only `true` enables it — the string `"false"` must not trigger it); APS FORWARD/BACKWARD + changeover.
 
 ### 7.2 Subcontract lite
 
@@ -308,11 +310,12 @@ flowchart TD
   SCO_Draft[SCO_DRAFT] -->|submitApprove| SCO_Released[SCO_RELEASED]
   SCO_Released -->|create| LinkedPO[Linked_DRAFT_PO_AP_only]
   SCO_Released -->|issue_components| SCO_Progress[SCO_IN_PROGRESS]
+  SCO_Progress -->|unissue| SCO_Released
   SCO_Progress -->|receive_FG_plus_fee| SCO_Done[SCO_COMPLETED]
   LinkedPO -->|invoice_only| AP[PurchaseInvoice]
 ```
 
-Linked PO: **no normal receive** (AP qty only). Cancel after issue (before receive) returns components + restores serials + reverses WIP and cancels the linked DRAFT PO.
+Linked PO: **no normal receive** (AP qty only). **Partial unissue** (before receive): return components + restore serials + reverse material WIP; RELEASED when nothing remains issued. Cancel after issue (before receive) returns components + restores serials + reverses WIP and cancels the linked DRAFT PO.
 
 ### 7.3 MRP
 

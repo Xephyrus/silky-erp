@@ -1263,6 +1263,9 @@ export const zhCN = {
   'manufacturing.subcontract.colNumber': '单号',
   'manufacturing.subcontract.empty': '暂无委外单',
   'manufacturing.subcontract.issueRemaining': '发剩余料',
+  'manufacturing.subcontract.unissueIssued': '退已发料',
+  'manufacturing.subcontract.unissued': '{number} 已退料',
+  'manufacturing.subcontract.noUnissuable': '没有可退的已发料',
   'manufacturing.subcontract.receive': '收回',
   'manufacturing.subcontract.receiveQty': '收回数量',
   'manufacturing.subcontract.backflush': '倒冲发料（自动补发缺口）',
@@ -1469,6 +1472,10 @@ export const zhCN = {
   'manufacturing.routing.confirmDelete': '确认删除工艺路线 {code}？',
   'manufacturing.routing.deleted': '工艺路线 {code} 已删除',
   'manufacturing.workOrder.issueRemaining': '领剩余料',
+  'manufacturing.workOrder.unissueIssued': '退已领料',
+  'manufacturing.workOrder.unissueSerials': '退料序列号',
+  'manufacturing.workOrder.unissued': '{number} 已退料',
+  'manufacturing.workOrder.noUnissuable': '没有可退的已领料',
   'manufacturing.workOrder.checkKit': '齐套检查',
   'manufacturing.workOrder.lockKit': '齐套锁库',
   'manufacturing.workOrder.unlockKit': '释放齐套锁',
@@ -1490,6 +1497,19 @@ export const zhCN = {
   'manufacturing.workOrder.missing': '缺少工单',
   'manufacturing.workOrder.noIssuable': '没有可领料数量',
   'manufacturing.workOrder.issued': '{number} 已领料',
+  'manufacturing.workOrder.unissueLinesRequired': '退料行不能为空',
+  'manufacturing.workOrder.cannotUnissueStatus':
+    '不能对状态为 {status} 的工单退料',
+  'manufacturing.workOrder.cannotUnissueAfterComplete':
+    '已有完工或报废数量时不能退料',
+  'manufacturing.workOrder.unissueExceedsIssued':
+    '退料数量 {qty} 超过行 {workOrderLineId} 已领 {issued}',
+  'manufacturing.workOrder.cannotUncompleteOpStatus':
+    '不能对状态为 {status} 的工单撤销工序报工',
+  'manufacturing.workOrder.cannotUncompleteOpAfterComplete':
+    '已有完工或报废数量时不能撤销工序报工',
+  'manufacturing.workOrder.uncompleteOp': '撤销报工',
+  'manufacturing.workOrder.operationUndone': '{number} 工序报工已撤销',
   'manufacturing.workOrder.completeQtyRequired': '请填写正数完工数量',
   'manufacturing.workOrder.scrapQtyRequired': '请填写正数报废数量',
   'manufacturing.workOrder.completed': '{number} 已完工 {quantity}',
@@ -1616,6 +1636,13 @@ export const zhCN = {
   'manufacturing.subcontract.issueLinesRequired': '发料行不能为空',
   'manufacturing.subcontract.cannotIssueStatus':
     '不能对状态为 {status} 的委外单发料',
+  'manufacturing.subcontract.unissueLinesRequired': '退料行不能为空',
+  'manufacturing.subcontract.cannotUnissueStatus':
+    '不能对状态为 {status} 的委外单退料',
+  'manufacturing.subcontract.cannotUnissueAfterReceive':
+    '已有收回数量时不能退料',
+  'manufacturing.subcontract.unissueExceedsIssued':
+    '退料数量 {qty} 超过行 {subcontractOrderLineId} 已发 {issued}',
   'manufacturing.subcontract.lineIdRequired':
     '{label}.subcontractOrderLineId 为必填',
   'manufacturing.subcontract.duplicateLine': '委外行重复：{lineId}',

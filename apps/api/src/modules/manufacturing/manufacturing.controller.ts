@@ -32,6 +32,8 @@ import type {
   CreateWorkOrderRequest,
   IssueSubcontractOrderRequest,
   IssueWorkOrderRequest,
+  UnissueSubcontractOrderRequest,
+  UnissueWorkOrderRequest,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
@@ -529,6 +531,21 @@ export class ManufacturingController {
     };
   }
 
+  @Post('work-orders/:id/unissue')
+  @RequirePermissions('work_order:update')
+  async unissueWorkOrder(
+    @Param('id') id: string,
+    @Body() body: UnissueWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.unissueWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
   @Post('work-orders/:id/complete')
   @RequirePermissions('work_order:update')
   async completeWorkOrder(
@@ -589,6 +606,21 @@ export class ManufacturingController {
         id,
         operationId,
         body ?? {},
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/operations/:operationId/uncomplete')
+  @RequirePermissions('work_order:update')
+  async uncompleteWorkOrderOperation(
+    @Param('id') id: string,
+    @Param('operationId') operationId: string,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.uncompleteWorkOrderOperation(
+        RequestContext.currentTenantId(),
+        id,
+        operationId,
       ),
     };
   }
@@ -745,6 +777,21 @@ export class ManufacturingController {
   ): Promise<ApiSuccess<SubcontractOrderDto>> {
     return {
       data: await this.manufacturingService.issueSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('subcontract-orders/:id/unissue')
+  @RequirePermissions('subcontract_order:update')
+  async unissueSubcontractOrder(
+    @Param('id') id: string,
+    @Body() body: UnissueSubcontractOrderRequest,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.unissueSubcontractOrder(
         RequestContext.currentTenantId(),
         id,
         body,

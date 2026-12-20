@@ -77,6 +77,10 @@ export function ManufacturingSubcontractSection() {
   const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<
     Record<string, string>
   >({});
+  /** Per subcontract line id → serial codes text for unissue. */
+  const [unissueSerialsByLineId, setUnissueSerialsByLineId] = useState<
+    Record<string, string>
+  >({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>(
     {},
   );
@@ -187,7 +191,13 @@ export function ManufacturingSubcontractSection() {
   async function runAction(
     id: string,
     action: () => Promise<SubcontractOrderDto>,
-    successKey: 'submitted' | 'issued' | 'received' | 'cancelled' | 'deleted',
+    successKey:
+      | 'submitted'
+      | 'issued'
+      | 'unissued'
+      | 'received'
+      | 'cancelled'
+      | 'deleted',
   ) {
     setBusyId(id);
     setError(null);
@@ -247,6 +257,58 @@ export function ManufacturingSubcontractSection() {
       'issued',
     );
     setIssueSerialsByLineId((prev) => {
+      const next = { ...prev };
+      for (const line of lines) {
+        delete next[line.subcontractOrderLineId];
+      }
+      return next;
+    });
+  }
+
+  async function onUnissueIssued(row: SubcontractOrderDto) {
+    if (Number(row.completedQuantity) > 1e-9) {
+      setError(t('manufacturing.subcontract.cannotUnissueAfterReceive'));
+      return;
+    }
+    const lines: Array<{
+      subcontractOrderLineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of row.lines) {
+      const issued = round4(line.issuedQuantity);
+      if (!(issued > 1e-9)) continue;
+      const item = itemMap.get(line.componentItemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(
+          unissueSerialsByLineId[line.id],
+        );
+        if (serialNumbers.length !== issued) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({
+          subcontractOrderLineId: line.id,
+          quantity: issued,
+          serialNumbers,
+        });
+      } else {
+        lines.push({
+          subcontractOrderLineId: line.id,
+          quantity: issued,
+        });
+      }
+    }
+    if (lines.length === 0) {
+      setError(t('manufacturing.subcontract.noUnissuable'));
+      return;
+    }
+    await runAction(
+      row.id,
+      () => subcontractOrderApi.unissue(row.id, { lines }),
+      'unissued',
+    );
+    setUnissueSerialsByLineId((prev) => {
       const next = { ...prev };
       for (const line of lines) {
         delete next[line.subcontractOrderLineId];
@@ -551,6 +613,47 @@ export function ManufacturingSubcontractSection() {
                             >
                               {t('manufacturing.subcontract.issueRemaining')}
                             </Button>
+                            {Number(row.completedQuantity) <= 1e-9 &&
+                            row.lines.some(
+                              (line) => Number(line.issuedQuantity) > 1e-9,
+                            ) ? (
+                              <>
+                                {row.lines
+                                  .filter(
+                                    (line) =>
+                                      Number(line.issuedQuantity) > 1e-9 &&
+                                      itemMap.get(line.componentItemId)
+                                        ?.serialTracked === true,
+                                  )
+                                  .map((line) => (
+                                    <Textarea
+                                      key={`sco-unissue-sn-${line.id}`}
+                                      name={`sco-unissue-serials-${line.id}`}
+                                      className="min-h-14 w-48 font-mono text-xs"
+                                      value={
+                                        unissueSerialsByLineId[line.id] ?? ''
+                                      }
+                                      onChange={(e) =>
+                                        setUnissueSerialsByLineId((prev) => ({
+                                          ...prev,
+                                          [line.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder={`${t('inventory.serial.codesPlaceholder')} (${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId})`}
+                                    />
+                                  ))}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  className="w-fit"
+                                  disabled={busyId === row.id}
+                                  onClick={() => void onUnissueIssued(row)}
+                                >
+                                  {t('manufacturing.subcontract.unissueIssued')}
+                                </Button>
+                              </>
+                            ) : null}
                           </div>
                         ) : null}
                         {canReceive ? (

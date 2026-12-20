@@ -120,12 +120,17 @@ const GL_BUSINESS_JOURNAL_SOURCES = new Set([
   'payroll_run',
   'payroll_run_payout',
   'work_order_issue',
+  'work_order_unissue',
   'work_order_complete',
   'work_order_labor',
+  'work_order_labor_reverse',
+  'work_order_scrap',
   'work_order_cancel',
   'subcontract_issue',
+  'subcontract_unissue',
   'subcontract_fee',
   'subcontract_complete',
+  'subcontract_cancel',
   'sales_order_ship',
   'sales_order_unship',
 ]);
@@ -1087,6 +1092,40 @@ export class GlService {
     );
   }
 
+  /**
+   * Reverse material WIP for a partial WO unissue: Dr 6401 / Cr 1403.
+   */
+  async postWorkOrderUnissue(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const expense = await this.requireAccountByCode(tenantId, '6401', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_unissue',
+        sourceId: input.sourceId,
+        memo: `WO unissue ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: expense.id, debit: amount },
+          { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
   /** Subcontract component issue into WIP: Dr 1403 / Cr 6401. */
   async postSubcontractIssue(
     tenantId: string,
@@ -1269,6 +1308,48 @@ export class GlService {
   }
 
   /**
+   * Reverse standard labor WIP when uncompleting an operation: Dr 6602 / Cr 1403.
+   */
+  async postWorkOrderLaborReverse(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      operationName?: string;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const laborExpense = await this.requireAccountByCode(
+      tenantId,
+      '6602',
+      manager,
+    );
+    const opLabel = input.operationName?.trim()
+      ? ` (${input.operationName.trim()})`
+      : '';
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_labor_reverse',
+        sourceId: input.sourceId,
+        memo: `WO labor reverse ${input.number}${opLabel}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: laborExpense.id, debit: amount },
+          { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
    * Write off WIP on scrap (no FG inbound): Dr 6401 / Cr 1403.
    * Skips when amount <= 0. sourceId must be unique per scrap event.
    */
@@ -1293,6 +1374,39 @@ export class GlService {
         sourceType: 'work_order_scrap',
         sourceId: input.sourceId,
         memo: `WO scrap ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: expense.id, debit: amount },
+          { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Reverse material WIP for a partial SCO unissue: Dr 6401 / Cr 1403.
+   */
+  async postSubcontractUnissue(
+    tenantId: string,
+    input: {
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const expense = await this.requireAccountByCode(tenantId, '6401', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'subcontract_unissue',
+        sourceId: input.sourceId,
+        memo: `Subcontract unissue ${input.number}`,
         entryDate: input.entryDate,
         lines: [
           { accountId: expense.id, debit: amount },
