@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { PurchaseOrderStatus } from '@silky/common';
 import {
+  addIssuedWipCostLayer,
+  allocateWipReversalAmounts,
   issueLineAmount,
+  planIssuedWipReversal,
+  reverseIssuedLineWipAmount,
+  reverseSnapshottedWipAmount,
   nextGlEventSourceId,
   pickLatestPurchaseUnitPrices,
   releaseWipAmount,
+  settleIssuedWipReversal,
   WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 
@@ -17,6 +23,162 @@ describe('wo-cost.util', () => {
     expect(issueLineAmount(10, 0)).toBe(0);
     expect(issueLineAmount(10, -1)).toBe(0);
     expect(issueLineAmount(0, 5)).toBe(0);
+  });
+
+  it('reverseSnapshottedWipAmount takes proportional share', () => {
+    expect(
+      reverseSnapshottedWipAmount({
+        issuedQuantity: 10,
+        issuedWipAmount: 100,
+        unissueQuantity: 4,
+      }),
+    ).toBe(40);
+  });
+
+  it('reverseSnapshottedWipAmount returns full snapshot on full unissue', () => {
+    expect(
+      reverseSnapshottedWipAmount({
+        issuedQuantity: 3,
+        issuedWipAmount: 10.0001,
+        unissueQuantity: 3,
+      }),
+    ).toBe(10.0001);
+  });
+
+  it('reverseIssuedLineWipAmount uses snapshot when present', () => {
+    expect(
+      reverseIssuedLineWipAmount({
+        issuedQuantity: 10,
+        issuedWipAmount: 50,
+        unissueQuantity: 2,
+        fallbackUnitPrice: 99,
+      }),
+    ).toBe(10);
+  });
+
+  it('reverseIssuedLineWipAmount falls back to current PO price', () => {
+    expect(
+      reverseIssuedLineWipAmount({
+        issuedQuantity: 10,
+        issuedWipAmount: 0,
+        unissueQuantity: 2,
+        fallbackUnitPrice: 7.5,
+      }),
+    ).toBe(15);
+  });
+
+  it('stores an explicit zero-cost issue layer instead of falling back later', () => {
+    const snapshot = addIssuedWipCostLayer({
+      issuedQuantityBefore: 0,
+      issuedWipAmountBefore: 0,
+      quantity: 2,
+      wipAmount: 0,
+    });
+    expect(snapshot.layers).toEqual([{ quantity: 2, wipAmount: 0 }]);
+    expect(snapshot.totalAmount).toBe(0);
+
+    const reversal = planIssuedWipReversal({
+      issuedQuantity: 2,
+      issuedWipAmount: snapshot.totalAmount,
+      issuedWipLayers: snapshot.layers,
+      unissueQuantity: 1,
+      fallbackUnitPrice: 99,
+    });
+    expect(reversal.rawAmount).toBe(0);
+    expect(reversal.nextLayers).toEqual([{ quantity: 1, wipAmount: 0 }]);
+  });
+
+  it('reverses the latest cost layer first and preserves older batch cost', () => {
+    const layers = [
+      { quantity: 2, wipAmount: 10 },
+      { quantity: 2, wipAmount: 30 },
+    ];
+    const first = planIssuedWipReversal({
+      issuedQuantity: 4,
+      issuedWipAmount: 40,
+      issuedWipLayers: layers,
+      unissueQuantity: 2,
+      fallbackUnitPrice: 100,
+    });
+    expect(first.rawAmount).toBe(30);
+    expect(first.nextLayers).toEqual([{ quantity: 2, wipAmount: 10 }]);
+
+    const second = planIssuedWipReversal({
+      issuedQuantity: 2,
+      issuedWipAmount: 10,
+      issuedWipLayers: first.nextLayers,
+      unissueQuantity: 2,
+      fallbackUnitPrice: 100,
+    });
+    expect(second.rawAmount).toBe(10);
+    expect(second.nextLayers).toEqual([]);
+  });
+
+  it('consumes a newer zero-cost layer before an older priced layer', () => {
+    const layers = [
+      { quantity: 2, wipAmount: 10 },
+      { quantity: 2, wipAmount: 0 },
+    ];
+    const zeroFirst = planIssuedWipReversal({
+      issuedQuantity: 4,
+      issuedWipAmount: 10,
+      issuedWipLayers: layers,
+      unissueQuantity: 2,
+      fallbackUnitPrice: 99,
+    });
+    expect(zeroFirst.rawAmount).toBe(0);
+    expect(zeroFirst.nextLayers).toEqual([{ quantity: 2, wipAmount: 10 }]);
+
+    const mixed = planIssuedWipReversal({
+      issuedQuantity: 4,
+      issuedWipAmount: 10,
+      issuedWipLayers: layers,
+      unissueQuantity: 3,
+      fallbackUnitPrice: 99,
+    });
+    expect(mixed.rawAmount).toBe(5);
+    expect(mixed.nextLayers).toEqual([{ quantity: 1, wipAmount: 5 }]);
+  });
+
+  it('adds a zero-cost layer after a priced one without losing the old batch', () => {
+    const snapshot = addIssuedWipCostLayer({
+      issuedWipLayers: [{ quantity: 2, wipAmount: 10 }],
+      issuedQuantityBefore: 2,
+      issuedWipAmountBefore: 10,
+      quantity: 1,
+      wipAmount: 0,
+    });
+    expect(snapshot.layers).toEqual([
+      { quantity: 2, wipAmount: 10 },
+      { quantity: 1, wipAmount: 0 },
+    ]);
+    expect(snapshot.totalAmount).toBe(10);
+  });
+
+  it('does not use current price for a legacy positive snapshot without layers', () => {
+    expect(
+      reverseIssuedLineWipAmount({
+        issuedQuantity: 10,
+        issuedWipAmount: 50,
+        issuedWipLayers: null,
+        unissueQuantity: 2,
+        fallbackUnitPrice: 99,
+      }),
+    ).toBe(10);
+  });
+
+  it('settles clamped reversals and keeps remaining layer snapshots consistent', () => {
+    const plan = planIssuedWipReversal({
+      issuedQuantity: 4,
+      issuedWipAmount: 20,
+      issuedWipLayers: [{ quantity: 4, wipAmount: 20 }],
+      unissueQuantity: 2,
+      fallbackUnitPrice: 0,
+    });
+    expect(allocateWipReversalAmounts([plan.rawAmount], 6)).toEqual([6]);
+    const settled = settleIssuedWipReversal(plan, 6);
+    expect(settled.layers).toEqual([{ quantity: 2, wipAmount: 14 }]);
+    expect(settled.remainingSnapshotAmount).toBe(14);
   });
 
   it('WIP_MATERIAL_PO_STATUSES are firm inbound only', () => {

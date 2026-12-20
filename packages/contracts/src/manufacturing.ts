@@ -58,6 +58,8 @@ export interface WorkOrderLineDto {
   componentItemId: string;
   requiredQuantity: number;
   issuedQuantity: number;
+  /** Material WIP capitalized for issued qty (snapshotted on issue). */
+  issuedWipAmount: number;
   /** Soft kit-lock reservation against warehouse ATP. */
   reservedQuantity: number;
 }
@@ -126,6 +128,11 @@ export interface WorkOrderDto extends TenantScoped {
   notes: string | null;
   /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
   dueDate: string | null;
+  /**
+   * Soft kit-lock intent. True after kit-lock until unlock/cancel/complete;
+   * unissue re-reserves returned qty while this flag stays set.
+   */
+  kitLocked: boolean;
   lines: WorkOrderLineDto[];
   /** Snapshot from active routing for the FG (may be empty). */
   operations: WorkOrderOperationDto[];
@@ -211,7 +218,9 @@ export interface WorkOrderKitStatusDto {
   workOrderId: string;
   warehouseId: string;
   ready: boolean;
-  /** True when any line has reservedQuantity > 0. */
+  /**
+   * True when WO `kitLocked` is set or any line still has reservedQuantity > 0.
+   */
   locked: boolean;
   lines: WorkOrderKitLineDto[];
 }
@@ -580,6 +589,8 @@ export interface SubcontractOrderLineDto {
   componentItemId: string;
   requiredQuantity: number;
   issuedQuantity: number;
+  /** Material WIP capitalized for issued qty (snapshotted on issue). */
+  issuedWipAmount: number;
 }
 
 export interface SubcontractOrderDto extends TenantScoped {

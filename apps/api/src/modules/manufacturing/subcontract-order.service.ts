@@ -54,11 +54,15 @@ import {
   explodeBomToLeaves,
 } from './bom-explode.util.js';
 import {
+  addIssuedWipCostLayer,
+  allocateWipReversalAmounts,
   issueLineAmount,
   nextGlEventSourceId,
   pickLatestPurchaseUnitPrices,
+  planIssuedWipReversal,
   releaseWipAmount,
   roundWipAmount,
+  settleIssuedWipReversal,
   WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 
@@ -265,6 +269,7 @@ export class SubcontractOrderService {
             componentItemId: line.itemId,
             requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
+            issuedWipAmount: '0',
           }),
         ),
       );
@@ -408,6 +413,7 @@ export class SubcontractOrderService {
             componentItemId: line.itemId,
             requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
+            issuedWipAmount: '0',
           }),
         ),
       );
@@ -574,7 +580,10 @@ export class SubcontractOrderService {
       });
       const lineMap = new Map(lines.map((line) => [line.id, line]));
       const seen = new Set<string>();
-      const issueQtys: Array<{ itemId: string; quantity: number }> = [];
+      const issueEntries: Array<{
+        line: SubcontractOrderLineEntity;
+        quantity: number;
+      }> = [];
 
       for (const [index, entry] of input.lines.entries()) {
         const label = `lines[${index}]`;
@@ -652,11 +661,11 @@ export class SubcontractOrderService {
           });
         }
         line.issuedQuantity = String(round4(issued + qty));
-        issueQtys.push({ itemId: line.componentItemId, quantity: qty });
+        issueEntries.push({ line, quantity: qty });
       }
 
+      await this.postIssueWipGl(tenantId, row, issueEntries, manager);
       await linesRepo.save(lines);
-      await this.postIssueWipGl(tenantId, row, issueQtys, manager);
       row.status = SubcontractOrderStatus.IN_PROGRESS;
       const saved = await orders.save(row);
       return this.toDto(saved, lines);
@@ -705,7 +714,11 @@ export class SubcontractOrderService {
       });
       const lineMap = new Map(lines.map((line) => [line.id, line]));
       const seen = new Set<string>();
-      const unissueQtys: Array<{ itemId: string; quantity: number }> = [];
+      const unissueEntries: Array<{
+        line: SubcontractOrderLineEntity;
+        quantity: number;
+        issuedBefore: number;
+      }> = [];
 
       for (const [index, entry] of input.lines.entries()) {
         const label = `lines[${index}]`;
@@ -781,11 +794,11 @@ export class SubcontractOrderService {
           });
         }
         line.issuedQuantity = String(round4(issued - qty));
-        unissueQtys.push({ itemId: line.componentItemId, quantity: qty });
+        unissueEntries.push({ line, quantity: qty, issuedBefore: issued });
       }
 
+      await this.postUnissueWipGl(tenantId, row, unissueEntries, manager);
       await linesRepo.save(lines);
-      await this.postUnissueWipGl(tenantId, row, unissueQtys, manager);
 
       const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
       row.status = anyIssued
@@ -836,7 +849,10 @@ export class SubcontractOrderService {
         where: { subcontractOrderId: row.id, tenantId },
       });
       if (backflush) {
-        const backflushQtys: Array<{ itemId: string; quantity: number }> = [];
+        const backflushEntries: Array<{
+          line: SubcontractOrderLineEntity;
+          quantity: number;
+        }> = [];
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
           const issued = Number(line.issuedQuantity);
@@ -869,13 +885,10 @@ export class SubcontractOrderService {
             manager,
           });
           line.issuedQuantity = String(round4(issued + shortfall));
-          backflushQtys.push({
-            itemId: line.componentItemId,
-            quantity: shortfall,
-          });
+          backflushEntries.push({ line, quantity: shortfall });
         }
+        await this.postIssueWipGl(tenantId, row, backflushEntries, manager);
         await linesRepo.save(lines);
-        await this.postIssueWipGl(tenantId, row, backflushQtys, manager);
       } else {
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
@@ -1063,6 +1076,8 @@ export class SubcontractOrderService {
           manager,
         });
         line.issuedQuantity = '0';
+        line.issuedWipAmount = '0';
+        line.issuedWipLayers = null;
       }
       await linesRepo.save(lines);
 
@@ -1096,24 +1111,43 @@ export class SubcontractOrderService {
     });
   }
 
+  /**
+   * Capitalize issued materials and snapshot line `issuedWipAmount`
+   * at the firm PO price used for this issue.
+   */
   private async postIssueWipGl(
     tenantId: string,
     row: SubcontractOrderEntity,
-    issueQtys: Array<{ itemId: string; quantity: number }>,
+    issueEntries: Array<{ line: SubcontractOrderLineEntity; quantity: number }>,
     manager: EntityManager,
   ): Promise<void> {
-    if (issueQtys.length === 0) return;
+    if (issueEntries.length === 0) return;
     const prices = await this.resolveLastPurchaseUnitPrices(
       tenantId,
-      issueQtys.map((entry) => entry.itemId),
+      issueEntries.map((entry) => entry.line.componentItemId),
       manager,
     );
     let amount = 0;
-    for (const entry of issueQtys) {
-      amount = roundWipAmount(
-        amount +
-          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
+    for (const entry of issueEntries) {
+      const lineAmount = issueLineAmount(
+        entry.quantity,
+        prices.get(entry.line.componentItemId) ?? 0,
       );
+      const snapshot = addIssuedWipCostLayer({
+        issuedWipLayers: entry.line.issuedWipLayers,
+        issuedQuantityBefore: roundWipAmount(
+          Math.max(
+            0,
+            Number(entry.line.issuedQuantity) - Number(entry.quantity),
+          ),
+        ),
+        issuedWipAmountBefore: Number(entry.line.issuedWipAmount ?? 0),
+        quantity: entry.quantity,
+        wipAmount: lineAmount,
+      });
+      entry.line.issuedWipLayers = snapshot.layers;
+      entry.line.issuedWipAmount = String(snapshot.totalAmount);
+      amount = roundWipAmount(amount + lineAmount);
     }
     if (!(amount > 0)) return;
 
@@ -1134,30 +1168,58 @@ export class SubcontractOrderService {
     );
   }
 
-  /** Reverse material WIP for unissue at last firm PO price. */
+  /** Reverse material WIP from LIFO cost layers (legacy fallback only). */
   private async postUnissueWipGl(
     tenantId: string,
     row: SubcontractOrderEntity,
-    unissueQtys: Array<{ itemId: string; quantity: number }>,
+    unissueEntries: Array<{
+      line: SubcontractOrderLineEntity;
+      quantity: number;
+      issuedBefore: number;
+    }>,
     manager: EntityManager,
   ): Promise<void> {
-    if (unissueQtys.length === 0) return;
+    if (unissueEntries.length === 0) return;
+
     const prices = await this.resolveLastPurchaseUnitPrices(
       tenantId,
-      unissueQtys.map((entry) => entry.itemId),
+      unissueEntries.map((entry) => entry.line.componentItemId),
       manager,
     );
-    let amount = 0;
-    for (const entry of unissueQtys) {
-      amount = roundWipAmount(
-        amount +
-          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
-      );
+
+    const parts: Array<{
+      line: SubcontractOrderLineEntity;
+      plan: ReturnType<typeof planIssuedWipReversal>;
+    }> = [];
+    let rawAmount = 0;
+    for (const entry of unissueEntries) {
+      const plan = planIssuedWipReversal({
+        issuedQuantity: entry.issuedBefore,
+        issuedWipAmount: Number(entry.line.issuedWipAmount ?? 0),
+        issuedWipLayers: entry.line.issuedWipLayers,
+        unissueQuantity: entry.quantity,
+        fallbackUnitPrice: prices.get(entry.line.componentItemId) ?? 0,
+      });
+      parts.push({ line: entry.line, plan });
+      rawAmount = roundWipAmount(rawAmount + plan.rawAmount);
     }
-    if (!(amount > 0)) return;
 
     const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
-    amount = roundWipAmount(Math.min(amount, wipAmount));
+    const amount = roundWipAmount(Math.min(rawAmount, wipAmount));
+    const appliedAmounts = allocateWipReversalAmounts(
+      parts.map((part) => part.plan.rawAmount),
+      amount,
+    );
+    parts.forEach((part, index) => {
+      // Consume zero-cost layers too; otherwise a later priced issue could
+      // incorrectly reverse against a stale zero batch.
+      const settled = settleIssuedWipReversal(
+        part.plan,
+        appliedAmounts[index] ?? 0,
+      );
+      part.line.issuedWipLayers = settled.layers;
+      part.line.issuedWipAmount = String(settled.remainingSnapshotAmount);
+    });
     if (!(amount > 0)) return;
 
     const nextSeq = Number(row.glEventSeq ?? 0) + 1;
@@ -1366,6 +1428,7 @@ export class SubcontractOrderService {
           componentItemId: line.componentItemId,
           requiredQuantity: round4(Number(line.requiredQuantity)),
           issuedQuantity: round4(Number(line.issuedQuantity)),
+          issuedWipAmount: round4(Number(line.issuedWipAmount ?? 0)),
         }),
       ),
     };

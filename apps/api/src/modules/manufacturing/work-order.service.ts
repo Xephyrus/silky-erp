@@ -73,11 +73,15 @@ import {
   plannedOperationMinutes,
 } from './routing-time.util.js';
 import {
+  addIssuedWipCostLayer,
+  allocateWipReversalAmounts,
   issueLineAmount,
   nextGlEventSourceId,
   pickLatestPurchaseUnitPrices,
+  planIssuedWipReversal,
   releaseWipAmount,
   roundWipAmount,
+  settleIssuedWipReversal,
   WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 import { workOrderFgRemaining } from './wo-so-peg.util.js';
@@ -204,7 +208,9 @@ export class WorkOrderService {
         });
         line.reservedQuantity = String(round4(reserved + need));
       }
+      row.kitLocked = true;
       await workOrderLines.save(lines);
+      await workOrders.save(row);
       return this.toWorkOrderDto(
         row,
         workOrderLines,
@@ -241,7 +247,9 @@ export class WorkOrderService {
         where: { workOrderId: row.id, tenantId },
       });
       await this.releaseAllLineReservations(tenantId, row, lines, manager);
+      row.kitLocked = false;
       await workOrderLines.save(lines);
+      await workOrders.save(row);
       return this.toWorkOrderDto(
         row,
         workOrderLines,
@@ -426,6 +434,7 @@ export class WorkOrderService {
             componentItemId: line.itemId,
             requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
+            issuedWipAmount: '0',
             reservedQuantity: '0',
           }),
         ),
@@ -569,6 +578,7 @@ export class WorkOrderService {
             componentItemId: line.itemId,
             requiredQuantity: String(line.quantity),
             issuedQuantity: '0',
+            issuedWipAmount: '0',
             reservedQuantity: '0',
           }),
         ),
@@ -995,7 +1005,10 @@ export class WorkOrderService {
       }
       const lineMap = new Map(lines.map((line) => [line.id, line]));
       const seen = new Set<string>();
-      const issueQtys: Array<{ itemId: string; quantity: number }> = [];
+      const issueEntries: Array<{
+        line: WorkOrderLineEntity;
+        quantity: number;
+      }> = [];
 
       for (const [index, entry] of input.lines.entries()) {
         const label = `lines[${index}]`;
@@ -1069,11 +1082,11 @@ export class WorkOrderService {
           });
         }
         line.issuedQuantity = String(round4(issued + qty));
-        issueQtys.push({ itemId: line.componentItemId, quantity: qty });
+        issueEntries.push({ line, quantity: qty });
       }
 
+      await this.postIssueWipGl(tenantId, row, issueEntries, manager);
       await workOrderLines.save(lines);
-      await this.postIssueWipGl(tenantId, row, issueQtys, manager);
       row.status = WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
       if (requestKey) {
@@ -1143,7 +1156,11 @@ export class WorkOrderService {
       });
       const lineMap = new Map(lines.map((line) => [line.id, line]));
       const seen = new Set<string>();
-      const unissueQtys: Array<{ itemId: string; quantity: number }> = [];
+      const unissueEntries: Array<{
+        line: WorkOrderLineEntity;
+        quantity: number;
+        issuedBefore: number;
+      }> = [];
 
       for (const [index, entry] of input.lines.entries()) {
         const label = `lines[${index}]`;
@@ -1190,9 +1207,14 @@ export class WorkOrderService {
             sourceLineId: line.id,
             manager,
           });
+        let restoredSlices: Array<{
+          binId: string;
+          lotCode: string;
+          quantity: number;
+        }> = [];
         if (serialSlices.length > 0) {
           for (const slice of serialSlices) {
-            await this.inventoryService.reversePriorOutbound({
+            const part = await this.inventoryService.reversePriorOutbound({
               tenantId,
               itemId: line.componentItemId,
               warehouseId: row.warehouseId,
@@ -1205,9 +1227,10 @@ export class WorkOrderService {
               binId: slice.binId,
               lotCode: slice.lotCode,
             });
+            restoredSlices.push(...part);
           }
         } else {
-          await this.inventoryService.reversePriorOutbound({
+          restoredSlices = await this.inventoryService.reversePriorOutbound({
             tenantId,
             itemId: line.componentItemId,
             warehouseId: row.warehouseId,
@@ -1220,11 +1243,21 @@ export class WorkOrderService {
           });
         }
         line.issuedQuantity = String(round4(issued - qty));
-        unissueQtys.push({ itemId: line.componentItemId, quantity: qty });
+        // Soft kit-lock: re-hold returned ATP on the same slices (SO unship style).
+        if (row.kitLocked) {
+          await this.reReserveUnissueSlices(
+            tenantId,
+            row,
+            line,
+            restoredSlices,
+            manager,
+          );
+        }
+        unissueEntries.push({ line, quantity: qty, issuedBefore: issued });
       }
 
+      await this.postUnissueWipGl(tenantId, row, unissueEntries, manager);
       await workOrderLines.save(lines);
-      await this.postUnissueWipGl(tenantId, row, unissueQtys, manager);
 
       const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
       const ops = await workOrderOps.find({
@@ -1316,7 +1349,10 @@ export class WorkOrderService {
       }
 
       if (backflush) {
-        const backflushQtys: Array<{ itemId: string; quantity: number }> = [];
+        const backflushEntries: Array<{
+          line: WorkOrderLineEntity;
+          quantity: number;
+        }> = [];
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
           const issued = Number(line.issuedQuantity);
@@ -1356,13 +1392,10 @@ export class WorkOrderService {
             manager,
           });
           line.issuedQuantity = String(round4(issued + shortfall));
-          backflushQtys.push({
-            itemId: line.componentItemId,
-            quantity: shortfall,
-          });
+          backflushEntries.push({ line, quantity: shortfall });
         }
+        await this.postIssueWipGl(tenantId, row, backflushEntries, manager);
         await workOrderLines.save(lines);
-        await this.postIssueWipGl(tenantId, row, backflushQtys, manager);
       } else {
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
@@ -1427,6 +1460,7 @@ export class WorkOrderService {
       // (unlockKit only allows RELEASED/IN_PROGRESS).
       if (row.status === WorkOrderStatus.COMPLETED) {
         await this.releaseAllLineReservations(tenantId, row, lines, manager);
+        row.kitLocked = false;
       }
       await workOrderLines.save(lines);
       const saved = await workOrders.save(row);
@@ -1512,7 +1546,10 @@ export class WorkOrderService {
       });
 
       if (backflush) {
-        const backflushQtys: Array<{ itemId: string; quantity: number }> = [];
+        const backflushEntries: Array<{
+          line: WorkOrderLineEntity;
+          quantity: number;
+        }> = [];
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
           const issued = Number(line.issuedQuantity);
@@ -1552,13 +1589,10 @@ export class WorkOrderService {
             manager,
           });
           line.issuedQuantity = String(round4(issued + shortfall));
-          backflushQtys.push({
-            itemId: line.componentItemId,
-            quantity: shortfall,
-          });
+          backflushEntries.push({ line, quantity: shortfall });
         }
+        await this.postIssueWipGl(tenantId, row, backflushEntries, manager);
         await workOrderLines.save(lines);
-        await this.postIssueWipGl(tenantId, row, backflushQtys, manager);
       } else {
         for (const line of lines) {
           const required = Number(line.requiredQuantity);
@@ -1598,7 +1632,9 @@ export class WorkOrderService {
           : WorkOrderStatus.IN_PROGRESS;
       if (row.status === WorkOrderStatus.COMPLETED) {
         await this.releaseAllLineReservations(tenantId, row, lines, manager);
+        row.kitLocked = false;
       }
+      await workOrderLines.save(lines);
       const saved = await workOrders.save(row);
       if (requestKey) {
         await this.recordActionRequest(
@@ -1657,6 +1693,7 @@ export class WorkOrderService {
         );
       }
       await this.releaseAllLineReservations(tenantId, row, lines, manager);
+      row.kitLocked = false;
       const issuedByItem = new Map<string, number>();
       for (const line of lines) {
         const issued = Number(line.issuedQuantity);
@@ -1708,6 +1745,8 @@ export class WorkOrderService {
           manager,
         });
         line.issuedQuantity = '0';
+        line.issuedWipAmount = '0';
+        line.issuedWipLayers = null;
       }
       await workOrderLines.save(lines);
 
@@ -1992,27 +2031,43 @@ export class WorkOrderService {
 
   /**
    * Capitalize issued materials: Dr 1403 / Cr 6401 at last firm PO unit price.
+   * Snapshots each line's `issuedWipAmount` so later unissue reverses the same $.
    * Missing/non-positive price → 0 for that qty (skip material WIP GL).
-   * Mutates row.wipAmount / row.glEventSeq when amount > 0.
+   * Mutates line.issuedWipAmount / row.wipAmount / row.glEventSeq when amount > 0.
    */
   private async postIssueWipGl(
     tenantId: string,
     row: WorkOrderEntity,
-    issueQtys: Array<{ itemId: string; quantity: number }>,
+    issueEntries: Array<{ line: WorkOrderLineEntity; quantity: number }>,
     manager: EntityManager,
   ): Promise<void> {
-    if (issueQtys.length === 0) return;
+    if (issueEntries.length === 0) return;
     const prices = await this.resolveLastPurchaseUnitPrices(
       tenantId,
-      issueQtys.map((row) => row.itemId),
+      issueEntries.map((entry) => entry.line.componentItemId),
       manager,
     );
     let amount = 0;
-    for (const entry of issueQtys) {
-      amount = roundWipAmount(
-        amount +
-          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
+    for (const entry of issueEntries) {
+      const lineAmount = issueLineAmount(
+        entry.quantity,
+        prices.get(entry.line.componentItemId) ?? 0,
       );
+      const snapshot = addIssuedWipCostLayer({
+        issuedWipLayers: entry.line.issuedWipLayers,
+        issuedQuantityBefore: roundWipAmount(
+          Math.max(
+            0,
+            Number(entry.line.issuedQuantity) - Number(entry.quantity),
+          ),
+        ),
+        issuedWipAmountBefore: Number(entry.line.issuedWipAmount ?? 0),
+        quantity: entry.quantity,
+        wipAmount: lineAmount,
+      });
+      entry.line.issuedWipLayers = snapshot.layers;
+      entry.line.issuedWipAmount = String(snapshot.totalAmount);
+      amount = roundWipAmount(amount + lineAmount);
     }
     if (!(amount > 0)) return;
 
@@ -2035,29 +2090,45 @@ export class WorkOrderService {
   }
 
   /**
-   * Reverse material WIP for unissue at last firm PO price.
+   * Reverse material WIP for unissue from LIFO per-batch cost layers.
+   * Zero-cost layers reverse zero; only a legacy quantity with no snapshot
+   * at all falls back to the current firm PO price.
    * Clamped so remaining WIP never drops below booked labor.
    */
   private async postUnissueWipGl(
     tenantId: string,
     row: WorkOrderEntity,
-    unissueQtys: Array<{ itemId: string; quantity: number }>,
+    unissueEntries: Array<{
+      line: WorkOrderLineEntity;
+      quantity: number;
+      issuedBefore: number;
+    }>,
     manager: EntityManager,
   ): Promise<void> {
-    if (unissueQtys.length === 0) return;
+    if (unissueEntries.length === 0) return;
+
     const prices = await this.resolveLastPurchaseUnitPrices(
       tenantId,
-      unissueQtys.map((entry) => entry.itemId),
+      unissueEntries.map((entry) => entry.line.componentItemId),
       manager,
     );
-    let amount = 0;
-    for (const entry of unissueQtys) {
-      amount = roundWipAmount(
-        amount +
-          issueLineAmount(entry.quantity, prices.get(entry.itemId) ?? 0),
-      );
+
+    const parts: Array<{
+      line: WorkOrderLineEntity;
+      plan: ReturnType<typeof planIssuedWipReversal>;
+    }> = [];
+    let rawAmount = 0;
+    for (const entry of unissueEntries) {
+      const plan = planIssuedWipReversal({
+        issuedQuantity: entry.issuedBefore,
+        issuedWipAmount: Number(entry.line.issuedWipAmount ?? 0),
+        issuedWipLayers: entry.line.issuedWipLayers,
+        unissueQuantity: entry.quantity,
+        fallbackUnitPrice: prices.get(entry.line.componentItemId) ?? 0,
+      });
+      parts.push({ line: entry.line, plan });
+      rawAmount = roundWipAmount(rawAmount + plan.rawAmount);
     }
-    if (!(amount > 0)) return;
 
     const ops = await manager.getRepository(WorkOrderOperationEntity).find({
       where: { workOrderId: row.id, tenantId },
@@ -2077,7 +2148,21 @@ export class WorkOrderService {
     );
     const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
     const materialCap = roundWipAmount(Math.max(0, wipAmount - laborWip));
-    amount = roundWipAmount(Math.min(amount, materialCap));
+    const amount = roundWipAmount(Math.min(rawAmount, materialCap));
+    const appliedAmounts = allocateWipReversalAmounts(
+      parts.map((part) => part.plan.rawAmount),
+      amount,
+    );
+    parts.forEach((part, index) => {
+      // Apply layer consumption even when the reversal amount is zero (for
+      // example an explicit zero-cost issue batch).
+      const settled = settleIssuedWipReversal(
+        part.plan,
+        appliedAmounts[index] ?? 0,
+      );
+      part.line.issuedWipLayers = settled.layers;
+      part.line.issuedWipAmount = String(settled.remainingSnapshotAmount);
+    });
     if (!(amount > 0)) return;
 
     const nextSeq = Number(row.glEventSeq ?? 0) + 1;
@@ -2317,6 +2402,47 @@ export class WorkOrderService {
     line.reservedQuantity = String(round4(reserved - releaseQty));
   }
 
+  /**
+   * After unissue stock reverse, re-hold ATP for a kit-locked WO (SO unship style).
+   * Caps at remaining-to-issue so reserved + issued never exceeds required.
+   */
+  private async reReserveUnissueSlices(
+    tenantId: string,
+    row: WorkOrderEntity,
+    line: WorkOrderLineEntity,
+    slices: Array<{ binId: string; lotCode: string; quantity: number }>,
+    manager: EntityManager,
+  ): Promise<void> {
+    const required = Number(line.requiredQuantity);
+    const issuedAfter = Number(line.issuedQuantity);
+    let room = round4(
+      Math.max(
+        0,
+        required - issuedAfter - Number(line.reservedQuantity ?? 0),
+      ),
+    );
+    if (!(room > 1e-9) || slices.length === 0) return;
+
+    for (const slice of slices) {
+      if (!(room > 1e-9)) break;
+      const take = round4(Math.min(room, Number(slice.quantity) || 0));
+      if (!(take > 0)) continue;
+      await this.inventoryService.reserveStock({
+        tenantId,
+        itemId: line.componentItemId,
+        warehouseId: row.warehouseId,
+        quantity: take,
+        manager,
+        binId: slice.binId,
+        lotCode: slice.lotCode,
+      });
+      line.reservedQuantity = String(
+        round4(Number(line.reservedQuantity ?? 0) + take),
+      );
+      room = round4(room - take);
+    }
+  }
+
   private async releaseAllLineReservations(
     tenantId: string,
     row: WorkOrderEntity,
@@ -2367,9 +2493,9 @@ export class WorkOrderService {
         };
       }),
     );
-    const locked = lines.some(
-      (line) => Number(line.reservedQuantity ?? 0) > 1e-9,
-    );
+    const locked =
+      row.kitLocked === true ||
+      lines.some((line) => Number(line.reservedQuantity ?? 0) > 1e-9);
     return {
       workOrderId: row.id,
       warehouseId: row.warehouseId,
@@ -2468,6 +2594,7 @@ export class WorkOrderService {
       wipAmount: roundWipAmount(Number(row.wipAmount ?? 0)),
       notes: row.notes,
       dueDate: row.dueDate ?? null,
+      kitLocked: row.kitLocked === true,
       lines: resolved.map((line) => this.toWorkOrderLineDto(line)),
       operations: resolvedOps.map((op) =>
         this.toWorkOrderOperationDto(op, plannedQuantity),
@@ -2481,6 +2608,7 @@ export class WorkOrderService {
       componentItemId: line.componentItemId,
       requiredQuantity: roundWipAmount(Number(line.requiredQuantity)),
       issuedQuantity: roundWipAmount(Number(line.issuedQuantity)),
+      issuedWipAmount: roundWipAmount(Number(line.issuedWipAmount ?? 0)),
       reservedQuantity: roundWipAmount(Number(line.reservedQuantity ?? 0)),
     };
   }

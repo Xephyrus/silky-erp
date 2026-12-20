@@ -111,4 +111,29 @@ export class SubcontractOrderLineEntity extends TenantBaseEntity {
     default: 0,
   })
   issuedQuantity!: string;
+
+  /**
+   * Snapshotted material WIP for this line's issued qty (firm PO price on issue).
+   * Unissue/cancel reverse from this amount.
+   */
+  @Column({
+    name: 'issued_wip_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  issuedWipAmount!: string;
+
+  /**
+   * LIFO material WIP cost batches (firm PO price on each issue).
+   * Zero-amount layers are explicit zero-cost issues; null/[] on a row with
+   * issued quantity is legacy data without a snapshot.
+   */
+  @Column({
+    name: 'issued_wip_layers',
+    type: 'simple-json',
+    nullable: true,
+  })
+  issuedWipLayers!: Array<{ quantity: number; wipAmount: number }> | null;
 }

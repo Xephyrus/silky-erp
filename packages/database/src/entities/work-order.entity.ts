@@ -77,6 +77,13 @@ export class WorkOrderEntity extends TenantBaseEntity {
   /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
   @Column({ name: 'due_date', type: 'varchar', length: 10, nullable: true })
   dueDate!: string | null;
+
+  /**
+   * Soft kit-lock intent. Survives issue (when line reserved drops to 0) so
+   * unissue can re-reserve returned components. Cleared on unlock/cancel/complete.
+   */
+  @Column({ name: 'kit_locked', type: 'boolean', default: false })
+  kitLocked!: boolean;
 }
 
 @Entity({ name: 'work_order_lines' })
@@ -92,6 +99,31 @@ export class WorkOrderLineEntity extends TenantBaseEntity {
 
   @Column({ name: 'issued_quantity', type: 'decimal', precision: 18, scale: 4, default: 0 })
   issuedQuantity!: string;
+
+  /**
+   * Snapshotted material WIP capitalized for this line's issued qty
+   * (at last firm PO price on each issue). Unissue/cancel reverse from this.
+   */
+  @Column({
+    name: 'issued_wip_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  issuedWipAmount!: string;
+
+  /**
+   * LIFO material WIP cost batches (firm PO price on each issue).
+   * Zero-amount layers are explicit zero-cost issues; null/[] on a row with
+   * issued quantity is legacy data without a snapshot.
+   */
+  @Column({
+    name: 'issued_wip_layers',
+    type: 'simple-json',
+    nullable: true,
+  })
+  issuedWipLayers!: Array<{ quantity: number; wipAmount: number }> | null;
 
   /**
    * Soft-reserved ATP for kit lock (warehouse FIFO on stock_levels.reserved).

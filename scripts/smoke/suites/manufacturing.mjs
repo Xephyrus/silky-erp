@@ -498,6 +498,27 @@ export async function runManufacturingSuite({
     },
   });
   const kitIssuedLine = (kitIssued.lines ?? [])[0];
+  const kitIssuedStatus = await req(
+    `/work-orders/${kitLockReleased.id}/kit-status`,
+    { token },
+  );
+  const kitUnissued = await req(`/work-orders/${kitLockReleased.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: (kitIssued.lines ?? [])
+        .map((line) => ({
+          workOrderLineId: line.id,
+          quantity: Number(line.issuedQuantity),
+        }))
+        .filter((line) => line.quantity > 0),
+    },
+  });
+  const kitUnissuedLine = (kitUnissued.lines ?? [])[0];
+  const kitUnissuedStatus = await req(
+    `/work-orders/${kitLockReleased.id}/kit-status`,
+    { token },
+  );
   results.push({
     step: 'work-order-kit-lock',
     ok:
@@ -509,11 +530,21 @@ export async function runManufacturingSuite({
       reservedAfterLock >= Number(kitLockedLine?.requiredQuantity ?? 0) &&
       Number(kitIssuedLine?.reservedQuantity ?? 0) === 0 &&
       Number(kitIssuedLine?.issuedQuantity ?? 0) ===
-        Number(kitIssuedLine?.requiredQuantity ?? 0),
+        Number(kitIssuedLine?.requiredQuantity ?? 0) &&
+      kitIssued.kitLocked === true &&
+      kitIssuedStatus.locked === true &&
+      Number(kitUnissuedLine?.issuedQuantity ?? 0) === 0 &&
+      Number(kitUnissuedLine?.reservedQuantity ?? 0) ===
+        Number(kitUnissuedLine?.requiredQuantity ?? 0) &&
+      kitUnissued.kitLocked === true &&
+      kitUnissuedStatus.locked === true &&
+      kitUnissuedStatus.ready === true,
     shortBlocked: kitLockShortBlocked,
     locked: kitLockedStatus?.locked,
     reservedBeforeIssue: kitLockedLine?.reservedQuantity,
     reservedAfterIssue: kitIssuedLine?.reservedQuantity,
+    reservedAfterUnissue: kitUnissuedLine?.reservedQuantity,
+    kitLockedAfterIssue: kitIssued?.kitLocked,
     stockReserved: reservedAfterLock,
   });
 
@@ -1073,8 +1104,9 @@ export async function runManufacturingSuite({
   results.push({
     step: 'work-order-stock-levels',
     ok:
-      // Kit-lock issued 2, backflush issued 4, and the main WO issued 10.
-      Math.abs(componentQtyAfter - (componentQtyBefore - 16)) < 1e-9 &&
+      // Kit-lock issued 2 then unissued 2 (net 0), backflush issued 4,
+      // and the main WO issued 10.
+      Math.abs(componentQtyAfter - (componentQtyBefore - 14)) < 1e-9 &&
       Math.abs(fgQtyAfter - (fgQtyBefore + 7)) < 1e-9,
     componentBefore: componentQtyBefore,
     componentAfter: componentQtyAfter,

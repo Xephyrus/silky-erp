@@ -310,10 +310,10 @@ flowchart TD
 
 要点：
 
-- 齐套：`kit-status` / `kit-lock`；`issue.requireKit` 未齐套拦领料。
+- 齐套：`kit-status` / `kit-lock`（头 `kitLocked` 标记；发料后仍算锁定）；`issue.requireKit` 未齐套拦领料；**退料时若仍 kitLocked 则按回冲切片重新预留**（同 SO unship）。
 - 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`；报废 `Dr 6401/Cr 1403`。
 - `serialTracked` 组件领料须 `lines[].serialNumbers`（同 SO 出货 → CONSUMED）；库存按选中序列号所在库位/批次精确扣减；`POST .../unissue` 按所选序列号库位/批次精确回冲（与发料对称）；取消逆向恢复同切片；倒冲对序列号组件拒绝。
-- **部分退料**（`unissue`，完工/报废前）：按行退已领量 + 序列号 restore + 冲材料 WIP；无已领且无 DONE 工序时回到 RELEASED。
+- **部分退料**（`unissue`，完工/报废前）：按行退已领量 + 序列号 restore + 按发料成本层 `issuedWipLayers` 后进先出冲材料 WIP（零成本层明确冲 0；仅无快照旧数据对未覆盖数量回退当前 firm PO 价）；无已领且无 DONE 工序时回到 RELEASED。
 - **撤销工序报工**（`operations/:opId/uncomplete`，完工/报废前）：DONE→PENDING，冲人工 WIP（`work_order_labor_reverse` Dr 6602/Cr 1403）。
 - 已领料取消：冲回库存 + WIP，并 `restoreAll` 发料序列号 → AVAILABLE（同 SO unship）。发布前无序列号出库记录的旧工单允许取消（缺失记录不阻塞，只恢复存在的记录；恢复数量超过已发数量仍报错）。
 - 可选钉扎销售行；可选 `backflush`（非序列号件；仅 `true` 开启，字符串 `"false"` 不会误触发）。
