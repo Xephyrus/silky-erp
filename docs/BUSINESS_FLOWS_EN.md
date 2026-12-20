@@ -266,8 +266,8 @@ PENDING QI blocks PO `unreceive`.
 ```mermaid
 stateDiagram-v2
   [*] --> AVAILABLE: register
-  AVAILABLE --> CONSUMED: ship_adjustMinus_stocktakeMinus_qiFail
-  CONSUMED --> AVAILABLE: unship_or_salesReturn
+  AVAILABLE --> CONSUMED: ship_woScoIssue_adjustMinus_stocktakeMinus_qiFail
+  CONSUMED --> AVAILABLE: unship_salesReturn_or_woScoCancel
   AVAILABLE --> [*]: void_unreceive_or_purchaseReturn
   AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
 ```
@@ -275,10 +275,11 @@ stateDiagram-v2
 | Action | SN effect |
 | --- | --- |
 | PO receive / +adjust / WO·SCO FG / stocktake plus | register AVAILABLE |
-| SO ship / −adjust / stocktake minus / QI fail | CONSUMED |
+| SO ship / WO·SCO component issue / −adjust / stocktake minus / QI fail | CONSUMED |
 | Purchase return / PO unreceive | void delete |
-| Sales return / SO unship | restore AVAILABLE |
+| Sales return / SO unship / **WO·SCO cancel after issue** | restore AVAILABLE |
 | WH transfer | relocate, stay AVAILABLE |
+| Backflush | serial-tracked components blocked (issue with codes first) |
 
 ---
 
@@ -298,7 +299,7 @@ flowchart TD
   WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
 ```
 
-Kit-status/lock; issue/complete GL WIP/FG; optional SO peg and backflush; APS FORWARD/BACKWARD + changeover.
+Kit-status/lock; issue/complete GL WIP/FG; `serialTracked` components need `lines[].serialNumbers` on issue (CONSUMED like SO ship; stock is deducted from the selected serial's exact bin/lot slice; backflush blocked); cancel-after-issue restores issued serials → AVAILABLE and reverses the same slices. Legacy pre-upgrade work orders without serial outbound records may still cancel (missing records do not block; only restoring more serials than issued is rejected). Optional SO peg and `backflush` (non-serial; only `true` enables it — the string `"false"` must not trigger it); APS FORWARD/BACKWARD + changeover.
 
 ### 7.2 Subcontract lite
 
@@ -311,7 +312,7 @@ flowchart TD
   LinkedPO -->|invoice_only| AP[PurchaseInvoice]
 ```
 
-Linked PO: **no normal receive** (AP qty only).
+Linked PO: **no normal receive** (AP qty only). Cancel after issue (before receive) returns components + restores serials + reverses WIP and cancels the linked DRAFT PO.
 
 ### 7.3 MRP
 

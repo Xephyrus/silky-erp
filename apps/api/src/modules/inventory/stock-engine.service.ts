@@ -36,7 +36,10 @@ import {
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryMasterService } from './inventory-master.service.js';
-import { SerialNumberService } from './serial-number.service.js';
+import {
+  SerialNumberService,
+  type SerialOutboundAllocation,
+} from './serial-number.service.js';
 
 export interface StockAdjustInput {
   tenantId: string;
@@ -330,6 +333,7 @@ export class StockEngineService {
       }
 
       const absQty = Math.abs(input.quantity);
+      let serialAllocations: SerialOutboundAllocation[] = [];
       if (input.quantity > 0) {
         await this.serials.registerInbound(tenantId, {
           itemId: input.itemId,
@@ -343,15 +347,43 @@ export class StockEngineService {
           manager,
         });
       } else {
-        await this.serials.consumeOutbound(tenantId, {
+        serialAllocations = await this.serials.consumeOutbound(tenantId, {
           itemId: input.itemId,
           warehouseId: input.warehouseId,
           quantity: absQty,
           serialNumbers: input.serialNumbers,
           sourceType: SerialNumberSourceType.STOCK_ADJUSTMENT,
           sourceId: referenceId,
+          ...(input.binId?.trim() ? { binId: input.binId.trim() } : {}),
+          ...(input.lotCode != null ? { lotCode } : {}),
           manager,
         });
+      }
+
+      if (input.quantity < 0 && serialAllocations.length > 0) {
+        for (const allocation of serialAllocations) {
+          await this.applyOutboundFifo(manager, {
+            tenantId,
+            itemId: input.itemId,
+            warehouseId: input.warehouseId,
+            binId: allocation.binId,
+            lotCode: allocation.lotCode,
+            quantity: allocation.quantity,
+            movementType: StockMovementType.ADJUSTMENT,
+            referenceType: 'stock_adjustment',
+            referenceId,
+            reason,
+          });
+        }
+        const levels = await manager.getRepository(StockLevelEntity).find({
+          where: { tenantId, itemId: input.itemId, warehouseId: input.warehouseId },
+          order: { createdAt: 'ASC' },
+        });
+        const first = levels[0];
+        if (!first) {
+          throw new BadRequestException('inventory.adjust.noLevelsAfter');
+        }
+        return this.toStockLevelDto(first);
       }
 
       if (input.quantity < 0 && !input.binId?.trim() && input.lotCode == null) {

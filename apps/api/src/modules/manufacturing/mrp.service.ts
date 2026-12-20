@@ -40,6 +40,7 @@ import {
 } from '../purchase/open-purchase-supply.util.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { BomService } from './bom.service.js';
+import { parseBooleanFlag } from './boolean-input.util.js';
 import {
   ActiveBomGraph,
   BomExplodeError,
@@ -94,9 +95,13 @@ function requirePositiveQty(value: unknown, field: string): number {
   return rounded;
 }
 
-function parseIncludeFlag(value: unknown, defaultValue: boolean): boolean {
+function parseIncludeFlag(
+  value: unknown,
+  field: string,
+  defaultValue: boolean,
+): boolean {
   if (value === undefined || value === null) return defaultValue;
-  return Boolean(value);
+  return parseBooleanFlag(value, field);
 }
 
 /** All finished-good + component item ids present in the active BOM graph. */
@@ -193,8 +198,16 @@ export class MrpService {
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
-    const includeWorkOrders = parseIncludeFlag(input.includeWorkOrders, true);
-    const includeSalesOrders = parseIncludeFlag(input.includeSalesOrders, true);
+    const includeWorkOrders = parseIncludeFlag(
+      input.includeWorkOrders,
+      'includeWorkOrders',
+      true,
+    );
+    const includeSalesOrders = parseIncludeFlag(
+      input.includeSalesOrders,
+      'includeSalesOrders',
+      true,
+    );
     if (!includeWorkOrders && !includeSalesOrders) {
       throw new BadRequestException('manufacturing.mrp.includeSourceRequired');
     }

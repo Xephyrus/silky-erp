@@ -563,6 +563,8 @@ export class StocktakeService {
             await this.serials.consumeOutbound(tenantId, {
               itemId: line.itemId,
               warehouseId: doc.warehouseId,
+              binId: line.binId,
+              lotCode: line.lotCode ?? '',
               quantity: absQty,
               serialNumbers: codes,
               sourceType: SerialNumberSourceType.STOCKTAKE,

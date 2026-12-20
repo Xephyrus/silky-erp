@@ -621,29 +621,49 @@ export class SalesOrderService {
           manager,
         });
 
-        await this.inventoryService.consumeSerialOutbound(tenantId, {
-          itemId: line.itemId,
-          warehouseId: input.warehouseId,
-          quantity: qty,
-          serialNumbers: plan.serialNumbers,
-          sourceType: SerialNumberSourceType.SALES_ORDER,
-          sourceId: order.id,
-          sourceLineId: line.id,
-          manager,
-        });
+        const serialAllocations =
+          await this.inventoryService.consumeSerialOutbound(tenantId, {
+            itemId: line.itemId,
+            warehouseId: input.warehouseId,
+            quantity: qty,
+            serialNumbers: plan.serialNumbers,
+            sourceType: SerialNumberSourceType.SALES_ORDER,
+            sourceId: order.id,
+            sourceLineId: line.id,
+            ...(sliceBin ? { binId: sliceBin } : {}),
+            ...(sliceLot !== undefined ? { lotCode: sliceLot } : {}),
+            manager,
+          });
 
-        await this.inventoryService.adjustStock({
-          tenantId,
-          itemId: line.itemId,
-          warehouseId: input.warehouseId,
-          ...(sliceBin ? { binId: sliceBin } : {}),
-          ...(sliceLot !== undefined ? { lotCode: sliceLot } : {}),
-          quantity: qty,
-          type: StockMovementType.OUTBOUND,
-          referenceType: 'sales_order',
-          referenceId: order.id,
-          manager,
-        });
+        if (serialAllocations.length > 0) {
+          for (const allocation of serialAllocations) {
+            await this.inventoryService.adjustStock({
+              tenantId,
+              itemId: line.itemId,
+              warehouseId: input.warehouseId,
+              binId: allocation.binId,
+              lotCode: allocation.lotCode,
+              quantity: allocation.quantity,
+              type: StockMovementType.OUTBOUND,
+              referenceType: 'sales_order',
+              referenceId: order.id,
+              manager,
+            });
+          }
+        } else {
+          await this.inventoryService.adjustStock({
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: input.warehouseId,
+            ...(sliceBin ? { binId: sliceBin } : {}),
+            ...(sliceLot !== undefined ? { lotCode: sliceLot } : {}),
+            quantity: qty,
+            type: StockMovementType.OUTBOUND,
+            referenceType: 'sales_order',
+            referenceId: order.id,
+            manager,
+          });
+        }
 
         const unitCost = await this.itemUnitCost(tenantId, line.itemId, manager);
         const lineCogs = roundUnitCost(unitCost * qty);

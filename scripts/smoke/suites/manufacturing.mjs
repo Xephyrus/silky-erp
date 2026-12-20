@@ -2300,6 +2300,72 @@ export async function runManufacturingSuite({
     journalId: scIssueJournal?.id,
   });
 
+  // Dedicated cancel-after-issue SCO (main scOrder continues to receive).
+  const scCancelOrder = await req('/subcontract-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: scBom.id,
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      processingUnitPrice: 5,
+      notes: 'smoke sco cancel after issue',
+    },
+  });
+  const scCancelReleased = await submitAndApproveSubcontractOrder(
+    token,
+    scCancelOrder.id,
+  );
+  const scCancelIssued = await req(
+    `/subcontract-orders/${scCancelOrder.id}/issue`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        lines: [
+          {
+            subcontractOrderLineId: scCancelReleased.lines[0].id,
+            quantity: 2,
+          },
+        ],
+      },
+    },
+  );
+  const scCancelLinkedPoId = scCancelReleased.purchaseOrderId;
+  const scCancelled = await req(
+    `/subcontract-orders/${scCancelOrder.id}/cancel`,
+    { method: 'POST', token },
+  );
+  const scCancelLinkedPo = scCancelLinkedPoId
+    ? await req(`/purchase-orders/${scCancelLinkedPoId}`, { token })
+    : null;
+  const scCancelJournals = await reqPaged(
+    '/gl/journals?sourceType=subcontract_cancel&pageSize=50',
+    { token },
+  );
+  const scCancelJournal = (scCancelJournals.items ?? []).find(
+    (row) =>
+      row.sourceType === 'subcontract_cancel' &&
+      String(row.sourceId ?? '').startsWith(`${scCancelOrder.id}#`),
+  );
+  results.push({
+    step: 'cancel-issued-subcontract-reverses-wip',
+    ok:
+      scCancelIssued.status === 'IN_PROGRESS' &&
+      scCancelled.status === 'CANCELLED' &&
+      Math.abs(Number(scCancelled.wipAmount)) < 0.0001 &&
+      (scCancelled.lines ?? []).every(
+        (line) => Number(line.issuedQuantity) === 0,
+      ) &&
+      Boolean(scCancelJournal) &&
+      scCancelJournal.status === 'POSTED' &&
+      (!scCancelLinkedPoId || scCancelLinkedPo?.status === 'CANCELLED'),
+    status: scCancelled?.status,
+    wipAmount: scCancelled?.wipAmount,
+    linkedPoStatus: scCancelLinkedPo?.status,
+  });
+
   const scReceived = await req(`/subcontract-orders/${scOrder.id}/receive`, {
     method: 'POST',
     token,

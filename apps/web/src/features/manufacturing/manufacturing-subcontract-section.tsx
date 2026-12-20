@@ -73,6 +73,10 @@ export function ManufacturingSubcontractSection() {
   const [receiveSerialsById, setReceiveSerialsById] = useState<
     Record<string, string>
   >({});
+  /** Per subcontract line id → serial codes text for issue. */
+  const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<
+    Record<string, string>
+  >({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>(
     {},
   );
@@ -204,17 +208,35 @@ export function ManufacturingSubcontractSection() {
   }
 
   async function onIssueRemaining(row: SubcontractOrderDto) {
-    const lines = row.lines
-      .map((line) => {
-        const remaining = round4(line.requiredQuantity - line.issuedQuantity);
-        return remaining > 1e-9
-          ? { subcontractOrderLineId: line.id, quantity: remaining }
-          : null;
-      })
-      .filter(Boolean) as Array<{
+    const lines: Array<{
       subcontractOrderLineId: string;
       quantity: number;
-    }>;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of row.lines) {
+      const remaining = round4(line.requiredQuantity - line.issuedQuantity);
+      if (!(remaining > 1e-9)) continue;
+      const item = itemMap.get(line.componentItemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(
+          issueSerialsByLineId[line.id],
+        );
+        if (serialNumbers.length !== remaining) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({
+          subcontractOrderLineId: line.id,
+          quantity: remaining,
+          serialNumbers,
+        });
+      } else {
+        lines.push({
+          subcontractOrderLineId: line.id,
+          quantity: remaining,
+        });
+      }
+    }
     if (lines.length === 0) {
       setError(t('manufacturing.subcontract.noIssuable'));
       return;
@@ -224,6 +246,13 @@ export function ManufacturingSubcontractSection() {
       () => subcontractOrderApi.issue(row.id, { lines }),
       'issued',
     );
+    setIssueSerialsByLineId((prev) => {
+      const next = { ...prev };
+      for (const line of lines) {
+        delete next[line.subcontractOrderLineId];
+      }
+      return next;
+    });
   }
 
   async function onReceive(row: SubcontractOrderDto) {
@@ -435,7 +464,10 @@ export function ManufacturingSubcontractSection() {
                 const canSubmit = row.status === SubcontractOrderStatus.DRAFT;
                 const canCancel =
                   row.status === SubcontractOrderStatus.DRAFT ||
-                  row.status === SubcontractOrderStatus.RELEASED;
+                  row.status === SubcontractOrderStatus.PENDING_APPROVAL ||
+                  row.status === SubcontractOrderStatus.RELEASED ||
+                  (row.status === SubcontractOrderStatus.IN_PROGRESS &&
+                    Number(row.completedQuantity) <= 1e-9);
                 const canDelete = row.status === SubcontractOrderStatus.DRAFT;
                 return (
                   <TableRow key={row.id}>
@@ -482,15 +514,44 @@ export function ManufacturingSubcontractSection() {
                           </Button>
                         ) : null}
                         {canIssue ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={busyId === row.id}
-                            onClick={() => void onIssueRemaining(row)}
-                          >
-                            {t('manufacturing.subcontract.issueRemaining')}
-                          </Button>
+                          <div className="flex w-full flex-col gap-2">
+                            {row.lines
+                              .filter((line) => {
+                                const rem = round4(
+                                  line.requiredQuantity - line.issuedQuantity,
+                                );
+                                return (
+                                  rem > 1e-9 &&
+                                  itemMap.get(line.componentItemId)
+                                    ?.serialTracked === true
+                                );
+                              })
+                              .map((line) => (
+                                <Textarea
+                                  key={`sco-issue-sn-${line.id}`}
+                                  name={`sco-issue-serials-${line.id}`}
+                                  className="min-h-14 w-48 font-mono text-xs"
+                                  value={issueSerialsByLineId[line.id] ?? ''}
+                                  onChange={(e) =>
+                                    setIssueSerialsByLineId((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={`${t('inventory.serial.codesPlaceholder')} (${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId})`}
+                                />
+                              ))}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              className="w-fit"
+                              disabled={busyId === row.id}
+                              onClick={() => void onIssueRemaining(row)}
+                            >
+                              {t('manufacturing.subcontract.issueRemaining')}
+                            </Button>
+                          </div>
                         ) : null}
                         {canReceive ? (
                           <>

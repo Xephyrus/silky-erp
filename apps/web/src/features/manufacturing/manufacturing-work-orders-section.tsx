@@ -185,6 +185,10 @@ export function ManufacturingWorkOrdersSection() {
   const [completeSerialsById, setCompleteSerialsById] = useState<
     Record<string, string>
   >({});
+  /** Per work-order line id → serial codes text for issue. */
+  const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<
+    Record<string, string>
+  >({});
   const [scrapQtyById, setScrapQtyById] = useState<Record<string, string>>({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
   const [scrapBackflushById, setScrapBackflushById] = useState<
@@ -1113,12 +1117,34 @@ export function ManufacturingWorkOrdersSection() {
         );
       } else if (action === 'issue') {
         if (!wo) throw new Error(t('manufacturing.workOrder.missing'));
-        const lines = wo.lines
-          .map((line) => ({
-            workOrderLineId: line.id,
-            quantity: Math.round((line.requiredQuantity - line.issuedQuantity) * 10000) / 10000,
-          }))
-          .filter((line) => line.quantity > 0);
+        const lines: Array<{
+          workOrderLineId: string;
+          quantity: number;
+          serialNumbers?: string[];
+        }> = [];
+        for (const line of wo.lines) {
+          const quantity =
+            Math.round(
+              (line.requiredQuantity - line.issuedQuantity) * 10000,
+            ) / 10000;
+          if (!(quantity > 0)) continue;
+          const item = itemMap.get(line.componentItemId);
+          if (item?.serialTracked) {
+            const serialNumbers = parseSerialCodesInput(
+              issueSerialsByLineId[line.id],
+            );
+            if (serialNumbers.length !== quantity) {
+              throw new Error(t('inventory.serial.codesRequired'));
+            }
+            lines.push({
+              workOrderLineId: line.id,
+              quantity,
+              serialNumbers,
+            });
+          } else {
+            lines.push({ workOrderLineId: line.id, quantity });
+          }
+        }
         if (lines.length === 0) {
           throw new Error(t('manufacturing.workOrder.noIssuable'));
         }
@@ -1127,6 +1153,13 @@ export function ManufacturingWorkOrdersSection() {
           requireKit: requireKitById[id] === true,
         });
         setMessage(t('manufacturing.workOrder.issued', { number: updated.number }));
+        setIssueSerialsByLineId((prev) => {
+          const next = { ...prev };
+          for (const line of lines) {
+            delete next[line.workOrderLineId];
+          }
+          return next;
+        });
       } else if (action === 'complete') {
         const raw = completeQtyById[id] ?? '';
         const quantity = Number(raw);
@@ -1792,6 +1825,46 @@ export function ManufacturingWorkOrdersSection() {
                                 {t('manufacturing.workOrder.requireKit')}
                               </FieldLabel>
                             </Field>
+                            {wo.lines
+                              .filter((line) => {
+                                const rem =
+                                  Math.round(
+                                    (line.requiredQuantity -
+                                      line.issuedQuantity) *
+                                      10000,
+                                  ) / 10000;
+                                return (
+                                  rem > 0 &&
+                                  itemMap.get(line.componentItemId)
+                                    ?.serialTracked === true
+                                );
+                              })
+                              .map((line) => (
+                                <Field key={`issue-sn-${line.id}`}>
+                                  <FieldLabel
+                                    htmlFor={`wo-issue-serials-${line.id}`}
+                                  >
+                                    {t('inventory.serial.codesLabel')} ·{' '}
+                                    {itemMap.get(line.componentItemId)?.sku ??
+                                      line.componentItemId}
+                                  </FieldLabel>
+                                  <Textarea
+                                    id={`wo-issue-serials-${line.id}`}
+                                    name={`issueSerials-${line.id}`}
+                                    className="min-h-14 font-mono text-xs"
+                                    value={issueSerialsByLineId[line.id] ?? ''}
+                                    onChange={(e) =>
+                                      setIssueSerialsByLineId((prev) => ({
+                                        ...prev,
+                                        [line.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={t(
+                                      'inventory.serial.codesPlaceholder',
+                                    )}
+                                  />
+                                </Field>
+                              ))}
                             <Button
                               type="button"
                               variant="secondary"

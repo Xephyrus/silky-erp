@@ -36,11 +36,20 @@ export type SerialOutboundInput = {
   warehouseId: string;
   quantity: number;
   serialNumbers?: string[];
+  /** Optional expected pick slice for consumeOutbound; mismatch rejects. */
+  binId?: string;
+  lotCode?: string;
   /** Required for consume/restoreOutbound; optional for voidInbound (inbound match). */
   sourceType?: SerialNumberSourceType;
   sourceId?: string;
   sourceLineId?: string | null;
   manager: EntityManager;
+};
+
+export type SerialOutboundAllocation = {
+  binId: string;
+  lotCode: string;
+  quantity: number;
 };
 
 /** Sales-return restore with optional outbound-source binding. */
@@ -249,14 +258,14 @@ export class SerialNumberService {
   async consumeOutbound(
     tenantId: string,
     input: SerialOutboundInput,
-  ): Promise<void> {
+  ): Promise<SerialOutboundAllocation[]> {
     const item = await this.loadItem(tenantId, input.itemId, input.manager);
     const codes = this.normalizeCodes(input.serialNumbers);
     if (!item.serialTracked) {
       if (codes.length > 0) {
         throw new BadRequestException('inventory.serial.notTracked');
       }
-      return;
+      return [];
     }
 
     const qty = this.requireIntegerQty(
@@ -269,6 +278,9 @@ export class SerialNumberService {
     }
 
     const repo = input.manager.getRepository(SerialNumberEntity);
+    const expectedBinId = input.binId?.trim();
+    const expectedLotCode =
+      input.lotCode !== undefined ? input.lotCode.trim() : undefined;
     const rows = await repo.find({
       where: {
         tenantId,
@@ -276,6 +288,8 @@ export class SerialNumberService {
         warehouseId: input.warehouseId,
         code: In(codes),
         status: SerialNumberStatus.AVAILABLE,
+        ...(expectedBinId ? { binId: expectedBinId } : {}),
+        ...(expectedLotCode !== undefined ? { lotCode: expectedLotCode } : {}),
       },
     });
     if (rows.length !== codes.length) {
@@ -294,6 +308,23 @@ export class SerialNumberService {
       row.outboundSourceLineId = input.sourceLineId ?? null;
     }
     await repo.save(rows);
+
+    const allocations = new Map<string, SerialOutboundAllocation>();
+    for (const row of rows) {
+      const lotCode = row.lotCode ?? '';
+      const key = `${row.binId}\u0000${lotCode}`;
+      const existing = allocations.get(key);
+      if (existing) {
+        existing.quantity += 1;
+      } else {
+        allocations.set(key, { binId: row.binId, lotCode, quantity: 1 });
+      }
+    }
+    return [...allocations.values()].sort(
+      (left, right) =>
+        left.binId.localeCompare(right.binId) ||
+        left.lotCode.localeCompare(right.lotCode),
+    );
   }
 
   /** Restore CONSUMED → AVAILABLE for unship. */

@@ -953,8 +953,8 @@ export const en: Record<MessageKey, string> = {
   'inventory.serial.source.sales_order': 'SO ship',
   'inventory.serial.source.stock_adjustment': 'Stock adjust',
   'inventory.serial.source.stock_transfer': 'Stock transfer',
-  'inventory.serial.source.work_order': 'WO complete',
-  'inventory.serial.source.subcontract_order': 'Subcontract receive',
+  'inventory.serial.source.work_order': 'Work order',
+  'inventory.serial.source.subcontract_order': 'Subcontract',
   'inventory.serial.source.purchase_return': 'Purchase return',
   'inventory.serial.source.sales_return': 'Sales return',
   'inventory.serial.source.stocktake': 'Stocktake',
@@ -977,6 +977,8 @@ export const en: Record<MessageKey, string> = {
   'inventory.serial.codeTooLong': 'Serial code max 128 characters',
   'inventory.serial.duplicateInRequest':
     'Duplicate serial code in request: {code}',
+  'inventory.serial.cancelRestoreMismatch':
+    'Serial restore on cancel mismatch: expected {expected}, got {actual}',
   'inventory.serial.countMismatch':
     'Serial code count must match quantity (expected {expected}, got {actual})',
   'inventory.serial.codeExists': 'Serial code already exists: {codes}',
@@ -1588,6 +1590,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.kitShort': '{count} short line(s)',
   'manufacturing.workOrder.kitShortDetail': 'Short: {detail}',
   'manufacturing.workOrder.kitNotReady': 'Kit not ready; cannot issue',
+  'manufacturing.validation.boolean': '{field} must be a boolean true/false',
   'manufacturing.workOrder.cannotLockKitStatus':
     'Cannot lock kit in status {status}',
   'manufacturing.workOrder.cannotUnlockKitStatus':
@@ -1766,6 +1769,10 @@ export const en: Record<MessageKey, string> = {
     'Cannot cancel subcontract order in status {status}',
   'manufacturing.subcontract.cannotCancelAfterIssue':
     'Cannot cancel subcontract order after materials were issued',
+  'manufacturing.subcontract.cannotCancelAfterReceive':
+    'Cannot cancel subcontract order after FG was received',
+  'manufacturing.subcontract.cannotCancelWithLinkedInvoice':
+    'Cannot cancel subcontract order while a linked purchase invoice is open',
   'manufacturing.subcontract.notesMax': 'notes max 200 characters',
   'manufacturing.subcontract.invalidDueDate': 'Invalid due date: {field}',
 

@@ -297,6 +297,8 @@ export class QualityInspectionService {
         await this.serials.consumeOutbound(tenantId, {
           itemId: row.itemId,
           warehouseId: row.warehouseId,
+          binId: row.binId,
+          lotCode: row.lotCode ?? '',
           quantity: qty,
           serialNumbers: codes,
           sourceType: SerialNumberSourceType.QUALITY_INSPECTION,

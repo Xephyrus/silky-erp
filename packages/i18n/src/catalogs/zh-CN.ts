@@ -910,8 +910,8 @@ export const zhCN = {
   'inventory.serial.source.sales_order': '销售出货',
   'inventory.serial.source.stock_adjustment': '库存调整',
   'inventory.serial.source.stock_transfer': '仓间调拨',
-  'inventory.serial.source.work_order': '工单完工',
-  'inventory.serial.source.subcontract_order': '委外收回',
+  'inventory.serial.source.work_order': '工单',
+  'inventory.serial.source.subcontract_order': '委外',
   'inventory.serial.source.purchase_return': '采购退货',
   'inventory.serial.source.sales_return': '销售退货',
   'inventory.serial.source.stocktake': '盘点',
@@ -928,6 +928,8 @@ export const zhCN = {
   'inventory.serial.codeRequired': '序列号不能为空',
   'inventory.serial.codeTooLong': '序列号最长 128 个字符',
   'inventory.serial.duplicateInRequest': '请求中序列号重复：{code}',
+  'inventory.serial.cancelRestoreMismatch':
+    '取消退料时序列号恢复数量不匹配：期望 {expected}，实际 {actual}',
   'inventory.serial.countMismatch':
     '序列号数量须与出入库数量一致（期望 {expected}，实际 {actual}）',
   'inventory.serial.codeExists': '序列号已存在：{codes}',
@@ -1478,6 +1480,7 @@ export const zhCN = {
   'manufacturing.workOrder.kitShort': '缺料 {count} 行',
   'manufacturing.workOrder.kitShortDetail': '缺料：{detail}',
   'manufacturing.workOrder.kitNotReady': '未齐套，无法领料',
+  'manufacturing.validation.boolean': '{field} 必须是布尔值 true/false',
   'manufacturing.workOrder.cannotLockKitStatus': '状态 {status} 不可齐套锁库',
   'manufacturing.workOrder.cannotUnlockKitStatus': '状态 {status} 不可释放齐套锁',
   'manufacturing.workOrder.complete': '完工',
@@ -1629,6 +1632,10 @@ export const zhCN = {
     '不能取消状态为 {status} 的委外单',
   'manufacturing.subcontract.cannotCancelAfterIssue':
     '已有发料数量时不能取消委外单',
+  'manufacturing.subcontract.cannotCancelAfterReceive':
+    '已有收回数量时不能取消委外单',
+  'manufacturing.subcontract.cannotCancelWithLinkedInvoice':
+    '关联采购账单未取消时不能取消委外单',
   'manufacturing.subcontract.notesMax': 'notes 最多 200 个字符',
   'manufacturing.subcontract.invalidDueDate': '无效的交期：{field}',
 

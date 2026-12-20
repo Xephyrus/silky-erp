@@ -964,6 +964,67 @@ export class PurchaseOrderService {
   }
 
   /**
+   * Cancel the DRAFT/pending linked AP PO when its subcontract order is cancelled.
+   * Blocks when any qty was advanced via receive or an open invoice exists.
+   */
+  async cancelLinkedSubcontractPo(
+    tenantId: string,
+    purchaseOrderId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
+    const order = await findOneForUpdate(manager, orders, {
+      id: purchaseOrderId,
+      tenantId,
+    });
+    if (!order) {
+      throw new NotFoundException('purchase.order.notFound');
+    }
+    if (!order.subcontractOrderId) {
+      throw new BadRequestException('purchase.order.notSubcontractLinked');
+    }
+    if (
+      order.status !== PurchaseOrderStatus.DRAFT &&
+      order.status !== PurchaseOrderStatus.PENDING_APPROVAL &&
+      order.status !== PurchaseOrderStatus.SUBMITTED
+    ) {
+      throw new BadRequestException({
+        message: 'purchase.order.cannotCancelStatus',
+        args: { status: order.status },
+      });
+    }
+    const lines = await linesRepo.find({
+      where: { purchaseOrderId: order.id, tenantId },
+    });
+    if (lines.some((line) => Number(line.receivedQuantity) > 0)) {
+      throw new BadRequestException('purchase.order.cannotCancelWithReceivedQty');
+    }
+    const openInvoice = await manager.getRepository(PurchaseInvoiceEntity).findOne({
+      where: {
+        tenantId,
+        purchaseOrderId: order.id,
+        status: Not(PurchaseInvoiceStatus.CANCELLED),
+      },
+    });
+    if (openInvoice) {
+      throw new BadRequestException(
+        'manufacturing.subcontract.cannotCancelWithLinkedInvoice',
+      );
+    }
+    if (order.status === PurchaseOrderStatus.PENDING_APPROVAL) {
+      await this.approvalWriter.cancelPendingForDocument(
+        tenantId,
+        ApprovalDocumentType.PURCHASE_ORDER,
+        order.id,
+        manager,
+      );
+    }
+    order.status = PurchaseOrderStatus.CANCELLED;
+    await orders.save(order);
+  }
+
+  /**
    * DRAFT PO linked to a subcontract order for processing-fee AP only.
    * Inventory is owned by the subcontract receive path.
    */

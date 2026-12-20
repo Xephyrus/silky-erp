@@ -273,8 +273,8 @@ PO 存在 PENDING 质检时禁止 `unreceive`。
 ```mermaid
 stateDiagram-v2
   [*] --> AVAILABLE: register
-  AVAILABLE --> CONSUMED: ship_adjustMinus_stocktakeMinus_qiFail
-  CONSUMED --> AVAILABLE: unship_or_salesReturn
+  AVAILABLE --> CONSUMED: ship_woScoIssue_adjustMinus_stocktakeMinus_qiFail
+  CONSUMED --> AVAILABLE: unship_salesReturn_or_woScoCancel
   AVAILABLE --> [*]: void_unreceive_or_purchaseReturn
   AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
 ```
@@ -282,10 +282,11 @@ stateDiagram-v2
 | 动作 | SN 效果 |
 | --- | --- |
 | PO 收货 / 正调整 / WO·SCO 成品入库 / 盘点盘盈 | 登记 AVAILABLE |
-| SO 出货 / 负调整 / 盘点盘亏 / 质检 fail | CONSUMED |
+| SO 出货 / WO·SCO 组件发料 / 负调整 / 盘点盘亏 / 质检 fail | CONSUMED |
 | 采购退货过账 / PO unreceive | void 删除（可再入库） |
-| 销售退货收货 / SO unship | restore AVAILABLE |
+| 销售退货收货 / SO unship / **WO·SCO 取消已发料** | restore AVAILABLE |
 | 仓间调拨 | 迁仓，仍为 AVAILABLE |
+| 倒冲领料 | 序列号组件禁止（须先显式发料带码） |
 
 ---
 
@@ -309,7 +310,9 @@ flowchart TD
 
 - 齐套：`kit-status` / `kit-lock`；`issue.requireKit` 未齐套拦领料。
 - 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`；报废 `Dr 6401/Cr 1403`。
-- 可选钉扎销售行；可选 `backflush`。
+- `serialTracked` 组件领料须 `lines[].serialNumbers`（同 SO 出货 → CONSUMED）；库存按选中序列号所在库位/批次精确扣减，取消逆向恢复同切片；倒冲对序列号组件拒绝。
+- 已领料取消：冲回库存 + WIP，并 `restoreAll` 发料序列号 → AVAILABLE（同 SO unship）。发布前无序列号出库记录的旧工单允许取消（缺失记录不阻塞，只恢复存在的记录；恢复数量超过已发数量仍报错）。
+- 可选钉扎销售行；可选 `backflush`（非序列号件；仅 `true` 开启，字符串 `"false"` 不会误触发）。
 - 产能 APS：FORWARD/BACKWARD + 拆分 + 换型矩阵 / `objective`。
 
 ### 7.2 委外加工 lite
@@ -324,6 +327,7 @@ flowchart TD
 ```
 
 关联 PO **禁止普通收货**（避免二次入库）；仅推进已收量供开票。
+已发料、未收回时可取消：退料 + 序列号 restore + 冲 WIP，并取消关联 DRAFT PO。
 
 ### 7.3 MRP
 

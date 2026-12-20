@@ -13,6 +13,7 @@ import {
   MAX_PAGE_SIZE,
   QualityInspectionSourceType,
   SalesOrderStatus,
+  SerialNumberSourceType,
   StockMovementType,
   WorkOrderOperationStatus,
   WorkOrderStatus,
@@ -60,6 +61,8 @@ import {
   explodeBomToLeaves,
 } from './bom-explode.util.js';
 import { backflushIssueQuantity } from './backflush.util.js';
+import { parseBooleanFlag } from './boolean-input.util.js';
+import { expectedIssuedSerialCount } from './issued-serial-count.util.js';
 import { parseScheduledSegments } from './capacity.util.js';
 import { evaluateKitStatus } from './kit-status.util.js';
 import { RoutingService } from './routing.service.js';
@@ -869,7 +872,7 @@ export class WorkOrderService {
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
       });
-      if (input.requireKit) {
+      if (parseBooleanFlag(input.requireKit, 'requireKit')) {
         const kit = await this.buildKitStatusDto(
           tenantId,
           row,
@@ -913,17 +916,48 @@ export class WorkOrderService {
           qty,
           manager,
         );
-        await this.inventoryService.adjustStock({
-          tenantId,
-          itemId: line.componentItemId,
-          warehouseId: row.warehouseId,
-          quantity: qty,
-          type: StockMovementType.OUTBOUND,
-          referenceType: 'work_order',
-          referenceId: row.id,
-          reason: `WO issue ${row.number}`,
-          manager,
-        });
+        // Consume the selected serials first, then deduct stock from the exact
+        // bin/lot slices those serials live in (not an unrelated FIFO slice).
+        const serialAllocations =
+          await this.inventoryService.consumeSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            serialNumbers: entry.serialNumbers,
+            sourceType: SerialNumberSourceType.WORK_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
+        if (serialAllocations.length > 0) {
+          for (const allocation of serialAllocations) {
+            await this.inventoryService.adjustStock({
+              tenantId,
+              itemId: line.componentItemId,
+              warehouseId: row.warehouseId,
+              binId: allocation.binId,
+              lotCode: allocation.lotCode,
+              quantity: allocation.quantity,
+              type: StockMovementType.OUTBOUND,
+              referenceType: 'work_order',
+              referenceId: row.id,
+              reason: `WO issue ${row.number}`,
+              manager,
+            });
+          }
+        } else {
+          await this.inventoryService.adjustStock({
+            tenantId,
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            type: StockMovementType.OUTBOUND,
+            referenceType: 'work_order',
+            referenceId: row.id,
+            reason: `WO issue ${row.number}`,
+            manager,
+          });
+        }
         line.issuedQuantity = String(round4(issued + qty));
         issueQtys.push({ itemId: line.componentItemId, quantity: qty });
       }
@@ -957,7 +991,7 @@ export class WorkOrderService {
     idempotencyKey?: string,
   ): Promise<WorkOrderDto> {
     const qty = requirePositiveQty(input.quantity, 'quantity');
-    const backflush = Boolean(input.backflush);
+    const backflush = parseBooleanFlag(input.backflush, 'backflush');
 
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
@@ -1039,6 +1073,16 @@ export class WorkOrderService {
             shortfall,
             manager,
           );
+          // Backflush has no serial codes; serialTracked components reject here.
+          await this.inventoryService.consumeSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: shortfall,
+            sourceType: SerialNumberSourceType.WORK_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
           await this.inventoryService.adjustStock({
             tenantId,
             itemId: line.componentItemId,
@@ -1154,7 +1198,7 @@ export class WorkOrderService {
     idempotencyKey?: string,
   ): Promise<WorkOrderDto> {
     const qty = requirePositiveQty(input.quantity, 'quantity');
-    const backflush = Boolean(input.backflush);
+    const backflush = parseBooleanFlag(input.backflush, 'backflush');
 
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
@@ -1225,6 +1269,16 @@ export class WorkOrderService {
             shortfall,
             manager,
           );
+          // Backflush has no serial codes; serialTracked components reject here.
+          await this.inventoryService.consumeSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: shortfall,
+            sourceType: SerialNumberSourceType.WORK_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
           await this.inventoryService.adjustStock({
             tenantId,
             itemId: line.componentItemId,
@@ -1342,6 +1396,42 @@ export class WorkOrderService {
         );
       }
       await this.releaseAllLineReservations(tenantId, row, lines, manager);
+      const issuedByItem = new Map<string, number>();
+      for (const line of lines) {
+        const issued = Number(line.issuedQuantity);
+        if (!(issued > 1e-9)) continue;
+        issuedByItem.set(
+          line.componentItemId,
+          round4((issuedByItem.get(line.componentItemId) ?? 0) + issued),
+        );
+      }
+      if (issuedByItem.size > 0) {
+        const expectedSerials = await expectedIssuedSerialCount(
+          tenantId,
+          issuedByItem,
+          manager,
+        );
+        // Same pattern as SO unship: restore CONSUMED → AVAILABLE before stock reverse.
+        const restored =
+          await this.inventoryService.restoreAllSerialsForOutboundSource(
+            tenantId,
+            {
+              warehouseId: row.warehouseId,
+              sourceType: SerialNumberSourceType.WORK_ORDER,
+              sourceId: row.id,
+              manager,
+            },
+          );
+        // Pre-upgrade issues have no outbound serial records. A shortfall can
+        // therefore be legacy data and must not block cancellation; only
+        // restoring more serials than were issued indicates corruption.
+        if (restored > expectedSerials) {
+          throw new BadRequestException({
+            message: 'inventory.serial.cancelRestoreMismatch',
+            args: { expected: expectedSerials, actual: restored },
+          });
+        }
+      }
       for (const line of lines) {
         const issued = Number(line.issuedQuantity);
         if (!(issued > 0)) continue;

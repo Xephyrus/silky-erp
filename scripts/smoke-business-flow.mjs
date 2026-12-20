@@ -1581,6 +1581,217 @@ try {
     inboundSourceType: snWoPage.items?.[0]?.inboundSourceType,
   });
 
+  // --- Serial consume on WO / SCO component issue (same as SO ship) ---
+  const snIssueStamp = `${Date.now()}`;
+  const snIssueCompCode = `SN-ISSUE-C-${snIssueStamp}`;
+  const snIssueComp = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-ISSUE-C-${snIssueStamp}`,
+      name: 'Smoke Serial Issue Component',
+      unit: 'pcs',
+      serialTracked: true,
+    },
+  });
+  const snIssueFg = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-ISSUE-FG-${snIssueStamp}`,
+      name: 'Smoke Serial Issue FG',
+      unit: 'pcs',
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snIssueComp.id,
+      warehouseId: warehouse.id,
+      quantity: 2,
+      reason: 'smoke serial issue component',
+      serialNumbers: [snIssueCompCode, `SN-ISSUE-C2-${snIssueStamp}`],
+    },
+  });
+  const snIssueBom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-SN-ISSUE-${snIssueStamp}`,
+      name: 'Smoke Serial Issue BOM',
+      itemId: snIssueFg.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: snIssueComp.id, quantity: 1 }],
+    },
+  });
+  const snIssueWoDraft = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: snIssueBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke serial wo issue',
+    },
+  });
+  const snIssueWo = await submitAndApproveWorkOrder(token, snIssueWoDraft.id);
+  const snIssueWoLineId = snIssueWo.lines?.[0]?.id;
+  let snWoIssueMissingBlocked = false;
+  try {
+    await req(`/work-orders/${snIssueWo.id}/issue`, {
+      method: 'POST',
+      token,
+      body: {
+        lines: [{ workOrderLineId: snIssueWoLineId, quantity: 1 }],
+      },
+    });
+  } catch (error) {
+    snWoIssueMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-wo-issue-missing-codes-blocked',
+    ok: snWoIssueMissingBlocked,
+  });
+  await req(`/work-orders/${snIssueWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: snIssueWoLineId,
+          quantity: 1,
+          serialNumbers: [snIssueCompCode],
+        },
+      ],
+    },
+  });
+  const snIssueWoPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snIssueComp.id)}&code=${encodeURIComponent(snIssueCompCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-consume-on-wo-issue',
+    ok:
+      snIssueWoPage.items?.length === 1 &&
+      snIssueWoPage.items[0]?.status === 'CONSUMED' &&
+      snIssueWoPage.items[0]?.outboundSourceType === 'work_order' &&
+      snIssueWoPage.items[0]?.outboundSourceId === snIssueWo.id,
+    status: snIssueWoPage.items?.[0]?.status,
+    outboundSourceType: snIssueWoPage.items?.[0]?.outboundSourceType,
+  });
+  const snIssueWoCancelled = await req(`/work-orders/${snIssueWo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  const snIssueWoRestoredPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snIssueComp.id)}&code=${encodeURIComponent(snIssueCompCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-restore-on-wo-cancel',
+    ok:
+      snIssueWoCancelled.status === 'CANCELLED' &&
+      snIssueWoRestoredPage.items?.length === 1 &&
+      snIssueWoRestoredPage.items[0]?.status === 'AVAILABLE' &&
+      snIssueWoRestoredPage.items[0]?.outboundSourceType == null &&
+      snIssueWoRestoredPage.items[0]?.outboundSourceId == null,
+    status: snIssueWoCancelled?.status,
+    serialStatus: snIssueWoRestoredPage.items?.[0]?.status,
+  });
+
+  const snScoCompCode = `SN-ISSUE-C2-${snIssueStamp}`;
+  const snScoDraft = await req('/subcontract-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: snIssueBom.id,
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      processingUnitPrice: 1,
+      notes: 'smoke serial sco issue',
+    },
+  });
+  const snSco = await submitAndApproveSubcontractOrder(token, snScoDraft.id);
+  const snScoLineId = snSco.lines?.[0]?.id;
+  let snScoIssueMissingBlocked = false;
+  try {
+    await req(`/subcontract-orders/${snSco.id}/issue`, {
+      method: 'POST',
+      token,
+      body: {
+        lines: [{ subcontractOrderLineId: snScoLineId, quantity: 1 }],
+      },
+    });
+  } catch (error) {
+    snScoIssueMissingBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'serial-sco-issue-missing-codes-blocked',
+    ok: snScoIssueMissingBlocked,
+  });
+  await req(`/subcontract-orders/${snSco.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          subcontractOrderLineId: snScoLineId,
+          quantity: 1,
+          serialNumbers: [snScoCompCode],
+        },
+      ],
+    },
+  });
+  const snScoIssuePage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snIssueComp.id)}&code=${encodeURIComponent(snScoCompCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-consume-on-sco-issue',
+    ok:
+      snScoIssuePage.items?.length === 1 &&
+      snScoIssuePage.items[0]?.status === 'CONSUMED' &&
+      snScoIssuePage.items[0]?.outboundSourceType === 'subcontract_order' &&
+      snScoIssuePage.items[0]?.outboundSourceId === snSco.id,
+    status: snScoIssuePage.items?.[0]?.status,
+    outboundSourceType: snScoIssuePage.items?.[0]?.outboundSourceType,
+  });
+  const snScoLinkedPoId = snSco.purchaseOrderId;
+  const snScoCancelled = await req(`/subcontract-orders/${snSco.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  const snScoRestoredPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snIssueComp.id)}&code=${encodeURIComponent(snScoCompCode)}`,
+    { token },
+  );
+  const snScoLinkedPo = snScoLinkedPoId
+    ? await req(`/purchase-orders/${snScoLinkedPoId}`, { token })
+    : null;
+  results.push({
+    step: 'serial-restore-on-sco-cancel',
+    ok:
+      snScoCancelled.status === 'CANCELLED' &&
+      Math.abs(Number(snScoCancelled.wipAmount)) < 0.0001 &&
+      (snScoCancelled.lines ?? []).every(
+        (line) => Number(line.issuedQuantity) === 0,
+      ) &&
+      snScoRestoredPage.items?.length === 1 &&
+      snScoRestoredPage.items[0]?.status === 'AVAILABLE' &&
+      snScoRestoredPage.items[0]?.outboundSourceType == null &&
+      // This serial fixture has no firm PO price, so WIP (and its cancel
+      // journal) is zero; the dedicated cancel-issued-subcontract-reverses-wip
+      // step covers the WIP reversal journal.
+      Math.abs(Number(snScoCancelled.wipAmount)) < 0.0001 &&
+      (!snScoLinkedPoId || snScoLinkedPo?.status === 'CANCELLED'),
+    status: snScoCancelled?.status,
+    serialStatus: snScoRestoredPage.items?.[0]?.status,
+    linkedPoStatus: snScoLinkedPo?.status,
+  });
+
   // --- Serial + QI fail consume ---
   const snQiCode = `SN-QI-${snStamp}`;
   const snQiItem = await req('/items', {

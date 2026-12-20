@@ -11,6 +11,7 @@ import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   QualityInspectionSourceType,
+  SerialNumberSourceType,
   StockMovementType,
   SubcontractOrderStatus,
 } from '@silky/common';
@@ -45,6 +46,8 @@ import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { BomService } from './bom.service.js';
 import { backflushIssueQuantity } from './backflush.util.js';
+import { parseBooleanFlag } from './boolean-input.util.js';
+import { expectedIssuedSerialCount } from './issued-serial-count.util.js';
 import {
   BomExplodeError,
   explodeBomToLeaves,
@@ -606,17 +609,47 @@ export class SubcontractOrderService {
           });
         }
 
-        await this.inventoryService.adjustStock({
-          tenantId,
-          itemId: line.componentItemId,
-          warehouseId: row.warehouseId,
-          quantity: qty,
-          type: StockMovementType.OUTBOUND,
-          referenceType: 'subcontract_order',
-          referenceId: row.id,
-          reason: `SCO issue ${row.number}`,
-          manager,
-        });
+        // Deduct the exact bin/lot slices of the selected serials.
+        const serialAllocations =
+          await this.inventoryService.consumeSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            serialNumbers: entry.serialNumbers,
+            sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
+        if (serialAllocations.length > 0) {
+          for (const allocation of serialAllocations) {
+            await this.inventoryService.adjustStock({
+              tenantId,
+              itemId: line.componentItemId,
+              warehouseId: row.warehouseId,
+              binId: allocation.binId,
+              lotCode: allocation.lotCode,
+              quantity: allocation.quantity,
+              type: StockMovementType.OUTBOUND,
+              referenceType: 'subcontract_order',
+              referenceId: row.id,
+              reason: `SCO issue ${row.number}`,
+              manager,
+            });
+          }
+        } else {
+          await this.inventoryService.adjustStock({
+            tenantId,
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: qty,
+            type: StockMovementType.OUTBOUND,
+            referenceType: 'subcontract_order',
+            referenceId: row.id,
+            reason: `SCO issue ${row.number}`,
+            manager,
+          });
+        }
         line.issuedQuantity = String(round4(issued + qty));
         issueQtys.push({ itemId: line.componentItemId, quantity: qty });
       }
@@ -635,7 +668,7 @@ export class SubcontractOrderService {
     input: ReceiveSubcontractOrderRequest,
   ): Promise<SubcontractOrderDto> {
     const qty = requirePositiveQty(input.quantity, 'quantity');
-    const backflush = Boolean(input.backflush);
+    const backflush = parseBooleanFlag(input.backflush, 'backflush');
 
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(SubcontractOrderEntity);
@@ -680,6 +713,16 @@ export class SubcontractOrderService {
             completedAfter,
           });
           if (shortfall <= 0) continue;
+          // Backflush has no serial codes; serialTracked components reject here.
+          await this.inventoryService.consumeSerialOutbound(tenantId, {
+            itemId: line.componentItemId,
+            warehouseId: row.warehouseId,
+            quantity: shortfall,
+            sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+            sourceId: row.id,
+            sourceLineId: line.id,
+            manager,
+          });
           await this.inventoryService.adjustStock({
             tenantId,
             itemId: line.componentItemId,
@@ -811,22 +854,22 @@ export class SubcontractOrderService {
       if (
         row.status !== SubcontractOrderStatus.DRAFT &&
         row.status !== SubcontractOrderStatus.PENDING_APPROVAL &&
-        row.status !== SubcontractOrderStatus.RELEASED
+        row.status !== SubcontractOrderStatus.RELEASED &&
+        row.status !== SubcontractOrderStatus.IN_PROGRESS
       ) {
         throw new BadRequestException({
           message: 'manufacturing.subcontract.cannotCancelStatus',
           args: { status: row.status },
         });
       }
+      if (Number(row.completedQuantity) > 1e-9) {
+        throw new BadRequestException(
+          'manufacturing.subcontract.cannotCancelAfterReceive',
+        );
+      }
       const lines = await linesRepo.find({
         where: { subcontractOrderId: row.id, tenantId },
       });
-      const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
-      if (anyIssued || Number(row.completedQuantity) > 1e-9) {
-        throw new BadRequestException(
-          'manufacturing.subcontract.cannotCancelAfterIssue',
-        );
-      }
       if (row.status === SubcontractOrderStatus.PENDING_APPROVAL) {
         await this.approvalWriter.cancelPendingForDocument(
           tenantId,
@@ -835,6 +878,84 @@ export class SubcontractOrderService {
           manager,
         );
       }
+
+      const issuedByItem = new Map<string, number>();
+      for (const line of lines) {
+        const issued = Number(line.issuedQuantity);
+        if (!(issued > 1e-9)) continue;
+        issuedByItem.set(
+          line.componentItemId,
+          round4((issuedByItem.get(line.componentItemId) ?? 0) + issued),
+        );
+      }
+      if (issuedByItem.size > 0) {
+        const expectedSerials = await expectedIssuedSerialCount(
+          tenantId,
+          issuedByItem,
+          manager,
+        );
+        // Same pattern as WO cancel / SO unship: restore SN then reverse stock.
+        const restored =
+          await this.inventoryService.restoreAllSerialsForOutboundSource(
+            tenantId,
+            {
+              warehouseId: row.warehouseId,
+              sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+              sourceId: row.id,
+              manager,
+            },
+          );
+        // Legacy issues may have no serial outbound records; allow restoring
+        // fewer than issued, but never more than issued.
+        if (restored > expectedSerials) {
+          throw new BadRequestException({
+            message: 'inventory.serial.cancelRestoreMismatch',
+            args: { expected: expectedSerials, actual: restored },
+          });
+        }
+      }
+      for (const line of lines) {
+        const issued = Number(line.issuedQuantity);
+        if (!(issued > 0)) continue;
+        await this.inventoryService.reversePriorOutbound({
+          tenantId,
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: issued,
+          outboundReferenceType: 'subcontract_order',
+          reverseReferenceType: 'subcontract_cancel',
+          referenceId: row.id,
+          reason: `SCO cancel ${row.number}`,
+          manager,
+        });
+        line.issuedQuantity = '0';
+      }
+      await linesRepo.save(lines);
+
+      const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
+      if (wipAmount > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postSubcontractCancelWip(
+          tenantId,
+          {
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            amount: wipAmount,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = '0';
+      }
+
+      if (row.purchaseOrderId) {
+        await this.purchaseService.cancelLinkedSubcontractPo(
+          tenantId,
+          row.purchaseOrderId,
+          manager,
+        );
+      }
+
       row.status = SubcontractOrderStatus.CANCELLED;
       const saved = await orders.save(row);
       return this.toDto(saved, lines);

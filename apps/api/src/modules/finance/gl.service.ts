@@ -1304,6 +1304,40 @@ export class GlService {
   }
 
   /**
+   * Reverse remaining subcontract WIP when an issued SCO is cancelled and
+   * materials are returned to stock: Dr 6401 / Cr 1403.
+   */
+  async postSubcontractCancelWip(
+    tenantId: string,
+    input: {
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const wip = await this.requireAccountByCode(tenantId, '1403', manager);
+    const expense = await this.requireAccountByCode(tenantId, '6401', manager);
+    await this.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'subcontract_cancel',
+        sourceId: input.sourceId,
+        memo: `Subcontract cancel WIP ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: expense.id, debit: amount },
+          { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
    * Reverse remaining WIP when an issued work order is cancelled and materials
    * are returned to stock: Dr 6401 material + Dr 6602 labor / Cr 1403.
    */
