@@ -1925,6 +1925,9 @@ export const en: Record<MessageKey, string> = {
   'purchase.invoice.submitted': '{number} submitted for approval, amount {amount}',
   'purchase.invoice.payPlaceholder': 'Pay',
   'purchase.invoice.pay': 'Pay',
+  'purchase.invoice.payBank': 'Pay from bank',
+  'purchase.invoice.payBankDefault': 'Default cash 1001',
+  'purchase.invoice.payBankBaseCurrencyOnly': 'Payment bank must use base currency',
   'purchase.invoice.poRequired': 'Select a received purchase order',
   'purchase.invoice.created':
     'Purchase invoice {number} created (DRAFT; net {net} / tax {tax} / gross {gross})',
@@ -2769,6 +2772,8 @@ export const en: Record<MessageKey, string> = {
   'finance.bank.csvRowAmountInvalid': "{label}: amount must be a non-zero finite number",
   'sales.invoice.notFound': "Sales invoice not found",
   'sales.invoice.draftAlreadyExists': "Sales order already has a draft sales invoice; issue or cancel it first",
+  'sales.invoice.pendingAlreadyExists':
+    "Sales order already has a sales invoice pending approval; approve, reject, or cancel it first",
   'sales.invoice.noUninvoicedAmount': "Sales order has no un-invoiced shipped amount to invoice",
   'sales.invoice.noUninvoicedAmountToIssue': "Sales order has no un-invoiced shipped amount to issue",
   'sales.invoice.pendingBlocksShip':
@@ -2810,6 +2815,9 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.returnMustBeReceived': "Sales return must be partially received or received (status {status})",
   'purchase.invoice.notFound': "Purchase invoice not found",
   'purchase.invoice.activeAlreadyExists': "Purchase order already has an active purchase invoice",
+  'purchase.invoice.draftAlreadyExists': "Purchase order already has a draft purchase invoice; issue or cancel it first",
+  'purchase.invoice.pendingAlreadyExists':
+    "Purchase order already has a purchase invoice pending approval; approve, reject, or cancel it first",
   'purchase.invoice.noReceivedAmount': "Purchase order has no received amount to invoice",
   'purchase.invoice.noUninvoicedAmountToIssue':
     "Purchase order has no uninvoiced received amount to bill",

@@ -23,6 +23,7 @@ import { Pager } from '../../components/pager';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { StatusBadge } from '../../components/status-badge';
 import type {
+  BankAccountDto,
   ItemDto,
   ListPurchaseOrdersQuery,
   PageMeta,
@@ -36,6 +37,7 @@ import type {
   WarehouseDto,
 } from '@silky/contracts';
 import {
+  bankAccountApi,
   inventoryApi,
   purchaseApi,
   purchaseDebitNoteApi,
@@ -168,7 +170,9 @@ export function PurchaseBillingSection() {
   const [invCurrency, setInvCurrency] = useState('CNY');
   const [invExchangeRate, setInvExchangeRate] = useState('1');
   const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  const [payBanks, setPayBanks] = useState<Record<string, string>>({});
 
   const [debitNotes, setDebitNotes] = useState<PurchaseDebitNoteDto[]>([]);
   const [debitNotesPage, setDebitNotesPage] = useState(1);
@@ -178,6 +182,7 @@ export function PurchaseBillingSection() {
   const [dnCurrency, setDnCurrency] = useState('CNY');
   const [dnExchangeRate, setDnExchangeRate] = useState('1');
   const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
+  const [dnPayBanks, setDnPayBanks] = useState<Record<string, string>>({});
   const [salesOrderNumberById, setSalesOrderNumberById] = useState<Map<string, string>>(
     () => new Map(),
   );
@@ -291,6 +296,7 @@ export function PurchaseBillingSection() {
         nextItems,
         nextWarehouses,
         nextTaxRates,
+        nextBanks,
         { pagedOrders, nextSoNumbers },
         pagedRfqs,
         pagedReturns,
@@ -308,6 +314,10 @@ export function PurchaseBillingSection() {
           .listWarehouses({ page: 1, pageSize: 100 })
           .then((paged) => paged.items),
         taxRateApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        bankAccountApi
+          .list({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items)
+          .catch(() => [] as BankAccountDto[]),
         fetchOrders(),
         purchaseRfqApi.list({ page: 1, pageSize: 20 }),
         purchaseReturnApi.list({ page: 1, pageSize: 20 }),
@@ -322,6 +332,7 @@ export function PurchaseBillingSection() {
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setTaxRates(nextTaxRates);
+      setBankAccounts(nextBanks.filter((row) => row.isActive));
       setInvTaxRateId(
         (value) =>
           value ||
@@ -1001,7 +1012,11 @@ export function PurchaseBillingSection() {
     }
     setBusyId(`pay-${doc.id}`);
     try {
-      const updated = await purchaseInvoiceApi.recordPayment(doc.id, { amount });
+      const bankAccountId = payBanks[doc.id]?.trim() || undefined;
+      const updated = await purchaseInvoiceApi.recordPayment(doc.id, {
+        amount,
+        bankAccountId,
+      });
       setMessage(
         t('purchase.invoice.paid', {
           number: updated.number,
@@ -1012,6 +1027,11 @@ export function PurchaseBillingSection() {
         }),
       );
       setPayAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setPayBanks((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -1095,7 +1115,11 @@ export function PurchaseBillingSection() {
     }
     setBusyId(`dn-pay-${doc.id}`);
     try {
-      const updated = await purchaseDebitNoteApi.recordPayment(doc.id, { amount });
+      const bankAccountId = dnPayBanks[doc.id]?.trim() || undefined;
+      const updated = await purchaseDebitNoteApi.recordPayment(doc.id, {
+        amount,
+        bankAccountId,
+      });
       setMessage(
         t('purchase.debitNote.refunded', {
           number: updated.number,
@@ -1106,6 +1130,11 @@ export function PurchaseBillingSection() {
         }),
       );
       setDnRefundAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setDnPayBanks((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -1425,6 +1454,26 @@ export function PurchaseBillingSection() {
                               }
                               placeholder={t('purchase.invoice.payPlaceholder')}
                             />
+                            <NativeSelect
+                              className="max-w-40"
+                              aria-label={t('purchase.invoice.payBank')}
+                              value={payBanks[doc.id] ?? ''}
+                              onChange={(e) =>
+                                setPayBanks((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">
+                                {t('purchase.invoice.payBankDefault')}
+                              </NativeSelectOption>
+                              {bankAccounts.map((bank) => (
+                                <NativeSelectOption key={bank.id} value={bank.id}>
+                                  {bank.code} · {bank.name}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
                             <Button
                               disabled={busyId === `pay-${doc.id}`}
                               onClick={() => void onRecordPurchasePayment(doc)}
@@ -1598,6 +1647,26 @@ export function PurchaseBillingSection() {
                               }
                               placeholder={t('purchase.debitNote.refundPlaceholder')}
                             />
+                            <NativeSelect
+                              className="max-w-40"
+                              aria-label={t('purchase.invoice.payBank')}
+                              value={dnPayBanks[doc.id] ?? ''}
+                              onChange={(e) =>
+                                setDnPayBanks((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">
+                                {t('purchase.invoice.payBankDefault')}
+                              </NativeSelectOption>
+                              {bankAccounts.map((bank) => (
+                                <NativeSelectOption key={bank.id} value={bank.id}>
+                                  {bank.code} · {bank.name}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
                             <Button
                               disabled={busyId === `dn-pay-${doc.id}`}
                               onClick={() => void onRecordPurchaseDebitRefund(doc)}

@@ -30,6 +30,7 @@ import type {
   UpdatePurchaseInvoiceRequest,
 } from '@silky/contracts';
 import {
+  BankAccountEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
@@ -182,14 +183,25 @@ export class ApDocumentService {
       }
       this.assertPurchaseOrderBillable(order);
 
-      const existing = await findOneForUpdate(manager, invoices, {
+      // Order row lock above serialises draft creation; plain read avoids
+      // lock-order inversion with issue (invoice first, then order).
+      // Block DRAFT and PENDING_APPROVAL so release of active_source_key cannot
+      // open a second overlapping in-flight bill for the same received qty.
+      const existingOpen = await invoices.findOne({
+        where: {
           tenantId,
           purchaseOrderId: order.id,
-          status: PurchaseInvoiceStatus.DRAFT,
-        });
-      if (existing) {
+          status: In([
+            PurchaseInvoiceStatus.DRAFT,
+            PurchaseInvoiceStatus.PENDING_APPROVAL,
+          ]),
+        },
+      });
+      if (existingOpen) {
         throw new BadRequestException(
-          'purchase.invoice.activeAlreadyExists',
+          existingOpen.status === PurchaseInvoiceStatus.PENDING_APPROVAL
+            ? 'purchase.invoice.pendingAlreadyExists'
+            : 'purchase.invoice.draftAlreadyExists',
         );
       }
 
@@ -208,6 +220,10 @@ export class ApDocumentService {
           'purchase.invoice.noUninvoicedAmountToIssue',
         );
       }
+
+      // Keep unique active_source_key as one-draft-at-a-time guard. Earlier
+      // issued invoices for this PO release the key first (AR parity).
+      await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
 
       const fx = await this.resolveFx(
         manager,
@@ -633,6 +649,12 @@ export class ApDocumentService {
         throw new BadRequestException({ message: 'purchase.invoice.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
+      const bank = await this.resolvePaymentBankAccount(
+        manager,
+        tenantId,
+        input.bankAccountId,
+      );
+
       const payment = await payments.save(
         payments.create({
           tenantId,
@@ -642,6 +664,7 @@ export class ApDocumentService {
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
+          bankAccountId: bank?.id ?? null,
         }),
       );
 
@@ -656,6 +679,7 @@ export class ApDocumentService {
           invoiceNumber: saved.number,
           exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
+          creditAccountId: bank?.glAccountId,
         },
         manager,
       );
@@ -1148,6 +1172,12 @@ export class ApDocumentService {
         throw new BadRequestException({ message: 'purchase.debitNote.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
+      const bank = await this.resolvePaymentBankAccount(
+        manager,
+        tenantId,
+        input.bankAccountId,
+      );
+
       const payment = await payments.save(
         payments.create({
           tenantId,
@@ -1157,6 +1187,7 @@ export class ApDocumentService {
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
+          bankAccountId: bank?.id ?? null,
         }),
       );
 
@@ -1171,6 +1202,7 @@ export class ApDocumentService {
           noteNumber: saved.number,
           exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
+          debitAccountId: bank?.glAccountId,
         },
         manager,
       );
@@ -1352,6 +1384,7 @@ export class ApDocumentService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
+      bankAccountId: row.bankAccountId ?? null,
     };
   }
 
@@ -1399,7 +1432,44 @@ export class ApDocumentService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
+      bankAccountId: row.bankAccountId ?? null,
     };
+  }
+
+  /**
+   * Resolve optional bank for AP payments. Omit/blank → null (GL defaults to 1001).
+   * Currency must match tenant base (same rule as payroll payout).
+   */
+  private async resolvePaymentBankAccount(
+    manager: EntityManager,
+    tenantId: string,
+    bankAccountId: string | undefined | null,
+  ): Promise<BankAccountEntity | null> {
+    const id =
+      bankAccountId != null && String(bankAccountId).trim()
+        ? String(bankAccountId).trim()
+        : '';
+    if (!id) return null;
+
+    const bank = await manager.getRepository(BankAccountEntity).findOne({
+      where: { id, tenantId },
+    });
+    if (!bank) {
+      throw new NotFoundException('finance.bank.accountNotFound');
+    }
+    if (!bank.isActive) {
+      throw new BadRequestException('finance.bank.accountInactive');
+    }
+    const tenant = await manager.getRepository(TenantEntity).findOne({
+      where: { id: tenantId },
+    });
+    const baseCurrency = tenant?.baseCurrency || 'CNY';
+    if (bank.currency && bank.currency !== baseCurrency) {
+      throw new BadRequestException(
+        'purchase.invoice.payBankBaseCurrencyOnly',
+      );
+    }
+    return bank;
   }
 
   private async resolveFx(

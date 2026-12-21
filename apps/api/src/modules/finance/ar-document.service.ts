@@ -189,16 +189,23 @@ export class ArDocumentService {
       // The order row lock above serialises draft creation, so a plain read is
       // enough (and avoids lock-order inversion with issue, which locks the
       // invoice first and then the order).
-      const existingDraft = await invoices.findOne({
+      // Block DRAFT and PENDING_APPROVAL so release of active_source_key cannot
+      // open a second overlapping in-flight invoice for the same shipped qty.
+      const existingOpen = await invoices.findOne({
         where: {
           tenantId,
           salesOrderId: order.id,
-          status: SalesInvoiceStatus.DRAFT,
+          status: In([
+            SalesInvoiceStatus.DRAFT,
+            SalesInvoiceStatus.PENDING_APPROVAL,
+          ]),
         },
       });
-      if (existingDraft) {
+      if (existingOpen) {
         throw new BadRequestException(
-          'sales.invoice.draftAlreadyExists',
+          existingOpen.status === SalesInvoiceStatus.PENDING_APPROVAL
+            ? 'sales.invoice.pendingAlreadyExists'
+            : 'sales.invoice.draftAlreadyExists',
         );
       }
 

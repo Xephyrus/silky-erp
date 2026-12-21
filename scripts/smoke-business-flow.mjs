@@ -5681,19 +5681,60 @@ try {
     ok: duplicatePurchaseInvoiceBlocked,
   });
 
+  const partialPayAmount = expectedPurchaseInvoiceTotal / 2;
+  const partiallyPaidPurchaseInvoice = await req(
+    `/purchase-invoices/${purchaseInvoice.id}/payments`,
+    {
+      method: 'POST',
+      token,
+      body: { amount: partialPayAmount },
+    },
+  );
+  results.push({
+    step: 'partial-pay-purchase-invoice',
+    ok:
+      partiallyPaidPurchaseInvoice.status === 'PARTIALLY_PAID' &&
+      Number(partiallyPaidPurchaseInvoice.paidAmount) === partialPayAmount,
+    status: partiallyPaidPurchaseInvoice.status,
+    paidAmount: partiallyPaidPurchaseInvoice.paidAmount,
+  });
+
+  const apAgingAfterPartialPay = await req('/finance/ap-aging', { token });
+  const apLineAfterPartialPay = (apAgingAfterPartialPay.lines ?? []).find(
+    (row) =>
+      row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
+  );
+  const expectedApOpenAfterPartial =
+    expectedPurchaseInvoiceTotal - partialPayAmount;
+  results.push({
+    step: 'finance-ap-aging-after-partial-pay',
+    ok:
+      Boolean(apLineAfterPartialPay) &&
+      Number(apLineAfterPartialPay.openAmount) === expectedApOpenAfterPartial,
+    openAmount: apLineAfterPartialPay?.openAmount,
+  });
+
+  const remainderPayAmount =
+    expectedPurchaseInvoiceTotal - partialPayAmount;
   const paidPurchaseInvoice = await req(
     `/purchase-invoices/${purchaseInvoice.id}/payments`,
     {
       method: 'POST',
       token,
-      body: { amount: expectedPurchaseInvoiceTotal },
+      body: {
+        amount: remainderPayAmount,
+        bankAccountId: bankAccount.id,
+      },
     },
   );
   results.push({
-    step: 'pay-purchase-invoice',
+    step: 'pay-purchase-invoice-with-bank',
     ok:
       paidPurchaseInvoice.status === 'PAID' &&
-      Number(paidPurchaseInvoice.paidAmount) === expectedPurchaseInvoiceTotal,
+      Number(paidPurchaseInvoice.paidAmount) === expectedPurchaseInvoiceTotal &&
+      paidPurchaseInvoice.payments?.some(
+        (row) => row.bankAccountId === bankAccount.id,
+      ),
     status: paidPurchaseInvoice.status,
     paidAmount: paidPurchaseInvoice.paidAmount,
   });
@@ -5710,6 +5751,85 @@ try {
   results.push({
     step: 'cancel-paid-purchase-invoice-blocked',
     ok: cancelPaidPurchaseInvoiceBlocked,
+  });
+
+  // Segment AP invoices: partial receive → bill → more receive → 2nd bill.
+  const segPo = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [{ itemId: item.id, quantity: 10, unitPrice: 5 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, segPo.id);
+  const segLine = segPo.lines[0];
+  await req(`/purchase-orders/${segPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: segLine.id, quantity: 4 }],
+    },
+  });
+  const segInv1Draft = await req('/purchase-invoices', {
+    method: 'POST',
+    token,
+    body: { purchaseOrderId: segPo.id, notes: 'smoke AP segment 1' },
+  });
+  await req(`/purchase-invoices/${segInv1Draft.id}/submit`, {
+    method: 'POST',
+    token,
+  });
+  let segmentPendingBlocksSecondDraft = false;
+  try {
+    await req('/purchase-invoices', {
+      method: 'POST',
+      token,
+      body: { purchaseOrderId: segPo.id },
+    });
+  } catch (error) {
+    segmentPendingBlocksSecondDraft = error.status === 400;
+  }
+  results.push({
+    step: 'segment-pending-blocks-second-draft',
+    ok: segmentPendingBlocksSecondDraft,
+  });
+  await approveDocument(token, 'PURCHASE_INVOICE', segInv1Draft.id);
+  const segInv1 = await req(`/purchase-invoices/${segInv1Draft.id}`, { token });
+  results.push({
+    step: 'segment-purchase-invoice-1',
+    ok:
+      segInv1.status === 'ISSUED' && Number(segInv1.totalAmount) === 20,
+    status: segInv1.status,
+    totalAmount: segInv1.totalAmount,
+  });
+  await req(`/purchase-orders/${segPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: segLine.id, quantity: 6 }],
+    },
+  });
+  const segInv2 = await submitAndApprovePurchaseInvoice(
+    token,
+    (
+      await req('/purchase-invoices', {
+        method: 'POST',
+        token,
+        body: { purchaseOrderId: segPo.id, notes: 'smoke AP segment 2' },
+      })
+    ).id,
+  );
+  results.push({
+    step: 'segment-purchase-invoice-2',
+    ok:
+      segInv2.status === 'ISSUED' &&
+      Number(segInv2.totalAmount) === 30 &&
+      round4(Number(segInv1.totalAmount) + Number(segInv2.totalAmount)) === 50,
+    status: segInv2.status,
+    totalAmount: segInv2.totalAmount,
   });
 
   const expectedDebitNoteTotal = completePr.lines.reduce(

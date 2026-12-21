@@ -1585,11 +1585,19 @@ export class GlService {
       invoiceNumber: string;
       exchangeRate?: number;
       entryDate?: string;
+      /** Credit account; default GL 1001 when omitted. */
+      creditAccountId?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
     const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
-    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const bank = payment.creditAccountId
+      ? await this.requireAccountById(
+          tenantId,
+          payment.creditAccountId,
+          manager,
+        )
+      : await this.requireAccountByCode(tenantId, '1001', manager);
     const ap = await this.requireAccountByCode(tenantId, '2202', manager);
     await this.postBalancedJournal(
       tenantId,
@@ -1645,11 +1653,19 @@ export class GlService {
       noteNumber: string;
       exchangeRate?: number;
       entryDate?: string;
+      /** Debit cash/bank account; default GL 1001 when omitted. */
+      debitAccountId?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
     const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
-    const bank = await this.requireAccountByCode(tenantId, '1001', manager);
+    const bank = payment.debitAccountId
+      ? await this.requireAccountById(
+          tenantId,
+          payment.debitAccountId,
+          manager,
+        )
+      : await this.requireAccountByCode(tenantId, '1001', manager);
     const ap = await this.requireAccountByCode(tenantId, '2202', manager);
     await this.postBalancedJournal(
       tenantId,

@@ -75,6 +75,8 @@ export interface PurchasePaymentDto extends TenantScoped {
   exchangeRate: number;
   paidAt: string;
   notes: string | null;
+  /** Bank account used for GL credit; null means default cash 1001. */
+  bankAccountId: string | null;
 }
 
 export interface PurchaseInvoiceDto extends TenantScoped {
@@ -124,6 +126,8 @@ export interface UpdatePurchaseInvoiceRequest {
 export interface RecordPurchasePaymentRequest {
   amount: number;
   notes?: string;
+  /** Optional bank account; omit/null credits GL 1001. */
+  bankAccountId?: string;
 }
 
 export interface SalesCreditNotePaymentDto extends TenantScoped {
@@ -195,6 +199,8 @@ export interface PurchaseDebitNotePaymentDto extends TenantScoped {
   exchangeRate: number;
   paidAt: string;
   notes: string | null;
+  /** Bank account used for GL debit; null means default cash 1001. */
+  bankAccountId: string | null;
 }
 
 export interface PurchaseDebitNoteDto extends TenantScoped {
@@ -246,6 +252,8 @@ export interface UpdatePurchaseDebitNoteRequest {
 export interface RecordPurchaseDebitNotePaymentRequest {
   amount: number;
   notes?: string;
+  /** Optional bank account; omit/null uses GL 1001. */
+  bankAccountId?: string;
 }
 
 /** Days-since-issuedAt buckets for open AR/AP. */

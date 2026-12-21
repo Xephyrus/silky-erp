@@ -17,7 +17,9 @@ export class PurchaseInvoiceEntity extends TenantBaseEntity {
   purchaseOrderId!: string;
 
   /**
-   * Equals purchaseOrderId while invoice is not CANCELLED; null when cancelled.
+   * Holds purchaseOrderId for the order's current draft while one exists; older
+   * issued invoices release it (null) so the unique index permits at most one
+   * DRAFT per PO without preventing later invoices for new receipts.
    */
   @Column({ name: 'active_source_key', type: 'varchar', length: 36, nullable: true })
   activeSourceKey!: string | null;
@@ -92,4 +94,8 @@ export class PurchasePaymentEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
+
+  /** Optional bank account; null → GL posts credit 1001. */
+  @Column({ name: 'bank_account_id', type: 'varchar', length: 36, nullable: true })
+  bankAccountId!: string | null;
 }

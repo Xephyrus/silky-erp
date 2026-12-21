@@ -148,7 +148,7 @@ flowchart TD
 说明：
 
 - 收货锁定履约仓；可部分收；`unreceive` 反向出库（有 PENDING 质检或未取消账单则拦）。
-- 账单金额按已收未开票量；签发过账本位币。
+- 账单金额按**已收未开票**量；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）。
 
 ### 3.2 采购退货 → 借项
 
@@ -192,7 +192,7 @@ flowchart TD
 
 - 确认锁仓并 FIFO 预留；出货先释放预留再 OUTBOUND，并按 `unitCost` 过 COGS（`Dr 6402/Cr 1405`）。
 - `unship` 反向入库并恢复预留；有未取消发票则拦。
-- 发票可按未开票已发量分批开；同一 SO 同时至多一张草稿。
+- 发票可按未开票已发量分批开；同一 SO 同时至多一张 DRAFT/`PENDING_APPROVAL`（create 亦拦 PENDING）。
 
 ### 4.2 销售退货 → 贷项
 

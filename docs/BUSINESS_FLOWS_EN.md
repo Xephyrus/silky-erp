@@ -145,7 +145,11 @@ flowchart TD
   InvIssued -->|payments| InvPaid[PARTIALLY_PAID_or_PAID]
 ```
 
-Notes: first receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
+Notes:
+
+- First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
+- Invoice amount = **un-invoiced** received qty × price; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING to avoid overlapping approvals); issue posts in base currency.
+- Payments may optionally select a bank account (default credit GL 1001).
 
 ### 3.2 Purchase return → debit note
 
@@ -185,7 +189,7 @@ flowchart TD
   SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty.
+Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING).
 
 ### 4.2 Sales return → credit note
 

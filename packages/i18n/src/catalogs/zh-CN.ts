@@ -1783,6 +1783,9 @@ export const zhCN = {
   'purchase.invoice.submitted': '{number} 已提交审批，金额 {amount}',
   'purchase.invoice.payPlaceholder': '付款',
   'purchase.invoice.pay': '付款',
+  'purchase.invoice.payBank': '付款银行',
+  'purchase.invoice.payBankDefault': '默认现金 1001',
+  'purchase.invoice.payBankBaseCurrencyOnly': '付款银行须为本位币账户',
   'purchase.invoice.poRequired': '请选择已收货采购单',
   'purchase.invoice.created':
     '采购账单 {number} 已创建（DRAFT；净额 {net} / 税额 {tax} / 含税 {gross}）',
@@ -2569,6 +2572,7 @@ export const zhCN = {
   'finance.bank.csvRowAmountInvalid': "{label}：amount 须为非零有限数字",
   'sales.invoice.notFound': "销售发票不存在",
   'sales.invoice.draftAlreadyExists': "销售单已有草稿销售发票；请先签发或取消",
+  'sales.invoice.pendingAlreadyExists': "销售单已有待审批销售发票；请先批准、拒绝或取消",
   'sales.invoice.noUninvoicedAmount': "销售单没有可开票的未开票已出货金额",
   'sales.invoice.noUninvoicedAmountToIssue': "销售单没有可签发的未开票已出货金额",
   'sales.invoice.pendingBlocksShip':
@@ -2607,6 +2611,8 @@ export const zhCN = {
   'sales.creditNote.returnMustBeReceived': "销售退货单须为部分入库或已入库（当前状态 {status}）",
   'purchase.invoice.notFound': "采购账单不存在",
   'purchase.invoice.activeAlreadyExists': "采购单已有未取消的采购账单",
+  'purchase.invoice.draftAlreadyExists': "采购单已有草稿采购账单；请先签发或取消",
+  'purchase.invoice.pendingAlreadyExists': "采购单已有待审批采购账单；请先批准、拒绝或取消",
   'purchase.invoice.noReceivedAmount': "采购单没有可开账的已收金额",
   'purchase.invoice.noUninvoicedAmountToIssue':
     "采购单没有可开账的未开票收货金额",

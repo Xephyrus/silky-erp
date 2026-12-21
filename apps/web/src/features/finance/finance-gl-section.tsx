@@ -183,6 +183,7 @@ export function FinanceGlSection() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  const [payBanks, setPayBanks] = useState<Record<string, string>>({});
 
   const [taxCode, setTaxCode] = useState('VAT13');
   const [taxName, setTaxName] = useState(() => t('finance.tax.defaultName'));
@@ -548,6 +549,7 @@ export function FinanceGlSection() {
       setError(t('finance.openDocs.amountInvalid'));
       return;
     }
+    const bankAccountId = payBanks[key]?.trim() || undefined;
     setBusyId(key);
     setError(null);
     setMessage(null);
@@ -559,12 +561,23 @@ export function FinanceGlSection() {
         const updated = await salesCreditNoteApi.recordPayment(line.id, { amount });
         setMessage(t('finance.openDocs.refunded', { number: updated.number, amount: amount }));
       } else if (line.docType === 'purchase_invoice') {
-        const updated = await purchaseInvoiceApi.recordPayment(line.id, { amount });
+        const updated = await purchaseInvoiceApi.recordPayment(line.id, {
+          amount,
+          bankAccountId,
+        });
         setMessage(t('finance.openDocs.paid', { number: updated.number, amount: amount }));
       } else {
-        const updated = await purchaseDebitNoteApi.recordPayment(line.id, { amount });
+        const updated = await purchaseDebitNoteApi.recordPayment(line.id, {
+          amount,
+          bankAccountId,
+        });
         setMessage(t('finance.openDocs.offset', { number: updated.number, amount: amount }));
       }
+      setPayBanks((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -1424,6 +1437,31 @@ export function FinanceGlSection() {
                                 }))
                               }
                             />
+                            {line.docType === 'purchase_invoice' ||
+                            line.docType === 'purchase_debit_note' ? (
+                              <NativeSelect
+                                className="max-w-40"
+                                aria-label={t('purchase.invoice.payBank')}
+                                value={payBanks[key] ?? ''}
+                                onChange={(e) =>
+                                  setPayBanks((prev) => ({
+                                    ...prev,
+                                    [key]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <NativeSelectOption value="">
+                                  {t('purchase.invoice.payBankDefault')}
+                                </NativeSelectOption>
+                                {bankAccounts
+                                  .filter((bank) => bank.isActive)
+                                  .map((bank) => (
+                                    <NativeSelectOption key={bank.id} value={bank.id}>
+                                      {bank.code} · {bank.name}
+                                    </NativeSelectOption>
+                                  ))}
+                              </NativeSelect>
+                            ) : null}
                             <Button
                               type="button"
                               disabled={busyId === key}
