@@ -30,6 +30,7 @@ import type {
   UpdateSalesInvoiceRequest,
 } from '@silky/contracts';
 import {
+  BankAccountEntity,
   SalesCreditNoteEntity,
   SalesCreditNotePaymentEntity,
   SalesInvoiceEntity,
@@ -638,6 +639,12 @@ export class ArDocumentService {
         throw new BadRequestException({ message: 'sales.invoice.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
+      const bank = await this.resolvePaymentBankAccount(
+        manager,
+        tenantId,
+        input.bankAccountId,
+      );
+
       const payment = await payments.save(
         payments.create({
           tenantId,
@@ -647,6 +654,7 @@ export class ArDocumentService {
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
+          bankAccountId: bank?.id ?? null,
         }),
       );
 
@@ -661,10 +669,16 @@ export class ArDocumentService {
           invoiceNumber: saved.number,
           exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
+          debitAccountId: bank?.glAccountId,
         },
         manager,
       );
-      return this.toSalesInvoiceDto(saved);
+      // Load via txn manager so response includes the just-saved payment (Postgres).
+      const paymentRows = await payments.find({
+        where: { salesInvoiceId: saved.id, tenantId },
+        order: { paidAt: 'ASC' },
+      });
+      return this.toSalesInvoiceDto(saved, paymentRows);
     });
   }
 
@@ -1191,6 +1205,12 @@ export class ArDocumentService {
         throw new BadRequestException({ message: 'sales.creditNote.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
       }
 
+      const bank = await this.resolvePaymentBankAccount(
+        manager,
+        tenantId,
+        input.bankAccountId,
+      );
+
       const payment = await payments.save(
         payments.create({
           tenantId,
@@ -1200,6 +1220,7 @@ export class ArDocumentService {
           exchangeRate: String(row.exchangeRate ?? 1),
           paidAt: new Date(),
           notes: normalizeNotes(input.notes),
+          bankAccountId: bank?.id ?? null,
         }),
       );
 
@@ -1214,10 +1235,15 @@ export class ArDocumentService {
           noteNumber: saved.number,
           exchangeRate: Number(payment.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(payment.paidAt ?? new Date()),
+          creditAccountId: bank?.glAccountId,
         },
         manager,
       );
-      return this.toSalesCreditNoteDto(saved);
+      const paymentRows = await payments.find({
+        where: { salesCreditNoteId: saved.id, tenantId },
+        order: { paidAt: 'ASC' },
+      });
+      return this.toSalesCreditNoteDto(saved, paymentRows);
     });
   }
 
@@ -1475,6 +1501,7 @@ export class ArDocumentService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
+      bankAccountId: row.bankAccountId ?? null,
     };
   }
 
@@ -1522,7 +1549,44 @@ export class ArDocumentService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
+      bankAccountId: row.bankAccountId ?? null,
     };
+  }
+
+  /**
+   * Resolve optional bank for AR receipts/refunds. Omit/blank → null (GL defaults to 1001).
+   * Currency must match tenant base (same rule as AP / payroll payout).
+   */
+  private async resolvePaymentBankAccount(
+    manager: EntityManager,
+    tenantId: string,
+    bankAccountId: string | undefined | null,
+  ): Promise<BankAccountEntity | null> {
+    const id =
+      bankAccountId != null && String(bankAccountId).trim()
+        ? String(bankAccountId).trim()
+        : '';
+    if (!id) return null;
+
+    const bank = await manager.getRepository(BankAccountEntity).findOne({
+      where: { id, tenantId },
+    });
+    if (!bank) {
+      throw new NotFoundException('finance.bank.accountNotFound');
+    }
+    if (!bank.isActive) {
+      throw new BadRequestException('finance.bank.accountInactive');
+    }
+    const tenant = await manager.getRepository(TenantEntity).findOne({
+      where: { id: tenantId },
+    });
+    const baseCurrency = tenant?.baseCurrency || 'CNY';
+    if (bank.currency && bank.currency !== baseCurrency) {
+      throw new BadRequestException(
+        'sales.invoice.payBankBaseCurrencyOnly',
+      );
+    }
+    return bank;
   }
 
   private async resolveFx(

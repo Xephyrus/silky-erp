@@ -44,6 +44,19 @@ docker compose -f docker-compose.yml -f docker-compose.lite.yml build
 docker save silky-erp/api:lite silky-erp/web:lite silky-erp/nginx:lite | gzip > silky-erp-lite-images.tar.gz
 ```
 
+仅改后端、且前端已走 Netlify 时，**不必打 web 镜像**（省本机内存/时间）。只构建并打包 `api:lite`，上传后 `docker load` 只会刷新 API，服务器上已有的 `web:lite`/`nginx:lite` 可继续用：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.lite.yml build api
+mkdir -p dist
+docker save silky-erp/api:lite -o dist/silky-erp-lite-images.tar
+gzip -f dist/silky-erp-lite-images.tar
+# 再：pwsh -File scripts/aliyun-lite-upload.ps1
+# 建议远端显式重建 api：
+# docker compose -f docker-compose.yml -f docker-compose.lite.yml --env-file .env.docker \
+#   up -d --no-build --force-recreate api
+```
+
 把 `silky-erp-lite-images.tar.gz` 传到服务器（scp / OSS），或用本机 **pwsh7** 一键上传：
 
 ```powershell

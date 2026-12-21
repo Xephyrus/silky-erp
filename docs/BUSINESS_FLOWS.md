@@ -193,6 +193,7 @@ flowchart TD
 - 确认锁仓并 FIFO 预留；出货先释放预留再 OUTBOUND，并按 `unitCost` 过 COGS（`Dr 6402/Cr 1405`）。
 - `unship` 反向入库并恢复预留；有未取消发票则拦。
 - 发票可按未开票已发量分批开；同一 SO 同时至多一张 DRAFT/`PENDING_APPROVAL`（create 亦拦 PENDING）。
+- 收款可选银行账户（缺省借 1001）。
 
 ### 4.2 销售退货 → 贷项
 
@@ -207,7 +208,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。
+销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。退款可选银行账户（缺省贷 1001）。
 
 ---
 

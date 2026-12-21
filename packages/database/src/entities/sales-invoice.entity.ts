@@ -96,4 +96,8 @@ export class SalesPaymentEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   notes!: string | null;
+
+  /** Optional bank account; null → GL posts debit 1001. */
+  @Column({ name: 'bank_account_id', type: 'varchar', length: 36, nullable: true })
+  bankAccountId!: string | null;
 }

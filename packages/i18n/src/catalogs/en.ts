@@ -2239,6 +2239,9 @@ export const en: Record<MessageKey, string> = {
   'sales.invoice.submitted': "{number} submitted for approval, amount {amount}",
   'sales.invoice.payPlaceholder': "Receive payment",
   'sales.invoice.pay': "Receive",
+  'sales.invoice.payBank': 'Receive into bank',
+  'sales.invoice.payBankDefault': 'Default cash 1001',
+  'sales.invoice.payBankBaseCurrencyOnly': 'Receipt bank must use base currency',
   'sales.invoice.soRequired': "Select a shipped sales order",
   'sales.invoice.created':
     "Sales invoice {number} created (DRAFT; net {net} / tax {tax} / gross {gross})",

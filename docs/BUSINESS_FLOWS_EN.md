@@ -189,7 +189,7 @@ flowchart TD
   SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING).
+Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001).
 
 ### 4.2 Sales return → credit note
 
@@ -204,7 +204,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL.
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Refunds may optionally select a bank account (default credit GL 1001).
 
 ---
 

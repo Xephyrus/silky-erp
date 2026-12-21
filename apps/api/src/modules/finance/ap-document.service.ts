@@ -683,7 +683,12 @@ export class ApDocumentService {
         },
         manager,
       );
-      return this.toPurchaseInvoiceDto(saved);
+      // Load via txn manager so response includes the just-saved payment (Postgres).
+      const paymentRows = await payments.find({
+        where: { purchaseInvoiceId: saved.id, tenantId },
+        order: { paidAt: 'ASC' },
+      });
+      return this.toPurchaseInvoiceDto(saved, paymentRows);
     });
   }
 
@@ -1206,7 +1211,11 @@ export class ApDocumentService {
         },
         manager,
       );
-      return this.toPurchaseDebitNoteDto(saved);
+      const paymentRows = await payments.find({
+        where: { purchaseDebitNoteId: saved.id, tenantId },
+        order: { paidAt: 'ASC' },
+      });
+      return this.toPurchaseDebitNoteDto(saved, paymentRows);
     });
   }
 

@@ -19,6 +19,7 @@ import { PageContentLoading } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import type {
+  BankAccountDto,
   CustomerDto,
   PageMeta,
   SalesCreditNoteDto,
@@ -28,6 +29,7 @@ import type {
   TaxRateDto,
 } from '@silky/contracts';
 import {
+  bankAccountApi,
   salesApi,
   salesCreditNoteApi,
   salesInvoiceApi,
@@ -66,7 +68,9 @@ export function SalesBillingSection() {
   const [invCurrency, setInvCurrency] = useState('CNY');
   const [invExchangeRate, setInvExchangeRate] = useState('1');
   const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  const [payBanks, setPayBanks] = useState<Record<string, string>>({});
 
   const [creditNotes, setCreditNotes] = useState<SalesCreditNoteDto[]>([]);
   const [creditNotesPage, setCreditNotesPage] = useState(1);
@@ -76,6 +80,7 @@ export function SalesBillingSection() {
   const [cnCurrency, setCnCurrency] = useState('CNY');
   const [cnExchangeRate, setCnExchangeRate] = useState('1');
   const [cnRefundAmounts, setCnRefundAmounts] = useState<Record<string, string>>({});
+  const [cnPayBanks, setCnPayBanks] = useState<Record<string, string>>({});
 
   const customerMap = useMemo(
     () => new Map(liveCustomers.map((customer) => [customer.id, customer])),
@@ -113,6 +118,7 @@ export function SalesBillingSection() {
         pagedOrders,
         pagedReturns,
         nextTaxRates,
+        nextBanks,
         pagedInvoices,
         pagedCreditNotes,
       ] = await Promise.all([
@@ -120,6 +126,10 @@ export function SalesBillingSection() {
         salesApi.listOrders({ page: 1, pageSize: 100 }),
         salesReturnApi.list({ page: 1, pageSize: 100 }),
         taxRateApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        bankAccountApi
+          .list({ page: 1, pageSize: 100 })
+          .then((paged) => paged.items)
+          .catch(() => [] as BankAccountDto[]),
         salesInvoiceApi.list({ page: 1, pageSize: 20 }),
         salesCreditNoteApi.list({ page: 1, pageSize: 20 }),
       ]);
@@ -127,6 +137,7 @@ export function SalesBillingSection() {
       setOrders(pagedOrders.items);
       setReturns(pagedReturns.items);
       setTaxRates(nextTaxRates);
+      setBankAccounts(nextBanks.filter((row) => row.isActive));
       setInvTaxRateId(
         (value) =>
           value ||
@@ -271,7 +282,11 @@ export function SalesBillingSection() {
     }
     setBusyId(`pay-${doc.id}`);
     try {
-      const updated = await salesInvoiceApi.recordPayment(doc.id, { amount });
+      const bankAccountId = payBanks[doc.id]?.trim() || undefined;
+      const updated = await salesInvoiceApi.recordPayment(doc.id, {
+        amount,
+        bankAccountId,
+      });
       setMessage(
         t('sales.invoice.paid', {
           number: updated.number,
@@ -282,6 +297,11 @@ export function SalesBillingSection() {
         }),
       );
       setPayAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setPayBanks((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -365,7 +385,11 @@ export function SalesBillingSection() {
     }
     setBusyId(`cn-pay-${doc.id}`);
     try {
-      const updated = await salesCreditNoteApi.recordPayment(doc.id, { amount });
+      const bankAccountId = cnPayBanks[doc.id]?.trim() || undefined;
+      const updated = await salesCreditNoteApi.recordPayment(doc.id, {
+        amount,
+        bankAccountId,
+      });
       setMessage(
         t('sales.creditNote.refunded', {
           number: updated.number,
@@ -376,6 +400,11 @@ export function SalesBillingSection() {
         }),
       );
       setCnRefundAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setCnPayBanks((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -573,6 +602,26 @@ export function SalesBillingSection() {
                               }
                               placeholder={t('sales.invoice.payPlaceholder')}
                             />
+                            <NativeSelect
+                              className="max-w-40"
+                              aria-label={t('sales.invoice.payBank')}
+                              value={payBanks[doc.id] ?? ''}
+                              onChange={(e) =>
+                                setPayBanks((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">
+                                {t('sales.invoice.payBankDefault')}
+                              </NativeSelectOption>
+                              {bankAccounts.map((bank) => (
+                                <NativeSelectOption key={bank.id} value={bank.id}>
+                                  {bank.code} · {bank.name}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
                             <Button
                               disabled={busyId === `pay-${doc.id}`}
                               onClick={() => void onRecordSalesPayment(doc)}
@@ -746,6 +795,26 @@ export function SalesBillingSection() {
                               }
                               placeholder={t('sales.creditNote.refundPlaceholder')}
                             />
+                            <NativeSelect
+                              className="max-w-40"
+                              aria-label={t('sales.invoice.payBank')}
+                              value={cnPayBanks[doc.id] ?? ''}
+                              onChange={(e) =>
+                                setCnPayBanks((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">
+                                {t('sales.invoice.payBankDefault')}
+                              </NativeSelectOption>
+                              {bankAccounts.map((bank) => (
+                                <NativeSelectOption key={bank.id} value={bank.id}>
+                                  {bank.code} · {bank.name}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
                             <Button
                               disabled={busyId === `cn-pay-${doc.id}`}
                               onClick={() => void onRecordSalesCreditRefund(doc)}

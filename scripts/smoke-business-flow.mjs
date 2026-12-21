@@ -5282,13 +5282,19 @@ try {
   const paidSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/payments`, {
     method: 'POST',
     token,
-    body: { amount: remainderPayAmount },
+    body: {
+      amount: remainderPayAmount,
+      bankAccountId: bankAccount.id,
+    },
   });
   results.push({
-    step: 'pay-sales-invoice',
+    step: 'pay-sales-invoice-with-bank',
     ok:
       paidSalesInvoice.status === 'PAID' &&
-      Number(paidSalesInvoice.paidAmount) === expectedSalesInvoiceTotal,
+      Number(paidSalesInvoice.paidAmount) === expectedSalesInvoiceTotal &&
+      paidSalesInvoice.payments?.some(
+        (row) => row.bankAccountId === bankAccount.id,
+      ),
     status: paidSalesInvoice.status,
     paidAmount: paidSalesInvoice.paidAmount,
   });
@@ -5591,13 +5597,19 @@ try {
   const paidCreditNote = await req(`/sales-credit-notes/${creditNote.id}/payments`, {
     method: 'POST',
     token,
-    body: { amount: remainderCnRefund },
+    body: {
+      amount: remainderCnRefund,
+      bankAccountId: bankAccount.id,
+    },
   });
   results.push({
-    step: 'refund-sales-credit-note',
+    step: 'refund-sales-credit-note-with-bank',
     ok:
       paidCreditNote.status === 'PAID' &&
-      Number(paidCreditNote.paidAmount) === expectedCreditNoteTotal,
+      Number(paidCreditNote.paidAmount) === expectedCreditNoteTotal &&
+      paidCreditNote.payments?.some(
+        (row) => row.bankAccountId === bankAccount.id,
+      ),
     status: paidCreditNote.status,
     paidAmount: paidCreditNote.paidAmount,
   });

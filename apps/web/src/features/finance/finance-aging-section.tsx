@@ -555,10 +555,16 @@ export function FinanceAgingSection() {
     setMessage(null);
     try {
       if (line.docType === 'sales_invoice') {
-        const updated = await salesInvoiceApi.recordPayment(line.id, { amount });
+        const updated = await salesInvoiceApi.recordPayment(line.id, {
+          amount,
+          bankAccountId,
+        });
         setMessage(t('finance.openDocs.received', { number: updated.number, amount: amount }));
       } else if (line.docType === 'sales_credit_note') {
-        const updated = await salesCreditNoteApi.recordPayment(line.id, { amount });
+        const updated = await salesCreditNoteApi.recordPayment(line.id, {
+          amount,
+          bankAccountId,
+        });
         setMessage(t('finance.openDocs.refunded', { number: updated.number, amount: amount }));
       } else if (line.docType === 'purchase_invoice') {
         const updated = await purchaseInvoiceApi.recordPayment(line.id, {
@@ -1439,10 +1445,17 @@ export function FinanceAgingSection() {
                               }
                             />
                             {line.docType === 'purchase_invoice' ||
-                            line.docType === 'purchase_debit_note' ? (
+                            line.docType === 'purchase_debit_note' ||
+                            line.docType === 'sales_invoice' ||
+                            line.docType === 'sales_credit_note' ? (
                               <NativeSelect
                                 className="max-w-40"
-                                aria-label={t('purchase.invoice.payBank')}
+                                aria-label={
+                                  line.docType === 'sales_invoice' ||
+                                  line.docType === 'sales_credit_note'
+                                    ? t('sales.invoice.payBank')
+                                    : t('purchase.invoice.payBank')
+                                }
                                 value={payBanks[key] ?? ''}
                                 onChange={(e) =>
                                   setPayBanks((prev) => ({
@@ -1452,7 +1465,10 @@ export function FinanceAgingSection() {
                                 }
                               >
                                 <NativeSelectOption value="">
-                                  {t('purchase.invoice.payBankDefault')}
+                                  {line.docType === 'sales_invoice' ||
+                                  line.docType === 'sales_credit_note'
+                                    ? t('sales.invoice.payBankDefault')
+                                    : t('purchase.invoice.payBankDefault')}
                                 </NativeSelectOption>
                                 {bankAccounts
                                   .filter((bank) => bank.isActive)
