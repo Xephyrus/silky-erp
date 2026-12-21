@@ -64,6 +64,8 @@ export const en: Record<MessageKey, string> = {
   'common.unitPrice': 'Unit price',
 
   'shell.opsConsole': 'Operations console',
+  'shell.openNav': 'Open navigation',
+  'shell.closeNav': 'Close navigation',
   'shell.logout': 'Sign out',
   'shell.nav.overview': 'Overview',
   'shell.nav.organization': 'Organization & access',

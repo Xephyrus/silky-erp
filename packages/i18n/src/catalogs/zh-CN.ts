@@ -62,6 +62,8 @@ export const zhCN = {
   'common.unitPrice': '单价',
 
   'shell.opsConsole': '运营工作台',
+  'shell.openNav': '打开导航',
+  'shell.closeNav': '关闭导航',
   'shell.logout': '退出',
   'shell.nav.overview': '概览',
   'shell.nav.organization': '组织权限',

@@ -216,6 +216,14 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+export function MenuIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />
+    </IconBase>
+  );
+}
+
 export function PinIcon(props: IconProps) {
   return (
     <IconBase {...props}>

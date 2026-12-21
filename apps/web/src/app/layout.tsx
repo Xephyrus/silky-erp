@@ -1,10 +1,15 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { Source_Sans_3, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '../features/auth/auth-provider';
 import { LocaleProvider } from '../features/i18n/locale-provider';
 import { ThemeProvider } from '../components/theme-provider';
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+};
 
 const sans = Source_Sans_3({
   subsets: ['latin'],

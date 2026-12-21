@@ -31,13 +31,19 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 
 ## Layout
 
-- The console uses a fixed-viewport shell: module navigation on the left, a top bar (theme, user, logout), and main content. Sidebar and main content scroll independently.
+- The console uses a fixed-viewport shell: module navigation, a top bar (theme, user, logout), and main content. Navigation and main content scroll independently.
+- **Responsive breakpoints (Tailwind defaults — no custom 800px cuts)**:
+  - **`lg` (1024px) — shell**: `≥ lg` keeps the fixed 240px sidebar dual-pane; `< lg` hides the fixed aside and uses an `@silky/ui` **Sheet** drawer + header hamburger. Close the drawer on route change and overlay click. JS uses `matchMedia('(min-width: 1024px)')` (`useMediaQuery` / `SHELL_MEDIA_QUERY`), same source as `lg:` / `max-lg:`.
+  - **`md` (768px) — content density**: `< md` tightens padding, stacks `.page-header`, hides email text in the header, and softens filter `min-w-*`; `≥ md` restores comfortable density. Content utilities use only `md:` / `max-md:`.
+- Do not hardcode an always-on dual-pane shell. Desktop aside and mobile Sheet **reuse** the same `filterConsoleNav` tree (`ConsoleNavPanel`) so permission filtering applies in both.
 - Domains such as inventory, finance, HR, manufacturing, purchase, and sales use **App Router sub-routes** (e.g. `/inventory/masters`, `/finance/aging`) with a collapsible sidebar group per domain. Parent paths (e.g. `/inventory`) redirect to the first **permission-allowed** child. Overview, organization/RBAC, and approvals stay single-page.
 - Sidebar and route gates bind to backend RBAC codes via `anyOf` on `CONSOLE_NAV` (e.g. `purchase_order:read`). `filterConsoleNav` hides unauthorized items; `ConsoleAccessGate` blocks deep links. Session `permissions` come from the JWT / `/auth/me`; `resource:manage` covers actions on that resource (same as API `PermissionsGuard`).
-- Keep a stable scrollbar gutter in the main content. Pages and panels must be shrinkable to prevent horizontal overflow from shifting the layout.
-- Lists: filter bar + table + row actions. Prefer tables over card grids for transactional data.
+- Keep a stable scrollbar gutter in the main content. Pages and panels must be shrinkable to prevent horizontal overflow from shifting the layout. `main` uses `p-3 md:p-5 lg:p-6`.
+- Lists: filter bar + table + row actions. Prefer tables over card grids for transactional data; **no** second “list as cards” UI on narrow screens — wide tables keep `overflow-x-auto`, and sticky columns (if any) turn off under `max-md`.
+- Dialogs keep `max-w-[calc(100%-2rem)]` and footer `flex-col-reverse sm:flex-row`; complex matrices (e.g. RBAC) must remain horizontally scrollable.
 - Forms: single-column primary fields; group related fields; destructive actions separated.
 - One job per view: list, detail, or create/edit — avoid mixing unrelated workflows on one screen.
+- **Out of scope**: separate mobile H5 / Vant / UA redirects, or non-Tailwind custom breakpoints.
 
 ## Components
 

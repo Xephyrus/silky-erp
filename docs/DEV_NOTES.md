@@ -378,6 +378,8 @@ pull access denied for silky-erp-nginx ... exit 125
 
 `AppShell` 外壳使用 `h-dvh` + `overflow-hidden` 固定在视口内；侧栏和主内容区各自拥有滚动容器，侧栏用 `overflow-y-auto`，主区用 `overflow-y-auto` + `scrollbar-gutter: stable`。不要把页面滚动交给 document，也不要只用 `position: fixed` 而不处理两列占位。`.page` / `.panel` 需保持 `min-width: 0`，避免宽内容造成横向溢出和滚动区域变化。
 
+**响应式**：壳层断点为 Tailwind `lg`（1024）— `max-lg` 隐藏固定侧栏，改用 Sheet 抽屉；内容密度为 `md`（768）。JS 侧用 `apps/web/src/hooks/use-media-query.ts` 的 `SHELL_MEDIA_QUERY`，与 `lg:` 同源。导航 UI 抽在 `ConsoleNavPanel`，桌面 `aside` 与移动 Sheet 复用；路由变化与断点切换时关闭抽屉。主区 padding：`p-3 md:p-5 lg:p-6`。不要写死永远双栏的 `grid-cols-[240px_…]`（须带 `lg:`），也不要另起自定义 800px 断点或手机卡片列表第二套 UI。
+
 ### 浅色 / 深色主题
 
 - 主题由 `apps/web/src/components/theme-provider.tsx` 统一维护，`silky-erp-theme` 写入 `localStorage`，并在 `<html>` 上切换 `.dark`。登录页与后台共用 `ThemeToggle`，不要各自实现独立状态。

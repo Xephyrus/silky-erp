@@ -264,10 +264,10 @@ export function WorkTabs({
     { action: 'closeAll', label: t('shell.tabs.closeAll') },
   ];
 
-  if (!ready) return <div className="bg-background h-10 border-b" />;
+  if (!ready) return <div className="bg-background h-9 border-b md:h-10" />;
 
   return (
-    <div className="bg-background relative flex h-10 w-full min-w-0 max-w-full shrink-0 items-center gap-1.5 border-b px-2.5">
+    <div className="bg-background relative flex h-9 w-full min-w-0 max-w-full shrink-0 items-center gap-1 border-b px-2 md:h-10 md:gap-1.5 md:px-2.5">
       <div
         ref={scrollRef}
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none [&::-webkit-scrollbar]:hidden"
@@ -282,7 +282,7 @@ export function WorkTabs({
               key={tab.path}
               data-work-tab-active={active ? 'true' : undefined}
               className={cn(
-                'group/tab relative flex h-7 shrink-0 items-center rounded-md border transition-colors duration-150',
+                'group/tab relative flex h-6.5 shrink-0 items-center rounded-md border transition-colors duration-150 md:h-7',
                 active
                   ? 'border-primary/30 bg-accent text-accent-foreground'
                   : 'border-border/80 bg-muted/60 text-muted-foreground hover:border-primary/25 hover:text-foreground',
@@ -300,7 +300,7 @@ export function WorkTabs({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                className="flex h-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                className="flex h-full min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring md:gap-1.5 md:px-2 md:text-xs"
                 onClick={() => navigate(tab.path)}
               >
                 <ConsoleNavIcon

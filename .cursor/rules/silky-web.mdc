@@ -9,13 +9,14 @@ alwaysApply: false
 - App Router under `apps/web/src/app`; feature UI under `src/features/<domain>/` when adding interactive screens.
 - Domain consoles (inventory/finance/hr/manufacturing/purchase/sales) use **sub-routes** + collapsible sidebar groups (`console-nav.ts`); parent path redirects to the first **permission-allowed** child. Do not reintroduce in-page Tabs for those modules.
 - Sidebar + console route gate read session `permissions` (`resource:action`, with `resource:manage` implying actions — same as API `PermissionsGuard`). Map routes via `anyOf` on `CONSOLE_NAV`; filter with `filterConsoleNav` / `ConsoleAccessGate`.
+- **Responsive shell**: Tailwind `lg` (1024) switches fixed 240px aside ↔ `@silky/ui` Sheet drawer + hamburger (`AppShell` + shared `ConsoleNavPanel`); `md` (768) controls content density (padding, stacked `.page-header`, hide email). Use `useMediaQuery` / `SHELL_MEDIA_QUERY` from `apps/web/src/hooks/use-media-query.ts` — never hard-code a dual-column shell without `lg:` or invent custom breakpoints (e.g. 800px). No separate mobile app / list-card dual UI.
 - Prefer Server Components; mark client components only when needed.
 - Before creating or changing UI, read root `DESIGN.md` and follow its tokens, typography, spacing, and component rules (SAP-inspired white/chrome/blue application frame; no pills).
 - Use `@silky/ui` tokens and primitives (`@silky/ui/components/*`); keep brand name **Silky** visible in the shell.
 - Add / update UI via `pnpm dlx shadcn@latest add …` from `apps/web` (monorepo `components.json` installs into `packages/ui`). Follow `.cursor/skills/shadcn` when composing shadcn UI.
 - Prefer semantic Tailwind tokens (`bg-primary`, `text-muted-foreground`) over raw colors; do not invent parallel CSS frameworks.
 - Prefer Tailwind v4 scale classes over rewriteable arbitrary values (`min-w-[220px]` → `min-w-55`); keep `vh`/`calc` arbitrary values only when needed. Follow `docs/CODING_STANDARDS.md` Tailwind section.
-- Transactional screens: tables + filters, not card walls.
+- Transactional screens: tables + filters, not card walls; wide tables keep `overflow-x-auto` (disable sticky columns under `max-md` if any).
 - Dialog overlay dismiss: form/editable dialogs use `<Dialog mask="form">` (cannot close by overlay click); view-only use `mask="view"` (default). See `DIALOG_MASK` in `@silky/ui` / `docs/UI_GUIDELINES.md`.
 - Avoid purple gradients, cream+terracotta poster looks, glow stacks, and emoji decoration.
 - API calls go through a typed client (`src/lib/api.ts` or successor); do not hardcode secrets.

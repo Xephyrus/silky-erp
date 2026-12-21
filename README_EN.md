@@ -106,6 +106,7 @@ Local SQLite development uses TypeORM synchronize. For Postgres, set `DB_TYPE=po
 ### Admin UI
 
 - The console uses a fixed-viewport shell: the sidebar scrolls independently and the main content has its own scroll area.
+- **Responsive shell (Tailwind defaults)**: `≥ lg` (1024) keeps the fixed 240px aside; `< lg` uses an `@silky/ui` Sheet drawer + header hamburger (shared `ConsoleNavPanel`, same permission filter). `md` (768) controls content density (padding, stacked page header, hide email in the top bar). Wide tables keep horizontal scroll — no separate mobile app or list-card dual UI. See [docs/UI_GUIDELINES_EN.md](docs/UI_GUIDELINES_EN.md).
 - Inventory, manufacturing, purchase, sales, finance, and HR are split into App Router sub-routes (e.g. `/inventory/masters`, `/finance/aging`); each module index redirects to the first page the current user may access. Sidebar entries are permission-filtered and deep links are guarded; overview, organization/RBAC, and approvals remain single-page views.
 - The home operations dashboard shows six months of purchase/sales trends, approval stats, recent orders, actionable todos, and purchase/sales/inventory/finance summaries. Summary cards and quick links respect the user's permissions.
 - The login page and console share light/dark theme state, persisted in browser `localStorage`; supported browsers reveal the new theme from the toggle's click position.

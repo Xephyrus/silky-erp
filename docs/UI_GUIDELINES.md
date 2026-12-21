@@ -31,13 +31,19 @@
 
 ## 布局
 
-- 后台使用固定视口壳：左侧模块导航 + 顶栏（主题、用户、退出）+ 主内容；侧栏与主内容区分别滚动。
+- 后台使用固定视口壳：模块导航 + 顶栏（主题、用户、退出）+ 主内容；导航与主内容区分别滚动。
+- **响应式断点（Tailwind 默认，禁止自定义 800px 等）**：
+  - **`lg`（1024px）— 壳层**：`≥ lg` 为固定 240px 侧栏双栏；`< lg` 隐藏固定侧栏，改用 `@silky/ui` **Sheet** 抽屉 + 顶栏汉堡；路由变化与遮罩点击关闭抽屉。JS 用 `matchMedia('(min-width: 1024px)')`（见 `useMediaQuery` / `SHELL_MEDIA_QUERY`），与 `lg:` / `max-lg:` 同源。
+  - **`md`（768px）— 内容密度**：`< md` 收紧 padding、`.page-header` 纵向堆叠、顶栏隐藏邮箱文案、筛选 `min-w-*` 降级；`≥ md` 恢复舒适密度。内容类只用 `md:` / `max-md:`。
+- 不要写死「永远双栏」布局；桌面侧栏与移动 Sheet **复用同一套** `filterConsoleNav` 导航（`ConsoleNavPanel`），权限过滤在两处均生效。
 - 库存 / 财务 / 人事 / 制造 / 采购 / 销售等业务域用 **App Router 子路由**（如 `/inventory/masters`、`/finance/aging`），侧栏为可折叠分组；父路径（如 `/inventory`）重定向到该用户**有权限**的首个子页。概览、组织权限、审批仍为单页。
 - 侧栏与路由门禁绑定后端 RBAC 权限码：`CONSOLE_NAV` 各条目的 `anyOf`（如 `purchase_order:read`）；`filterConsoleNav` 隐藏无权限项，`ConsoleAccessGate` 拦截深链。会话 `permissions` 来自 JWT / `/auth/me`；`resource:manage` 覆盖该资源动作（与 API `PermissionsGuard` 一致）。
-- 主内容区保持稳定的滚动条槽位；页面和面板需允许收缩，避免内容横向溢出改变布局。
-- 列表：筛选栏 + 表格 + 行操作。交易数据优先表，少用卡片墙。
+- 主内容区保持稳定的滚动条槽位；页面和面板需允许收缩，避免内容横向溢出改变布局。`main` 用 `p-3 md:p-5 lg:p-6`。
+- 列表：筛选栏 + 表格 + 行操作。交易数据优先表，少用卡片墙；**不做**窄屏「列表卡片」第二套 UI，宽表继续 `overflow-x-auto`；若有 sticky 列，在 `max-md` 关闭固定。
+- Dialog 沿用 `max-w-[calc(100%-2rem)]` 与 footer `flex-col-reverse sm:flex-row`；复杂矩阵（如 RBAC）保证可横向滚。
 - 表单：主字段单列；相关字段分组；破坏性操作单独放置。
 - 一屏一事：列表、详情或创建/编辑 — 避免无关流程混在一页。
+- **明确不做**：独立 H5 / Vant / UA 跳转、自定义非 Tailwind 断点。
 
 ## 组件
 

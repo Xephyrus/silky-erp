@@ -72,6 +72,16 @@ export {
   DialogTitle,
   DialogTrigger,
 } from './components/dialog';
+export {
+  Sheet,
+  SheetTrigger,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetFooter,
+  SheetTitle,
+  SheetDescription,
+} from './components/sheet';
 export { DIALOG_MASK, type DialogMaskKind } from './dialog-mask';
 export {
   DropdownMenu,
