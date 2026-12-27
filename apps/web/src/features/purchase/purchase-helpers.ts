@@ -1,3 +1,10 @@
+/** Collapse IEEE float display noise at 4dp. */
+export function formatMoney(value: number | string | null | undefined): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return String(Math.round((n + Number.EPSILON) * 10000) / 10000);
+}
+
 export const PO_STATUSES = [
   'DRAFT',
   'SUBMITTED',

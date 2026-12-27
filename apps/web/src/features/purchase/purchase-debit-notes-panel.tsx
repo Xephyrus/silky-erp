@@ -1,0 +1,370 @@
+'use client';
+
+import { useEffect, useState, type SubmitEvent } from 'react';
+import {
+  Button,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@silky/ui';
+import type {
+  BankAccountDto,
+  PageMeta,
+  PurchaseDebitNoteDto,
+  PurchaseReturnDto,
+  VendorDto,
+} from '@silky/contracts';
+import { Pager } from '../../components/pager';
+import { StatusBadge } from '../../components/status-badge';
+import { purchaseDebitNoteApi } from '../../lib/api';
+import { formatPanelError } from '../i18n/format-panel-error';
+import { useT } from '../i18n/locale-provider';
+import { formatMoney } from './purchase-helpers';
+
+type PurchaseDebitNotesPanelProps = {
+  debitNotes: PurchaseDebitNoteDto[];
+  debitNotesPage: number;
+  debitNotesMeta: PageMeta | null;
+  pageBusy: boolean;
+  debitableReturns: PurchaseReturnDto[];
+  bankAccounts: BankAccountDto[];
+  vendorMap: Map<string, VendorDto>;
+  returnNumberById: Map<string, string>;
+  onRefresh: () => Promise<void>;
+  onMessage: (message: string | null) => void;
+  onError: (error: string | null) => void;
+  onLoadPage: (page: number) => void;
+};
+
+export function PurchaseDebitNotesPanel({
+  debitNotes,
+  debitNotesPage,
+  debitNotesMeta,
+  pageBusy,
+  debitableReturns,
+  bankAccounts,
+  vendorMap,
+  returnNumberById,
+  onRefresh,
+  onMessage,
+  onError,
+  onLoadPage,
+}: PurchaseDebitNotesPanelProps) {
+  const t = useT();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [dnReturnId, setDnReturnId] = useState('');
+  const [dnNotes, setDnNotes] = useState('');
+  const [dnCurrency, setDnCurrency] = useState('CNY');
+  const [dnExchangeRate, setDnExchangeRate] = useState('1');
+  const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
+  const [dnPayBanks, setDnPayBanks] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setDnReturnId((value) => value || debitableReturns[0]?.id || '');
+  }, [debitableReturns]);
+
+  async function onCreatePurchaseDebitNote(event: SubmitEvent) {
+    event.preventDefault();
+    onError(null);
+    onMessage(null);
+    if (!dnReturnId) {
+      onError(t('purchase.debitNote.returnRequired'));
+      return;
+    }
+    setBusyId('create-dn');
+    try {
+      const rate = Number(dnExchangeRate);
+      const created = await purchaseDebitNoteApi.create({
+        purchaseReturnId: dnReturnId,
+        notes: dnNotes.trim() || undefined,
+        currency: dnCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
+      });
+      onMessage(t('purchase.debitNote.created', { number: created.number }));
+      setDnNotes('');
+      setDnCurrency('CNY');
+      setDnExchangeRate('1');
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function runPurchaseDebitNoteAction(
+    doc: PurchaseDebitNoteDto,
+    action: 'submit' | 'cancel' | 'delete',
+  ) {
+    setBusyId(doc.id);
+    onError(null);
+    onMessage(null);
+    try {
+      if (action === 'delete') {
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) return;
+        await purchaseDebitNoteApi.delete(doc.id);
+        onMessage(t('inventory.docDeleted', { number: doc.number }));
+      } else if (action === 'submit') {
+        const submitted = await purchaseDebitNoteApi.submit(doc.id);
+        onMessage(
+          t('purchase.debitNote.submitted', {
+            number: submitted.number,
+            amount: submitted.totalAmount,
+          }),
+        );
+      } else {
+        await purchaseDebitNoteApi.cancel(doc.id);
+        onMessage(t('inventory.docCancelled', { number: doc.number }));
+      }
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onRecordPurchaseDebitRefund(doc: PurchaseDebitNoteDto) {
+    onError(null);
+    onMessage(null);
+    const amount = Number(dnRefundAmounts[doc.id] ?? '');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      onError(t('purchase.debitNote.refundAmountInvalid'));
+      return;
+    }
+    setBusyId(`dn-pay-${doc.id}`);
+    try {
+      const bankAccountId = dnPayBanks[doc.id]?.trim() || undefined;
+      const updated = await purchaseDebitNoteApi.recordPayment(doc.id, {
+        amount,
+        bankAccountId,
+      });
+      onMessage(
+        t('purchase.debitNote.refunded', {
+          number: updated.number,
+          amount,
+          paid: updated.paidAmount,
+          total: updated.totalAmount,
+          status: updated.status,
+        }),
+      );
+      setDnRefundAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setDnPayBanks((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <h2>{t('purchase.debitNote.title')}</h2>
+      <p className="status-msg mt-0">{t('purchase.debitNote.lede')}</p>
+      <form className="form-grid mb-4" onSubmit={onCreatePurchaseDebitNote}>
+        <label>
+          {t('purchase.return.title')}
+          <NativeSelect
+            name="dnReturnId"
+            className="w-full"
+            value={dnReturnId}
+            onChange={(e) => setDnReturnId(e.target.value)}
+            required
+          >
+            <NativeSelectOption value="">{t('purchase.debitNote.selectReturn')}</NativeSelectOption>
+            {debitableReturns.map((doc) => (
+              <NativeSelectOption key={doc.id} value={doc.id}>
+                {doc.number} · {doc.status}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
+        <label>
+          {t('finance.fx.currency')}
+          <Input
+            value={dnCurrency}
+            onChange={(e) => setDnCurrency(e.target.value.toUpperCase())}
+            maxLength={3}
+            placeholder="CNY"
+          />
+        </label>
+        <label>
+          {t('finance.fx.exchangeRate')}
+          <Input
+            type="number"
+            min="0"
+            step="any"
+            value={dnExchangeRate}
+            onChange={(e) => setDnExchangeRate(e.target.value)}
+          />
+        </label>
+        <label>
+          {t('common.notes')}
+          <Input
+            name="dnNotes"
+            value={dnNotes}
+            onChange={(e) => setDnNotes(e.target.value)}
+            placeholder={t('common.optional')}
+          />
+        </label>
+        <div className="form-actions">
+          <Button type="submit" disabled={busyId === 'create-dn'}>
+            {t('purchase.debitNote.createDraft')}
+          </Button>
+        </div>
+      </form>
+
+      {debitNotes.length === 0 ? (
+        <p className="status-msg">{t('purchase.debitNote.empty')}</p>
+      ) : (
+        <Table className="table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('inventory.docNumber')}</TableHead>
+              <TableHead>{t('inventory.vendor')}</TableHead>
+              <TableHead>{t('purchase.return.shortLabel')}</TableHead>
+              <TableHead>{t('common.status')}</TableHead>
+              <TableHead>{t('finance.fx.currency')}</TableHead>
+              <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
+              <TableHead className="num">{t('purchase.debitNote.colAmount')}</TableHead>
+              <TableHead className="num">{t('purchase.debitNote.colRefunded')}</TableHead>
+              <TableHead>{t('common.actions')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {debitNotes.map((doc) => {
+              const vendor = vendorMap.get(doc.vendorId);
+              const canRefund =
+                doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+              const openBalance = Math.max(
+                0,
+                Math.round(
+                  (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) *
+                    10000,
+                ) / 10000,
+              );
+              return (
+                <TableRow key={doc.id}>
+                  <TableCell className="mono">{doc.number}</TableCell>
+                  <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
+                  <TableCell className="mono">
+                    {returnNumberById.get(doc.purchaseReturnId) ??
+                      doc.purchaseReturnId.slice(0, 8)}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={doc.status} />
+                  </TableCell>
+                  <TableCell className="mono">{doc.currency}</TableCell>
+                  <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
+                  <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
+                  <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
+                  <TableCell>
+                    <div className="form-actions">
+                      {doc.status === 'DRAFT' ? (
+                        <>
+                          <Button
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseDebitNoteAction(doc, 'submit')}
+                          >
+                            {t('purchase.debitNote.submit')}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
+                          >
+                            {t('common.cancel')}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runPurchaseDebitNoteAction(doc, 'delete')}
+                          >
+                            {t('common.delete')}
+                          </Button>
+                        </>
+                      ) : null}
+                      {doc.status === 'PENDING_APPROVAL' ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busyId === doc.id}
+                          onClick={() => void runPurchaseDebitNoteAction(doc, 'cancel')}
+                        >
+                          {t('common.cancel')}
+                        </Button>
+                      ) : null}
+                      {canRefund ? (
+                        <>
+                          <Input
+                            name="dnRefundAmounts"
+                            className="max-w-28"
+                            value={dnRefundAmounts[doc.id] ?? String(openBalance || '')}
+                            onChange={(e) =>
+                              setDnRefundAmounts((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('purchase.debitNote.refundPlaceholder')}
+                          />
+                          <NativeSelect
+                            className="max-w-40"
+                            aria-label={t('purchase.invoice.payBank')}
+                            value={dnPayBanks[doc.id] ?? ''}
+                            onChange={(e) =>
+                              setDnPayBanks((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                          >
+                            <NativeSelectOption value="">
+                              {t('purchase.invoice.payBankDefault')}
+                            </NativeSelectOption>
+                            {bankAccounts.map((bank) => (
+                              <NativeSelectOption key={bank.id} value={bank.id}>
+                                {bank.code} · {bank.name}
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                          <Button
+                            disabled={busyId === `dn-pay-${doc.id}`}
+                            onClick={() => void onRecordPurchaseDebitRefund(doc)}
+                          >
+                            {t('purchase.debitNote.refund')}
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+      <Pager
+        page={debitNotesPage}
+        totalPages={debitNotesMeta?.totalPages ?? 1}
+        total={debitNotesMeta?.total ?? debitNotes.length}
+        busy={pageBusy}
+        onChange={(page) => onLoadPage(page)}
+      />
+    </div>
+  );
+}
