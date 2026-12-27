@@ -150,7 +150,7 @@ Notes:
 - First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
 - Invoice amount = **un-invoiced** received qty × price; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING to avoid overlapping approvals); issue posts in base currency.
 - Payments may optionally select a bank account (default credit GL 1001).
-- Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due.
+- Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
 
 ### 3.2 Purchase return → debit note
 
@@ -190,7 +190,7 @@ flowchart TD
   SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001). Customer master may set payment terms (net N days); issue stamps invoice `dueDate` (overridable); aging uses days past due.
+Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001). Customer master may set payment terms (net N days); issue stamps invoice `dueDate` (overridable); aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
 
 ### 4.2 Sales return → credit note
 
@@ -375,7 +375,7 @@ flowchart LR
 ```
 
 - Create posts immediately (no approval): customer advance `Dr bank|1001 / Cr 2203`; vendor advance `Dr 1123 / Cr bank|1001`.
-- Apply to issued SI/PI: clear unearned/prepaid and bump invoice `paidAmount` (to `PARTIALLY_PAID`/`PAID`); no bank movement.
+- Apply to issued SI/PI: clear unearned/prepaid and bump invoice `paidAmount` (to `PARTIALLY_PAID`/`PAID`); no bank movement. Foreign-currency applications use the advance rate for 2203/1123 and the invoice/bill rate for AR/AP; the base difference posts to 6603 FX loss/gain (customer: Dr/Cr 6603; vendor: Cr/Dr 6603).
 - Cancel only when unapplied (reverses advance journal). Unapplied customer advances reduce credit exposure (open AR net).
 
 ---

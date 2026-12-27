@@ -32,6 +32,7 @@ import {
   VendorAdvanceApplicationEntity,
 } from '@silky/database';
 import { openAmountInBase, round4 } from './gl-math.util.js';
+import { daysPastDueIsoDate } from './aging.util.js';
 
 @Injectable()
 export class AgingService {
@@ -444,9 +445,14 @@ export class AgingService {
       input.docType === 'sales_credit_note' ||
       input.docType === 'purchase_debit_note';
     const openAmount = isNote ? round4(-rawOpen) : rawOpen;
-    const dueAnchor = this.resolveAgingAnchor(input.dueDate, input.issuedAt);
-    const ms = input.asOf.getTime() - dueAnchor.getTime();
-    const daysOutstanding = Math.max(0, Math.floor(ms / 86_400_000));
+    const dueDate = input.dueDate?.trim() || null;
+    const daysOutstanding =
+      dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+        ? daysPastDueIsoDate(input.asOf, dueDate)
+        : Math.max(
+            0,
+            Math.floor((input.asOf.getTime() - input.issuedAt.getTime()) / 86_400_000),
+          );
     return {
       docType: input.docType,
       id: input.id,
@@ -454,23 +460,13 @@ export class AgingService {
       partnerId: input.partnerId,
       status: input.status,
       issuedAt: input.issuedAt.toISOString(),
-      dueDate: input.dueDate?.trim() || null,
+      dueDate,
       totalAmount: round4(Number(input.totalAmount)),
       paidAmount: round4(Number(input.paidAmount)),
       openAmount,
       daysOutstanding,
       bucket: this.agingBucket(daysOutstanding),
     };
-  }
-
-  /** Prefer dueDate (ISO date); fall back to issuedAt for notes / legacy rows. */
-  private resolveAgingAnchor(dueDate: string | null | undefined, issuedAt: Date): Date {
-    const trimmed = dueDate?.trim();
-    if (trimmed && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      const [y, m, d] = trimmed.split('-').map((part) => Number(part));
-      return new Date(Date.UTC(y, m - 1, d));
-    }
-    return issuedAt;
   }
 
   private agingBucket(days: number): FinanceAgingBucket {

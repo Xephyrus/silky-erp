@@ -331,6 +331,7 @@ export class AdvanceService {
           invoiceNumber: invoice.number,
           amount,
           exchangeRate: Number(advance.exchangeRate ?? 1),
+          invoiceExchangeRate: Number(invoice.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(appliedAt),
         },
         manager,
@@ -499,7 +500,7 @@ export class AdvanceService {
         manager,
         tenantId,
         input.bankAccountId,
-        'sales.invoice.payBankBaseCurrencyOnly',
+        'purchase.invoice.payBankBaseCurrencyOnly',
       );
       const postedAt = new Date();
       const advances = manager.getRepository(VendorAdvanceEntity);
@@ -645,6 +646,7 @@ export class AdvanceService {
           invoiceNumber: invoice.number,
           amount,
           exchangeRate: Number(advance.exchangeRate ?? 1),
+          invoiceExchangeRate: Number(invoice.exchangeRate ?? 1),
           entryDate: toIsoDateOnly(appliedAt),
         },
         manager,

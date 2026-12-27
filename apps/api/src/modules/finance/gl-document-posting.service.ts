@@ -1,10 +1,11 @@
-﻿import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { toBase } from './fx.util.js';
 import { round4 } from './gl-math.util.js';
 import { GlCoaService } from './gl-coa.service.js';
 import { GlJournalService } from './gl-journal.service.js';
 import type { JournalLineInput } from './gl-shared.js';
+import { advanceApplicationBaseAmounts } from './advance-fx.util.js';
 
 @Injectable()
 export class GlDocumentPostingService {
@@ -258,13 +259,34 @@ export class GlDocumentPostingService {
       invoiceNumber: string;
       amount: number;
       exchangeRate?: number;
+      invoiceExchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
-    const amount = toBase(application.amount, application.exchangeRate ?? 1);
+    const advanceRate = application.exchangeRate ?? 1;
+    const { advanceBase, invoiceBase, fxDifference } =
+      advanceApplicationBaseAmounts({
+        amount: application.amount,
+        advanceExchangeRate: advanceRate,
+        invoiceExchangeRate: application.invoiceExchangeRate ?? advanceRate,
+      });
     const unearned = await this.coa.requireAccountByCode(tenantId, '2203', manager);
     const ar = await this.coa.requireAccountByCode(tenantId, '1122', manager);
+    const lines: JournalLineInput[] = [
+      { accountId: unearned.id, debit: advanceBase },
+      { accountId: ar.id, credit: invoiceBase },
+    ];
+    if (Math.abs(fxDifference) > 1e-9) {
+      const fx = await this.coa.requireAccountByCode(tenantId, '6603', manager);
+      if (fxDifference > 0) {
+        // AR was booked at the stronger invoice rate: debit FX loss.
+        lines.push({ accountId: fx.id, debit: fxDifference });
+      } else {
+        // AR was booked at the weaker invoice rate: credit FX gain.
+        lines.push({ accountId: fx.id, credit: -fxDifference });
+      }
+    }
     await this.journals.postBalancedJournal(
       tenantId,
       {
@@ -272,10 +294,7 @@ export class GlDocumentPostingService {
         sourceId: application.id,
         memo: `Apply advance ${application.advanceNumber} to ${application.invoiceNumber}`,
         entryDate: application.entryDate,
-        lines: [
-          { accountId: unearned.id, debit: amount },
-          { accountId: ar.id, credit: amount },
-        ],
+        lines,
       },
       manager,
     );
@@ -328,13 +347,34 @@ export class GlDocumentPostingService {
       invoiceNumber: string;
       amount: number;
       exchangeRate?: number;
+      invoiceExchangeRate?: number;
       entryDate?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
-    const amount = toBase(application.amount, application.exchangeRate ?? 1);
+    const advanceRate = application.exchangeRate ?? 1;
+    const { advanceBase, invoiceBase, fxDifference } =
+      advanceApplicationBaseAmounts({
+        amount: application.amount,
+        advanceExchangeRate: advanceRate,
+        invoiceExchangeRate: application.invoiceExchangeRate ?? advanceRate,
+      });
     const ap = await this.coa.requireAccountByCode(tenantId, '2202', manager);
     const prepaid = await this.coa.requireAccountByCode(tenantId, '1123', manager);
+    const lines: JournalLineInput[] = [
+      { accountId: ap.id, debit: invoiceBase },
+      { accountId: prepaid.id, credit: advanceBase },
+    ];
+    if (Math.abs(fxDifference) > 1e-9) {
+      const fx = await this.coa.requireAccountByCode(tenantId, '6603', manager);
+      if (fxDifference > 0) {
+        // AP was booked at the stronger invoice rate: credit FX gain.
+        lines.push({ accountId: fx.id, credit: fxDifference });
+      } else {
+        // AP was booked at the weaker invoice rate: debit FX loss.
+        lines.push({ accountId: fx.id, debit: -fxDifference });
+      }
+    }
     await this.journals.postBalancedJournal(
       tenantId,
       {
@@ -342,10 +382,7 @@ export class GlDocumentPostingService {
         sourceId: application.id,
         memo: `Apply advance ${application.advanceNumber} to ${application.invoiceNumber}`,
         entryDate: application.entryDate,
-        lines: [
-          { accountId: ap.id, debit: amount },
-          { accountId: prepaid.id, credit: amount },
-        ],
+        lines,
       },
       manager,
     );
@@ -1124,4 +1161,3 @@ export class GlDocumentPostingService {
     );
   }
 }
-

@@ -19,4 +19,4 @@ alwaysApply: false
 - Transactional screens: tables + filters, not card walls; wide tables keep `overflow-x-auto` (disable sticky columns under `max-md` if any).
 - Dialog overlay dismiss: form/editable dialogs use `<Dialog mask="form">` (cannot close by overlay click); view-only use `mask="view"` (default). See `DIALOG_MASK` in `@silky/ui` / `docs/UI_GUIDELINES.md`.
 - Avoid purple gradients, cream+terracotta poster looks, glow stacks, and emoji decoration.
-- API calls go through a typed client (`src/lib/api.ts` or successor); do not hardcode secrets.
+- API calls go through the typed client under `src/lib/api/` (`client.ts` + per-domain modules); do not hardcode secrets.

@@ -46,6 +46,26 @@ function addUtcDays(isoDateOrDateTime, days) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Calendar date of an issued timestamp in the business timezone (Asia/Shanghai). */
+function businessDatePart(isoDateTime) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: process.env.BUSINESS_TIMEZONE?.trim() || 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(isoDateTime));
+  const value = (type) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+function addBusinessDays(isoDateTime, days) {
+  return addUtcDays(businessDatePart(isoDateTime), days);
+}
+
+function round4(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 10000) / 10000;
+}
+
 const results = [];
 try {
   const { token } = await runAuthRbacSuite({
@@ -4969,7 +4989,7 @@ try {
     token,
     salesInvoice.id,
   );
-  const expectedSalesDueDate = addUtcDays(issuedSalesInvoice.issuedAt, 30);
+  const expectedSalesDueDate = addBusinessDays(issuedSalesInvoice.issuedAt, 30);
   results.push({
     step: 'issue-sales-invoice',
     ok:
@@ -5297,8 +5317,13 @@ try {
     (row) =>
       row.sourceType === 'customer_advance' && row.sourceId === customerAdvance.id,
   );
+  const customerAdvanceAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
+    (row) => row.code === '2203',
+  );
   const advanceHas2203 = (customerAdvanceJournal?.lines ?? []).some(
-    (line) => line.accountCode === '2203' && Number(line.credit) > 0,
+    (line) =>
+      line.accountId === customerAdvanceAccount?.id &&
+      Number(line.credit) > 0,
   );
   results.push({
     step: 'gl-journal-customer-advance-2203',
@@ -5746,7 +5771,10 @@ try {
     token,
     purchaseInvoice.id,
   );
-  const expectedPurchaseDueDate = addUtcDays(issuedPurchaseInvoice.issuedAt, 15);
+  const expectedPurchaseDueDate = addBusinessDays(
+    issuedPurchaseInvoice.issuedAt,
+    15,
+  );
   results.push({
     step: 'issue-purchase-invoice',
     ok:
@@ -5842,8 +5870,13 @@ try {
     (row) =>
       row.sourceType === 'vendor_advance' && row.sourceId === vendorAdvance.id,
   );
+  const vendorAdvanceAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
+    (row) => row.code === '1123',
+  );
   const advanceHas1123 = (vendorAdvanceJournal?.lines ?? []).some(
-    (line) => line.accountCode === '1123' && Number(line.debit) > 0,
+    (line) =>
+      line.accountId === vendorAdvanceAccount?.id &&
+      Number(line.debit) > 0,
   );
   results.push({
     step: 'gl-journal-vendor-advance-1123',
