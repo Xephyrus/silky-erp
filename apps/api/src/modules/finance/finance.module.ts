@@ -6,6 +6,8 @@ import {
   BankStatementEntity,
   BankStatementLineEntity,
   CashFlowAccountMappingEntity,
+  CustomerAdvanceApplicationEntity,
+  CustomerAdvanceEntity,
   GlAccountEntity,
   GlJournalEntity,
   GlJournalLineEntity,
@@ -27,15 +29,28 @@ import {
   SalesReturnLineEntity,
   TaxRateEntity,
   TenantEntity,
+  VendorAdvanceApplicationEntity,
+  VendorAdvanceEntity,
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
 import { AccountingPeriodService } from './accounting-period.service.js';
+import { AdvanceService } from './advance.service.js';
 import { AgingService } from './aging.service.js';
-import { ApDocumentService } from './ap-document.service.js';
-import { ArDocumentService } from './ar-document.service.js';
+import { ApDebitNoteService } from './ap-debit-note.service.js';
+import { ApInvoiceService } from './ap-invoice.service.js';
+import { ArCreditNoteService } from './ar-credit-note.service.js';
+import { ArInvoiceService } from './ar-invoice.service.js';
 import { BankReconService } from './bank-recon.service.js';
-import { FinanceController } from './finance.controller.js';
+import { FinanceArApController } from './finance-ar-ap.controller.js';
+import { FinanceBankController } from './finance-bank.controller.js';
+import { FinanceGlController } from './finance-gl.controller.js';
+import { FinancePeriodsController } from './finance-periods.controller.js';
 import { FinanceService } from './finance.service.js';
+import { GlCashFlowService } from './gl-cash-flow.service.js';
+import { GlCloseFxService } from './gl-close-fx.service.js';
+import { GlCoaService } from './gl-coa.service.js';
+import { GlDocumentPostingService } from './gl-document-posting.service.js';
+import { GlJournalService } from './gl-journal.service.js';
 import { GlService } from './gl.service.js';
 
 @Module({
@@ -58,6 +73,10 @@ import { GlService } from './gl.service.js';
       PurchaseReturnLineEntity,
       PurchaseDebitNoteEntity,
       PurchaseDebitNotePaymentEntity,
+      CustomerAdvanceEntity,
+      CustomerAdvanceApplicationEntity,
+      VendorAdvanceEntity,
+      VendorAdvanceApplicationEntity,
       GlAccountEntity,
       GlJournalEntity,
       GlJournalLineEntity,
@@ -70,14 +89,27 @@ import { GlService } from './gl.service.js';
       TenantEntity,
     ]),
   ],
-  controllers: [FinanceController],
+  controllers: [
+    FinanceArApController,
+    FinanceGlController,
+    FinancePeriodsController,
+    FinanceBankController,
+  ],
   providers: [
-    ArDocumentService,
-    ApDocumentService,
+    ArInvoiceService,
+    ArCreditNoteService,
+    ApInvoiceService,
+    ApDebitNoteService,
+    AdvanceService,
     AgingService,
     FinanceService,
     AccountingPeriodService,
     BankReconService,
+    GlCoaService,
+    GlJournalService,
+    GlDocumentPostingService,
+    GlCloseFxService,
+    GlCashFlowService,
     GlService,
   ],
   exports: [FinanceService, GlService, AccountingPeriodService, BankReconService],

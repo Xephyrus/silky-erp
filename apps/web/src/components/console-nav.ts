@@ -233,6 +233,11 @@ export const CONSOLE_NAV: ConsoleNavItem[] = [
         anyOf: ['sales_invoice:read', 'purchase_invoice:read'],
       },
       {
+        href: '/finance/advances',
+        labelKey: 'finance.tab.advances',
+        anyOf: ['customer_advance:read', 'vendor_advance:read'],
+      },
+      {
         href: '/finance/masters',
         labelKey: 'finance.tab.masters',
         anyOf: ['tax_rate:read', 'gl_account:read'],

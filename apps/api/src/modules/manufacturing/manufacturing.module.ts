@@ -33,8 +33,14 @@ import { ManufacturingController } from './manufacturing.controller.js';
 import { ManufacturingService } from './manufacturing.service.js';
 import { MrpService } from './mrp.service.js';
 import { RoutingService } from './routing.service.js';
+import { SubcontractOrderFulfillmentService } from './subcontract-order-fulfillment.service.js';
+import { SubcontractOrderIssueService } from './subcontract-order-issue.service.js';
+import { SubcontractOrderSupportService } from './subcontract-order-support.js';
 import { SubcontractOrderService } from './subcontract-order.service.js';
 import { WorkCenterService } from './work-center.service.js';
+import { WorkOrderFulfillmentService } from './work-order-fulfillment.service.js';
+import { WorkOrderIssueService } from './work-order-issue.service.js';
+import { WorkOrderSupportService } from './work-order-support.js';
 import { WorkOrderService } from './work-order.service.js';
 
 @Module({
@@ -73,8 +79,14 @@ import { WorkOrderService } from './work-order.service.js';
     WorkCenterService,
     CapacityService,
     RoutingService,
+    WorkOrderSupportService,
     WorkOrderService,
+    WorkOrderIssueService,
+    WorkOrderFulfillmentService,
+    SubcontractOrderSupportService,
     SubcontractOrderService,
+    SubcontractOrderIssueService,
+    SubcontractOrderFulfillmentService,
     MrpService,
     ManufacturingService,
   ],

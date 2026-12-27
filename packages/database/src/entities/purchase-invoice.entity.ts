@@ -61,6 +61,10 @@ export class PurchaseInvoiceEntity extends TenantBaseEntity {
 
   @Column({ name: 'issued_at', type: dateTimeType(), nullable: true })
   issuedAt!: Date | null;
+
+  /** ISO date (YYYY-MM-DD); stamped on issue from partner terms unless overridden. */
+  @Column({ name: 'due_date', type: 'varchar', length: 10, nullable: true })
+  dueDate!: string | null;
 }
 
 @Entity({ name: 'purchase_payments' })

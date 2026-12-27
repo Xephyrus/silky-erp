@@ -29,4 +29,8 @@ export class CustomerEntity extends TenantBaseEntity {
   /** Null = unlimited. Checked on sales-order confirm against open AR + order total. */
   @Column({ name: 'credit_limit', type: 'decimal', precision: 18, scale: 4, nullable: true })
   creditLimit!: string | null;
+
+  /** Net N days; null/0 = due on invoice issue date. */
+  @Column({ name: 'payment_terms_days', type: 'int', nullable: true })
+  paymentTermsDays!: number | null;
 }

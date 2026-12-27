@@ -1373,6 +1373,7 @@ export function PurchaseBillingSection() {
                 <TableHead className="num">{t('purchase.invoice.colTax')}</TableHead>
                 <TableHead className="num">{t('purchase.invoice.colGross')}</TableHead>
                 <TableHead className="num">{t('purchase.invoice.colPaid')}</TableHead>
+                <TableHead className="mono">{t('purchase.invoice.colDueDate')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -1407,6 +1408,7 @@ export function PurchaseBillingSection() {
                     <TableCell className="num">{formatMoney(doc.taxAmount)}</TableCell>
                     <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
                     <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
+                    <TableCell className="mono">{doc.dueDate ?? '—'}</TableCell>
                     <TableCell>
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (

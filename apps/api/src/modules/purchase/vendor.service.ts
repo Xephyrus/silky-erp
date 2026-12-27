@@ -78,12 +78,16 @@ export class VendorService {
     const code = input.code.trim();
     await this.assertUniqueVendorCode(tenantId, code);
     const contact = this.normalizePartnerContact(input);
+    const paymentTermsDays = this.normalizePaymentTermsDays(
+      input.paymentTermsDays,
+    );
     const saved = await this.vendors.save(
       this.vendors.create({
         tenantId,
         code,
         name: input.name.trim(),
         ...contact,
+        paymentTermsDays,
       }),
     );
     this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
@@ -105,7 +109,8 @@ export class VendorService {
       input.contactName === undefined &&
       input.contactPhone === undefined &&
       input.contactEmail === undefined &&
-      input.address === undefined
+      input.address === undefined &&
+      input.paymentTermsDays === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -128,6 +133,11 @@ export class VendorService {
     }
     if (input.address !== undefined) {
       row.address = this.normalizeOptionalText(input.address, 500);
+    }
+    if (input.paymentTermsDays !== undefined) {
+      row.paymentTermsDays = this.normalizePaymentTermsDays(
+        input.paymentTermsDays,
+      );
     }
     const saved = await this.vendors.save(row);
     this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
@@ -237,6 +247,21 @@ export class VendorService {
       contactPhone: row.contactPhone ?? null,
       contactEmail: row.contactEmail ?? null,
       address: row.address ?? null,
+      paymentTermsDays:
+        row.paymentTermsDays == null ? null : Number(row.paymentTermsDays),
     };
+  }
+
+  private normalizePaymentTermsDays(
+    value: number | null | undefined,
+  ): number | null {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    const n = Math.trunc(Number(value));
+    if (!Number.isFinite(n) || n < 0) {
+      throw new BadRequestException('purchase.vendor.paymentTermsDaysInvalid');
+    }
+    return n;
   }
 }

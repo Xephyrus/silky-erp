@@ -1,14 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  ApplyCustomerAdvanceRequest,
+  ApplyVendorAdvanceRequest,
+  CreateCustomerAdvanceRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
+  CreateVendorAdvanceRequest,
   FinanceAgingQuery,
+  ListCustomerAdvancesQuery,
   ListPurchaseDebitNotesQuery,
   ListPurchaseInvoicesQuery,
   ListSalesCreditNotesQuery,
   ListSalesInvoicesQuery,
+  ListVendorAdvancesQuery,
   RecordPurchaseDebitNotePaymentRequest,
   RecordPurchasePaymentRequest,
   RecordSalesCreditNotePaymentRequest,
@@ -18,251 +24,270 @@ import type {
   UpdateSalesCreditNoteRequest,
   UpdateSalesInvoiceRequest,
 } from '@silky/contracts';
+import { AdvanceService } from './advance.service.js';
 import { AgingService } from './aging.service.js';
-import { ApDocumentService } from './ap-document.service.js';
-import { ArDocumentService } from './ar-document.service.js';
+import { ApDebitNoteService } from './ap-debit-note.service.js';
+import { ApInvoiceService } from './ap-invoice.service.js';
+import { ArCreditNoteService } from './ar-credit-note.service.js';
+import { ArInvoiceService } from './ar-invoice.service.js';
+import { round4 } from './gl-math.util.js';
 
 @Injectable()
 export class FinanceService {
   constructor(
-    private readonly arDocuments: ArDocumentService,
-    private readonly apDocuments: ApDocumentService,
+    private readonly arInvoices: ArInvoiceService,
+    private readonly arCreditNotes: ArCreditNoteService,
+    private readonly apInvoices: ApInvoiceService,
+    private readonly apDebitNotes: ApDebitNoteService,
+    private readonly advances: AdvanceService,
     private readonly aging: AgingService,
   ) {}
 
   listSalesInvoices(
     tenantId: string,
     query: ListSalesInvoicesQuery = {},
-  ): ReturnType<ArDocumentService['listSalesInvoices']> {
-    return this.arDocuments.listSalesInvoices(tenantId, query);
+  ): ReturnType<ArInvoiceService['listSalesInvoices']> {
+    return this.arInvoices.listSalesInvoices(tenantId, query);
   }
 
   getSalesInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['getSalesInvoice']> {
-    return this.arDocuments.getSalesInvoice(tenantId, id);
+  ): ReturnType<ArInvoiceService['getSalesInvoice']> {
+    return this.arInvoices.getSalesInvoice(tenantId, id);
   }
 
   createSalesInvoice(
     tenantId: string,
     input: CreateSalesInvoiceRequest,
-  ): ReturnType<ArDocumentService['createSalesInvoice']> {
-    return this.arDocuments.createSalesInvoice(tenantId, input);
+  ): ReturnType<ArInvoiceService['createSalesInvoice']> {
+    return this.arInvoices.createSalesInvoice(tenantId, input);
   }
 
   updateSalesInvoice(
     tenantId: string,
     id: string,
     input: UpdateSalesInvoiceRequest,
-  ): ReturnType<ArDocumentService['updateSalesInvoice']> {
-    return this.arDocuments.updateSalesInvoice(tenantId, id, input);
+  ): ReturnType<ArInvoiceService['updateSalesInvoice']> {
+    return this.arInvoices.updateSalesInvoice(tenantId, id, input);
   }
 
   deleteSalesInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['deleteSalesInvoice']> {
-    return this.arDocuments.deleteSalesInvoice(tenantId, id);
+  ): ReturnType<ArInvoiceService['deleteSalesInvoice']> {
+    return this.arInvoices.deleteSalesInvoice(tenantId, id);
   }
 
   issueSalesInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['issueSalesInvoice']> {
-    return this.arDocuments.issueSalesInvoice(tenantId, id);
+  ): ReturnType<ArInvoiceService['issueSalesInvoice']> {
+    return this.arInvoices.issueSalesInvoice(tenantId, id);
   }
 
   submitSalesInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['submitSalesInvoice']> {
-    return this.arDocuments.submitSalesInvoice(tenantId, id);
+  ): ReturnType<ArInvoiceService['submitSalesInvoice']> {
+    return this.arInvoices.submitSalesInvoice(tenantId, id);
   }
 
   applyApprovedSalesInvoice(
     tenantId: string,
     id: string,
-    manager: Parameters<ArDocumentService['applyApprovedSalesInvoice']>[2],
-  ): ReturnType<ArDocumentService['applyApprovedSalesInvoice']> {
-    return this.arDocuments.applyApprovedSalesInvoice(tenantId, id, manager);
+    manager: Parameters<ArInvoiceService['applyApprovedSalesInvoice']>[2],
+  ): ReturnType<ArInvoiceService['applyApprovedSalesInvoice']> {
+    return this.arInvoices.applyApprovedSalesInvoice(tenantId, id, manager);
   }
 
   revertSalesInvoiceApproval(
     tenantId: string,
     id: string,
-    manager: Parameters<ArDocumentService['revertSalesInvoiceApproval']>[2],
-  ): ReturnType<ArDocumentService['revertSalesInvoiceApproval']> {
-    return this.arDocuments.revertSalesInvoiceApproval(tenantId, id, manager);
+    manager: Parameters<ArInvoiceService['revertSalesInvoiceApproval']>[2],
+  ): ReturnType<ArInvoiceService['revertSalesInvoiceApproval']> {
+    return this.arInvoices.revertSalesInvoiceApproval(tenantId, id, manager);
   }
 
   cancelSalesInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['cancelSalesInvoice']> {
-    return this.arDocuments.cancelSalesInvoice(tenantId, id);
+  ): ReturnType<ArInvoiceService['cancelSalesInvoice']> {
+    return this.arInvoices.cancelSalesInvoice(tenantId, id);
   }
 
   voidSalesInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['voidSalesInvoice']> {
-    return this.arDocuments.voidSalesInvoice(tenantId, id);
+  ): ReturnType<ArInvoiceService['voidSalesInvoice']> {
+    return this.arInvoices.voidSalesInvoice(tenantId, id);
   }
 
   recordSalesPayment(
     tenantId: string,
     id: string,
     input: RecordSalesPaymentRequest,
-  ): ReturnType<ArDocumentService['recordSalesPayment']> {
-    return this.arDocuments.recordSalesPayment(tenantId, id, input);
+  ): ReturnType<ArInvoiceService['recordSalesPayment']> {
+    return this.arInvoices.recordSalesPayment(tenantId, id, input);
   }
 
   listSalesCreditNotes(
     tenantId: string,
     query: ListSalesCreditNotesQuery = {},
-  ): ReturnType<ArDocumentService['listSalesCreditNotes']> {
-    return this.arDocuments.listSalesCreditNotes(tenantId, query);
+  ): ReturnType<ArCreditNoteService['listSalesCreditNotes']> {
+    return this.arCreditNotes.listSalesCreditNotes(tenantId, query);
   }
 
   getSalesCreditNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['getSalesCreditNote']> {
-    return this.arDocuments.getSalesCreditNote(tenantId, id);
+  ): ReturnType<ArCreditNoteService['getSalesCreditNote']> {
+    return this.arCreditNotes.getSalesCreditNote(tenantId, id);
   }
 
   createSalesCreditNote(
     tenantId: string,
     input: CreateSalesCreditNoteRequest,
-  ): ReturnType<ArDocumentService['createSalesCreditNote']> {
-    return this.arDocuments.createSalesCreditNote(tenantId, input);
+  ): ReturnType<ArCreditNoteService['createSalesCreditNote']> {
+    return this.arCreditNotes.createSalesCreditNote(tenantId, input);
   }
 
   updateSalesCreditNote(
     tenantId: string,
     id: string,
     input: UpdateSalesCreditNoteRequest,
-  ): ReturnType<ArDocumentService['updateSalesCreditNote']> {
-    return this.arDocuments.updateSalesCreditNote(tenantId, id, input);
+  ): ReturnType<ArCreditNoteService['updateSalesCreditNote']> {
+    return this.arCreditNotes.updateSalesCreditNote(tenantId, id, input);
   }
 
   deleteSalesCreditNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['deleteSalesCreditNote']> {
-    return this.arDocuments.deleteSalesCreditNote(tenantId, id);
+  ): ReturnType<ArCreditNoteService['deleteSalesCreditNote']> {
+    return this.arCreditNotes.deleteSalesCreditNote(tenantId, id);
   }
 
   issueSalesCreditNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['issueSalesCreditNote']> {
-    return this.arDocuments.issueSalesCreditNote(tenantId, id);
+  ): ReturnType<ArCreditNoteService['issueSalesCreditNote']> {
+    return this.arCreditNotes.issueSalesCreditNote(tenantId, id);
   }
 
   submitSalesCreditNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['submitSalesCreditNote']> {
-    return this.arDocuments.submitSalesCreditNote(tenantId, id);
+  ): ReturnType<ArCreditNoteService['submitSalesCreditNote']> {
+    return this.arCreditNotes.submitSalesCreditNote(tenantId, id);
   }
 
   applyApprovedSalesCreditNote(
     tenantId: string,
     id: string,
-    manager: Parameters<ArDocumentService['applyApprovedSalesCreditNote']>[2],
-  ): ReturnType<ArDocumentService['applyApprovedSalesCreditNote']> {
-    return this.arDocuments.applyApprovedSalesCreditNote(tenantId, id, manager);
+    manager: Parameters<ArCreditNoteService['applyApprovedSalesCreditNote']>[2],
+  ): ReturnType<ArCreditNoteService['applyApprovedSalesCreditNote']> {
+    return this.arCreditNotes.applyApprovedSalesCreditNote(
+      tenantId,
+      id,
+      manager,
+    );
   }
 
   revertSalesCreditNoteApproval(
     tenantId: string,
     id: string,
-    manager: Parameters<ArDocumentService['revertSalesCreditNoteApproval']>[2],
-  ): ReturnType<ArDocumentService['revertSalesCreditNoteApproval']> {
-    return this.arDocuments.revertSalesCreditNoteApproval(tenantId, id, manager);
+    manager: Parameters<ArCreditNoteService['revertSalesCreditNoteApproval']>[2],
+  ): ReturnType<ArCreditNoteService['revertSalesCreditNoteApproval']> {
+    return this.arCreditNotes.revertSalesCreditNoteApproval(
+      tenantId,
+      id,
+      manager,
+    );
   }
 
   cancelSalesCreditNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ArDocumentService['cancelSalesCreditNote']> {
-    return this.arDocuments.cancelSalesCreditNote(tenantId, id);
+  ): ReturnType<ArCreditNoteService['cancelSalesCreditNote']> {
+    return this.arCreditNotes.cancelSalesCreditNote(tenantId, id);
   }
 
   recordSalesCreditNotePayment(
     tenantId: string,
     id: string,
     input: RecordSalesCreditNotePaymentRequest,
-  ): ReturnType<ArDocumentService['recordSalesCreditNotePayment']> {
-    return this.arDocuments.recordSalesCreditNotePayment(tenantId, id, input);
+  ): ReturnType<ArCreditNoteService['recordSalesCreditNotePayment']> {
+    return this.arCreditNotes.recordSalesCreditNotePayment(
+      tenantId,
+      id,
+      input,
+    );
   }
 
   listPurchaseInvoices(
     tenantId: string,
     query: ListPurchaseInvoicesQuery = {},
-  ): ReturnType<ApDocumentService['listPurchaseInvoices']> {
-    return this.apDocuments.listPurchaseInvoices(tenantId, query);
+  ): ReturnType<ApInvoiceService['listPurchaseInvoices']> {
+    return this.apInvoices.listPurchaseInvoices(tenantId, query);
   }
 
   getPurchaseInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['getPurchaseInvoice']> {
-    return this.apDocuments.getPurchaseInvoice(tenantId, id);
+  ): ReturnType<ApInvoiceService['getPurchaseInvoice']> {
+    return this.apInvoices.getPurchaseInvoice(tenantId, id);
   }
 
   createPurchaseInvoice(
     tenantId: string,
     input: CreatePurchaseInvoiceRequest,
-  ): ReturnType<ApDocumentService['createPurchaseInvoice']> {
-    return this.apDocuments.createPurchaseInvoice(tenantId, input);
+  ): ReturnType<ApInvoiceService['createPurchaseInvoice']> {
+    return this.apInvoices.createPurchaseInvoice(tenantId, input);
   }
 
   updatePurchaseInvoice(
     tenantId: string,
     id: string,
     input: UpdatePurchaseInvoiceRequest,
-  ): ReturnType<ApDocumentService['updatePurchaseInvoice']> {
-    return this.apDocuments.updatePurchaseInvoice(tenantId, id, input);
+  ): ReturnType<ApInvoiceService['updatePurchaseInvoice']> {
+    return this.apInvoices.updatePurchaseInvoice(tenantId, id, input);
   }
 
   deletePurchaseInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['deletePurchaseInvoice']> {
-    return this.apDocuments.deletePurchaseInvoice(tenantId, id);
+  ): ReturnType<ApInvoiceService['deletePurchaseInvoice']> {
+    return this.apInvoices.deletePurchaseInvoice(tenantId, id);
   }
 
   issuePurchaseInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['issuePurchaseInvoice']> {
-    return this.apDocuments.issuePurchaseInvoice(tenantId, id);
+  ): ReturnType<ApInvoiceService['issuePurchaseInvoice']> {
+    return this.apInvoices.issuePurchaseInvoice(tenantId, id);
   }
 
   submitPurchaseInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['submitPurchaseInvoice']> {
-    return this.apDocuments.submitPurchaseInvoice(tenantId, id);
+  ): ReturnType<ApInvoiceService['submitPurchaseInvoice']> {
+    return this.apInvoices.submitPurchaseInvoice(tenantId, id);
   }
 
   applyApprovedPurchaseInvoice(
     tenantId: string,
     id: string,
-    manager: Parameters<ApDocumentService['applyApprovedPurchaseInvoice']>[2],
-  ): ReturnType<ApDocumentService['applyApprovedPurchaseInvoice']> {
-    return this.apDocuments.applyApprovedPurchaseInvoice(tenantId, id, manager);
+    manager: Parameters<ApInvoiceService['applyApprovedPurchaseInvoice']>[2],
+  ): ReturnType<ApInvoiceService['applyApprovedPurchaseInvoice']> {
+    return this.apInvoices.applyApprovedPurchaseInvoice(tenantId, id, manager);
   }
 
   revertPurchaseInvoiceApproval(
     tenantId: string,
     id: string,
-    manager: Parameters<ApDocumentService['revertPurchaseInvoiceApproval']>[2],
-  ): ReturnType<ApDocumentService['revertPurchaseInvoiceApproval']> {
-    return this.apDocuments.revertPurchaseInvoiceApproval(
+    manager: Parameters<ApInvoiceService['revertPurchaseInvoiceApproval']>[2],
+  ): ReturnType<ApInvoiceService['revertPurchaseInvoiceApproval']> {
+    return this.apInvoices.revertPurchaseInvoiceApproval(
       tenantId,
       id,
       manager,
@@ -272,81 +297,81 @@ export class FinanceService {
   cancelPurchaseInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['cancelPurchaseInvoice']> {
-    return this.apDocuments.cancelPurchaseInvoice(tenantId, id);
+  ): ReturnType<ApInvoiceService['cancelPurchaseInvoice']> {
+    return this.apInvoices.cancelPurchaseInvoice(tenantId, id);
   }
 
   voidPurchaseInvoice(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['voidPurchaseInvoice']> {
-    return this.apDocuments.voidPurchaseInvoice(tenantId, id);
+  ): ReturnType<ApInvoiceService['voidPurchaseInvoice']> {
+    return this.apInvoices.voidPurchaseInvoice(tenantId, id);
   }
 
   recordPurchasePayment(
     tenantId: string,
     id: string,
     input: RecordPurchasePaymentRequest,
-  ): ReturnType<ApDocumentService['recordPurchasePayment']> {
-    return this.apDocuments.recordPurchasePayment(tenantId, id, input);
+  ): ReturnType<ApInvoiceService['recordPurchasePayment']> {
+    return this.apInvoices.recordPurchasePayment(tenantId, id, input);
   }
 
   listPurchaseDebitNotes(
     tenantId: string,
     query: ListPurchaseDebitNotesQuery = {},
-  ): ReturnType<ApDocumentService['listPurchaseDebitNotes']> {
-    return this.apDocuments.listPurchaseDebitNotes(tenantId, query);
+  ): ReturnType<ApDebitNoteService['listPurchaseDebitNotes']> {
+    return this.apDebitNotes.listPurchaseDebitNotes(tenantId, query);
   }
 
   getPurchaseDebitNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['getPurchaseDebitNote']> {
-    return this.apDocuments.getPurchaseDebitNote(tenantId, id);
+  ): ReturnType<ApDebitNoteService['getPurchaseDebitNote']> {
+    return this.apDebitNotes.getPurchaseDebitNote(tenantId, id);
   }
 
   createPurchaseDebitNote(
     tenantId: string,
     input: CreatePurchaseDebitNoteRequest,
-  ): ReturnType<ApDocumentService['createPurchaseDebitNote']> {
-    return this.apDocuments.createPurchaseDebitNote(tenantId, input);
+  ): ReturnType<ApDebitNoteService['createPurchaseDebitNote']> {
+    return this.apDebitNotes.createPurchaseDebitNote(tenantId, input);
   }
 
   updatePurchaseDebitNote(
     tenantId: string,
     id: string,
     input: UpdatePurchaseDebitNoteRequest,
-  ): ReturnType<ApDocumentService['updatePurchaseDebitNote']> {
-    return this.apDocuments.updatePurchaseDebitNote(tenantId, id, input);
+  ): ReturnType<ApDebitNoteService['updatePurchaseDebitNote']> {
+    return this.apDebitNotes.updatePurchaseDebitNote(tenantId, id, input);
   }
 
   deletePurchaseDebitNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['deletePurchaseDebitNote']> {
-    return this.apDocuments.deletePurchaseDebitNote(tenantId, id);
+  ): ReturnType<ApDebitNoteService['deletePurchaseDebitNote']> {
+    return this.apDebitNotes.deletePurchaseDebitNote(tenantId, id);
   }
 
   issuePurchaseDebitNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['issuePurchaseDebitNote']> {
-    return this.apDocuments.issuePurchaseDebitNote(tenantId, id);
+  ): ReturnType<ApDebitNoteService['issuePurchaseDebitNote']> {
+    return this.apDebitNotes.issuePurchaseDebitNote(tenantId, id);
   }
 
   submitPurchaseDebitNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['submitPurchaseDebitNote']> {
-    return this.apDocuments.submitPurchaseDebitNote(tenantId, id);
+  ): ReturnType<ApDebitNoteService['submitPurchaseDebitNote']> {
+    return this.apDebitNotes.submitPurchaseDebitNote(tenantId, id);
   }
 
   applyApprovedPurchaseDebitNote(
     tenantId: string,
     id: string,
-    manager: Parameters<ApDocumentService['applyApprovedPurchaseDebitNote']>[2],
-  ): ReturnType<ApDocumentService['applyApprovedPurchaseDebitNote']> {
-    return this.apDocuments.applyApprovedPurchaseDebitNote(
+    manager: Parameters<ApDebitNoteService['applyApprovedPurchaseDebitNote']>[2],
+  ): ReturnType<ApDebitNoteService['applyApprovedPurchaseDebitNote']> {
+    return this.apDebitNotes.applyApprovedPurchaseDebitNote(
       tenantId,
       id,
       manager,
@@ -356,9 +381,9 @@ export class FinanceService {
   revertPurchaseDebitNoteApproval(
     tenantId: string,
     id: string,
-    manager: Parameters<ApDocumentService['revertPurchaseDebitNoteApproval']>[2],
-  ): ReturnType<ApDocumentService['revertPurchaseDebitNoteApproval']> {
-    return this.apDocuments.revertPurchaseDebitNoteApproval(
+    manager: Parameters<ApDebitNoteService['revertPurchaseDebitNoteApproval']>[2],
+  ): ReturnType<ApDebitNoteService['revertPurchaseDebitNoteApproval']> {
+    return this.apDebitNotes.revertPurchaseDebitNoteApproval(
       tenantId,
       id,
       manager,
@@ -368,23 +393,103 @@ export class FinanceService {
   cancelPurchaseDebitNote(
     tenantId: string,
     id: string,
-  ): ReturnType<ApDocumentService['cancelPurchaseDebitNote']> {
-    return this.apDocuments.cancelPurchaseDebitNote(tenantId, id);
+  ): ReturnType<ApDebitNoteService['cancelPurchaseDebitNote']> {
+    return this.apDebitNotes.cancelPurchaseDebitNote(tenantId, id);
   }
 
   recordPurchaseDebitNotePayment(
     tenantId: string,
     id: string,
     input: RecordPurchaseDebitNotePaymentRequest,
-  ): ReturnType<ApDocumentService['recordPurchaseDebitNotePayment']> {
-    return this.apDocuments.recordPurchaseDebitNotePayment(tenantId, id, input);
+  ): ReturnType<ApDebitNoteService['recordPurchaseDebitNotePayment']> {
+    return this.apDebitNotes.recordPurchaseDebitNotePayment(
+      tenantId,
+      id,
+      input,
+    );
   }
 
-  getCustomerOpenArNet(
+  async getCustomerOpenArNet(
     tenantId: string,
     customerId: string,
-  ): ReturnType<AgingService['getCustomerOpenArNet']> {
-    return this.aging.getCustomerOpenArNet(tenantId, customerId);
+  ): Promise<number> {
+    const [openAr, unappliedAdvances] = await Promise.all([
+      this.aging.getCustomerOpenArNet(tenantId, customerId),
+      this.advances.getCustomerUnappliedAdvanceNet(tenantId, customerId),
+    ]);
+    return round4(openAr - unappliedAdvances);
+  }
+
+  listCustomerAdvances(
+    tenantId: string,
+    query: ListCustomerAdvancesQuery = {},
+  ): ReturnType<AdvanceService['listCustomerAdvances']> {
+    return this.advances.listCustomerAdvances(tenantId, query);
+  }
+
+  getCustomerAdvance(
+    tenantId: string,
+    id: string,
+  ): ReturnType<AdvanceService['getCustomerAdvance']> {
+    return this.advances.getCustomerAdvance(tenantId, id);
+  }
+
+  createCustomerAdvance(
+    tenantId: string,
+    input: CreateCustomerAdvanceRequest,
+  ): ReturnType<AdvanceService['createCustomerAdvance']> {
+    return this.advances.createCustomerAdvance(tenantId, input);
+  }
+
+  applyCustomerAdvance(
+    tenantId: string,
+    id: string,
+    input: ApplyCustomerAdvanceRequest,
+  ): ReturnType<AdvanceService['applyCustomerAdvance']> {
+    return this.advances.applyCustomerAdvance(tenantId, id, input);
+  }
+
+  cancelCustomerAdvance(
+    tenantId: string,
+    id: string,
+  ): ReturnType<AdvanceService['cancelCustomerAdvance']> {
+    return this.advances.cancelCustomerAdvance(tenantId, id);
+  }
+
+  listVendorAdvances(
+    tenantId: string,
+    query: ListVendorAdvancesQuery = {},
+  ): ReturnType<AdvanceService['listVendorAdvances']> {
+    return this.advances.listVendorAdvances(tenantId, query);
+  }
+
+  getVendorAdvance(
+    tenantId: string,
+    id: string,
+  ): ReturnType<AdvanceService['getVendorAdvance']> {
+    return this.advances.getVendorAdvance(tenantId, id);
+  }
+
+  createVendorAdvance(
+    tenantId: string,
+    input: CreateVendorAdvanceRequest,
+  ): ReturnType<AdvanceService['createVendorAdvance']> {
+    return this.advances.createVendorAdvance(tenantId, input);
+  }
+
+  applyVendorAdvance(
+    tenantId: string,
+    id: string,
+    input: ApplyVendorAdvanceRequest,
+  ): ReturnType<AdvanceService['applyVendorAdvance']> {
+    return this.advances.applyVendorAdvance(tenantId, id, input);
+  }
+
+  cancelVendorAdvance(
+    tenantId: string,
+    id: string,
+  ): ReturnType<AdvanceService['cancelVendorAdvance']> {
+    return this.advances.cancelVendorAdvance(tenantId, id);
   }
 
   getArAging(

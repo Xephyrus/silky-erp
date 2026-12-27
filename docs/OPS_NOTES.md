@@ -386,7 +386,7 @@ docker compose -f docker-compose.yml -f docker-compose.lite.yml \
 | `deploy/api/Dockerfile` | API 镜像构建（生产入口应保持与入口脚本同步） |
 | `docs/DEPLOYMENT_ALIYUN_LITE.md` | 本项目阿里云轻量机完整部署步骤 |
 | `netlify.toml` / `apps/web/netlify.toml` | Netlify 同源 `/api/*` → 阿里云 Nginx 80 代理 |
-| `apps/web/src/lib/api.ts` | API base 解析与登录健康检查（最多 3 次） |
+| `apps/web/src/lib/api/`（`client.ts` / `auth.ts`） | API base 解析与登录健康检查（最多 3 次） |
 
 ---
 

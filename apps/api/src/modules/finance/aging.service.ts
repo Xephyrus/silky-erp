@@ -20,6 +20,7 @@ import type {
   FinanceAgingSummaryDto,
 } from '@silky/contracts';
 import {
+  CustomerAdvanceApplicationEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
@@ -28,6 +29,7 @@ import {
   SalesCreditNotePaymentEntity,
   SalesInvoiceEntity,
   SalesPaymentEntity,
+  VendorAdvanceApplicationEntity,
 } from '@silky/database';
 import { openAmountInBase, round4 } from './gl-math.util.js';
 
@@ -50,6 +52,10 @@ export class AgingService {
     private readonly purchasePayments: Repository<PurchasePaymentEntity>,
     @InjectRepository(PurchaseDebitNotePaymentEntity)
     private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
+    @InjectRepository(CustomerAdvanceApplicationEntity)
+    private readonly customerAdvanceApplications: Repository<CustomerAdvanceApplicationEntity>,
+    @InjectRepository(VendorAdvanceApplicationEntity)
+    private readonly vendorAdvanceApplications: Repository<VendorAdvanceApplicationEntity>,
   ) {}
 
   async getCustomerOpenArNet(tenantId: string, customerId: string): Promise<number> {
@@ -195,30 +201,42 @@ export class AgingService {
       }),
     ]);
 
-    const [invoicePayments, creditNotePayments] = await Promise.all([
-      invoices.length === 0
-        ? Promise.resolve([])
-        : this.salesPayments.find({
-            where: {
-              tenantId,
-              salesInvoiceId: In(invoices.map((row) => row.id)),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['salesInvoiceId', 'amount'],
-          }),
-      creditNotes.length === 0
-        ? Promise.resolve([])
-        : this.salesCreditNotePayments.find({
-            where: {
-              tenantId,
-              salesCreditNoteId: In(creditNotes.map((row) => row.id)),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['salesCreditNoteId', 'amount'],
-          }),
-    ]);
+    const invoiceIds = invoices.map((row) => row.id);
+    const [invoicePayments, creditNotePayments, invoiceAdvanceApps] =
+      await Promise.all([
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.salesPayments.find({
+              where: {
+                tenantId,
+                salesInvoiceId: In(invoiceIds),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['salesInvoiceId', 'amount'],
+            }),
+        creditNotes.length === 0
+          ? Promise.resolve([])
+          : this.salesCreditNotePayments.find({
+              where: {
+                tenantId,
+                salesCreditNoteId: In(creditNotes.map((row) => row.id)),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['salesCreditNoteId', 'amount'],
+            }),
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.customerAdvanceApplications.find({
+              where: {
+                tenantId,
+                salesInvoiceId: In(invoiceIds),
+                appliedAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['salesInvoiceId', 'amount'],
+            }),
+      ]);
     const paidInvoiceByInvoice = this.sumPayments(
-      invoicePayments,
+      [...invoicePayments, ...invoiceAdvanceApps],
       (row) => row.salesInvoiceId,
     );
     const paidCreditNoteById = this.sumPayments(
@@ -234,6 +252,7 @@ export class AgingService {
         partnerId: row.customerId,
         status: row.status,
         issuedAt: row.issuedAt,
+        dueDate: row.dueDate ?? null,
         totalAmount: Number(row.totalAmount),
         paidAmount: paidInvoiceByInvoice.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
@@ -249,6 +268,7 @@ export class AgingService {
         partnerId: row.customerId,
         status: row.status,
         issuedAt: row.issuedAt,
+        dueDate: null,
         totalAmount: Number(row.totalAmount),
         paidAmount: paidCreditNoteById.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
@@ -294,30 +314,42 @@ export class AgingService {
       }),
     ]);
 
-    const [invoicePayments, debitNotePayments] = await Promise.all([
-      invoices.length === 0
-        ? Promise.resolve([])
-        : this.purchasePayments.find({
-            where: {
-              tenantId,
-              purchaseInvoiceId: In(invoices.map((row) => row.id)),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['purchaseInvoiceId', 'amount'],
-          }),
-      debitNotes.length === 0
-        ? Promise.resolve([])
-        : this.purchaseDebitNotePayments.find({
-            where: {
-              tenantId,
-              purchaseDebitNoteId: In(debitNotes.map((row) => row.id)),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['purchaseDebitNoteId', 'amount'],
-          }),
-    ]);
+    const invoiceIds = invoices.map((row) => row.id);
+    const [invoicePayments, debitNotePayments, invoiceAdvanceApps] =
+      await Promise.all([
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.purchasePayments.find({
+              where: {
+                tenantId,
+                purchaseInvoiceId: In(invoiceIds),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['purchaseInvoiceId', 'amount'],
+            }),
+        debitNotes.length === 0
+          ? Promise.resolve([])
+          : this.purchaseDebitNotePayments.find({
+              where: {
+                tenantId,
+                purchaseDebitNoteId: In(debitNotes.map((row) => row.id)),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['purchaseDebitNoteId', 'amount'],
+            }),
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.vendorAdvanceApplications.find({
+              where: {
+                tenantId,
+                purchaseInvoiceId: In(invoiceIds),
+                appliedAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['purchaseInvoiceId', 'amount'],
+            }),
+      ]);
     const paidInvoiceById = this.sumPayments(
-      invoicePayments,
+      [...invoicePayments, ...invoiceAdvanceApps],
       (row) => row.purchaseInvoiceId,
     );
     const paidDebitNoteById = this.sumPayments(
@@ -333,6 +365,7 @@ export class AgingService {
         partnerId: row.vendorId,
         status: row.status,
         issuedAt: row.issuedAt,
+        dueDate: row.dueDate ?? null,
         totalAmount: Number(row.totalAmount),
         paidAmount: paidInvoiceById.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
@@ -348,6 +381,7 @@ export class AgingService {
         partnerId: row.vendorId,
         status: row.status,
         issuedAt: row.issuedAt,
+        dueDate: null,
         totalAmount: Number(row.totalAmount),
         paidAmount: paidDebitNoteById.get(row.id) ?? 0,
         exchangeRate: Number(row.exchangeRate ?? 1),
@@ -393,6 +427,7 @@ export class AgingService {
     partnerId: string;
     status: string;
     issuedAt: Date | null;
+    dueDate?: string | null;
     totalAmount: number;
     paidAmount: number;
     exchangeRate?: number;
@@ -409,7 +444,8 @@ export class AgingService {
       input.docType === 'sales_credit_note' ||
       input.docType === 'purchase_debit_note';
     const openAmount = isNote ? round4(-rawOpen) : rawOpen;
-    const ms = input.asOf.getTime() - input.issuedAt.getTime();
+    const dueAnchor = this.resolveAgingAnchor(input.dueDate, input.issuedAt);
+    const ms = input.asOf.getTime() - dueAnchor.getTime();
     const daysOutstanding = Math.max(0, Math.floor(ms / 86_400_000));
     return {
       docType: input.docType,
@@ -418,12 +454,23 @@ export class AgingService {
       partnerId: input.partnerId,
       status: input.status,
       issuedAt: input.issuedAt.toISOString(),
+      dueDate: input.dueDate?.trim() || null,
       totalAmount: round4(Number(input.totalAmount)),
       paidAmount: round4(Number(input.paidAmount)),
       openAmount,
       daysOutstanding,
       bucket: this.agingBucket(daysOutstanding),
     };
+  }
+
+  /** Prefer dueDate (ISO date); fall back to issuedAt for notes / legacy rows. */
+  private resolveAgingAnchor(dueDate: string | null | undefined, issuedAt: Date): Date {
+    const trimmed = dueDate?.trim();
+    if (trimmed && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const [y, m, d] = trimmed.split('-').map((part) => Number(part));
+      return new Date(Date.UTC(y, m - 1, d));
+    }
+    return issuedAt;
   }
 
   private agingBucket(days: number): FinanceAgingBucket {

@@ -16,6 +16,8 @@ export interface CustomerDto extends TenantScoped {
   priceListId: string | null;
   /** Null = unlimited. */
   creditLimit: number | null;
+  /** Net N days; null/0 = due on invoice issue date. */
+  paymentTermsDays: number | null;
 }
 
 export interface CreateCustomerRequest {
@@ -27,6 +29,7 @@ export interface CreateCustomerRequest {
   address?: string;
   priceListId?: string | null;
   creditLimit?: number | null;
+  paymentTermsDays?: number | null;
 }
 
 /** At least one field required. code must stay unique within tenant. */
@@ -39,6 +42,7 @@ export interface UpdateCustomerRequest {
   address?: string | null;
   priceListId?: string | null;
   creditLimit?: number | null;
+  paymentTermsDays?: number | null;
 }
 
 export interface PriceListLineDto {

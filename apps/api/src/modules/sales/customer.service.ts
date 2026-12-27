@@ -92,6 +92,9 @@ export class CustomerService {
       input.priceListId,
     );
     const creditLimit = this.normalizeCreditLimit(input.creditLimit);
+    const paymentTermsDays = this.normalizePaymentTermsDays(
+      input.paymentTermsDays,
+    );
     const saved = await this.customers.save(
       this.customers.create({
         tenantId,
@@ -100,6 +103,7 @@ export class CustomerService {
         ...contact,
         priceListId,
         creditLimit,
+        paymentTermsDays,
       }),
     );
     this.referenceCache.deletePrefix(`customers:${tenantId}:`);
@@ -123,7 +127,8 @@ export class CustomerService {
       input.contactEmail === undefined &&
       input.address === undefined &&
       input.priceListId === undefined &&
-      input.creditLimit === undefined
+      input.creditLimit === undefined &&
+      input.paymentTermsDays === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -155,6 +160,11 @@ export class CustomerService {
     }
     if (input.creditLimit !== undefined) {
       row.creditLimit = this.normalizeCreditLimit(input.creditLimit);
+    }
+    if (input.paymentTermsDays !== undefined) {
+      row.paymentTermsDays = this.normalizePaymentTermsDays(
+        input.paymentTermsDays,
+      );
     }
     const saved = await this.customers.save(row);
     this.referenceCache.deletePrefix(`customers:${tenantId}:`);
@@ -275,6 +285,8 @@ export class CustomerService {
         row.creditLimit == null || row.creditLimit === ''
           ? null
           : Number(row.creditLimit),
+      paymentTermsDays:
+        row.paymentTermsDays == null ? null : Number(row.paymentTermsDays),
     };
   }
 
@@ -286,6 +298,19 @@ export class CustomerService {
       throw new BadRequestException('sales.customer.creditLimitNonNegative');
     }
     return String(value);
+  }
+
+  private normalizePaymentTermsDays(
+    value: number | null | undefined,
+  ): number | null {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    const n = Math.trunc(Number(value));
+    if (!Number.isFinite(n) || n < 0) {
+      throw new BadRequestException('sales.customer.paymentTermsDaysInvalid');
+    }
+    return n;
   }
 
   private async normalizeCustomerPriceListId(

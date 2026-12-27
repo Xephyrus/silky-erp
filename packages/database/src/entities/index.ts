@@ -26,6 +26,8 @@ export * from './sales-invoice.entity.js';
 export * from './purchase-invoice.entity.js';
 export * from './sales-credit-note.entity.js';
 export * from './purchase-debit-note.entity.js';
+export * from './customer-advance.entity.js';
+export * from './vendor-advance.entity.js';
 export * from './gl-account.entity.js';
 export * from './gl-journal.entity.js';
 export * from './tax-rate.entity.js';
@@ -100,6 +102,14 @@ import {
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
 } from './purchase-debit-note.entity.js';
+import {
+  CustomerAdvanceApplicationEntity,
+  CustomerAdvanceEntity,
+} from './customer-advance.entity.js';
+import {
+  VendorAdvanceApplicationEntity,
+  VendorAdvanceEntity,
+} from './vendor-advance.entity.js';
 import { GlAccountEntity } from './gl-account.entity.js';
 import { GlJournalEntity, GlJournalLineEntity } from './gl-journal.entity.js';
 import { TaxRateEntity } from './tax-rate.entity.js';
@@ -195,6 +205,10 @@ export const ALL_ENTITIES = [
   SalesCreditNotePaymentEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
+  CustomerAdvanceEntity,
+  CustomerAdvanceApplicationEntity,
+  VendorAdvanceEntity,
+  VendorAdvanceApplicationEntity,
   GlAccountEntity,
   GlJournalEntity,
   GlJournalLineEntity,

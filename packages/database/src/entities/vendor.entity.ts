@@ -21,4 +21,8 @@ export class VendorEntity extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   address!: string | null;
+
+  /** Net N days; null/0 = due on invoice issue date. */
+  @Column({ name: 'payment_terms_days', type: 'int', nullable: true })
+  paymentTermsDays!: number | null;
 }

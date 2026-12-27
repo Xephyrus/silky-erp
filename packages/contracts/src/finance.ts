@@ -1,8 +1,10 @@
 import type {
+  CustomerAdvanceStatus,
   PurchaseDebitNoteStatus,
   PurchaseInvoiceStatus,
   SalesCreditNoteStatus,
   SalesInvoiceStatus,
+  VendorAdvanceStatus,
 } from '@silky/common';
 import type { PageMeta, TenantScoped } from './common.js';
 
@@ -33,6 +35,8 @@ export interface SalesInvoiceDto extends TenantScoped {
   exchangeRate: number;
   notes: string | null;
   issuedAt: string | null;
+  /** ISO date YYYY-MM-DD; set on issue from terms unless overridden. */
+  dueDate: string | null;
   payments: SalesPaymentDto[];
 }
 
@@ -55,6 +59,8 @@ export interface CreateSalesInvoiceRequest {
   currency?: string;
   /** Doc → base rate; required when currency ≠ base. */
   exchangeRate?: number;
+  /** Optional ISO date override; otherwise stamped from customer terms on issue. */
+  dueDate?: string | null;
 }
 
 export interface UpdateSalesInvoiceRequest {
@@ -62,6 +68,7 @@ export interface UpdateSalesInvoiceRequest {
   notes?: string | null;
   currency?: string;
   exchangeRate?: number;
+  dueDate?: string | null;
 }
 
 export interface RecordSalesPaymentRequest {
@@ -98,6 +105,8 @@ export interface PurchaseInvoiceDto extends TenantScoped {
   exchangeRate: number;
   notes: string | null;
   issuedAt: string | null;
+  /** ISO date YYYY-MM-DD; set on issue from terms unless overridden. */
+  dueDate: string | null;
   payments: PurchasePaymentDto[];
 }
 
@@ -118,6 +127,8 @@ export interface CreatePurchaseInvoiceRequest {
   notes?: string;
   currency?: string;
   exchangeRate?: number;
+  /** Optional ISO date override; otherwise stamped from vendor terms on issue. */
+  dueDate?: string | null;
 }
 
 export interface UpdatePurchaseInvoiceRequest {
@@ -125,6 +136,7 @@ export interface UpdatePurchaseInvoiceRequest {
   notes?: string | null;
   currency?: string;
   exchangeRate?: number;
+  dueDate?: string | null;
 }
 
 export interface RecordPurchasePaymentRequest {
@@ -264,7 +276,7 @@ export interface RecordPurchaseDebitNotePaymentRequest {
   bankAccountId?: string;
 }
 
-/** Days-since-issuedAt buckets for open AR/AP. */
+/** Days-past-due buckets for open AR/AP (dueDate; notes fall back to issuedAt). */
 export type FinanceAgingBucket = '0_30' | '31_60' | '61_90' | '90_plus';
 
 export type FinanceAgingDocType =
@@ -281,9 +293,12 @@ export interface FinanceAgingLineDto {
   partnerId: string;
   status: string;
   issuedAt: string;
+  /** ISO date used for aging when present (invoices); null for notes. */
+  dueDate: string | null;
   totalAmount: number;
   paidAmount: number;
   openAmount: number;
+  /** Days past due (0 when not yet due). */
   daysOutstanding: number;
   bucket: FinanceAgingBucket;
 }
@@ -318,4 +333,102 @@ export interface FinanceAgingQuery {
   /** 1-based page for `lines` (buckets/totals ignore paging). */
   page?: number;
   pageSize?: number;
+}
+
+export interface CustomerAdvanceApplicationDto extends TenantScoped {
+  id: string;
+  advanceId: string;
+  salesInvoiceId: string;
+  amount: number;
+  appliedAt: string;
+}
+
+export interface CustomerAdvanceDto extends TenantScoped {
+  id: string;
+  number: string;
+  customerId: string;
+  salesOrderId: string | null;
+  status: CustomerAdvanceStatus;
+  amount: number;
+  appliedAmount: number;
+  currency: string;
+  exchangeRate: number;
+  bankAccountId: string | null;
+  notes: string | null;
+  postedAt: string;
+  applications: CustomerAdvanceApplicationDto[];
+}
+
+export interface ListCustomerAdvancesQuery {
+  page?: number;
+  pageSize?: number;
+  status?: CustomerAdvanceStatus;
+  number?: string;
+  customerId?: string;
+  salesOrderId?: string;
+}
+
+export interface CreateCustomerAdvanceRequest {
+  customerId: string;
+  amount: number;
+  salesOrderId?: string | null;
+  notes?: string;
+  currency?: string;
+  exchangeRate?: number;
+  /** Optional bank; omit/null debits GL 1001. */
+  bankAccountId?: string;
+}
+
+export interface ApplyCustomerAdvanceRequest {
+  salesInvoiceId: string;
+  amount: number;
+}
+
+export interface VendorAdvanceApplicationDto extends TenantScoped {
+  id: string;
+  advanceId: string;
+  purchaseInvoiceId: string;
+  amount: number;
+  appliedAt: string;
+}
+
+export interface VendorAdvanceDto extends TenantScoped {
+  id: string;
+  number: string;
+  vendorId: string;
+  purchaseOrderId: string | null;
+  status: VendorAdvanceStatus;
+  amount: number;
+  appliedAmount: number;
+  currency: string;
+  exchangeRate: number;
+  bankAccountId: string | null;
+  notes: string | null;
+  postedAt: string;
+  applications: VendorAdvanceApplicationDto[];
+}
+
+export interface ListVendorAdvancesQuery {
+  page?: number;
+  pageSize?: number;
+  status?: VendorAdvanceStatus;
+  number?: string;
+  vendorId?: string;
+  purchaseOrderId?: string;
+}
+
+export interface CreateVendorAdvanceRequest {
+  vendorId: string;
+  amount: number;
+  purchaseOrderId?: string | null;
+  notes?: string;
+  currency?: string;
+  exchangeRate?: number;
+  /** Optional bank; omit/null credits GL 1001. */
+  bankAccountId?: string;
+}
+
+export interface ApplyVendorAdvanceRequest {
+  purchaseInvoiceId: string;
+  amount: number;
 }

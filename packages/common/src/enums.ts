@@ -131,6 +131,22 @@ export enum PurchaseDebitNoteStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Customer deposit / advance (AR unearned; GL 2203). Created = posted. */
+export enum CustomerAdvanceStatus {
+  POSTED = 'POSTED',
+  PARTIALLY_APPLIED = 'PARTIALLY_APPLIED',
+  APPLIED = 'APPLIED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Vendor deposit / advance (AP prepaid; GL 1123). Created = posted. */
+export enum VendorAdvanceStatus {
+  POSTED = 'POSTED',
+  PARTIALLY_APPLIED = 'PARTIALLY_APPLIED',
+  APPLIED = 'APPLIED',
+  CANCELLED = 'CANCELLED',
+}
+
 /** Chart-of-accounts classification (Phase-lite GL). */
 export enum GlAccountType {
   ASSET = 'ASSET',
@@ -333,6 +349,8 @@ export enum PermissionResource {
   PURCHASE_INVOICE = 'purchase_invoice',
   SALES_CREDIT_NOTE = 'sales_credit_note',
   PURCHASE_DEBIT_NOTE = 'purchase_debit_note',
+  CUSTOMER_ADVANCE = 'customer_advance',
+  VENDOR_ADVANCE = 'vendor_advance',
   STOCKTAKE = 'stocktake',
   STOCK_TRANSFER = 'stock_transfer',
   GL_ACCOUNT = 'gl_account',

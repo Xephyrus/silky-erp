@@ -13,6 +13,8 @@ export interface VendorDto extends TenantScoped {
   contactPhone: string | null;
   contactEmail: string | null;
   address: string | null;
+  /** Net N days; null/0 = due on invoice issue date. */
+  paymentTermsDays: number | null;
 }
 
 export interface CreateVendorRequest {
@@ -22,6 +24,7 @@ export interface CreateVendorRequest {
   contactPhone?: string;
   contactEmail?: string;
   address?: string;
+  paymentTermsDays?: number | null;
 }
 
 /** At least one field required. code must stay unique within tenant. */
@@ -32,6 +35,7 @@ export interface UpdateVendorRequest {
   contactPhone?: string | null;
   contactEmail?: string | null;
   address?: string | null;
+  paymentTermsDays?: number | null;
 }
 
 export interface PurchaseOrderLineDto {

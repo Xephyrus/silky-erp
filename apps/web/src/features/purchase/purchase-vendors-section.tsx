@@ -111,6 +111,7 @@ export function PurchaseVendorsSection() {
   const [vendorContactPhone, setVendorContactPhone] = useState('');
   const [vendorContactEmail, setVendorContactEmail] = useState('');
   const [vendorAddress, setVendorAddress] = useState('');
+  const [vendorPaymentTermsDays, setVendorPaymentTermsDays] = useState('');
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
   const [editVendorCode, setEditVendorCode] = useState('');
   const [editVendorName, setEditVendorName] = useState('');
@@ -118,6 +119,8 @@ export function PurchaseVendorsSection() {
   const [editVendorContactPhone, setEditVendorContactPhone] = useState('');
   const [editVendorContactEmail, setEditVendorContactEmail] = useState('');
   const [editVendorAddress, setEditVendorAddress] = useState('');
+  const [editVendorPaymentTermsDays, setEditVendorPaymentTermsDays] =
+    useState('');
 
   const [rfqs, setRfqs] = useState<PurchaseRfqDto[]>([]);
   const [rfqsPage, setRfqsPage] = useState(1);
@@ -501,6 +504,16 @@ export function PurchaseVendorsSection() {
     setEditVendorContactPhone(vendor.contactPhone ?? '');
     setEditVendorContactEmail(vendor.contactEmail ?? '');
     setEditVendorAddress(vendor.address ?? '');
+    setEditVendorPaymentTermsDays(
+      vendor.paymentTermsDays == null ? '' : String(vendor.paymentTermsDays),
+    );
+  }
+
+  function parseOptionalTermsDays(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const value = Math.trunc(Number(trimmed));
+    return Number.isFinite(value) && value >= 0 ? value : null;
   }
 
   function updateDraftLine(key: string, patch: Partial<DraftLine>) {
@@ -591,6 +604,7 @@ export function PurchaseVendorsSection() {
         contactPhone: vendorContactPhone.trim() || undefined,
         contactEmail: vendorContactEmail.trim() || undefined,
         address: vendorAddress.trim() || undefined,
+        paymentTermsDays: parseOptionalTermsDays(vendorPaymentTermsDays),
       });
       setVendorCode('');
       setVendorName('');
@@ -598,6 +612,7 @@ export function PurchaseVendorsSection() {
       setVendorContactPhone('');
       setVendorContactEmail('');
       setVendorAddress('');
+      setVendorPaymentTermsDays('');
       setMessage(t('purchase.vendors.created'));
       await refresh();
     } catch (err) {
@@ -618,6 +633,7 @@ export function PurchaseVendorsSection() {
         contactPhone: editVendorContactPhone.trim() || null,
         contactEmail: editVendorContactEmail.trim() || null,
         address: editVendorAddress.trim() || null,
+        paymentTermsDays: parseOptionalTermsDays(editVendorPaymentTermsDays),
       });
       setEditingVendorId(null);
       setMessage(t('purchase.vendors.updated'));
@@ -1269,6 +1285,7 @@ export function PurchaseVendorsSection() {
             <TableRow>
               <TableHead>{t('common.encoding')}</TableHead>
               <TableHead>{t('common.name')}</TableHead>
+              <TableHead className="num">{t('purchase.vendors.colPaymentTerms')}</TableHead>
               <TableHead>{t('common.contactName')}</TableHead>
               <TableHead>{t('common.phone')}</TableHead>
               <TableHead>{t('common.address')}</TableHead>
@@ -1280,6 +1297,11 @@ export function PurchaseVendorsSection() {
               <TableRow key={vendor.id}>
                 <TableCell className="mono">{vendor.code}</TableCell>
                 <TableCell>{vendor.name}</TableCell>
+                <TableCell className="num">
+                  {vendor.paymentTermsDays == null || vendor.paymentTermsDays === 0
+                    ? '0'
+                    : vendor.paymentTermsDays}
+                </TableCell>
                 <TableCell>{vendor.contactName ?? '—'}</TableCell>
                 <TableCell>{vendor.contactPhone ?? '—'}</TableCell>
                 <TableCell>{vendor.address ?? '—'}</TableCell>
@@ -1329,6 +1351,16 @@ export function PurchaseVendorsSection() {
               value={vendorName}
               onChange={(e) => setVendorName(e.target.value)}
               required
+            />
+          </label>
+          <label>
+            {t('purchase.vendors.colPaymentTerms')}
+            <Input
+              name="vendorPaymentTermsDays"
+              className="num"
+              value={vendorPaymentTermsDays}
+              onChange={(e) => setVendorPaymentTermsDays(e.target.value)}
+              placeholder={t('purchase.vendors.paymentTermsPlaceholder')}
             />
           </label>
           <label>
@@ -1383,6 +1415,16 @@ export function PurchaseVendorsSection() {
                 value={editVendorName}
                 onChange={(e) => setEditVendorName(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              {t('purchase.vendors.colPaymentTerms')}
+              <Input
+                name="editVendorPaymentTermsDays"
+                className="num"
+                value={editVendorPaymentTermsDays}
+                onChange={(e) => setEditVendorPaymentTermsDays(e.target.value)}
+                placeholder={t('purchase.vendors.paymentTermsPlaceholder')}
               />
             </label>
             <label>

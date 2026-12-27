@@ -8,7 +8,9 @@ import { round4 } from './gl-math.util.js';
 /** Counterpart codes treated as operating (AR/AP/tax/payroll/P&L). */
 export const OPERATING_COUNTERPART_CODES = new Set([
   '1122',
+  '1123',
   '2202',
+  '2203',
   '2221',
   '2222',
   '2211',
@@ -21,6 +23,7 @@ export const OPERATING_COUNTERPART_CODES = new Set([
 /** Operating WC asset codes (Δdebit−credit; increase → negative CF). */
 export const OPERATING_WC_ASSET_CODES = new Set([
   '1122',
+  '1123',
   '1403',
   '1405',
   '2222',
@@ -29,6 +32,7 @@ export const OPERATING_WC_ASSET_CODES = new Set([
 /** Operating WC liability codes (Δdebit−credit; increase → positive CF via −Δ). */
 export const OPERATING_WC_LIABILITY_CODES = new Set([
   '2202',
+  '2203',
   '2221',
   '2211',
   '2241',
@@ -67,7 +71,8 @@ export function classifyCashFlowSection(
     counterpartType === GlAccountType.ASSET &&
     code.startsWith('1') &&
     code !== '1001' &&
-    code !== '1122'
+    code !== '1122' &&
+    code !== '1123'
   ) {
     return 'investing';
   }

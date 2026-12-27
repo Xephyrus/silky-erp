@@ -150,6 +150,7 @@ Notes:
 - First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
 - Invoice amount = **un-invoiced** received qty × price; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING to avoid overlapping approvals); issue posts in base currency.
 - Payments may optionally select a bank account (default credit GL 1001).
+- Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due.
 
 ### 3.2 Purchase return → debit note
 
@@ -189,7 +190,7 @@ flowchart TD
   SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001).
+Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001). Customer master may set payment terms (net N days); issue stamps invoice `dueDate` (overridable); aging uses days past due.
 
 ### 4.2 Sales return → credit note
 
@@ -363,6 +364,19 @@ flowchart TD
 
 - Month-end FX revaluation for open foreign AR/AP and foreign cash ↔ `6603`.
 - Cash-flow direct/indirect + account mapping master.
+
+### 8.4 Customer / vendor advances
+
+```mermaid
+flowchart LR
+  Recv[Receive_or_pay_advance] -->|Dr_bank_Cr_2203_or_Dr_1123_Cr_bank| GL[GL]
+  Apply[Apply_to_SI_or_PI] -->|Dr_2203_Cr_1122_or_Dr_2202_Cr_1123| GL
+  Apply -->|bump_paidAmount| Inv[SI_or_PI]
+```
+
+- Create posts immediately (no approval): customer advance `Dr bank|1001 / Cr 2203`; vendor advance `Dr 1123 / Cr bank|1001`.
+- Apply to issued SI/PI: clear unearned/prepaid and bump invoice `paidAmount` (to `PARTIALLY_PAID`/`PAID`); no bank movement.
+- Cancel only when unapplied (reverses advance journal). Unapplied customer advances reduce credit exposure (open AR net).
 
 ---
 

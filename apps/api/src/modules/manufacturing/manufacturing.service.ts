@@ -39,8 +39,12 @@ import { BomService } from './bom.service.js';
 import { CapacityService } from './capacity.service.js';
 import { MrpService } from './mrp.service.js';
 import { RoutingService } from './routing.service.js';
+import { SubcontractOrderFulfillmentService } from './subcontract-order-fulfillment.service.js';
+import { SubcontractOrderIssueService } from './subcontract-order-issue.service.js';
 import { SubcontractOrderService } from './subcontract-order.service.js';
 import { WorkCenterService } from './work-center.service.js';
+import { WorkOrderFulfillmentService } from './work-order-fulfillment.service.js';
+import { WorkOrderIssueService } from './work-order-issue.service.js';
 import { WorkOrderService } from './work-order.service.js';
 
 @Injectable()
@@ -51,7 +55,11 @@ export class ManufacturingService {
     private readonly capacity: CapacityService,
     private readonly routings: RoutingService,
     private readonly workOrders: WorkOrderService,
+    private readonly workOrderIssue: WorkOrderIssueService,
+    private readonly workOrderFulfillment: WorkOrderFulfillmentService,
     private readonly subcontractOrders: SubcontractOrderService,
+    private readonly subcontractOrderIssue: SubcontractOrderIssueService,
+    private readonly subcontractOrderFulfillment: SubcontractOrderFulfillmentService,
     private readonly mrp: MrpService,
   ) {}
 
@@ -198,13 +206,13 @@ export class ManufacturingService {
     tenantId: string,
     workOrderId: string,
   ): Promise<WorkOrderKitStatusDto> {
-    return this.workOrders.getKitStatus(tenantId, workOrderId);
+    return this.workOrderIssue.getKitStatus(tenantId, workOrderId);
   }
   lockKit(tenantId: string, workOrderId: string) {
-    return this.workOrders.lockKit(tenantId, workOrderId);
+    return this.workOrderIssue.lockKit(tenantId, workOrderId);
   }
   unlockKit(tenantId: string, workOrderId: string) {
-    return this.workOrders.unlockKit(tenantId, workOrderId);
+    return this.workOrderIssue.unlockKit(tenantId, workOrderId);
   }
   issueWorkOrder(
     tenantId: string,
@@ -212,7 +220,7 @@ export class ManufacturingService {
     input: IssueWorkOrderRequest,
     idempotencyKey?: string,
   ) {
-    return this.workOrders.issueWorkOrder(
+    return this.workOrderIssue.issueWorkOrder(
       tenantId,
       workOrderId,
       input,
@@ -224,7 +232,7 @@ export class ManufacturingService {
     workOrderId: string,
     input: UnissueWorkOrderRequest,
   ) {
-    return this.workOrders.unissueWorkOrder(tenantId, workOrderId, input);
+    return this.workOrderIssue.unissueWorkOrder(tenantId, workOrderId, input);
   }
   completeWorkOrder(
     tenantId: string,
@@ -232,7 +240,7 @@ export class ManufacturingService {
     input: CompleteWorkOrderRequest,
     idempotencyKey?: string,
   ) {
-    return this.workOrders.completeWorkOrder(
+    return this.workOrderFulfillment.completeWorkOrder(
       tenantId,
       workOrderId,
       input,
@@ -245,7 +253,7 @@ export class ManufacturingService {
     input: ScrapWorkOrderRequest,
     idempotencyKey?: string,
   ) {
-    return this.workOrders.scrapWorkOrder(
+    return this.workOrderFulfillment.scrapWorkOrder(
       tenantId,
       workOrderId,
       input,
@@ -253,7 +261,7 @@ export class ManufacturingService {
     );
   }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
-    return this.workOrders.cancelWorkOrder(tenantId, workOrderId);
+    return this.workOrderFulfillment.cancelWorkOrder(tenantId, workOrderId);
   }
   completeWorkOrderOperation(
     tenantId: string,
@@ -261,7 +269,7 @@ export class ManufacturingService {
     operationId: string,
     input: CompleteWorkOrderOperationRequest = {},
   ) {
-    return this.workOrders.completeWorkOrderOperation(
+    return this.workOrderFulfillment.completeWorkOrderOperation(
       tenantId,
       workOrderId,
       operationId,
@@ -273,7 +281,7 @@ export class ManufacturingService {
     workOrderId: string,
     operationId: string,
   ) {
-    return this.workOrders.uncompleteWorkOrderOperation(
+    return this.workOrderFulfillment.uncompleteWorkOrderOperation(
       tenantId,
       workOrderId,
       operationId,
@@ -345,23 +353,38 @@ export class ManufacturingService {
     id: string,
     input: IssueSubcontractOrderRequest,
   ) {
-    return this.subcontractOrders.issueSubcontractOrder(tenantId, id, input);
+    return this.subcontractOrderIssue.issueSubcontractOrder(
+      tenantId,
+      id,
+      input,
+    );
   }
   unissueSubcontractOrder(
     tenantId: string,
     id: string,
     input: UnissueSubcontractOrderRequest,
   ) {
-    return this.subcontractOrders.unissueSubcontractOrder(tenantId, id, input);
+    return this.subcontractOrderIssue.unissueSubcontractOrder(
+      tenantId,
+      id,
+      input,
+    );
   }
   receiveSubcontractOrder(
     tenantId: string,
     id: string,
     input: ReceiveSubcontractOrderRequest,
   ) {
-    return this.subcontractOrders.receiveSubcontractOrder(tenantId, id, input);
+    return this.subcontractOrderFulfillment.receiveSubcontractOrder(
+      tenantId,
+      id,
+      input,
+    );
   }
   cancelSubcontractOrder(tenantId: string, id: string) {
-    return this.subcontractOrders.cancelSubcontractOrder(tenantId, id);
+    return this.subcontractOrderFulfillment.cancelSubcontractOrder(
+      tenantId,
+      id,
+    );
   }
 }

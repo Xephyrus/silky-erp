@@ -28,3 +28,10 @@ export function parseOptionalCreditLimit(raw: string): number | null {
   const value = Number(trimmed);
   return Number.isFinite(value) ? value : null;
 }
+
+export function parseOptionalTermsDays(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Math.trunc(Number(trimmed));
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}

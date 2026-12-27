@@ -18,6 +18,8 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   APPROVED: 'default',
   ISSUED: 'secondary',
   PARTIALLY_PAID: 'secondary',
+  PARTIALLY_APPLIED: 'secondary',
+  APPLIED: 'default',
   PAID: 'default',
   RECEIVED: 'default',
   SHIPPED: 'default',

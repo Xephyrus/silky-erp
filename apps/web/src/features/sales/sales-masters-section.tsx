@@ -24,7 +24,7 @@ import type { CustomerDto, ItemDto, PageMeta, PriceListDto } from '@silky/contra
 import { inventoryApi, salesApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
-import { parseOptionalCreditLimit } from './sales-helpers';
+import { parseOptionalCreditLimit, parseOptionalTermsDays } from './sales-helpers';
 
 export function SalesMastersSection() {
   const t = useT();
@@ -49,6 +49,7 @@ export function SalesMastersSection() {
   const [customerAddress, setCustomerAddress] = useState('');
   const [customerPriceListId, setCustomerPriceListId] = useState('');
   const [customerCreditLimit, setCustomerCreditLimit] = useState('');
+  const [customerPaymentTermsDays, setCustomerPaymentTermsDays] = useState('');
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [editCustomerCode, setEditCustomerCode] = useState('');
   const [editCustomerName, setEditCustomerName] = useState('');
@@ -58,6 +59,8 @@ export function SalesMastersSection() {
   const [editCustomerAddress, setEditCustomerAddress] = useState('');
   const [editCustomerPriceListId, setEditCustomerPriceListId] = useState('');
   const [editCustomerCreditLimit, setEditCustomerCreditLimit] = useState('');
+  const [editCustomerPaymentTermsDays, setEditCustomerPaymentTermsDays] =
+    useState('');
 
   const [priceLists, setPriceLists] = useState<PriceListDto[]>([]);
   const [livePriceLists, setLivePriceLists] = useState<PriceListDto[]>([]);
@@ -168,6 +171,11 @@ export function SalesMastersSection() {
     setEditCustomerCreditLimit(
       customer.creditLimit == null ? '' : String(customer.creditLimit),
     );
+    setEditCustomerPaymentTermsDays(
+      customer.paymentTermsDays == null
+        ? ''
+        : String(customer.paymentTermsDays),
+    );
   }
 
   function priceListLabel(priceListId: string | null): string {
@@ -190,6 +198,7 @@ export function SalesMastersSection() {
         address: customerAddress.trim() || undefined,
         priceListId: customerPriceListId || null,
         creditLimit: parseOptionalCreditLimit(customerCreditLimit),
+        paymentTermsDays: parseOptionalTermsDays(customerPaymentTermsDays),
       });
       setCustomerCode('');
       setCustomerName('');
@@ -199,6 +208,7 @@ export function SalesMastersSection() {
       setCustomerAddress('');
       setCustomerPriceListId('');
       setCustomerCreditLimit('');
+      setCustomerPaymentTermsDays('');
       setMessage(t('sales.customers.created'));
       await refresh();
     } catch (err) {
@@ -221,6 +231,7 @@ export function SalesMastersSection() {
         address: editCustomerAddress.trim() || null,
         priceListId: editCustomerPriceListId || null,
         creditLimit: parseOptionalCreditLimit(editCustomerCreditLimit),
+        paymentTermsDays: parseOptionalTermsDays(editCustomerPaymentTermsDays),
       });
       setEditingCustomerId(null);
       setMessage(t('sales.customers.updated'));
@@ -388,6 +399,7 @@ export function SalesMastersSection() {
               <TableHead>{t('common.name')}</TableHead>
               <TableHead>{t('sales.customers.colPriceList')}</TableHead>
               <TableHead className="num">{t('sales.customers.colCreditLimit')}</TableHead>
+              <TableHead className="num">{t('sales.customers.colPaymentTerms')}</TableHead>
               <TableHead>{t('common.contactName')}</TableHead>
               <TableHead>{t('common.phone')}</TableHead>
               <TableHead>{t('common.address')}</TableHead>
@@ -402,6 +414,11 @@ export function SalesMastersSection() {
                 <TableCell className="mono">{priceListLabel(customer.priceListId)}</TableCell>
                 <TableCell className="num">
                   {customer.creditLimit == null ? t('sales.customers.creditUnlimited') : customer.creditLimit}
+                </TableCell>
+                <TableCell className="num">
+                  {customer.paymentTermsDays == null || customer.paymentTermsDays === 0
+                    ? '0'
+                    : customer.paymentTermsDays}
                 </TableCell>
                 <TableCell>{customer.contactName ?? '—'}</TableCell>
                 <TableCell>{customer.contactPhone ?? '—'}</TableCell>
@@ -479,6 +496,15 @@ export function SalesMastersSection() {
               value={customerCreditLimit}
               onChange={(e) => setCustomerCreditLimit(e.target.value)}
               placeholder={t('sales.customers.creditLimitPlaceholder')}
+            />
+          </label>
+          <label>
+            {t('sales.customers.colPaymentTerms')}
+            <Input
+              name="customerPaymentTermsDays" className="num"
+              value={customerPaymentTermsDays}
+              onChange={(e) => setCustomerPaymentTermsDays(e.target.value)}
+              placeholder={t('sales.customers.paymentTermsPlaceholder')}
             />
           </label>
           <label>
@@ -560,6 +586,15 @@ export function SalesMastersSection() {
                 value={editCustomerCreditLimit}
                 onChange={(e) => setEditCustomerCreditLimit(e.target.value)}
                 placeholder={t('sales.customers.creditLimitPlaceholder')}
+              />
+            </label>
+            <label>
+              {t('sales.customers.colPaymentTerms')}
+              <Input
+                name="editCustomerPaymentTermsDays" className="num"
+                value={editCustomerPaymentTermsDays}
+                onChange={(e) => setEditCustomerPaymentTermsDays(e.target.value)}
+                placeholder={t('sales.customers.paymentTermsPlaceholder')}
               />
             </label>
             <label>

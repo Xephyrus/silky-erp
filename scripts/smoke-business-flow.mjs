@@ -38,6 +38,14 @@ const {
 const completeAllWorkOrderOperations = (token, workOrderId) =>
   completeAllWorkOrderOperationsRaw(req, token, workOrderId);
 
+/** Add whole UTC calendar days to an ISO date or datetime; returns YYYY-MM-DD. */
+function addUtcDays(isoDateOrDateTime, days) {
+  const datePart = String(isoDateOrDateTime).slice(0, 10);
+  const d = new Date(`${datePart}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 const results = [];
 try {
   const { token } = await runAuthRbacSuite({
@@ -4952,10 +4960,16 @@ try {
     currency: salesInvoice.currency,
     exchangeRate: salesInvoice.exchangeRate,
   });
+  await req(`/customers/${customer.id}`, {
+    method: 'PUT',
+    token,
+    body: { paymentTermsDays: 30 },
+  });
   const issuedSalesInvoice = await submitAndApproveSalesInvoice(
     token,
     salesInvoice.id,
   );
+  const expectedSalesDueDate = addUtcDays(issuedSalesInvoice.issuedAt, 30);
   results.push({
     step: 'issue-sales-invoice',
     ok:
@@ -4963,10 +4977,12 @@ try {
       Number(issuedSalesInvoice.totalAmount) === expectedSalesInvoiceTotal &&
       Number(issuedSalesInvoice.taxAmount) === expectedSalesTax.taxAmount &&
       Number(issuedSalesInvoice.netAmount) === expectedSalesTax.netAmount &&
-      Boolean(issuedSalesInvoice.issuedAt),
+      Boolean(issuedSalesInvoice.issuedAt) &&
+      issuedSalesInvoice.dueDate === expectedSalesDueDate,
     status: issuedSalesInvoice.status,
     taxAmount: issuedSalesInvoice.taxAmount,
     netAmount: issuedSalesInvoice.netAmount,
+    dueDate: issuedSalesInvoice.dueDate,
   });
 
   const glJournalsAfterIssue = await reqPaged(
@@ -5196,9 +5212,13 @@ try {
     ok:
       Boolean(arLineAfterIssue) &&
       Number(arLineAfterIssue.openAmount) === expectedSalesInvoiceTotal &&
-      ['0_30', '31_60', '61_90', '90_plus'].includes(arLineAfterIssue.bucket) &&
+      arLineAfterIssue.dueDate === expectedSalesDueDate &&
+      Number(arLineAfterIssue.daysOutstanding) === 0 &&
+      arLineAfterIssue.bucket === '0_30' &&
       Number(arAgingAfterIssue.totalOpenAmount) >= expectedSalesInvoiceTotal,
     openAmount: arLineAfterIssue?.openAmount,
+    dueDate: arLineAfterIssue?.dueDate,
+    daysOutstanding: arLineAfterIssue?.daysOutstanding,
     bucket: arLineAfterIssue?.bucket,
   });
 
@@ -5245,24 +5265,74 @@ try {
     ok: duplicateSalesInvoiceBlocked,
   });
 
-  const partialPayAmount = Number((expectedSalesInvoiceTotal / 2).toFixed(4));
-  const remainderPayAmount = Number(
-    (expectedSalesInvoiceTotal - partialPayAmount).toFixed(4),
+  const partialArPayAmount = Number((expectedSalesInvoiceTotal / 2).toFixed(4));
+  const remainderArPayAmount = Number(
+    (expectedSalesInvoiceTotal - partialArPayAmount).toFixed(4),
   );
-  const partiallyPaidSalesInvoice = await req(
-    `/sales-invoices/${salesInvoice.id}/payments`,
+  const customerAdvance = await req('/customer-advances', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      amount: partialArPayAmount,
+      bankAccountId: bankAccount.id,
+      notes: 'smoke customer advance',
+    },
+  });
+  results.push({
+    step: 'create-customer-advance',
+    ok:
+      customerAdvance.status === 'POSTED' &&
+      Number(customerAdvance.amount) === partialArPayAmount &&
+      Number(customerAdvance.appliedAmount) === 0,
+    status: customerAdvance.status,
+    amount: customerAdvance.amount,
+  });
+
+  const customerAdvanceJournals = await reqPaged(
+    `/gl/journals?sourceType=customer_advance&sourceId=${encodeURIComponent(customerAdvance.id)}`,
+    { token },
+  );
+  const customerAdvanceJournal = customerAdvanceJournals.items.find(
+    (row) =>
+      row.sourceType === 'customer_advance' && row.sourceId === customerAdvance.id,
+  );
+  const advanceHas2203 = (customerAdvanceJournal?.lines ?? []).some(
+    (line) => line.accountCode === '2203' && Number(line.credit) > 0,
+  );
+  results.push({
+    step: 'gl-journal-customer-advance-2203',
+    ok:
+      Boolean(customerAdvanceJournal) &&
+      customerAdvanceJournal.status === 'POSTED' &&
+      advanceHas2203,
+    number: customerAdvanceJournal?.number,
+  });
+
+  const appliedCustomerAdvance = await req(
+    `/customer-advances/${customerAdvance.id}/apply`,
     {
       method: 'POST',
       token,
-      body: { amount: partialPayAmount, notes: 'partial AR' },
+      body: {
+        salesInvoiceId: salesInvoice.id,
+        amount: partialArPayAmount,
+      },
     },
   );
+  const partiallyPaidSalesInvoice = await req(
+    `/sales-invoices/${salesInvoice.id}`,
+    { token },
+  );
   results.push({
-    step: 'partial-pay-sales-invoice',
+    step: 'apply-customer-advance-to-sales-invoice',
     ok:
+      appliedCustomerAdvance.status === 'APPLIED' &&
+      Number(appliedCustomerAdvance.appliedAmount) === partialArPayAmount &&
       partiallyPaidSalesInvoice.status === 'PARTIALLY_PAID' &&
-      Number(partiallyPaidSalesInvoice.paidAmount) === partialPayAmount,
-    status: partiallyPaidSalesInvoice.status,
+      Number(partiallyPaidSalesInvoice.paidAmount) === partialArPayAmount,
+    advanceStatus: appliedCustomerAdvance.status,
+    invoiceStatus: partiallyPaidSalesInvoice.status,
     paidAmount: partiallyPaidSalesInvoice.paidAmount,
   });
 
@@ -5271,19 +5341,52 @@ try {
     (row) => row.docType === 'sales_invoice' && row.id === salesInvoice.id,
   );
   results.push({
-    step: 'finance-ar-aging-after-partial-pay',
+    step: 'finance-ar-aging-after-advance-apply',
     ok:
       Boolean(arLineAfterPartial) &&
-      Number(arLineAfterPartial.openAmount) === remainderPayAmount &&
+      Number(arLineAfterPartial.paidAmount) === partialArPayAmount &&
+      Number(arLineAfterPartial.openAmount) === remainderArPayAmount &&
       arLineAfterPartial.status === 'PARTIALLY_PAID',
+    paidAmount: arLineAfterPartial?.paidAmount,
     openAmount: arLineAfterPartial?.openAmount,
+  });
+
+  let customerAdvanceOverApplyBlocked = false;
+  const excessCustomerAdvance = await req('/customer-advances', {
+    method: 'POST',
+    token,
+    body: {
+      customerId: customer.id,
+      amount: Number((remainderArPayAmount + 1).toFixed(4)),
+      notes: 'smoke excess advance',
+    },
+  });
+  try {
+    await req(`/customer-advances/${excessCustomerAdvance.id}/apply`, {
+      method: 'POST',
+      token,
+      body: {
+        salesInvoiceId: salesInvoice.id,
+        amount: Number((remainderArPayAmount + 1).toFixed(4)),
+      },
+    });
+  } catch (error) {
+    customerAdvanceOverApplyBlocked = error.status === 400;
+  }
+  await req(`/customer-advances/${excessCustomerAdvance.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'customer-advance-over-apply-blocked',
+    ok: customerAdvanceOverApplyBlocked,
   });
 
   const paidSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/payments`, {
     method: 'POST',
     token,
     body: {
-      amount: remainderPayAmount,
+      amount: remainderArPayAmount,
       bankAccountId: bankAccount.id,
     },
   });
@@ -5629,6 +5732,11 @@ try {
     (sum, line) => sum + Number(line.receivedQuantity) * Number(line.unitPrice),
     0,
   );
+  await req(`/vendors/${vendor.id}`, {
+    method: 'PUT',
+    token,
+    body: { paymentTermsDays: 15 },
+  });
   const purchaseInvoice = await req('/purchase-invoices', {
     method: 'POST',
     token,
@@ -5638,14 +5746,17 @@ try {
     token,
     purchaseInvoice.id,
   );
+  const expectedPurchaseDueDate = addUtcDays(issuedPurchaseInvoice.issuedAt, 15);
   results.push({
     step: 'issue-purchase-invoice',
     ok:
       issuedPurchaseInvoice.status === 'ISSUED' &&
       Number(issuedPurchaseInvoice.totalAmount) === expectedPurchaseInvoiceTotal &&
-      Boolean(issuedPurchaseInvoice.issuedAt),
+      Boolean(issuedPurchaseInvoice.issuedAt) &&
+      issuedPurchaseInvoice.dueDate === expectedPurchaseDueDate,
     status: issuedPurchaseInvoice.status,
     totalAmount: issuedPurchaseInvoice.totalAmount,
+    dueDate: issuedPurchaseInvoice.dueDate,
   });
 
   const apAgingAfterIssue = await req('/finance/ap-aging', { token });
@@ -5658,8 +5769,12 @@ try {
     ok:
       Boolean(apLineAfterIssue) &&
       Number(apLineAfterIssue.openAmount) === expectedPurchaseInvoiceTotal &&
-      ['0_30', '31_60', '61_90', '90_plus'].includes(apLineAfterIssue.bucket),
+      apLineAfterIssue.dueDate === expectedPurchaseDueDate &&
+      Number(apLineAfterIssue.daysOutstanding) === 0 &&
+      apLineAfterIssue.bucket === '0_30',
     openAmount: apLineAfterIssue?.openAmount,
+    dueDate: apLineAfterIssue?.dueDate,
+    daysOutstanding: apLineAfterIssue?.daysOutstanding,
     bucket: apLineAfterIssue?.bucket,
   });
 
@@ -5693,21 +5808,76 @@ try {
     ok: duplicatePurchaseInvoiceBlocked,
   });
 
-  const partialPayAmount = expectedPurchaseInvoiceTotal / 2;
-  const partiallyPaidPurchaseInvoice = await req(
-    `/purchase-invoices/${purchaseInvoice.id}/payments`,
+  const partialApPayAmount = Number(
+    (expectedPurchaseInvoiceTotal / 2).toFixed(4),
+  );
+  const remainderApPayAmount = Number(
+    (expectedPurchaseInvoiceTotal - partialApPayAmount).toFixed(4),
+  );
+  const vendorAdvance = await req('/vendor-advances', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      amount: partialApPayAmount,
+      bankAccountId: bankAccount.id,
+      notes: 'smoke vendor advance',
+    },
+  });
+  results.push({
+    step: 'create-vendor-advance',
+    ok:
+      vendorAdvance.status === 'POSTED' &&
+      Number(vendorAdvance.amount) === partialApPayAmount &&
+      Number(vendorAdvance.appliedAmount) === 0,
+    status: vendorAdvance.status,
+    amount: vendorAdvance.amount,
+  });
+
+  const vendorAdvanceJournals = await reqPaged(
+    `/gl/journals?sourceType=vendor_advance&sourceId=${encodeURIComponent(vendorAdvance.id)}`,
+    { token },
+  );
+  const vendorAdvanceJournal = vendorAdvanceJournals.items.find(
+    (row) =>
+      row.sourceType === 'vendor_advance' && row.sourceId === vendorAdvance.id,
+  );
+  const advanceHas1123 = (vendorAdvanceJournal?.lines ?? []).some(
+    (line) => line.accountCode === '1123' && Number(line.debit) > 0,
+  );
+  results.push({
+    step: 'gl-journal-vendor-advance-1123',
+    ok:
+      Boolean(vendorAdvanceJournal) &&
+      vendorAdvanceJournal.status === 'POSTED' &&
+      advanceHas1123,
+    number: vendorAdvanceJournal?.number,
+  });
+
+  const appliedVendorAdvance = await req(
+    `/vendor-advances/${vendorAdvance.id}/apply`,
     {
       method: 'POST',
       token,
-      body: { amount: partialPayAmount },
+      body: {
+        purchaseInvoiceId: purchaseInvoice.id,
+        amount: partialApPayAmount,
+      },
     },
   );
+  const partiallyPaidPurchaseInvoice = await req(
+    `/purchase-invoices/${purchaseInvoice.id}`,
+    { token },
+  );
   results.push({
-    step: 'partial-pay-purchase-invoice',
+    step: 'apply-vendor-advance-to-purchase-invoice',
     ok:
+      appliedVendorAdvance.status === 'APPLIED' &&
+      Number(appliedVendorAdvance.appliedAmount) === partialApPayAmount &&
       partiallyPaidPurchaseInvoice.status === 'PARTIALLY_PAID' &&
-      Number(partiallyPaidPurchaseInvoice.paidAmount) === partialPayAmount,
-    status: partiallyPaidPurchaseInvoice.status,
+      Number(partiallyPaidPurchaseInvoice.paidAmount) === partialApPayAmount,
+    advanceStatus: appliedVendorAdvance.status,
+    invoiceStatus: partiallyPaidPurchaseInvoice.status,
     paidAmount: partiallyPaidPurchaseInvoice.paidAmount,
   });
 
@@ -5716,25 +5886,54 @@ try {
     (row) =>
       row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
   );
-  const expectedApOpenAfterPartial =
-    expectedPurchaseInvoiceTotal - partialPayAmount;
   results.push({
-    step: 'finance-ap-aging-after-partial-pay',
+    step: 'finance-ap-aging-after-advance-apply',
     ok:
       Boolean(apLineAfterPartialPay) &&
-      Number(apLineAfterPartialPay.openAmount) === expectedApOpenAfterPartial,
+      Number(apLineAfterPartialPay.paidAmount) === partialApPayAmount &&
+      Number(apLineAfterPartialPay.openAmount) === remainderApPayAmount,
+    paidAmount: apLineAfterPartialPay?.paidAmount,
     openAmount: apLineAfterPartialPay?.openAmount,
   });
 
-  const remainderPayAmount =
-    expectedPurchaseInvoiceTotal - partialPayAmount;
+  let vendorAdvanceOverApplyBlocked = false;
+  const excessVendorAdvance = await req('/vendor-advances', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      amount: Number((remainderApPayAmount + 1).toFixed(4)),
+      notes: 'smoke excess vendor advance',
+    },
+  });
+  try {
+    await req(`/vendor-advances/${excessVendorAdvance.id}/apply`, {
+      method: 'POST',
+      token,
+      body: {
+        purchaseInvoiceId: purchaseInvoice.id,
+        amount: Number((remainderApPayAmount + 1).toFixed(4)),
+      },
+    });
+  } catch (error) {
+    vendorAdvanceOverApplyBlocked = error.status === 400;
+  }
+  await req(`/vendor-advances/${excessVendorAdvance.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'vendor-advance-over-apply-blocked',
+    ok: vendorAdvanceOverApplyBlocked,
+  });
+
   const paidPurchaseInvoice = await req(
     `/purchase-invoices/${purchaseInvoice.id}/payments`,
     {
       method: 'POST',
       token,
       body: {
-        amount: remainderPayAmount,
+        amount: remainderApPayAmount,
         bankAccountId: bankAccount.id,
       },
     },
