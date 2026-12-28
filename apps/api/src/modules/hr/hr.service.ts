@@ -55,16 +55,16 @@ import type {
   UpsertShiftRosterRequest,
   WorkShiftDto,
 } from '@silky/contracts';
-import { HrEmployeeService } from './hr-employee.service.js';
-import { LeaveBalanceService } from './leave-balance.service.js';
-import { LeaveRequestService } from './leave-request.service.js';
-import { OvertimeRequestService } from './overtime-request.service.js';
-import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
-import { PayrollService } from './payroll.service.js';
-import { PunchDeviceService } from './punch-device.service.js';
-import { PunchIngestService } from './punch-ingest.service.js';
-import { ShiftRosterService } from './shift-roster.service.js';
-import { WorkShiftService } from './work-shift.service.js';
+import { HrEmployeeService } from './employees/hr-employee.service.js';
+import { LeaveBalanceService } from './leave/leave-balance.service.js';
+import { LeaveRequestService } from './leave/leave-request.service.js';
+import { OvertimeRequestService } from './leave/overtime-request.service.js';
+import { PayrollGlMappingService } from './payroll/payroll-gl-mapping.service.js';
+import { PayrollService } from './payroll/payroll.service.js';
+import { PunchDeviceService } from './punch/punch-device.service.js';
+import { PunchIngestService } from './punch/punch-ingest.service.js';
+import { ShiftRosterService } from './shifts/shift-roster.service.js';
+import { WorkShiftService } from './shifts/work-shift.service.js';
 
 @Injectable()
 export class HrService {

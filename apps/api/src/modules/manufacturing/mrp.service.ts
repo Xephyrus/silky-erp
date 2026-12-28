@@ -39,19 +39,19 @@ import {
   openPurchaseRemaining,
 } from '../purchase/open-purchase-supply.util.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
-import { BomService } from './bom.service.js';
-import { parseBooleanFlag } from './boolean-input.util.js';
+import { BomService } from './resources/bom.service.js';
+import { parseBooleanFlag } from './wo/boolean-input.util.js';
 import {
   ActiveBomGraph,
   BomExplodeError,
   explodeBomWithLevelNetting,
   roundBomQty,
-} from './bom-explode.util.js';
-import { WorkOrderService } from './work-order.service.js';
+} from './resources/bom-explode.util.js';
+import { WorkOrderService } from './wo/work-order.service.js';
 import {
   applySoFgCoverage,
   workOrderFgRemaining,
-} from './wo-so-peg.util.js';
+} from './wo/wo-so-peg.util.js';
 
 function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {

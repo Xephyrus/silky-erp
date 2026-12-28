@@ -37,7 +37,7 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 
 ### 域服务拆分 + Vitest 关键单测
 
-`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` 按子域拆成 Nest 子服务，门面类名（`InventoryService` 等）与对外方法不变；Controller / 跨模块注入仍只依赖门面。`finance` 物理目录按子域分文件夹：根仅留 `finance.module.ts` / `finance.service.ts`，业务落在 `ar-ap/`、`gl/`、`bank/`、`periods/`（类名与 HTTP 路径不变）。
+`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` 按子域拆成 Nest 子服务，门面类名（`InventoryService` 等）与对外方法不变；Controller / 跨模块注入仍只依赖门面。物理目录按子域分文件夹（类名与 HTTP 路径不变）：`finance` 根仅留 module/门面，业务在 `ar-ap/`、`gl/`、`bank/`、`periods/`；`manufacturing` 根留 module/门面/controller/`mrp.service`，业务在 `wo/`、`sco/`、`resources/`；`hr` 根留 module/门面/controller/`hr-date.util`，业务在 `employees/`、`punch/`、`shifts/`、`leave/`、`payroll/`。
 
 | 门面 | 主要子服务 |
 | --- | --- |

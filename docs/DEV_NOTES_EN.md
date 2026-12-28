@@ -37,7 +37,7 @@ See `apps/api/.swcrc` (`legacyDecorator` + `decoratorMetadata`).
 
 ### Domain service split + Vitest critical unit tests
 
-`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` are split into Nest sub-services; facade class names (`InventoryService`, etc.) and public methods stay stable so Controllers / cross-module DI are unchanged. `finance` files are grouped by subdomain folders: root keeps only `finance.module.ts` / `finance.service.ts`; peers live under `ar-ap/`, `gl/`, `bank/`, `periods/` (class names and HTTP paths unchanged).
+`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` are split into Nest sub-services; facade class names (`InventoryService`, etc.) and public methods stay stable so Controllers / cross-module DI are unchanged. Domain folders group sources by subdomain (class names and HTTP paths unchanged): `finance` root keeps module/facade with peers under `ar-ap/`, `gl/`, `bank/`, `periods/`; `manufacturing` root keeps module/facade/controller/`mrp.service` with peers under `wo/`, `sco/`, `resources/`; `hr` root keeps module/facade/controller/`hr-date.util` with peers under `employees/`, `punch/`, `shifts/`, `leave/`, `payroll/`.
 
 | Facade | Main sub-services |
 | --- | --- |

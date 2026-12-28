@@ -27,21 +27,21 @@ import { ApprovalModule } from '../approval/approval.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { PurchaseModule } from '../purchase/purchase.module.js';
-import { BomService } from './bom.service.js';
-import { CapacityService } from './capacity.service.js';
+import { BomService } from './resources/bom.service.js';
+import { CapacityService } from './resources/capacity.service.js';
 import { ManufacturingController } from './manufacturing.controller.js';
 import { ManufacturingService } from './manufacturing.service.js';
 import { MrpService } from './mrp.service.js';
-import { RoutingService } from './routing.service.js';
-import { SubcontractOrderFulfillmentService } from './subcontract-order-fulfillment.service.js';
-import { SubcontractOrderIssueService } from './subcontract-order-issue.service.js';
-import { SubcontractOrderSupportService } from './subcontract-order-support.js';
-import { SubcontractOrderService } from './subcontract-order.service.js';
-import { WorkCenterService } from './work-center.service.js';
-import { WorkOrderFulfillmentService } from './work-order-fulfillment.service.js';
-import { WorkOrderIssueService } from './work-order-issue.service.js';
-import { WorkOrderSupportService } from './work-order-support.js';
-import { WorkOrderService } from './work-order.service.js';
+import { RoutingService } from './resources/routing.service.js';
+import { SubcontractOrderFulfillmentService } from './sco/subcontract-order-fulfillment.service.js';
+import { SubcontractOrderIssueService } from './sco/subcontract-order-issue.service.js';
+import { SubcontractOrderSupportService } from './sco/subcontract-order-support.js';
+import { SubcontractOrderService } from './sco/subcontract-order.service.js';
+import { WorkCenterService } from './resources/work-center.service.js';
+import { WorkOrderFulfillmentService } from './wo/work-order-fulfillment.service.js';
+import { WorkOrderIssueService } from './wo/work-order-issue.service.js';
+import { WorkOrderSupportService } from './wo/work-order-support.js';
+import { WorkOrderService } from './wo/work-order.service.js';
 
 @Module({
   imports: [
