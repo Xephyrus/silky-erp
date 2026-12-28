@@ -31,7 +31,7 @@ import {
   SalesPaymentEntity,
   VendorAdvanceApplicationEntity,
 } from '@silky/database';
-import { openAmountInBase, round4 } from './gl-math.util.js';
+import { openAmountInBase, round4 } from '../gl/gl-math.util.js';
 import { daysPastDueIsoDate } from './aging.util.js';
 
 @Injectable()

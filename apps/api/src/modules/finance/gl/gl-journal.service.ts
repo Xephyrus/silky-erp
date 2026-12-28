@@ -25,15 +25,15 @@ import {
   GlJournalEntity,
   GlJournalLineEntity,
 } from '@silky/database';
-import { isUniqueViolation } from '../../common/db-error.util.js';
-import { nextDocumentNumber } from '../../common/document-number.js';
-import { findOneForUpdate } from '../../common/entity-lock.js';
+import { isUniqueViolation } from '../../../common/db-error.util.js';
+import { nextDocumentNumber } from '../../../common/document-number.js';
+import { findOneForUpdate } from '../../../common/entity-lock.js';
 import {
   AccountingPeriodService,
   requireIsoDate,
   toIsoDateOnly,
-} from './accounting-period.service.js';
-import { ApprovalWriterService } from '../approval/approval-writer.service.js';
+} from '../periods/accounting-period.service.js';
+import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
 import { buildForeignCashLine } from './fx.util.js';
 import {
   assertJournalBalanced,

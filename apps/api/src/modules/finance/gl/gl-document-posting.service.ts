@@ -5,7 +5,7 @@ import { round4 } from './gl-math.util.js';
 import { GlCoaService } from './gl-coa.service.js';
 import { GlJournalService } from './gl-journal.service.js';
 import type { JournalLineInput } from './gl-shared.js';
-import { advanceApplicationBaseAmounts } from './advance-fx.util.js';
+import { advanceApplicationBaseAmounts } from '../ar-ap/advance-fx.util.js';
 
 @Injectable()
 export class GlDocumentPostingService {

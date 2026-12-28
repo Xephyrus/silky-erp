@@ -12,8 +12,8 @@ import type {
   ApiSuccess,
   EnsureAccountingPeriodsYearRequest,
 } from '@silky/contracts';
-import { RequirePermissions } from '../../common/permissions.decorator.js';
-import { RequestContext } from '../../common/request-context.js';
+import { RequirePermissions } from '../../../common/permissions.decorator.js';
+import { RequestContext } from '../../../common/request-context.js';
 import { AccountingPeriodService } from './accounting-period.service.js';
 
 @Controller()

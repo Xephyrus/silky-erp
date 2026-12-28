@@ -38,17 +38,17 @@ import {
   VendorAdvanceEntity,
   VendorEntity,
 } from '@silky/database';
-import { nextDocumentNumber } from '../../common/document-number.js';
-import { findOneForUpdate } from '../../common/entity-lock.js';
-import { toIsoDateOnly } from './accounting-period.service.js';
+import { nextDocumentNumber } from '../../../common/document-number.js';
+import { findOneForUpdate } from '../../../common/entity-lock.js';
+import { toIsoDateOnly } from '../periods/accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import {
   applyIssuedDocPaidStatus,
   resolveDocFxForTenant,
   resolvePaymentBankAccount,
 } from './finance-payment.util.js';
-import { openAmountInBase, round4 } from './gl-math.util.js';
-import { GlService } from './gl.service.js';
+import { openAmountInBase, round4 } from '../gl/gl-math.util.js';
+import { GlService } from '../gl/gl.service.js';
 
 @Injectable()
 export class AdvanceService {

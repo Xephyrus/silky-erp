@@ -29,11 +29,11 @@ import {
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
 } from '@silky/database';
-import { nextDocumentNumber } from '../../common/document-number.js';
-import { findOneForUpdate } from '../../common/entity-lock.js';
-import { computeUninvoicedAmount } from '../../common/invoice-amount.util.js';
-import { ApprovalWriterService } from '../approval/approval-writer.service.js';
-import { toIsoDateOnly } from './accounting-period.service.js';
+import { nextDocumentNumber } from '../../../common/document-number.js';
+import { findOneForUpdate } from '../../../common/entity-lock.js';
+import { computeUninvoicedAmount } from '../../../common/invoice-amount.util.js';
+import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
+import { toIsoDateOnly } from '../periods/accounting-period.service.js';
 import { normalizeNotes } from './finance-notes.util.js';
 import {
   applyIssuedDocPaidStatus,
@@ -42,8 +42,8 @@ import {
   resolveDueDateFromTerms,
   resolvePaymentBankAccount,
 } from './finance-payment.util.js';
-import { moneyProduct, round4 } from './gl-math.util.js';
-import { GlService } from './gl.service.js';
+import { moneyProduct, round4 } from '../gl/gl-math.util.js';
+import { GlService } from '../gl/gl.service.js';
 
 @Injectable()
 export class ApDebitNoteService {

@@ -25,7 +25,7 @@ import {
   UserEntity,
 } from '@silky/database';
 import { createReferenceCache } from '../../common/ttl-cache.js';
-import { assertValidCurrency } from '../finance/fx.util.js';
+import { assertValidCurrency } from '../finance/gl/fx.util.js';
 
 const ORGANIZATION_TYPES = new Set<OrganizationType>(['ORGANIZATION', 'DEPARTMENT']);
 

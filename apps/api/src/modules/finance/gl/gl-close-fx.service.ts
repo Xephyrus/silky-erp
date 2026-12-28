@@ -31,7 +31,7 @@ import {
   AccountingPeriodService,
   requireIsoDate,
   toIsoDateOnly,
-} from './accounting-period.service.js';
+} from '../periods/accounting-period.service.js';
 import { buildYearEndToRetainedLines } from './pl-close.util.js';
 import {
   assertValidCurrency,

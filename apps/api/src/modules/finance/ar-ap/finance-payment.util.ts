@@ -7,8 +7,8 @@ import {
   BankAccountEntity,
   TenantEntity,
 } from '@silky/database';
-import { resolveDocFx } from './fx.util.js';
-import { round4 } from './gl-math.util.js';
+import { resolveDocFx } from '../gl/fx.util.js';
+import { round4 } from '../gl/gl-math.util.js';
 
 /** Resolve optional bank for AR/AP receipts/payments. Omit/blank → null (GL defaults to 1001). */
 export async function resolvePaymentBankAccount(

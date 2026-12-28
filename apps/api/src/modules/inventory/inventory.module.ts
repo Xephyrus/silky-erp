@@ -23,6 +23,7 @@ import { InventoryService } from './inventory.service.js';
 import { QualityInspectionService } from './quality-inspection.service.js';
 import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
+import { StockQueryService } from './stock-query.service.js';
 import { StockTransferService } from './stock-transfer.service.js';
 import { StocktakeService } from './stocktake.service.js';
 
@@ -49,6 +50,7 @@ import { StocktakeService } from './stocktake.service.js';
     InventoryItemService,
     InventoryLocationService,
     InventoryLotService,
+    StockQueryService,
     StockEngineService,
     StockTransferService,
     StocktakeService,

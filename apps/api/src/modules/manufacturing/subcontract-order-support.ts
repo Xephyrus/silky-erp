@@ -18,8 +18,8 @@ import {
   SubcontractOrderLineEntity,
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
-import { moneyProduct, round4 } from '../finance/gl-math.util.js';
-import { GlService } from '../finance/gl.service.js';
+import { moneyProduct, round4 } from '../finance/gl/gl-math.util.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
 import { BomService } from './bom.service.js';
 import {

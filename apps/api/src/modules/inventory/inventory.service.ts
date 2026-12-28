@@ -44,6 +44,7 @@ import {
   StockEngineService,
   type StockAdjustInput,
 } from './stock-engine.service.js';
+import { StockQueryService } from './stock-query.service.js';
 import { StockTransferService } from './stock-transfer.service.js';
 import { StocktakeService } from './stocktake.service.js';
 
@@ -60,6 +61,7 @@ export class InventoryService {
     private readonly items: InventoryItemService,
     private readonly locations: InventoryLocationService,
     private readonly lots: InventoryLotService,
+    private readonly stockQuery: StockQueryService,
     private readonly engine: StockEngineService,
     private readonly transfer: StockTransferService,
     private readonly stocktake: StocktakeService,
@@ -71,14 +73,14 @@ export class InventoryService {
   listStockLevels(
     tenantId: string,
     query: ListStockLevelsQuery = {},
-  ): ReturnType<StockEngineService['listStockLevels']> {
-    return this.engine.listStockLevels(tenantId, query);
+  ): ReturnType<StockQueryService['listStockLevels']> {
+    return this.stockQuery.listStockLevels(tenantId, query);
   }
   listAllStockLevels(
     tenantId: string,
     query: ListStockLevelsQuery = {},
-  ): ReturnType<StockEngineService['listAllStockLevels']> {
-    return this.engine.listAllStockLevels(tenantId, query);
+  ): ReturnType<StockQueryService['listAllStockLevels']> {
+    return this.stockQuery.listAllStockLevels(tenantId, query);
   }
   listReorderSuggestions(
     tenantId: string,
@@ -95,8 +97,8 @@ export class InventoryService {
   listMovements(
     tenantId: string,
     query: ListStockMovementsQuery = {},
-  ): ReturnType<StockEngineService['listMovements']> {
-    return this.engine.listMovements(tenantId, query);
+  ): ReturnType<StockQueryService['listMovements']> {
+    return this.stockQuery.listMovements(tenantId, query);
   }
 
   // --- master ---

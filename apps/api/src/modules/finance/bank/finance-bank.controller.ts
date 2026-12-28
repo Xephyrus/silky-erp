@@ -21,8 +21,8 @@ import type {
   UpdateBankAccountRequest,
   UpdateBankStatementRequest,
 } from '@silky/contracts';
-import { RequirePermissions } from '../../common/permissions.decorator.js';
-import { RequestContext } from '../../common/request-context.js';
+import { RequirePermissions } from '../../../common/permissions.decorator.js';
+import { RequestContext } from '../../../common/request-context.js';
 import { BankReconService } from './bank-recon.service.js';
 
 @Controller()

@@ -19,7 +19,7 @@ import {
   SubcontractOrderLineEntity,
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
-import { round4 } from '../finance/gl-math.util.js';
+import { round4 } from '../finance/gl/gl-math.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { expectedIssuedSerialCount } from './issued-serial-count.util.js';
 import {

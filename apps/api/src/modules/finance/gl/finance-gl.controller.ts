@@ -33,8 +33,8 @@ import type {
   UpdateTaxRateRequest,
   YearEndPlCloseRequest,
 } from '@silky/contracts';
-import { RequirePermissions } from '../../common/permissions.decorator.js';
-import { RequestContext } from '../../common/request-context.js';
+import { RequirePermissions } from '../../../common/permissions.decorator.js';
+import { RequestContext } from '../../../common/request-context.js';
 import { GlService } from './gl.service.js';
 
 @Controller()

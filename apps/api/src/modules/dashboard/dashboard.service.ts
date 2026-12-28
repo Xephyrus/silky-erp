@@ -21,7 +21,7 @@ import {
   SalesOrderLineEntity,
   VendorEntity,
 } from '@silky/database';
-import { round4 } from '../finance/gl-math.util.js';
+import { round4 } from '../finance/gl/gl-math.util.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 

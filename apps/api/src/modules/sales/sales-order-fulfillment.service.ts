@@ -23,7 +23,7 @@ import {
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireFiniteNumber } from '../../common/number-guard.js';
-import { GlService } from '../finance/gl.service.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { roundUnitCost } from '../inventory/unit-cost.util.js';
 import { SalesOrderService } from './sales-order.service.js';

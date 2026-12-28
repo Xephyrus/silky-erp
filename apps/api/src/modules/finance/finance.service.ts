@@ -24,13 +24,13 @@ import type {
   UpdateSalesCreditNoteRequest,
   UpdateSalesInvoiceRequest,
 } from '@silky/contracts';
-import { AdvanceService } from './advance.service.js';
-import { AgingService } from './aging.service.js';
-import { ApDebitNoteService } from './ap-debit-note.service.js';
-import { ApInvoiceService } from './ap-invoice.service.js';
-import { ArCreditNoteService } from './ar-credit-note.service.js';
-import { ArInvoiceService } from './ar-invoice.service.js';
-import { round4 } from './gl-math.util.js';
+import { AdvanceService } from './ar-ap/advance.service.js';
+import { AgingService } from './ar-ap/aging.service.js';
+import { ApDebitNoteService } from './ar-ap/ap-debit-note.service.js';
+import { ApInvoiceService } from './ar-ap/ap-invoice.service.js';
+import { ArCreditNoteService } from './ar-ap/ar-credit-note.service.js';
+import { ArInvoiceService } from './ar-ap/ar-invoice.service.js';
+import { round4 } from './gl/gl-math.util.js';
 
 @Injectable()
 export class FinanceService {

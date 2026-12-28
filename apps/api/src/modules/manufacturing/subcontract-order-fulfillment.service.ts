@@ -21,8 +21,8 @@ import {
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
-import { moneyProduct, round4 } from '../finance/gl-math.util.js';
-import { GlService } from '../finance/gl.service.js';
+import { moneyProduct, round4 } from '../finance/gl/gl-math.util.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { backflushIssueQuantity } from './backflush.util.js';

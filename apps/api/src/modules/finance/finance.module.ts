@@ -33,25 +33,27 @@ import {
   VendorAdvanceEntity,
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
-import { AccountingPeriodService } from './accounting-period.service.js';
-import { AdvanceService } from './advance.service.js';
-import { AgingService } from './aging.service.js';
-import { ApDebitNoteService } from './ap-debit-note.service.js';
-import { ApInvoiceService } from './ap-invoice.service.js';
-import { ArCreditNoteService } from './ar-credit-note.service.js';
-import { ArInvoiceService } from './ar-invoice.service.js';
-import { BankReconService } from './bank-recon.service.js';
-import { FinanceArApController } from './finance-ar-ap.controller.js';
-import { FinanceBankController } from './finance-bank.controller.js';
-import { FinanceGlController } from './finance-gl.controller.js';
-import { FinancePeriodsController } from './finance-periods.controller.js';
+import { AccountingPeriodService } from './periods/accounting-period.service.js';
+import { AdvanceService } from './ar-ap/advance.service.js';
+import { AgingService } from './ar-ap/aging.service.js';
+import { ApDebitNoteService } from './ar-ap/ap-debit-note.service.js';
+import { ApInvoiceService } from './ar-ap/ap-invoice.service.js';
+import { ArCreditNoteService } from './ar-ap/ar-credit-note.service.js';
+import { ArInvoiceService } from './ar-ap/ar-invoice.service.js';
+import { BankAccountService } from './bank/bank-account.service.js';
+import { BankReconService } from './bank/bank-recon.service.js';
+import { BankStatementService } from './bank/bank-statement.service.js';
+import { FinanceArApController } from './ar-ap/finance-ar-ap.controller.js';
+import { FinanceBankController } from './bank/finance-bank.controller.js';
+import { FinanceGlController } from './gl/finance-gl.controller.js';
+import { FinancePeriodsController } from './periods/finance-periods.controller.js';
 import { FinanceService } from './finance.service.js';
-import { GlCashFlowService } from './gl-cash-flow.service.js';
-import { GlCloseFxService } from './gl-close-fx.service.js';
-import { GlCoaService } from './gl-coa.service.js';
-import { GlDocumentPostingService } from './gl-document-posting.service.js';
-import { GlJournalService } from './gl-journal.service.js';
-import { GlService } from './gl.service.js';
+import { GlCashFlowService } from './gl/gl-cash-flow.service.js';
+import { GlCloseFxService } from './gl/gl-close-fx.service.js';
+import { GlCoaService } from './gl/gl-coa.service.js';
+import { GlDocumentPostingService } from './gl/gl-document-posting.service.js';
+import { GlJournalService } from './gl/gl-journal.service.js';
+import { GlService } from './gl/gl.service.js';
 
 @Module({
   imports: [
@@ -104,6 +106,8 @@ import { GlService } from './gl.service.js';
     AgingService,
     FinanceService,
     AccountingPeriodService,
+    BankAccountService,
+    BankStatementService,
     BankReconService,
     GlCoaService,
     GlJournalService,

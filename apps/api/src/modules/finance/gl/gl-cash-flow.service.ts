@@ -31,11 +31,11 @@ import {
   GlJournalEntity,
   GlJournalLineEntity,
 } from '@silky/database';
-import { findOneForUpdate } from '../../common/entity-lock.js';
+import { findOneForUpdate } from '../../../common/entity-lock.js';
 import {
   requireIsoDate,
   toIsoDateOnly,
-} from './accounting-period.service.js';
+} from '../periods/accounting-period.service.js';
 import {
   applyCashSignedAmount,
   buildIndirectOperatingAdjustments,

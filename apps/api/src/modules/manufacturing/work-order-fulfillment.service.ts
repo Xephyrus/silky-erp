@@ -30,7 +30,7 @@ import {
 import { businessTodayIsoDate } from '../../common/business-date.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
-import { GlService } from '../finance/gl.service.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
 import { backflushIssueQuantity } from './backflush.util.js';

@@ -43,9 +43,9 @@ import type {
   UpdateSalesInvoiceRequest,
   VendorAdvanceDto,
 } from '@silky/contracts';
-import { RequirePermissions } from '../../common/permissions.decorator.js';
-import { RequestContext } from '../../common/request-context.js';
-import { FinanceService } from './finance.service.js';
+import { RequirePermissions } from '../../../common/permissions.decorator.js';
+import { RequestContext } from '../../../common/request-context.js';
+import { FinanceService } from '../finance.service.js';
 
 @Controller()
 export class FinanceArApController {

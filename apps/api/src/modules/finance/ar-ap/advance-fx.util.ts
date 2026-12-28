@@ -1,5 +1,5 @@
-import { toBase } from './fx.util.js';
-import { round4 } from './gl-math.util.js';
+import { toBase } from '../gl/fx.util.js';
+import { round4 } from '../gl/gl-math.util.js';
 
 /**
  * Base-currency amounts when applying an advance to an invoice/bill.

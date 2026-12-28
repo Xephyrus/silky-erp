@@ -21,7 +21,7 @@ import {
   WorkOrderLineEntity,
   WorkOrderOperationEntity,
 } from '@silky/database';
-import { GlService } from '../finance/gl.service.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { BomExplodeError } from './bom-explode.util.js';
 import { parseScheduledSegments } from './capacity.util.js';

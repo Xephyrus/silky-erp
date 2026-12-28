@@ -26,7 +26,7 @@ import {
   WorkOrderOperationEntity,
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
-import { GlService } from '../finance/gl.service.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { parseBooleanFlag } from './boolean-input.util.js';
 import { evaluateKitStatus } from './kit-status.util.js';

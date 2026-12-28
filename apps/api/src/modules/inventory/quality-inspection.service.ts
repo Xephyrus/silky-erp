@@ -25,7 +25,7 @@ import {
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
-import { round4 } from '../finance/gl-math.util.js';
+import { round4 } from '../finance/gl/gl-math.util.js';
 import { InventoryItemService } from './inventory-item.service.js';
 import { InventoryLocationService } from './inventory-location.service.js';
 import { InventoryLotService } from './inventory-lot.service.js';

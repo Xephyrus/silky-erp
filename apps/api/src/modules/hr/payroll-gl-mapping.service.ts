@@ -15,7 +15,7 @@ import {
   PayrollGlMappingEntity,
 } from '@silky/database';
 import { isUniqueViolation } from '../../common/db-error.util.js';
-import { GlService } from '../finance/gl.service.js';
+import { GlService } from '../finance/gl/gl.service.js';
 
 const DEFAULT_EXPENSE_CODE = '6602';
 const DEFAULT_WAGES_CODE = '2211';

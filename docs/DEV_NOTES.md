@@ -37,18 +37,18 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 
 ### 域服务拆分 + Vitest 关键单测
 
-`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` 按子域拆成 Nest 子服务，门面类名（`InventoryService` 等）与对外方法不变；Controller / 跨模块注入仍只依赖门面。
+`inventory` / `sales` / `finance` / `purchase` / `manufacturing` / `hr` 按子域拆成 Nest 子服务，门面类名（`InventoryService` 等）与对外方法不变；Controller / 跨模块注入仍只依赖门面。`finance` 物理目录按子域分文件夹：根仅留 `finance.module.ts` / `finance.service.ts`，业务落在 `ar-ap/`、`gl/`、`bank/`、`periods/`（类名与 HTTP 路径不变）。
 
 | 门面 | 主要子服务 |
 | --- | --- |
-| `InventoryService` | `InventoryItemService`（物料 + 补货建议）、`InventoryLocationService`（仓/库位）、`InventoryLotService`（批次主档）、`StockEngineService`（水位/流水/调整/预留/冲回）、`QualityInspectionService`（入库质检挂预留）、`SerialNumberService`（序列号登记/消耗）、`StockTransferService`、`StocktakeService` |
+| `InventoryService` | `InventoryItemService`（物料 + 补货建议）、`InventoryLocationService`（仓/库位）、`InventoryLotService`（批次主档）、`StockQueryService`（水位/流水查询）、`StockEngineService`（调整/预留/冲回）、`QualityInspectionService`（入库质检挂预留）、`SerialNumberService`（序列号登记/消耗）、`StockTransferService`、`StocktakeService` |
 | `SalesService` | `CustomerService`、`PriceListService`、`SalesOrderService`（CRUD/审批）、`SalesOrderFulfillmentService`（出货/冲销出货）、`SalesQuoteService`、`SalesReturnService` |
 | `PurchaseService` | `VendorService`、`PurchaseOrderService`（CRUD/审批/SO 关联）、`PurchaseOrderFulfillmentService`（收货/冲回收货/委外收货推进）、`PurchaseRfqService`、`PurchaseReturnService` |
 | `ManufacturingService` | `BomService`、`WorkCenterService`、`RoutingService`、`WorkOrderService`（CRUD/审批）、`WorkOrderIssueService`（齐套/领退料）、`WorkOrderFulfillmentService`（报工/完工/报废/取消；经 `InventoryService.adjustStock` + `GlService` WIP）、`SubcontractOrderService`（CRUD/审批）、`SubcontractOrderIssueService`（发/退料）、`SubcontractOrderFulfillmentService`（收回/取消）、`MrpService` |
-| `FinanceService` | `ArInvoiceService`、`ArCreditNoteService`、`ApInvoiceService`、`ApDebitNoteService`、`AgingService`、`AdvanceService`；并列导出 `GlService`（薄门面 → `GlCoaService` / `GlJournalService` / `GlDocumentPostingService` / `GlCloseFxService` / `GlCashFlowService`）、`AccountingPeriodService`、`BankReconService`；HTTP 由 `FinanceArApController` / `FinanceGlController` / `FinancePeriodsController` / `FinanceBankController` 分摊（路径不变） |
+| `FinanceService` | `ArInvoiceService`、`ArCreditNoteService`、`ApInvoiceService`、`ApDebitNoteService`、`AgingService`、`AdvanceService`；并列导出 `GlService`（薄门面 → `GlCoaService` / `GlJournalService` / `GlDocumentPostingService` / `GlCloseFxService` / `GlCashFlowService`）、`AccountingPeriodService`、`BankReconService`（薄门面 → `BankAccountService` / `BankStatementService`）；HTTP 由 `FinanceArApController` / `FinanceGlController` / `FinancePeriodsController` / `FinanceBankController` 分摊（路径不变） |
 | `HrService` | `HrEmployeeService`（员工+考勤）、`PunchDeviceService`（打卡设备/token）、`PunchIngestService`（打卡导入+设备推送）、`WorkShiftService`（班次主档+对照报表）、`LeaveRequestService`、`OvertimeRequestService`、`PayrollService` |
 
-纯函数抽到同目录 `*.util.ts`（如 `gl-math`、`sales-credit`、`lot-filter`、`finance-notes`、`finance-payment`、`payroll-math`、`bom-explode`、`wo-cost`、`leave-balance`、`cash-flow`、`fx`、`punch-ingest`、`punch-vendor`、`shift-attendance`、`bank-statement-csv`、`pl-close`）。`@silky/api` 用 Vitest 覆盖税拆分、凭证平衡、信用敞口、CLOSED 批次过滤、薪资日/时薪、多层 BOM 展开、WIP 释放金额、假期余额扣减、现金流分类、单据外币折算、打卡 CSV/ATTLOG/HIK_JSON 解析、班次迟到/跨夜/工作日掩码、银行对账单多格式导入、年结转留存等（`pnpm --filter @silky/api test` 或根目录 `pnpm test`）；端到端仍用 `pnpm smoke:business`。
+纯函数抽到同目录 `*.util.ts`（如 `gl-math`、`sales-credit`、`lot-filter`、`finance-notes`、`finance-payment`、`payroll-math`、`bom-explode`、`wo-cost`、`leave-balance`、`cash-flow`、`fx`、`punch-ingest`、`punch-vendor`、`shift-attendance`、`bank-statement-csv`、`bank-recon`、`pl-close`）。`@silky/api` 用 Vitest 覆盖税拆分、凭证平衡、信用敞口、CLOSED 批次过滤、薪资日/时薪、多层 BOM 展开、WIP 释放金额、假期余额扣减、现金流分类、单据外币折算、打卡 CSV/ATTLOG/HIK_JSON 解析、班次迟到/跨夜/工作日掩码、银行对账单多格式导入、年结转留存等（`pnpm --filter @silky/api test` 或根目录 `pnpm test`）；端到端仍用 `pnpm smoke:business`。
 
 ### API 是原生 ESM：相对路径要写 `.js` 后缀
 

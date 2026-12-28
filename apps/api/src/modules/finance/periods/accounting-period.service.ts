@@ -11,8 +11,8 @@ import type {
   ListAccountingPeriodsQuery,
 } from '@silky/contracts';
 import { AccountingPeriodEntity } from '@silky/database';
-import { businessIsoDate } from '../../common/business-date.js';
-import { findOneForUpdate } from '../../common/entity-lock.js';
+import { businessIsoDate } from '../../../common/business-date.js';
+import { findOneForUpdate } from '../../../common/entity-lock.js';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 

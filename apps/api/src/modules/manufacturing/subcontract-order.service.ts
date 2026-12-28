@@ -28,7 +28,7 @@ import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireNonNegativeNumber } from '../../common/number-guard.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
-import { moneyProduct, round4 } from '../finance/gl-math.util.js';
+import { moneyProduct, round4 } from '../finance/gl/gl-math.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { PurchaseService } from '../purchase/purchase.service.js';
 import { BomService } from './bom.service.js';

@@ -39,8 +39,8 @@ import { findOneForUpdate } from '../../common/entity-lock.js';
 import {
   requireIsoDate,
   toIsoDateOnly,
-} from '../finance/accounting-period.service.js';
-import { GlService } from '../finance/gl.service.js';
+} from '../finance/periods/accounting-period.service.js';
+import { GlService } from '../finance/gl/gl.service.js';
 import { round4 } from './hr-date.util.js';
 import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
 import {
