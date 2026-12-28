@@ -8,12 +8,18 @@ export interface TenantDto {
   slug: string;
   /** Functional / GL currency (ISO 4217). */
   baseCurrency: string;
+  /** AP three-way match qty over-bill tolerance percent (default 0). */
+  apMatchQtyTolerancePct: number;
+  /** AP three-way match unit-price variance tolerance percent (default 2). */
+  apMatchPriceTolerancePct: number;
   createdAt: string;
 }
 
-/** Only baseCurrency is mutable via PUT /tenants/current. */
+/** Mutable via PUT /tenants/current. At least baseCurrency required historically; tolerances optional. */
 export interface UpdateTenantRequest {
   baseCurrency: string;
+  apMatchQtyTolerancePct?: number;
+  apMatchPriceTolerancePct?: number;
 }
 
 export interface OrganizationDto extends TenantScoped {

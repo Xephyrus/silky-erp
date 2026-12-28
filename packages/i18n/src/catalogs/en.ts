@@ -135,13 +135,17 @@ export const en: Record<MessageKey, string> = {
   'org.roles': 'Roles',
   'org.permissionCount': 'Permissions',
   'org.tenantId': 'Tenant ID',
-  'org.baseCurrency.title': 'Base currency',
+  'org.baseCurrency.title': 'Base currency & AP match tolerances',
   'org.baseCurrency.lede':
-    'GL posts in the tenant base currency. Sales/purchase invoices may use a foreign currency with an exchange rate. Changing base currency is blocked when foreign-currency docs or posted journals exist.',
+    'GL posts in the tenant base currency. Sales/purchase invoices may use a foreign currency with an exchange rate. Changing base currency is blocked when foreign-currency docs or posted journals exist. AP three-way match: qty/price tolerance (%) hard-blocks submit and approve when exceeded.',
   'org.baseCurrency.label': 'Base currency (ISO 4217)',
-  'org.baseCurrency.save': 'Save base currency',
-  'org.baseCurrency.saved': 'Base currency updated to {currency}',
+  'org.baseCurrency.save': 'Save settings',
+  'org.baseCurrency.saved': 'Organization settings saved (base {currency})',
   'org.baseCurrency.current': 'Tenant {name} · base {currency}',
+  'org.apMatch.qtyTolerance': 'AP qty tolerance %',
+  'org.apMatch.priceTolerance': 'AP price tolerance %',
+  'org.apMatch.hint':
+    'Defaults: qty 0%, price 2%. Billed qty cannot exceed received×(1+qty tol); unit price variance vs PO cannot exceed price tol.',
   'org.baseCurrency.blockedByForeignDocs':
     'Cannot change base currency while foreign-currency AR/AP documents exist',
   'org.baseCurrency.blockedByPostedJournals':
@@ -1919,7 +1923,7 @@ export const en: Record<MessageKey, string> = {
 
   'purchase.invoice.title': 'AP invoices',
   'purchase.invoice.lede':
-    'Only received / partially received POs can be billed; amount = Σ(received qty × unit price) as tax-inclusive total; optional tax rate; submit for approval to split net/tax and post. At most one non-cancelled invoice per PO. Issued and posted invoices cannot be cancelled (nor if paid).',
+    'Only received / partially received POs can be billed; defaults to remaining receivable qty × PO unit price as editable lines; three-way match vs received qty and PO price uses tenant tolerances (hard-block on submit/approve); optional tax rate; at most one DRAFT/pending bill per PO at a time.',
   'purchase.invoice.selectPo': 'Select purchase order',
   'purchase.invoice.taxRate': 'Tax rate',
   'purchase.invoice.noTax': 'No tax (tax amount 0)',
@@ -1929,6 +1933,14 @@ export const en: Record<MessageKey, string> = {
   'purchase.invoice.colTax': 'Tax',
   'purchase.invoice.colGross': 'Gross',
   'purchase.invoice.colPaid': 'Paid',
+  'purchase.invoice.colLineQty': 'Bill qty',
+  'purchase.invoice.colLinePrice': 'Bill price',
+  'purchase.invoice.colLineAmount': 'Line amount',
+  'purchase.invoice.colPoReceived': 'PO received',
+  'purchase.invoice.colPoPrice': 'PO price',
+  'purchase.invoice.saveLines': 'Save invoice lines',
+  'purchase.invoice.linesSaved': '{number} lines saved, gross {gross}',
+  'purchase.invoice.linesEmpty': 'No invoice lines',
   'purchase.invoice.issue': 'Issue',
   'purchase.invoice.submit': 'Submit for approval',
   'purchase.invoice.submitted': '{number} submitted for approval, amount {amount}',
@@ -2947,6 +2959,17 @@ export const en: Record<MessageKey, string> = {
   'purchase.invoice.cannotRecordPaymentStatus': "Cannot record payment in status {status}",
   'purchase.invoice.paymentExceedsOpenBalance': "Payment {amount} exceeds open balance {openBalance}",
   'purchase.invoice.orderMustBeReceived': "Purchase order must be partially received or received (status {status})",
+  'purchase.invoice.linesRequired': "Purchase invoice requires at least one line",
+  'purchase.invoice.linePoLineRequired': "Invoice line must reference a purchase order line",
+  'purchase.invoice.duplicatePoLine': "Cannot bill the same purchase order line twice on one invoice",
+  'purchase.invoice.poLineNotOnOrder': "Invoice line is not on this purchase order",
+  'purchase.invoice.lineQtyMustBePositive': "Billed quantity must be positive",
+  'purchase.invoice.lineUnitPriceInvalid': "Billed unit price is invalid",
+  'purchase.invoice.toleranceInvalid': "Tolerance {field} must be non-negative",
+  'purchase.invoice.matchQtyExceeded':
+    "Three-way match: billed qty {billed} (already {already}) exceeds received {received} cap {max}",
+  'purchase.invoice.matchPriceExceeded':
+    "Three-way match: billed price {billed} vs PO {po} exceeds tolerance {tolerance}%",
   'purchase.debitNote.notFound': "Purchase debit note not found",
   'purchase.debitNote.activeAlreadyExists': "Purchase return already has an active purchase debit note",
   'purchase.debitNote.noReturnedAmount': "Purchase return has no returned amount to debit",

@@ -5848,6 +5848,91 @@ try {
     token,
     body: { purchaseOrderId: completePo.id, notes: 'smoke AP' },
   });
+  results.push({
+    step: 'purchase-invoice-lines-seeded',
+    ok:
+      Array.isArray(purchaseInvoice.lines) &&
+      purchaseInvoice.lines.length > 0 &&
+      Number(purchaseInvoice.totalAmount) === expectedPurchaseInvoiceTotal,
+    lineCount: purchaseInvoice.lines?.length,
+    totalAmount: purchaseInvoice.totalAmount,
+  });
+
+  let purchaseInvoiceMatchQtyBlocked = false;
+  try {
+    await req(`/purchase-invoices/${purchaseInvoice.id}`, {
+      method: 'PUT',
+      token,
+      body: {
+        lines: (purchaseInvoice.lines ?? []).map((line) => ({
+          purchaseOrderLineId: line.purchaseOrderLineId,
+          quantity: Number((Number(line.quantity) + 0.01).toFixed(4)),
+          unitPrice: Number(line.unitPrice),
+        })),
+      },
+    });
+  } catch (error) {
+    purchaseInvoiceMatchQtyBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'purchase-invoice-match-qty-blocked',
+    ok: purchaseInvoiceMatchQtyBlocked,
+  });
+
+  let purchaseInvoiceMatchPriceBlocked = false;
+  try {
+    await req(`/purchase-invoices/${purchaseInvoice.id}`, {
+      method: 'PUT',
+      token,
+      body: {
+        lines: (purchaseInvoice.lines ?? []).map((line) => ({
+          purchaseOrderLineId: line.purchaseOrderLineId,
+          quantity: Number(line.quantity),
+          unitPrice: Number((Number(line.unitPrice) * 1.1).toFixed(4)),
+        })),
+      },
+    });
+  } catch (error) {
+    purchaseInvoiceMatchPriceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'purchase-invoice-match-price-blocked',
+    ok: purchaseInvoiceMatchPriceBlocked,
+  });
+
+  const priceWithinTol = await req(`/purchase-invoices/${purchaseInvoice.id}`, {
+    method: 'PUT',
+    token,
+    body: {
+      lines: (purchaseInvoice.lines ?? []).map((line) => ({
+        purchaseOrderLineId: line.purchaseOrderLineId,
+        quantity: Number(line.quantity),
+        unitPrice: Number((Number(line.unitPrice) * 1.01).toFixed(4)),
+      })),
+    },
+  });
+  results.push({
+    step: 'purchase-invoice-match-price-within-tol',
+    ok:
+      priceWithinTol.status === 'DRAFT' &&
+      Array.isArray(priceWithinTol.lines) &&
+      priceWithinTol.lines.length === (purchaseInvoice.lines ?? []).length,
+    totalAmount: priceWithinTol.totalAmount,
+  });
+
+  // Reset to exact PO prices so later aging/pay assertions stay on expected total.
+  await req(`/purchase-invoices/${purchaseInvoice.id}`, {
+    method: 'PUT',
+    token,
+    body: {
+      lines: (purchaseInvoice.lines ?? []).map((line) => ({
+        purchaseOrderLineId: line.purchaseOrderLineId,
+        quantity: Number(line.quantity),
+        unitPrice: Number(line.unitPrice),
+      })),
+    },
+  });
+
   const issuedPurchaseInvoice = await submitAndApprovePurchaseInvoice(
     token,
     purchaseInvoice.id,

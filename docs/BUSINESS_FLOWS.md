@@ -148,7 +148,7 @@ flowchart TD
 说明：
 
 - 收货锁定履约仓；可部分收；`unreceive` 反向出库（有 PENDING 质检或未取消账单则拦）。
-- 账单金额按**已收未开票**量；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）。
+- 账单带行（开账数量/单价）；默认按剩余可开量（已收−已开票量）× PO 单价种子；**三单匹配 lite**：相对 PO 行已收量与单价按租户容差（数量%/单价%）硬校验，超限拦提交与批准；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）。
 - 供应商主档可设账期（净 N 天）；签发时写入账单 `dueDate`；账龄按到期日计逾期天（按 `BUSINESS_TIMEZONE` 自然日，当地午夜翻转）。
 
 ### 3.2 采购退货 → 借项

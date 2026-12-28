@@ -92,16 +92,42 @@ export class OrganizationService {
       throw err;
     }
     const current = assertValidCurrency(tenant.baseCurrency || 'CNY');
-    if (nextCurrency === current) {
+    let dirty = false;
+    if (nextCurrency !== current) {
+      if (await this.hasForeignCurrencyDocs(tenantId, current)) {
+        throw new BadRequestException('org.baseCurrency.blockedByForeignDocs');
+      }
+      if (await this.hasPostedJournals(tenantId)) {
+        throw new BadRequestException('org.baseCurrency.blockedByPostedJournals');
+      }
+      tenant.baseCurrency = nextCurrency;
+      dirty = true;
+    }
+    if (input.apMatchQtyTolerancePct !== undefined) {
+      const qty = Number(input.apMatchQtyTolerancePct);
+      if (!Number.isFinite(qty) || qty < 0) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.toleranceInvalid',
+          args: { field: 'apMatchQtyTolerancePct' },
+        });
+      }
+      tenant.apMatchQtyTolerancePct = String(qty);
+      dirty = true;
+    }
+    if (input.apMatchPriceTolerancePct !== undefined) {
+      const price = Number(input.apMatchPriceTolerancePct);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.toleranceInvalid',
+          args: { field: 'apMatchPriceTolerancePct' },
+        });
+      }
+      tenant.apMatchPriceTolerancePct = String(price);
+      dirty = true;
+    }
+    if (!dirty) {
       return this.toTenantDto(tenant);
     }
-    if (await this.hasForeignCurrencyDocs(tenantId, current)) {
-      throw new BadRequestException('org.baseCurrency.blockedByForeignDocs');
-    }
-    if (await this.hasPostedJournals(tenantId)) {
-      throw new BadRequestException('org.baseCurrency.blockedByPostedJournals');
-    }
-    tenant.baseCurrency = nextCurrency;
     const saved = await this.tenants.save(tenant);
     return this.toTenantDto(saved);
   }
@@ -112,6 +138,8 @@ export class OrganizationService {
       name: row.name,
       slug: row.slug,
       baseCurrency: row.baseCurrency || 'CNY',
+      apMatchQtyTolerancePct: Number(row.apMatchQtyTolerancePct ?? 0),
+      apMatchPriceTolerancePct: Number(row.apMatchPriceTolerancePct ?? 2),
       createdAt: row.createdAt.toISOString(),
     };
   }

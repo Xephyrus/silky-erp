@@ -133,13 +133,17 @@ export const zhCN = {
   'org.roles': '角色',
   'org.permissionCount': '权限数',
   'org.tenantId': '租户 ID',
-  'org.baseCurrency.title': '本位币',
+  'org.baseCurrency.title': '本位币与 AP 容差',
   'org.baseCurrency.lede':
-    '总账与过账使用本位币；销采发票可录外币并按汇率折算入账。已有外币单据或已过账凭证时不可更改。',
+    '总账与过账使用本位币；销采发票可录外币并按汇率折算入账。已有外币单据或已过账凭证时不可更改本位币。采购三单匹配：数量/单价容差（%）超限硬拦提交与批准。',
   'org.baseCurrency.label': '本位币（ISO 4217）',
-  'org.baseCurrency.save': '保存本位币',
-  'org.baseCurrency.saved': '本位币已更新为 {currency}',
+  'org.baseCurrency.save': '保存设置',
+  'org.baseCurrency.saved': '组织设置已保存（本位币 {currency}）',
   'org.baseCurrency.current': '当前租户 {name} · 本位币 {currency}',
+  'org.apMatch.qtyTolerance': 'AP 数量容差 %',
+  'org.apMatch.priceTolerance': 'AP 单价容差 %',
+  'org.apMatch.hint':
+    '默认数量 0%、单价 2%。开账数量不得超过已收×(1+数量容差)；单价相对 PO 偏离不得超过单价容差。',
   'org.baseCurrency.blockedByForeignDocs':
     '已有外币应收/应付单据，无法更改本位币',
   'org.baseCurrency.blockedByPostedJournals':
@@ -1776,7 +1780,7 @@ export const zhCN = {
 
   'purchase.invoice.title': '应付账单',
   'purchase.invoice.lede':
-    '仅已收货/部分收货采购单可开账；金额 = Σ(已收货数量 × 单价) 为含税合计；可选税率；提交审批通过后拆净额/税额并过账。同一 PO 至多一张未取消账单。已签发并过账后不可取消（有付款亦不可取消）。',
+    '仅已收货/部分收货采购单可开账；默认按剩余可开量×PO 单价生成账单行（可改数量/单价）；相对已收量与 PO 单价做三单匹配容差校验（租户配置，超限硬拦提交/批准）；可选税率；同一 PO 同时至多一张 DRAFT/待审。',
   'purchase.invoice.selectPo': '选择采购单',
   'purchase.invoice.taxRate': '税率',
   'purchase.invoice.noTax': '无税率（税额 0）',
@@ -1786,6 +1790,14 @@ export const zhCN = {
   'purchase.invoice.colTax': '税额',
   'purchase.invoice.colGross': '含税',
   'purchase.invoice.colPaid': '已付',
+  'purchase.invoice.colLineQty': '开账数量',
+  'purchase.invoice.colLinePrice': '开账单价',
+  'purchase.invoice.colLineAmount': '行金额',
+  'purchase.invoice.colPoReceived': 'PO 已收',
+  'purchase.invoice.colPoPrice': 'PO 单价',
+  'purchase.invoice.saveLines': '保存账单行',
+  'purchase.invoice.linesSaved': '{number} 账单行已保存，含税 {gross}',
+  'purchase.invoice.linesEmpty': '暂无账单行',
   'purchase.invoice.issue': '开票',
   'purchase.invoice.submit': '提交审批',
   'purchase.invoice.submitted': '{number} 已提交审批，金额 {amount}',
@@ -2726,6 +2738,17 @@ export const zhCN = {
   'purchase.invoice.cannotRecordPaymentStatus': "不能在状态 {status} 下登记付款",
   'purchase.invoice.paymentExceedsOpenBalance': "付款 {amount} 超过未结余额 {openBalance}",
   'purchase.invoice.orderMustBeReceived': "采购单须为部分收货或已收货（当前状态 {status}）",
+  'purchase.invoice.linesRequired': "采购账单至少需要一行",
+  'purchase.invoice.linePoLineRequired': "账单行须关联采购订单行",
+  'purchase.invoice.duplicatePoLine': "同一账单不能重复开同一采购订单行",
+  'purchase.invoice.poLineNotOnOrder': "账单行不属于该采购单",
+  'purchase.invoice.lineQtyMustBePositive': "开账数量必须为正数",
+  'purchase.invoice.lineUnitPriceInvalid': "开账单价无效",
+  'purchase.invoice.toleranceInvalid': "容差 {field} 须为非负数",
+  'purchase.invoice.matchQtyExceeded':
+    "三单匹配：开账数量 {billed}（已开 {already}）超过已收 {received} 容差上限 {max}",
+  'purchase.invoice.matchPriceExceeded':
+    "三单匹配：开账单价 {billed} 相对 PO 单价 {po} 超出容差 {tolerance}%",
   'purchase.debitNote.notFound': "采购借项通知不存在",
   'purchase.debitNote.activeAlreadyExists': "采购退货单已有未取消的借项通知",
   'purchase.debitNote.noReturnedAmount': "采购退货单没有可借项的已退金额",

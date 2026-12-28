@@ -28,6 +28,8 @@ export function OrganizationPanel() {
   const [me, setMe] = useState<AuthUserDto | null>(null);
   const [tenant, setTenant] = useState<TenantDto | null>(null);
   const [baseCurrencyDraft, setBaseCurrencyDraft] = useState('CNY');
+  const [qtyTolDraft, setQtyTolDraft] = useState('0');
+  const [priceTolDraft, setPriceTolDraft] = useState('2');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,6 +51,8 @@ export function OrganizationPanel() {
       const current = await organizationApi.currentTenant();
       setTenant(current);
       setBaseCurrencyDraft(current?.baseCurrency ?? 'CNY');
+      setQtyTolDraft(String(current?.apMatchQtyTolerancePct ?? 0));
+      setPriceTolDraft(String(current?.apMatchPriceTolerancePct ?? 2));
     } catch (err) {
       setError(formatPanelError(err, t) || t('common.loadFailed'));
     }
@@ -84,11 +88,17 @@ export function OrganizationPanel() {
     setError(null);
     setMessage(null);
     try {
+      const qtyTol = Number(qtyTolDraft);
+      const priceTol = Number(priceTolDraft);
       const updated = await organizationApi.updateCurrentTenant({
         baseCurrency: baseCurrencyDraft.trim().toUpperCase(),
+        apMatchQtyTolerancePct: Number.isFinite(qtyTol) ? qtyTol : 0,
+        apMatchPriceTolerancePct: Number.isFinite(priceTol) ? priceTol : 2,
       });
       setTenant(updated);
       setBaseCurrencyDraft(updated.baseCurrency);
+      setQtyTolDraft(String(updated.apMatchQtyTolerancePct));
+      setPriceTolDraft(String(updated.apMatchPriceTolerancePct));
       setMessage(
         t('org.baseCurrency.saved', { currency: updated.baseCurrency }),
       );
@@ -124,12 +134,33 @@ export function OrganizationPanel() {
               required
             />
           </label>
+          <label>
+            {t('org.apMatch.qtyTolerance')}
+            <Input
+              type="number"
+              min="0"
+              step="any"
+              value={qtyTolDraft}
+              onChange={(e) => setQtyTolDraft(e.target.value)}
+            />
+          </label>
+          <label>
+            {t('org.apMatch.priceTolerance')}
+            <Input
+              type="number"
+              min="0"
+              step="any"
+              value={priceTolDraft}
+              onChange={(e) => setPriceTolDraft(e.target.value)}
+            />
+          </label>
           <div className="form-actions">
             <Button type="submit" disabled={currencyBusy || !tenant}>
               {t('org.baseCurrency.save')}
             </Button>
           </div>
         </form>
+        <p className="status-msg mt-0">{t('org.apMatch.hint')}</p>
         {tenant ? (
           <p className="status-msg m-0">
             {t('org.baseCurrency.current', {

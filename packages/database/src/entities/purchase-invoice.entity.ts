@@ -67,6 +67,32 @@ export class PurchaseInvoiceEntity extends TenantBaseEntity {
   dueDate!: string | null;
 }
 
+@Entity({ name: 'purchase_invoice_lines' })
+@Index(['tenantId', 'purchaseInvoiceId', 'purchaseOrderLineId'], { unique: true })
+export class PurchaseInvoiceLineEntity extends TenantBaseEntity {
+  @Column({ name: 'purchase_invoice_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => PurchaseInvoiceEntity, {
+    name: 'FK_purchase_invoice_lines_invoice',
+    onDelete: 'CASCADE',
+  })
+  purchaseInvoiceId!: string;
+
+  @Column({ name: 'purchase_order_line_id', type: 'varchar', length: 36 })
+  purchaseOrderLineId!: string;
+
+  /** Billed quantity (document units). */
+  @Column({ type: 'decimal', precision: 18, scale: 4 })
+  quantity!: string;
+
+  /** Billed unit price in invoice document currency. */
+  @Column({ name: 'unit_price', type: 'decimal', precision: 18, scale: 4 })
+  unitPrice!: string;
+
+  /** quantity × unitPrice (document currency). */
+  @Column({ type: 'decimal', precision: 18, scale: 4 })
+  amount!: string;
+}
+
 @Entity({ name: 'purchase_payments' })
 export class PurchasePaymentEntity extends TenantBaseEntity {
   @Column({ name: 'purchase_invoice_id', type: 'varchar', length: 36 })

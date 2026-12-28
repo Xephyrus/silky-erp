@@ -92,6 +92,7 @@ import { SalesReturnEntity, SalesReturnLineEntity } from './sales-return.entity.
 import { SalesInvoiceEntity, SalesPaymentEntity } from './sales-invoice.entity.js';
 import {
   PurchaseInvoiceEntity,
+  PurchaseInvoiceLineEntity,
   PurchasePaymentEntity,
 } from './purchase-invoice.entity.js';
 import {
@@ -202,6 +203,7 @@ export const ALL_ENTITIES = [
   SalesInvoiceEntity,
   SalesPaymentEntity,
   PurchaseInvoiceEntity,
+  PurchaseInvoiceLineEntity,
   PurchasePaymentEntity,
   SalesCreditNoteEntity,
   SalesCreditNotePaymentEntity,

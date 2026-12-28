@@ -90,6 +90,21 @@ export interface PurchasePaymentDto extends TenantScoped {
   bankAccountId: string | null;
 }
 
+export interface PurchaseInvoiceLineDto extends TenantScoped {
+  id: string;
+  purchaseInvoiceId: string;
+  purchaseOrderLineId: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+}
+
+export interface PurchaseInvoiceLineInput {
+  purchaseOrderLineId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
 export interface PurchaseInvoiceDto extends TenantScoped {
   id: string;
   number: string;
@@ -107,6 +122,7 @@ export interface PurchaseInvoiceDto extends TenantScoped {
   issuedAt: string | null;
   /** ISO date YYYY-MM-DD; set on issue from terms unless overridden. */
   dueDate: string | null;
+  lines: PurchaseInvoiceLineDto[];
   payments: PurchasePaymentDto[];
 }
 
@@ -129,6 +145,11 @@ export interface CreatePurchaseInvoiceRequest {
   exchangeRate?: number;
   /** Optional ISO date override; otherwise stamped from vendor terms on issue. */
   dueDate?: string | null;
+  /**
+   * Optional billed lines. When omitted, seeds remaining receivable qty at PO
+   * unit price (converted into document currency).
+   */
+  lines?: PurchaseInvoiceLineInput[];
 }
 
 export interface UpdatePurchaseInvoiceRequest {
@@ -137,6 +158,8 @@ export interface UpdatePurchaseInvoiceRequest {
   currency?: string;
   exchangeRate?: number;
   dueDate?: string | null;
+  /** When set, replaces all DRAFT invoice lines. */
+  lines?: PurchaseInvoiceLineInput[];
 }
 
 export interface RecordPurchasePaymentRequest {

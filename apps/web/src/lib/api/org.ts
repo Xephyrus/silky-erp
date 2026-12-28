@@ -64,8 +64,11 @@ export const dashboardApi = {
 
 export const organizationApi = {
   currentTenant: () => apiGet<TenantDto | null>('/tenants/current'),
-  updateCurrentTenant: (body: { baseCurrency: string }) =>
-    apiPut<TenantDto>('/tenants/current', body),
+  updateCurrentTenant: (body: {
+    baseCurrency: string;
+    apMatchQtyTolerancePct?: number;
+    apMatchPriceTolerancePct?: number;
+  }) => apiPut<TenantDto>('/tenants/current', body),
   listOrganizations: (type?: 'ORGANIZATION' | 'DEPARTMENT') =>
     apiGet<OrganizationDto[]>(
       type ? `/organizations?type=${encodeURIComponent(type)}` : '/organizations',

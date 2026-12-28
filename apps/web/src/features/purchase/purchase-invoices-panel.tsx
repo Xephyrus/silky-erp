@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { Fragment, useEffect, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Input,
@@ -68,10 +68,36 @@ export function PurchaseInvoicesPanel({
   const [invExchangeRate, setInvExchangeRate] = useState('1');
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payBanks, setPayBanks] = useState<Record<string, string>>({});
+  const [draftLinesByInv, setDraftLinesByInv] = useState<
+    Record<
+      string,
+      Array<{ purchaseOrderLineId: string; quantity: string; unitPrice: string }>
+    >
+  >({});
 
   useEffect(() => {
     setInvPoId((value) => value || billablePos[0]?.id || '');
   }, [billablePos]);
+
+  useEffect(() => {
+    setDraftLinesByInv((prev) => {
+      const next = { ...prev };
+      for (const doc of invoices) {
+        if (doc.status !== 'DRAFT') {
+          delete next[doc.id];
+          continue;
+        }
+        if (!next[doc.id]) {
+          next[doc.id] = (doc.lines ?? []).map((line) => ({
+            purchaseOrderLineId: line.purchaseOrderLineId,
+            quantity: String(line.quantity),
+            unitPrice: String(line.unitPrice),
+          }));
+        }
+      }
+      return next;
+    });
+  }, [invoices]);
 
   useEffect(() => {
     setInvTaxRateId(
@@ -112,6 +138,52 @@ export function PurchaseInvoicesPanel({
       setInvNotes('');
       setInvCurrency('CNY');
       setInvExchangeRate('1');
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function poLineHint(doc: PurchaseInvoiceDto, poLineId: string) {
+    const order = billablePos.find((row) => row.id === doc.purchaseOrderId);
+    const line = order?.lines?.find((row) => row.id === poLineId);
+    if (!line) return null;
+    return {
+      received: Number(line.receivedQuantity),
+      unitPrice: Number(line.unitPrice),
+    };
+  }
+
+  async function onSaveInvoiceLines(doc: PurchaseInvoiceDto) {
+    const rows = draftLinesByInv[doc.id] ?? [];
+    if (rows.length === 0) {
+      onError(t('purchase.invoice.linesEmpty'));
+      return;
+    }
+    setBusyId(`lines-${doc.id}`);
+    onError(null);
+    onMessage(null);
+    try {
+      const updated = await purchaseInvoiceApi.update(doc.id, {
+        lines: rows.map((row) => ({
+          purchaseOrderLineId: row.purchaseOrderLineId,
+          quantity: Number(row.quantity),
+          unitPrice: Number(row.unitPrice),
+        })),
+      });
+      onMessage(
+        t('purchase.invoice.linesSaved', {
+          number: updated.number,
+          gross: formatMoney(updated.totalAmount),
+        }),
+      );
+      setDraftLinesByInv((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
       await onRefresh();
     } catch (err) {
       onError(formatPanelError(err, t));
@@ -302,8 +374,16 @@ export function PurchaseInvoicesPanel({
                     10000,
                 ) / 10000,
               );
+              const lineDrafts =
+                draftLinesByInv[doc.id] ??
+                (doc.lines ?? []).map((line) => ({
+                  purchaseOrderLineId: line.purchaseOrderLineId,
+                  quantity: String(line.quantity),
+                  unitPrice: String(line.unitPrice),
+                }));
               return (
-                <TableRow key={doc.id}>
+                <Fragment key={doc.id}>
+                <TableRow>
                   <TableCell className="mono">{doc.number}</TableCell>
                   <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
                   <TableCell className="mono">
@@ -329,6 +409,13 @@ export function PurchaseInvoicesPanel({
                             onClick={() => void runPurchaseInvoiceAction(doc, 'submit')}
                           >
                             {t('purchase.invoice.submit')}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === `lines-${doc.id}`}
+                            onClick={() => void onSaveInvoiceLines(doc)}
+                          >
+                            {t('purchase.invoice.saveLines')}
                           </Button>
                           <Button
                             variant="secondary"
@@ -400,6 +487,115 @@ export function PurchaseInvoicesPanel({
                     </div>
                   </TableCell>
                 </TableRow>
+                {(doc.status === 'DRAFT' ? lineDrafts : doc.lines ?? []).length >
+                0 ? (
+                  <TableRow key={`${doc.id}-lines`}>
+                    <TableCell colSpan={12}>
+                      <div className="grid gap-2 py-1">
+                        {(doc.status === 'DRAFT' ? lineDrafts : doc.lines ?? []).map(
+                          (line, index) => {
+                            const poLineId =
+                              'purchaseOrderLineId' in line
+                                ? line.purchaseOrderLineId
+                                : '';
+                            const hint = poLineHint(doc, poLineId);
+                            const qty =
+                              doc.status === 'DRAFT'
+                                ? (line as { quantity: string }).quantity
+                                : String(
+                                    (line as { quantity: number }).quantity,
+                                  );
+                            const unitPrice =
+                              doc.status === 'DRAFT'
+                                ? (line as { unitPrice: string }).unitPrice
+                                : String(
+                                    (line as { unitPrice: number }).unitPrice,
+                                  );
+                            const amount =
+                              doc.status === 'DRAFT'
+                                ? Number(qty) * Number(unitPrice)
+                                : Number((line as { amount: number }).amount);
+                            return (
+                              <div
+                                key={`${doc.id}-${poLineId}-${index}`}
+                                className="form-grid items-end border-t pt-2"
+                              >
+                                <div className="text-muted-foreground text-xs">
+                                  {poLineId.slice(0, 8)}
+                                  {hint
+                                    ? ` · ${t('purchase.invoice.colPoReceived')} ${formatMoney(hint.received)} · ${t('purchase.invoice.colPoPrice')} ${formatMoney(hint.unitPrice)}`
+                                    : ''}
+                                </div>
+                                {doc.status === 'DRAFT' ? (
+                                  <>
+                                    <label>
+                                      {t('purchase.invoice.colLineQty')}
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        className="max-w-28"
+                                        value={qty}
+                                        onChange={(e) =>
+                                          setDraftLinesByInv((prev) => {
+                                            const rows = [
+                                              ...(prev[doc.id] ?? lineDrafts),
+                                            ];
+                                            rows[index] = {
+                                              ...rows[index]!,
+                                              quantity: e.target.value,
+                                            };
+                                            return { ...prev, [doc.id]: rows };
+                                          })
+                                        }
+                                      />
+                                    </label>
+                                    <label>
+                                      {t('purchase.invoice.colLinePrice')}
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        className="max-w-28"
+                                        value={unitPrice}
+                                        onChange={(e) =>
+                                          setDraftLinesByInv((prev) => {
+                                            const rows = [
+                                              ...(prev[doc.id] ?? lineDrafts),
+                                            ];
+                                            rows[index] = {
+                                              ...rows[index]!,
+                                              unitPrice: e.target.value,
+                                            };
+                                            return { ...prev, [doc.id]: rows };
+                                          })
+                                        }
+                                      />
+                                    </label>
+                                  </>
+                                ) : (
+                                  <div className="text-xs">
+                                    {t('purchase.invoice.colLineQty')}{' '}
+                                    {formatMoney(Number(qty))} ·{' '}
+                                    {t('purchase.invoice.colLinePrice')}{' '}
+                                    {formatMoney(Number(unitPrice))}
+                                  </div>
+                                )}
+                                <div className="num text-xs">
+                                  {t('purchase.invoice.colLineAmount')}{' '}
+                                  {formatMoney(
+                                    Number.isFinite(amount) ? amount : 0,
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          },
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                </Fragment>
               );
             })}
           </TableBody>

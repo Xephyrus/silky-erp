@@ -148,7 +148,7 @@ flowchart TD
 Notes:
 
 - First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
-- Invoice amount = **un-invoiced** received qty × price; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING to avoid overlapping approvals); issue posts in base currency.
+- Invoices have lines (billed qty/price); default seed = remaining receivable (received − already billed) × PO unit price; **three-way match lite** hard-checks vs PO received qty/price using tenant qty%/price% tolerances on submit and approve; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING); issue posts in base currency.
 - Payments may optionally select a bank account (default credit GL 1001).
 - Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
 

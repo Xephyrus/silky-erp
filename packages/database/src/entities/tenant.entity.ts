@@ -22,6 +22,31 @@ export class TenantEntity {
   @Column({ name: 'base_currency', type: 'varchar', length: 3, default: 'CNY' })
   baseCurrency!: string;
 
+  /**
+   * AP three-way match: allowed over-bill qty vs PO received, percent.
+   * `alreadyInvoiced + billed ≤ received × (1 + pct/100)`.
+   */
+  @Column({
+    name: 'ap_match_qty_tolerance_pct',
+    type: 'decimal',
+    precision: 8,
+    scale: 4,
+    default: 0,
+  })
+  apMatchQtyTolerancePct!: string;
+
+  /**
+   * AP three-way match: allowed |billed−PO| / |PO| × 100 for unit price.
+   */
+  @Column({
+    name: 'ap_match_price_tolerance_pct',
+    type: 'decimal',
+    precision: 8,
+    scale: 4,
+    default: 2,
+  })
+  apMatchPriceTolerancePct!: string;
+
   @CreateDateColumn({ name: 'created_at', type: dateTimeType() })
   createdAt!: Date;
 
