@@ -6,7 +6,7 @@
 
 - TypeScript **strict** mode everywhere (`strict: true`, no implicit `any`).
 - Package manager: **pnpm** only (`packageManager` field pinned). Do not commit `package-lock.json` or `yarn.lock`.
-- Format with Prettier (`pnpm exec prettier` / editor format-on-save).
+- Format with Prettier (`pnpm exec prettier` / editor format-on-save). Root [`.prettierrc`](../.prettierrc) is the only style source (`singleQuote: true`, `semi: true`); `.vscode/settings.json` enables `formatOnSave`, so saves rewrite to that config. shadcn-generated `@silky/ui` components historically used double quotes / no semis — treat as debt; **format files you touch**, do not mass-reformat the monorepo for quotes alone. Undo then save will re-apply format; that is expected.
 - Prefer explicit return types on exported functions and public class methods.
 - API packages use NodeNext + `.js` import specifiers; `@silky/ui` uses extensionless imports for Next.js bundling.
 - Run the API with SWC (`pnpm dev:api`) — do not use plain `tsx` for Nest/TypeORM (legacy decorators).
