@@ -35,7 +35,9 @@ import {
   StockMovementEntity,
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
-import { InventoryMasterService } from './inventory-master.service.js';
+import { InventoryItemService } from './inventory-item.service.js';
+import { InventoryLocationService } from './inventory-location.service.js';
+import { InventoryLotService } from './inventory-lot.service.js';
 import {
   SerialNumberService,
   type SerialOutboundAllocation,
@@ -64,7 +66,9 @@ export interface StockAdjustInput {
 export class StockEngineService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly master: InventoryMasterService,
+    private readonly items: InventoryItemService,
+    private readonly locations: InventoryLocationService,
+    private readonly lotMaster: InventoryLotService,
     private readonly serials: SerialNumberService,
     @InjectRepository(LotEntity)
     private readonly lots: Repository<LotEntity>,
@@ -88,7 +92,7 @@ export class StockEngineService {
     if (query.warehouseId) where.warehouseId = query.warehouseId;
     if (query.binId) where.binId = query.binId;
     if (query.lotCode !== undefined) {
-      where.lotCode = this.master.normalizeLotCode(query.lotCode);
+      where.lotCode = this.lotMaster.normalizeLotCode(query.lotCode);
     }
     return where;
   }
@@ -158,7 +162,7 @@ export class StockEngineService {
     }
     if (query.lotCode !== undefined) {
       qb.andWhere('m.lotCode = :lotCode', {
-        lotCode: this.master.normalizeLotCode(query.lotCode),
+        lotCode: this.lotMaster.normalizeLotCode(query.lotCode),
       });
     }
     if (query.type) {
@@ -226,7 +230,7 @@ export class StockEngineService {
       const sliceSpecified = hasBin && hasLot;
       const isOutbound = input.type === StockMovementType.OUTBOUND;
       if (hasBin) {
-        await this.master.assertBin(
+        await this.locations.assertBin(
           input.tenantId,
           input.warehouseId,
           input.binId!.trim(),
@@ -241,7 +245,7 @@ export class StockEngineService {
           quantity: input.quantity,
           ...(hasBin ? { binId: input.binId!.trim() } : {}),
           ...(hasLot
-            ? { lotCode: this.master.normalizeLotCode(input.lotCode) }
+            ? { lotCode: this.lotMaster.normalizeLotCode(input.lotCode) }
             : {}),
           movementType: input.type,
           referenceType: input.referenceType,
@@ -251,12 +255,12 @@ export class StockEngineService {
         return;
       }
 
-      const lotCode = this.master.normalizeLotCode(input.lotCode);
+      const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
       const binId =
         input.binId?.trim() ||
-        (await this.master.getDefaultBin(input.tenantId, input.warehouseId, manager)).id;
+        (await this.locations.getDefaultBin(input.tenantId, input.warehouseId, manager)).id;
       if (input.binId?.trim()) {
-        await this.master.assertBin(input.tenantId, input.warehouseId, binId);
+        await this.locations.assertBin(input.tenantId, input.warehouseId, binId);
       }
 
       if (!isOutbound) {
@@ -318,18 +322,18 @@ export class StockEngineService {
       throw new BadRequestException('inventory.adjust.reasonTooLong');
     }
 
-    await this.master.assertItem(tenantId, input.itemId);
-    await this.master.assertFulfillmentWarehouse(tenantId, input.warehouseId);
+    await this.items.assertItem(tenantId, input.itemId);
+    await this.locations.assertFulfillmentWarehouse(tenantId, input.warehouseId);
 
     const referenceId = randomUUID();
-    const lotCode = this.master.normalizeLotCode(input.lotCode);
+    const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
 
     return this.dataSource.transaction(async (manager) => {
       const binId =
         input.binId?.trim() ||
-        (await this.master.getDefaultBin(tenantId, input.warehouseId, manager)).id;
+        (await this.locations.getDefaultBin(tenantId, input.warehouseId, manager)).id;
       if (input.binId?.trim()) {
-        await this.master.assertBin(tenantId, input.warehouseId, binId);
+        await this.locations.assertBin(tenantId, input.warehouseId, binId);
       }
 
       const absQty = Math.abs(input.quantity);
@@ -441,8 +445,8 @@ export class StockEngineService {
       Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
-      const lotCode = this.master.normalizeLotCode(input.lotCode);
-      await this.master.assertBin(input.tenantId, input.warehouseId, binId);
+      const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
+      await this.locations.assertBin(input.tenantId, input.warehouseId, binId);
       await this.assertLotNotClosed(
         input.tenantId,
         input.itemId,
@@ -569,8 +573,8 @@ export class StockEngineService {
       Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
-      const lotCode = this.master.normalizeLotCode(input.lotCode);
-      await this.master.assertBin(input.tenantId, input.warehouseId, binId);
+      const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
+      await this.locations.assertBin(input.tenantId, input.warehouseId, binId);
       const locked = await this.findStockLevelLocked(input.manager, {
         tenantId: input.tenantId,
         itemId: input.itemId,
@@ -738,7 +742,7 @@ export class StockEngineService {
       Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
-      const lotCode = this.master.normalizeLotCode(input.lotCode);
+      const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
       await this.adjustStock({
         tenantId: input.tenantId,
         itemId: input.itemId,
@@ -794,7 +798,7 @@ export class StockEngineService {
     }
     if (left > 1e-9) {
       // Legacy fallback: DEFAULT / unlotted when outbound history missing.
-      const defaultBin = await this.master.getDefaultBin(
+      const defaultBin = await this.locations.getDefaultBin(
         input.tenantId,
         input.warehouseId,
         input.manager,
@@ -821,7 +825,7 @@ export class StockEngineService {
     lotCode: string | null | undefined,
     manager?: EntityManager,
   ): Promise<void> {
-    const code = this.master.normalizeLotCode(lotCode);
+    const code = this.lotMaster.normalizeLotCode(lotCode);
     if (!code) {
       return;
     }
@@ -1107,10 +1111,10 @@ export class StockEngineService {
     }
     const levels = manager.getRepository(StockLevelEntity);
     const movements = manager.getRepository(StockMovementEntity);
-    const lotCode = this.master.normalizeLotCode(params.lotCode);
+    const lotCode = this.lotMaster.normalizeLotCode(params.lotCode);
 
     if (params.delta > 0 && lotCode) {
-      await this.master.ensureLot(params.tenantId, params.itemId, lotCode, undefined, manager);
+      await this.lotMaster.ensureLot(params.tenantId, params.itemId, lotCode, undefined, manager);
     }
     if (lotCode) {
       await this.assertLotNotClosed(

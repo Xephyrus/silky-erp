@@ -17,6 +17,7 @@ import type {
   UpdatePurchaseRfqRequest,
   UpdateVendorRequest,
 } from '@silky/contracts';
+import { PurchaseOrderFulfillmentService } from './purchase-order-fulfillment.service.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
 import { PurchaseReturnService } from './purchase-return.service.js';
 import { PurchaseRfqService } from './purchase-rfq.service.js';
@@ -27,6 +28,7 @@ export class PurchaseService {
   constructor(
     private readonly vendors: VendorService,
     private readonly orders: PurchaseOrderService,
+    private readonly orderFulfillment: PurchaseOrderFulfillmentService,
     private readonly rfqs: PurchaseRfqService,
     private readonly returns: PurchaseReturnService,
   ) {}
@@ -146,8 +148,8 @@ export class PurchaseService {
     purchaseOrderId: string,
     quantity: number,
     manager: EntityManager,
-  ): ReturnType<PurchaseOrderService['markReceivedFromSubcontract']> {
-    return this.orders.markReceivedFromSubcontract(
+  ): ReturnType<PurchaseOrderFulfillmentService['markReceivedFromSubcontract']> {
+    return this.orderFulfillment.markReceivedFromSubcontract(
       tenantId,
       purchaseOrderId,
       quantity,
@@ -183,15 +185,15 @@ export class PurchaseService {
     tenantId: string,
     orderId: string,
     input: ReceivePurchaseOrderRequest,
-  ): ReturnType<PurchaseOrderService['receivePurchaseOrder']> {
-    return this.orders.receivePurchaseOrder(tenantId, orderId, input);
+  ): ReturnType<PurchaseOrderFulfillmentService['receivePurchaseOrder']> {
+    return this.orderFulfillment.receivePurchaseOrder(tenantId, orderId, input);
   }
   unreceivePurchaseOrder(
     tenantId: string,
     orderId: string,
     input: UnreceivePurchaseOrderRequest,
-  ): ReturnType<PurchaseOrderService['unreceivePurchaseOrder']> {
-    return this.orders.unreceivePurchaseOrder(tenantId, orderId, input);
+  ): ReturnType<PurchaseOrderFulfillmentService['unreceivePurchaseOrder']> {
+    return this.orderFulfillment.unreceivePurchaseOrder(tenantId, orderId, input);
   }
   createPurchaseOrderFromSalesOrder(
     tenantId: string,

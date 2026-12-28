@@ -41,8 +41,8 @@ See `apps/api/.swcrc` (`legacyDecorator` + `decoratorMetadata`).
 
 | Facade | Main sub-services |
 | --- | --- |
-| `InventoryService` | `InventoryMasterService` (masters + reorder), `StockEngineService` (levels/movements/adjust/reserve/reverse), `QualityInspectionService` (inbound QI hold), `SerialNumberService` (register/consume), `StockTransferService`, `StocktakeService` |
-| `SalesService` | `CustomerService`, `PriceListService`, `SalesOrderService`, `SalesQuoteService`, `SalesReturnService` |
+| `InventoryService` | `InventoryItemService` (items + reorder), `InventoryLocationService` (warehouses/bins), `InventoryLotService` (lot master), `StockEngineService` (levels/movements/adjust/reserve/reverse), `QualityInspectionService` (inbound QI hold), `SerialNumberService` (register/consume), `StockTransferService`, `StocktakeService` |
+| `SalesService` | `CustomerService`, `PriceListService`, `SalesOrderService` (CRUD/approval), `SalesOrderFulfillmentService` (ship/unship + COGS), `SalesQuoteService`, `SalesReturnService` |
 | `PurchaseService` | `VendorService`, `PurchaseOrderService`, `PurchaseRfqService`, `PurchaseReturnService` |
 | `ManufacturingService` | `BomService`, `WorkCenterService`, `RoutingService`, `WorkOrderService` (CRUD/approval), `WorkOrderIssueService` (kit/issue/unissue), `WorkOrderFulfillmentService` (op report/complete/scrap/cancel via `InventoryService.adjustStock` + `GlService` WIP), `SubcontractOrderService` (CRUD/approval), `SubcontractOrderIssueService` (issue/unissue), `SubcontractOrderFulfillmentService` (receive/cancel), `MrpService` |
 | `FinanceService` | `ArInvoiceService`, `ArCreditNoteService`, `ApInvoiceService`, `ApDebitNoteService`, `AgingService`, `AdvanceService`; peer exports `GlService` (thin facade → `GlCoaService` / `GlJournalService` / `GlDocumentPostingService` / `GlCloseFxService` / `GlCashFlowService`), `AccountingPeriodService`, `BankReconService`; HTTP split across `FinanceArApController` / `FinanceGlController` / `FinancePeriodsController` / `FinanceBankController` (paths unchanged) |

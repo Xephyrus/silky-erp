@@ -20,6 +20,7 @@ import { PurchaseModule } from '../purchase/purchase.module.js';
 import { CustomerService } from './customer.service.js';
 import { PriceListService } from './price-list.service.js';
 import { SalesController } from './sales.controller.js';
+import { SalesOrderFulfillmentService } from './sales-order-fulfillment.service.js';
 import { SalesOrderService } from './sales-order.service.js';
 import { SalesQuoteService } from './sales-quote.service.js';
 import { SalesReturnService } from './sales-return.service.js';
@@ -50,6 +51,7 @@ import { SalesService } from './sales.service.js';
     CustomerService,
     PriceListService,
     SalesOrderService,
+    SalesOrderFulfillmentService,
     SalesReturnService,
     SalesQuoteService,
     SalesService,

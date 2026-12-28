@@ -25,7 +25,9 @@ import {
   StocktakeLineEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
-import { InventoryMasterService } from './inventory-master.service.js';
+import { InventoryItemService } from './inventory-item.service.js';
+import { InventoryLocationService } from './inventory-location.service.js';
+import { InventoryLotService } from './inventory-lot.service.js';
 import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
@@ -33,7 +35,9 @@ import { StockEngineService } from './stock-engine.service.js';
 export class StocktakeService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly master: InventoryMasterService,
+    private readonly items: InventoryItemService,
+    private readonly locations: InventoryLocationService,
+    private readonly lots: InventoryLotService,
     private readonly engine: StockEngineService,
     private readonly serials: SerialNumberService,
     @InjectRepository(StocktakeEntity)
@@ -139,7 +143,7 @@ export class StocktakeService {
     tenantId: string,
     input: CreateStocktakeRequest,
   ): Promise<StocktakeDto> {
-    await this.master.assertWarehouse(tenantId, input.warehouseId);
+    await this.locations.assertWarehouse(tenantId, input.warehouseId);
 
     const reason = input.reason?.trim() || null;
     if (reason && reason.length > 200) {
@@ -150,7 +154,7 @@ export class StocktakeService {
       const headers = manager.getRepository(StocktakeEntity);
       const linesRepo = manager.getRepository(StocktakeLineEntity);
       const levels = manager.getRepository(StockLevelEntity);
-      const defaultBin = await this.master.getDefaultBin(tenantId, input.warehouseId, manager);
+      const defaultBin = await this.locations.getDefaultBin(tenantId, input.warehouseId, manager);
 
       const doc = await headers.save(
         headers.create({
@@ -190,7 +194,7 @@ export class StocktakeService {
       } else {
         const seen = new Set<string>();
         for (const line of input.lines) {
-          await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
+          await this.items.assertItem(tenantId, line.itemId, { requireActive: true });
           if (
             line.countedQuantity !== undefined &&
             (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
@@ -199,9 +203,9 @@ export class StocktakeService {
           }
           const binId = line.binId?.trim() || defaultBin.id;
           if (line.binId?.trim()) {
-            await this.master.assertBin(tenantId, input.warehouseId, binId);
+            await this.locations.assertBin(tenantId, input.warehouseId, binId);
           }
-          const lotCode = this.master.normalizeLotCode(line.lotCode);
+          const lotCode = this.lots.normalizeLotCode(line.lotCode);
           const key = `${line.itemId}::${binId}::${lotCode}`;
           if (seen.has(key)) {
             throw new BadRequestException('inventory.stocktake.duplicateLine');
@@ -229,7 +233,7 @@ export class StocktakeService {
           },
         });
         const systemQuantity = level ? Number(level.quantity) : 0;
-        const item = await this.master.getItem(tenantId, slice.itemId);
+        const item = await this.items.getItem(tenantId, slice.itemId);
         const serialNumbersJson = this.encodeVarianceSerialNumbers(
           item.serialTracked,
           systemQuantity,
@@ -294,7 +298,7 @@ export class StocktakeService {
       }
 
       if (input.lines !== undefined) {
-        const defaultBin = await this.master.getDefaultBin(tenantId, doc.warehouseId, manager);
+        const defaultBin = await this.locations.getDefaultBin(tenantId, doc.warehouseId, manager);
         const seen = new Set<string>();
         const slices: Array<{
           itemId: string;
@@ -304,7 +308,7 @@ export class StocktakeService {
           serialNumbers?: string[];
         }> = [];
         for (const line of input.lines) {
-          await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
+          await this.items.assertItem(tenantId, line.itemId, { requireActive: true });
           if (
             line.countedQuantity !== undefined &&
             (!Number.isFinite(line.countedQuantity) || line.countedQuantity < 0)
@@ -313,9 +317,9 @@ export class StocktakeService {
           }
           const binId = line.binId?.trim() || defaultBin.id;
           if (line.binId?.trim()) {
-            await this.master.assertBin(tenantId, doc.warehouseId, binId);
+            await this.locations.assertBin(tenantId, doc.warehouseId, binId);
           }
-          const lotCode = this.master.normalizeLotCode(line.lotCode);
+          const lotCode = this.lots.normalizeLotCode(line.lotCode);
           const key = `${line.itemId}::${binId}::${lotCode}`;
           if (seen.has(key)) {
             throw new BadRequestException('inventory.stocktake.duplicateLine');
@@ -343,7 +347,7 @@ export class StocktakeService {
             },
           });
           const systemQuantity = level ? Number(level.quantity) : 0;
-          const item = await this.master.getItem(tenantId, slice.itemId);
+          const item = await this.items.getItem(tenantId, slice.itemId);
           const serialNumbersJson = this.encodeVarianceSerialNumbers(
             item.serialTracked,
             systemQuantity,
@@ -497,7 +501,7 @@ export class StocktakeService {
         if (line.countedQuantity == null) {
           throw new BadRequestException('inventory.stocktake.countedRequiredOnEveryLine');
         }
-        const item = await this.master.getItem(tenantId, line.itemId);
+        const item = await this.items.getItem(tenantId, line.itemId);
         const codes = this.parseSerialNumbersJson(line.serialNumbersJson);
         let systemQuantity = Number(line.systemQuantity);
         if (!item.serialTracked) {

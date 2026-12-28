@@ -26,7 +26,9 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { round4 } from '../finance/gl-math.util.js';
-import { InventoryMasterService } from './inventory-master.service.js';
+import { InventoryItemService } from './inventory-item.service.js';
+import { InventoryLocationService } from './inventory-location.service.js';
+import { InventoryLotService } from './inventory-lot.service.js';
 import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
@@ -48,7 +50,9 @@ export type QualityHoldInboundInput = {
 export class QualityInspectionService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly master: InventoryMasterService,
+    private readonly items: InventoryItemService,
+    private readonly locations: InventoryLocationService,
+    private readonly lots: InventoryLotService,
     private readonly engine: StockEngineService,
     private readonly serials: SerialNumberService,
     @InjectRepository(QualityInspectionEntity)
@@ -156,13 +160,13 @@ export class QualityInspectionService {
     const binId =
       input.binId?.trim() ||
       (
-        await this.master.getDefaultBin(
+        await this.locations.getDefaultBin(
           tenantId,
           input.warehouseId,
           input.manager,
         )
       ).id;
-    const lotCode = this.master.normalizeLotCode(input.lotCode);
+    const lotCode = this.lots.normalizeLotCode(input.lotCode);
 
     await this.engine.reserveStock({
       tenantId,
@@ -289,7 +293,7 @@ export class QualityInspectionService {
         manager,
       });
       const codes = this.parseSerialNumbersJson(row.serialNumbersJson);
-      const item = await this.master.getItem(tenantId, row.itemId);
+      const item = await this.items.getItem(tenantId, row.itemId);
       if (item.serialTracked) {
         if (codes.length === 0) {
           throw new BadRequestException('inventory.serial.codesRequired');

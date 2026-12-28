@@ -28,7 +28,9 @@ import type {
   UpdateWarehouseBinRequest,
   UpdateWarehouseRequest,
 } from '@silky/contracts';
-import { InventoryMasterService } from './inventory-master.service.js';
+import { InventoryItemService } from './inventory-item.service.js';
+import { InventoryLocationService } from './inventory-location.service.js';
+import { InventoryLotService } from './inventory-lot.service.js';
 import {
   QualityInspectionService,
   type QualityHoldInboundInput,
@@ -55,7 +57,9 @@ export type {
 @Injectable()
 export class InventoryService {
   constructor(
-    private readonly master: InventoryMasterService,
+    private readonly items: InventoryItemService,
+    private readonly locations: InventoryLocationService,
+    private readonly lots: InventoryLotService,
     private readonly engine: StockEngineService,
     private readonly transfer: StockTransferService,
     private readonly stocktake: StocktakeService,
@@ -79,14 +83,14 @@ export class InventoryService {
   listReorderSuggestions(
     tenantId: string,
     query: ListReorderSuggestionsQuery = {},
-  ): ReturnType<InventoryMasterService['listReorderSuggestions']> {
-    return this.master.listReorderSuggestions(tenantId, query);
+  ): ReturnType<InventoryItemService['listReorderSuggestions']> {
+    return this.items.listReorderSuggestions(tenantId, query);
   }
   countReorderSuggestions(
     tenantId: string,
     query: ListReorderSuggestionsQuery = {},
-  ): ReturnType<InventoryMasterService['countReorderSuggestions']> {
-    return this.master.countReorderSuggestions(tenantId, query);
+  ): ReturnType<InventoryItemService['countReorderSuggestions']> {
+    return this.items.countReorderSuggestions(tenantId, query);
   }
   listMovements(
     tenantId: string,
@@ -99,141 +103,141 @@ export class InventoryService {
   listItems(
     tenantId: string,
     query: ListMasterQuery = {},
-  ): ReturnType<InventoryMasterService['listItems']> {
-    return this.master.listItems(tenantId, query);
+  ): ReturnType<InventoryItemService['listItems']> {
+    return this.items.listItems(tenantId, query);
   }
   getItem(
     tenantId: string,
     itemId: string,
-  ): ReturnType<InventoryMasterService['getItem']> {
-    return this.master.getItem(tenantId, itemId);
+  ): ReturnType<InventoryItemService['getItem']> {
+    return this.items.getItem(tenantId, itemId);
   }
   createItem(
     tenantId: string,
     input: CreateItemRequest,
-  ): ReturnType<InventoryMasterService['createItem']> {
-    return this.master.createItem(tenantId, input);
+  ): ReturnType<InventoryItemService['createItem']> {
+    return this.items.createItem(tenantId, input);
   }
   updateItem(
     tenantId: string,
     itemId: string,
     input: UpdateItemRequest,
-  ): ReturnType<InventoryMasterService['updateItem']> {
-    return this.master.updateItem(tenantId, itemId, input);
+  ): ReturnType<InventoryItemService['updateItem']> {
+    return this.items.updateItem(tenantId, itemId, input);
   }
   deleteItem(
     tenantId: string,
     itemId: string,
-  ): ReturnType<InventoryMasterService['deleteItem']> {
-    return this.master.deleteItem(tenantId, itemId);
+  ): ReturnType<InventoryItemService['deleteItem']> {
+    return this.items.deleteItem(tenantId, itemId);
   }
   restoreItem(
     tenantId: string,
     itemId: string,
-  ): ReturnType<InventoryMasterService['restoreItem']> {
-    return this.master.restoreItem(tenantId, itemId);
+  ): ReturnType<InventoryItemService['restoreItem']> {
+    return this.items.restoreItem(tenantId, itemId);
   }
   listWarehouses(
     tenantId: string,
     query: ListMasterQuery = {},
-  ): ReturnType<InventoryMasterService['listWarehouses']> {
-    return this.master.listWarehouses(tenantId, query);
+  ): ReturnType<InventoryLocationService['listWarehouses']> {
+    return this.locations.listWarehouses(tenantId, query);
   }
   getWarehouse(
     tenantId: string,
     warehouseId: string,
-  ): ReturnType<InventoryMasterService['getWarehouse']> {
-    return this.master.getWarehouse(tenantId, warehouseId);
+  ): ReturnType<InventoryLocationService['getWarehouse']> {
+    return this.locations.getWarehouse(tenantId, warehouseId);
   }
   createWarehouse(
     tenantId: string,
     input: CreateWarehouseRequest,
-  ): ReturnType<InventoryMasterService['createWarehouse']> {
-    return this.master.createWarehouse(tenantId, input);
+  ): ReturnType<InventoryLocationService['createWarehouse']> {
+    return this.locations.createWarehouse(tenantId, input);
   }
   updateWarehouse(
     tenantId: string,
     warehouseId: string,
     input: UpdateWarehouseRequest,
-  ): ReturnType<InventoryMasterService['updateWarehouse']> {
-    return this.master.updateWarehouse(tenantId, warehouseId, input);
+  ): ReturnType<InventoryLocationService['updateWarehouse']> {
+    return this.locations.updateWarehouse(tenantId, warehouseId, input);
   }
   deleteWarehouse(
     tenantId: string,
     warehouseId: string,
-  ): ReturnType<InventoryMasterService['deleteWarehouse']> {
-    return this.master.deleteWarehouse(tenantId, warehouseId);
+  ): ReturnType<InventoryLocationService['deleteWarehouse']> {
+    return this.locations.deleteWarehouse(tenantId, warehouseId);
   }
   restoreWarehouse(
     tenantId: string,
     warehouseId: string,
-  ): ReturnType<InventoryMasterService['restoreWarehouse']> {
-    return this.master.restoreWarehouse(tenantId, warehouseId);
+  ): ReturnType<InventoryLocationService['restoreWarehouse']> {
+    return this.locations.restoreWarehouse(tenantId, warehouseId);
   }
   listWarehouseBins(
     tenantId: string,
     warehouseId: string,
-  ): ReturnType<InventoryMasterService['listWarehouseBins']> {
-    return this.master.listWarehouseBins(tenantId, warehouseId);
+  ): ReturnType<InventoryLocationService['listWarehouseBins']> {
+    return this.locations.listWarehouseBins(tenantId, warehouseId);
   }
   createWarehouseBin(
     tenantId: string,
     warehouseId: string,
     input: CreateWarehouseBinRequest,
-  ): ReturnType<InventoryMasterService['createWarehouseBin']> {
-    return this.master.createWarehouseBin(tenantId, warehouseId, input);
+  ): ReturnType<InventoryLocationService['createWarehouseBin']> {
+    return this.locations.createWarehouseBin(tenantId, warehouseId, input);
   }
   updateWarehouseBin(
     tenantId: string,
     warehouseId: string,
     binId: string,
     input: UpdateWarehouseBinRequest,
-  ): ReturnType<InventoryMasterService['updateWarehouseBin']> {
-    return this.master.updateWarehouseBin(tenantId, warehouseId, binId, input);
+  ): ReturnType<InventoryLocationService['updateWarehouseBin']> {
+    return this.locations.updateWarehouseBin(tenantId, warehouseId, binId, input);
   }
   deleteWarehouseBin(
     tenantId: string,
     warehouseId: string,
     binId: string,
-  ): ReturnType<InventoryMasterService['deleteWarehouseBin']> {
-    return this.master.deleteWarehouseBin(tenantId, warehouseId, binId);
+  ): ReturnType<InventoryLocationService['deleteWarehouseBin']> {
+    return this.locations.deleteWarehouseBin(tenantId, warehouseId, binId);
   }
   listLots(
     tenantId: string,
     query: ListLotsQuery = {},
-  ): ReturnType<InventoryMasterService['listLots']> {
-    return this.master.listLots(tenantId, query);
+  ): ReturnType<InventoryLotService['listLots']> {
+    return this.lots.listLots(tenantId, query);
   }
   getLot(
     tenantId: string,
     lotId: string,
-  ): ReturnType<InventoryMasterService['getLot']> {
-    return this.master.getLot(tenantId, lotId);
+  ): ReturnType<InventoryLotService['getLot']> {
+    return this.lots.getLot(tenantId, lotId);
   }
   createLot(
     tenantId: string,
     input: CreateLotRequest,
-  ): ReturnType<InventoryMasterService['createLot']> {
-    return this.master.createLot(tenantId, input);
+  ): ReturnType<InventoryLotService['createLot']> {
+    return this.lots.createLot(tenantId, input);
   }
   updateLot(
     tenantId: string,
     lotId: string,
     input: UpdateLotRequest,
-  ): ReturnType<InventoryMasterService['updateLot']> {
-    return this.master.updateLot(tenantId, lotId, input);
+  ): ReturnType<InventoryLotService['updateLot']> {
+    return this.lots.updateLot(tenantId, lotId, input);
   }
   deleteLot(
     tenantId: string,
     lotId: string,
-  ): ReturnType<InventoryMasterService['deleteLot']> {
-    return this.master.deleteLot(tenantId, lotId);
+  ): ReturnType<InventoryLotService['deleteLot']> {
+    return this.lots.deleteLot(tenantId, lotId);
   }
   restoreLot(
     tenantId: string,
     lotId: string,
-  ): ReturnType<InventoryMasterService['restoreLot']> {
-    return this.master.restoreLot(tenantId, lotId);
+  ): ReturnType<InventoryLotService['restoreLot']> {
+    return this.lots.restoreLot(tenantId, lotId);
   }
   ensureLot(
     tenantId: string,
@@ -245,52 +249,52 @@ export class InventoryService {
       notes?: string | null;
     },
     manager?: EntityManager,
-  ): ReturnType<InventoryMasterService['ensureLot']> {
-    return this.master.ensureLot(tenantId, itemId, code, extras, manager);
+  ): ReturnType<InventoryLotService['ensureLot']> {
+    return this.lots.ensureLot(tenantId, itemId, code, extras, manager);
   }
   assertWarehouse(
     tenantId: string,
     warehouseId: string,
-  ): ReturnType<InventoryMasterService['assertWarehouse']> {
-    return this.master.assertWarehouse(tenantId, warehouseId);
+  ): ReturnType<InventoryLocationService['assertWarehouse']> {
+    return this.locations.assertWarehouse(tenantId, warehouseId);
   }
   assertFulfillmentWarehouse(
     tenantId: string,
     warehouseId: string,
-  ): ReturnType<InventoryMasterService['assertFulfillmentWarehouse']> {
-    return this.master.assertFulfillmentWarehouse(tenantId, warehouseId);
+  ): ReturnType<InventoryLocationService['assertFulfillmentWarehouse']> {
+    return this.locations.assertFulfillmentWarehouse(tenantId, warehouseId);
   }
   ensureTransitWarehouse(
     tenantId: string,
     manager?: EntityManager,
-  ): ReturnType<InventoryMasterService['ensureTransitWarehouse']> {
-    return this.master.ensureTransitWarehouse(tenantId, manager);
+  ): ReturnType<InventoryLocationService['ensureTransitWarehouse']> {
+    return this.locations.ensureTransitWarehouse(tenantId, manager);
   }
   assertBin(
     tenantId: string,
     warehouseId: string,
     binId: string,
-  ): ReturnType<InventoryMasterService['assertBin']> {
-    return this.master.assertBin(tenantId, warehouseId, binId);
+  ): ReturnType<InventoryLocationService['assertBin']> {
+    return this.locations.assertBin(tenantId, warehouseId, binId);
   }
   getDefaultBin(
     tenantId: string,
     warehouseId: string,
     manager?: EntityManager,
-  ): ReturnType<InventoryMasterService['getDefaultBin']> {
-    return this.master.getDefaultBin(tenantId, warehouseId, manager);
+  ): ReturnType<InventoryLocationService['getDefaultBin']> {
+    return this.locations.getDefaultBin(tenantId, warehouseId, manager);
   }
   normalizeLotCode(
     lotCode?: string | null,
-  ): ReturnType<InventoryMasterService['normalizeLotCode']> {
-    return this.master.normalizeLotCode(lotCode);
+  ): ReturnType<InventoryLotService['normalizeLotCode']> {
+    return this.lots.normalizeLotCode(lotCode);
   }
   assertItem(
     tenantId: string,
     itemId: string,
     options?: { requireActive?: boolean },
-  ): ReturnType<InventoryMasterService['assertItem']> {
-    return this.master.assertItem(tenantId, itemId, options);
+  ): ReturnType<InventoryItemService['assertItem']> {
+    return this.items.assertItem(tenantId, itemId, options);
   }
 
   // --- engine ---

@@ -27,6 +27,7 @@ import type {
 } from '@silky/contracts';
 import { CustomerService } from './customer.service.js';
 import { PriceListService } from './price-list.service.js';
+import { SalesOrderFulfillmentService } from './sales-order-fulfillment.service.js';
 import { SalesOrderService } from './sales-order.service.js';
 import { SalesQuoteService } from './sales-quote.service.js';
 import { SalesReturnService } from './sales-return.service.js';
@@ -37,6 +38,7 @@ export class SalesService {
     private readonly customers: CustomerService,
     private readonly priceLists: PriceListService,
     private readonly orders: SalesOrderService,
+    private readonly orderFulfillment: SalesOrderFulfillmentService,
     private readonly returns: SalesReturnService,
     private readonly quotes: SalesQuoteService,
   ) {}
@@ -201,15 +203,15 @@ export class SalesService {
     tenantId: string,
     orderId: string,
     input: ShipSalesOrderRequest,
-  ): ReturnType<SalesOrderService['shipSalesOrder']> {
-    return this.orders.shipSalesOrder(tenantId, orderId, input);
+  ): ReturnType<SalesOrderFulfillmentService['shipSalesOrder']> {
+    return this.orderFulfillment.shipSalesOrder(tenantId, orderId, input);
   }
   unshipSalesOrder(
     tenantId: string,
     orderId: string,
     input: UnshipSalesOrderRequest,
-  ): ReturnType<SalesOrderService['unshipSalesOrder']> {
-    return this.orders.unshipSalesOrder(tenantId, orderId, input);
+  ): ReturnType<SalesOrderFulfillmentService['unshipSalesOrder']> {
+    return this.orderFulfillment.unshipSalesOrder(tenantId, orderId, input);
   }
   getSalesOrderPurchaseShortage(
     tenantId: string,

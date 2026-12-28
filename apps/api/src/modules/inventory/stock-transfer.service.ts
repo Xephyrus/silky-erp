@@ -34,7 +34,8 @@ import {
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { ApprovalWriterService } from '../approval/approval-writer.service.js';
-import { InventoryMasterService } from './inventory-master.service.js';
+import { InventoryItemService } from './inventory-item.service.js';
+import { InventoryLocationService } from './inventory-location.service.js';
 import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
@@ -42,7 +43,8 @@ import { StockEngineService } from './stock-engine.service.js';
 export class StockTransferService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly master: InventoryMasterService,
+    private readonly items: InventoryItemService,
+    private readonly locations: InventoryLocationService,
     private readonly engine: StockEngineService,
     private readonly serials: SerialNumberService,
     private readonly approvalWriter: ApprovalWriterService,
@@ -256,8 +258,8 @@ export class StockTransferService {
     if (input.fromWarehouseId === input.toWarehouseId) {
       throw new BadRequestException('inventory.transfer.warehousesMustDiffer');
     }
-    await this.master.assertWarehouse(tenantId, input.fromWarehouseId);
-    await this.master.assertWarehouse(tenantId, input.toWarehouseId);
+    await this.locations.assertWarehouse(tenantId, input.fromWarehouseId);
+    await this.locations.assertWarehouse(tenantId, input.toWarehouseId);
 
     const lineSerialJson: Array<string | null> = [];
     const itemIds = new Set<string>();
@@ -266,8 +268,8 @@ export class StockTransferService {
         throw new BadRequestException('inventory.transfer.duplicateItem');
       }
       itemIds.add(line.itemId);
-      await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
-      const item = await this.master.getItem(tenantId, line.itemId);
+      await this.items.assertItem(tenantId, line.itemId, { requireActive: true });
+      const item = await this.items.getItem(tenantId, line.itemId);
       lineSerialJson.push(
         this.encodeLineSerialNumbers(item.serialTracked, line.quantity, line.serialNumbers),
       );
@@ -346,11 +348,11 @@ export class StockTransferService {
       }
 
       if (input.fromWarehouseId !== undefined) {
-        await this.master.assertFulfillmentWarehouse(tenantId, input.fromWarehouseId);
+        await this.locations.assertFulfillmentWarehouse(tenantId, input.fromWarehouseId);
         doc.fromWarehouseId = input.fromWarehouseId;
       }
       if (input.toWarehouseId !== undefined) {
-        await this.master.assertFulfillmentWarehouse(tenantId, input.toWarehouseId);
+        await this.locations.assertFulfillmentWarehouse(tenantId, input.toWarehouseId);
         doc.toWarehouseId = input.toWarehouseId;
       }
       if (doc.fromWarehouseId === doc.toWarehouseId) {
@@ -369,8 +371,8 @@ export class StockTransferService {
             throw new BadRequestException('inventory.transfer.duplicateItem');
           }
           itemIds.add(line.itemId);
-          await this.master.assertItem(tenantId, line.itemId, { requireActive: true });
-          const item = await this.master.getItem(tenantId, line.itemId);
+          await this.items.assertItem(tenantId, line.itemId, { requireActive: true });
+          const item = await this.items.getItem(tenantId, line.itemId);
           lineSerialJson.push(
             this.encodeLineSerialNumbers(
               item.serialTracked,
@@ -533,8 +535,8 @@ export class StockTransferService {
       throw new BadRequestException('inventory.transfer.hasNoLines');
     }
 
-    const transit = await this.master.ensureTransitWarehouse(tenantId, manager);
-    const transitBin = await this.master.getDefaultBin(tenantId, transit.id, manager);
+    const transit = await this.locations.ensureTransitWarehouse(tenantId, manager);
+    const transitBin = await this.locations.getDefaultBin(tenantId, transit.id, manager);
 
     for (const line of lines) {
       const qty = Number(line.quantity);
@@ -649,9 +651,9 @@ export class StockTransferService {
         throw new BadRequestException('inventory.transfer.nothingLeftToReceive');
       }
 
-      const transit = await this.master.ensureTransitWarehouse(tenantId, manager);
-      const transitBin = await this.master.getDefaultBin(tenantId, transit.id, manager);
-      const defaultBin = await this.master.getDefaultBin(tenantId, doc.toWarehouseId, manager);
+      const transit = await this.locations.ensureTransitWarehouse(tenantId, manager);
+      const transitBin = await this.locations.getDefaultBin(tenantId, transit.id, manager);
+      const defaultBin = await this.locations.getDefaultBin(tenantId, doc.toWarehouseId, manager);
       // Remaining in-transit lots = INBOUND to transit − OUTBOUND from transit for this doc.
       const remainingByItem = new Map<
         string,

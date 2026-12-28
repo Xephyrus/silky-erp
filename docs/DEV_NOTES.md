@@ -41,9 +41,9 @@ pnpm dev:api   # node --watch --import @swc-node/register/esm-register
 
 | 门面 | 主要子服务 |
 | --- | --- |
-| `InventoryService` | `InventoryMasterService`（主数据 + 补货建议）、`StockEngineService`（水位/流水/调整/预留/冲回）、`QualityInspectionService`（入库质检挂预留）、`SerialNumberService`（序列号登记/消耗）、`StockTransferService`、`StocktakeService` |
-| `SalesService` | `CustomerService`、`PriceListService`、`SalesOrderService`、`SalesQuoteService`、`SalesReturnService` |
-| `PurchaseService` | `VendorService`、`PurchaseOrderService`、`PurchaseRfqService`、`PurchaseReturnService` |
+| `InventoryService` | `InventoryItemService`（物料 + 补货建议）、`InventoryLocationService`（仓/库位）、`InventoryLotService`（批次主档）、`StockEngineService`（水位/流水/调整/预留/冲回）、`QualityInspectionService`（入库质检挂预留）、`SerialNumberService`（序列号登记/消耗）、`StockTransferService`、`StocktakeService` |
+| `SalesService` | `CustomerService`、`PriceListService`、`SalesOrderService`（CRUD/审批）、`SalesOrderFulfillmentService`（出货/冲销出货）、`SalesQuoteService`、`SalesReturnService` |
+| `PurchaseService` | `VendorService`、`PurchaseOrderService`（CRUD/审批/SO 关联）、`PurchaseOrderFulfillmentService`（收货/冲回收货/委外收货推进）、`PurchaseRfqService`、`PurchaseReturnService` |
 | `ManufacturingService` | `BomService`、`WorkCenterService`、`RoutingService`、`WorkOrderService`（CRUD/审批）、`WorkOrderIssueService`（齐套/领退料）、`WorkOrderFulfillmentService`（报工/完工/报废/取消；经 `InventoryService.adjustStock` + `GlService` WIP）、`SubcontractOrderService`（CRUD/审批）、`SubcontractOrderIssueService`（发/退料）、`SubcontractOrderFulfillmentService`（收回/取消）、`MrpService` |
 | `FinanceService` | `ArInvoiceService`、`ArCreditNoteService`、`ApInvoiceService`、`ApDebitNoteService`、`AgingService`、`AdvanceService`；并列导出 `GlService`（薄门面 → `GlCoaService` / `GlJournalService` / `GlDocumentPostingService` / `GlCloseFxService` / `GlCashFlowService`）、`AccountingPeriodService`、`BankReconService`；HTTP 由 `FinanceArApController` / `FinanceGlController` / `FinancePeriodsController` / `FinanceBankController` 分摊（路径不变） |
 | `HrService` | `HrEmployeeService`（员工+考勤）、`PunchDeviceService`（打卡设备/token）、`PunchIngestService`（打卡导入+设备推送）、`WorkShiftService`（班次主档+对照报表）、`LeaveRequestService`、`OvertimeRequestService`、`PayrollService` |

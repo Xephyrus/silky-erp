@@ -16,7 +16,9 @@ import {
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
 import { InventoryController } from './inventory.controller.js';
-import { InventoryMasterService } from './inventory-master.service.js';
+import { InventoryItemService } from './inventory-item.service.js';
+import { InventoryLocationService } from './inventory-location.service.js';
+import { InventoryLotService } from './inventory-lot.service.js';
 import { InventoryService } from './inventory.service.js';
 import { QualityInspectionService } from './quality-inspection.service.js';
 import { SerialNumberService } from './serial-number.service.js';
@@ -44,7 +46,9 @@ import { StocktakeService } from './stocktake.service.js';
   ],
   controllers: [InventoryController],
   providers: [
-    InventoryMasterService,
+    InventoryItemService,
+    InventoryLocationService,
+    InventoryLotService,
     StockEngineService,
     StockTransferService,
     StocktakeService,
