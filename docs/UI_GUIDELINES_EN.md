@@ -43,6 +43,7 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 - Dialogs keep `max-w-[calc(100%-2rem)]` and footer `flex-col-reverse sm:flex-row`; complex matrices (e.g. RBAC) must remain horizontally scrollable.
 - Forms: single-column primary fields; group related fields; destructive actions separated.
 - One job per view: list, detail, or create/edit — avoid mixing unrelated workflows on one screen.
+- **Console maintainability**: complex consoles (finance/HR/manufacturing/inventory/purchase/sales) use a thin route shell plus multiple `*-panel.tsx` (or sibling components) per tab/flow; delete dead UI before extracting — do not re-grow mega single files. Domain API clients live under `src/lib/api/`. See [CODING_STANDARDS_EN.md](./CODING_STANDARDS_EN.md) (“Maintainability”).
 - **Out of scope**: separate mobile H5 / Vant / UA redirects, or non-Tailwind custom breakpoints.
 
 ## Components

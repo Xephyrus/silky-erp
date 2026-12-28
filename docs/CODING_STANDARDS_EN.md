@@ -12,15 +12,31 @@
 - Run the API with SWC (`pnpm dev:api`) — do not use plain `tsx` for Nest/TypeORM (legacy decorators).
 - Dependency security floors, overrides, and release checklist: see `docs/DEV_NOTES_EN.md`.
 
+## Maintainability (slim facades / subdomain splits)
+
+Phase 1 already split bloated domain services and mega pages. **Keep that discipline**: do not re-accumulate logic into “god files.”
+
+### Principles
+
+1. **Stable facades, swappable guts**: Domains expose `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService` / `ManufacturingService` / `HrService` (plus finance peers `GlService` / `BankReconService` / `AccountingPeriodService`). Keep public method signatures and HTTP paths stable when possible; land new behavior on peer services / panels and forward from the facade.
+2. **Controllers / cross-module DI inject facades only**: Do not reach into another module’s internal peers (e.g. `ArInvoiceService`, `StockEngineService`). Peers may collaborate inside their own module; HTTP may use multiple controllers per domain (e.g. `Finance*Controller`) with unchanged route prefixes.
+3. **Subdomain folders, not flat mega-files**: When a file keeps growing (~>800–1000 lines or mixed responsibilities), split peers by duty and place them under subdomain folders (e.g. `finance/{ar-ap,gl,bank,periods}`, `manufacturing/{wo,sco,resources}`, `hr/{employees,punch,shifts,leave,payroll}`). Roots usually keep `*.module`, the facade, and optionally one shell controller. Skip pointless barrel `index.ts` files.
+4. **Delete dead code before extracting**: On the web, drop unused blocks from giant `*Console` / `*-client` files, then extract `*-panel.tsx` by tab/flow. On the API, clarify boundaries (query vs mutate, CRUD vs fulfillment, accounts vs recon) before moving files. No cosmetic renames-only churn.
+5. **Pure logic in `*.util.ts` + Vitest**: Tax split, aging days, FIFO filters, payroll formulas, punch parsers, etc. live as Nest-free utils next to the subdomain with unit tests. Regress via `pnpm test` / `pnpm smoke:business`; splits must not change UX/API contracts.
+6. **Splits are not features**: Separate refactor commits from feature work; explain *why* maintainability improved. Afterward run `pnpm typecheck` and relevant Vitest.
+
+Facade ↔ peer inventory: `docs/DEV_NOTES_EN.md` (“Domain service split”). Architecture overview: `docs/ARCHITECTURE_EN.md`.
+
 ## Backend (NestJS)
 
-- One Nest module per domain (`organization`, `rbac`, `inventory`, `purchase`, `sales`, `identity`).
-- Controllers stay thin: validate → dispatch Command/Query → map response.
+- One Nest module per domain (`organization`, `rbac`, `inventory`, `purchase`, `sales`, `identity`, `finance`, `manufacturing`, `hr`, …).
+- Controllers stay thin: validate → dispatch facade/service → map response.
 - Business writes go through **Commands**; reads through **Queries** (CQRS reserved; services may call directly today).
 - Use guards for auth / roles / tenant. Do not sprinkle ad-hoc permission checks in controllers.
 - DTOs live next to the module or in `@silky/contracts` when shared with the web app.
 - Never log secrets, tokens, or full connection strings.
 - Prefer constructor injection; avoid `ModuleRef` except for advanced plugin cases.
+- Trading / HR / manufacturing follow the maintainability rules above: facade + peers + subdomain folders; do not re-fill mega single files.
 
 ## Frontend (Next.js / React)
 
@@ -28,7 +44,7 @@
 - Server Components by default; `"use client"` only for interactive islands.
 - Data fetching for authenticated ERP screens via typed API client (TanStack Query on the client).
 - Prefer modern React patterns already in the codebase; do not add `useMemo` / `useCallback` by default.
-- Colocate feature UI under `src/features/<domain>/`.
+- Colocate feature UI under `src/features/<domain>/`; complex consoles use multiple `*-panel.tsx` (or sibling components) per tab/flow with a thin route shell. Domain API clients live under `lib/api/` barrels — avoid one file owning every endpoint.
 
 ### Tailwind class names
 

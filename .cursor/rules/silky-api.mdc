@@ -7,6 +7,7 @@ alwaysApply: false
 # API conventions
 
 - Keep controllers thin; put writes/reads on services (CQRS handlers come next).
+- Domain modules use **facade + peer sub-services** under subdomain folders (`finance/{ar-ap,gl,bank,periods}`, `manufacturing/{wo,sco,resources}`, `hr/{employees,punch,shifts,leave,payroll}`, …). Controllers / cross-module DI inject facades only (`InventoryService`, `FinanceService`, `GlService`, …). Do not dump new logic into a mega facade or flat thousand-line service — split peers (query vs mutate, CRUD vs fulfillment) and keep public signatures/HTTP stable. Pure helpers → `*.util.ts` + Vitest. See `docs/CODING_STANDARDS.md`「可维护性」。
 - Tenant-scoped queries must filter by `tenantId`.
 - Map responses to `@silky/contracts` DTOs.
 - Do not log tokens, passwords, or full connection strings.

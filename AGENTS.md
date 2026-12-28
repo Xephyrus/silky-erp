@@ -27,10 +27,10 @@ Confirmed choices:
 ## Hard rules
 
 - Never commit secrets; never write real `DATABASE_URL` credentials into docs, samples, or chat responses.
-- Prefer editing existing modules under `apps/api/src/modules/*` over inventing parallel structures. Trading domains keep **facade + sub-services**; Controllers / cross-module DI inject facades only.
+- Prefer editing existing modules under `apps/api/src/modules/*` over inventing parallel structures. Trading / HR / manufacturing keep **facade + sub-services** under subdomain folders; Controllers / cross-module DI inject facades only. Do not re-grow god services or mega console clients — see `docs/CODING_STANDARDS.md`「可维护性」.
 - Shared types go in `@silky/contracts`; env loading in `@silky/config`; entities in `@silky/database`; shared UI/API copy keys in `@silky/i18n` (Accept-Language, default `zh-CN`).
 - Tenant isolation is mandatory on tenant-scoped data.
-- UI follows `DESIGN.md` + Silky tokens in `@silky/ui` — avoid purple-gradient / generic AI aesthetics.
+- UI follows `DESIGN.md` + Silky tokens in `@silky/ui` — avoid purple-gradient / generic AI aesthetics. Complex consoles use `*-panel.tsx` splits; keep route shells thin.
 
 ## Commands
 

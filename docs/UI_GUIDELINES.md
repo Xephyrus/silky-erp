@@ -43,6 +43,7 @@
 - Dialog 沿用 `max-w-[calc(100%-2rem)]` 与 footer `flex-col-reverse sm:flex-row`；复杂矩阵（如 RBAC）保证可横向滚。
 - 表单：主字段单列；相关字段分组；破坏性操作单独放置。
 - 一屏一事：列表、详情或创建/编辑 — 避免无关流程混在一页。
+- **控制台可维护性**：复杂业务台（财务/人事/制造/库存/采销）用薄路由壳 + 多个 `*-panel.tsx`（或同级子组件）按标签/流程拆分；先删死代码再抽面板，勿回潮成巨型单文件。API 客户端按域放 `src/lib/api/`。细则见 [CODING_STANDARDS.md](./CODING_STANDARDS.md)「可维护性」。
 - **明确不做**：独立 H5 / Vant / UA 跳转、自定义非 Tailwind 断点。
 
 ## 组件

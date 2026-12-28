@@ -12,15 +12,31 @@
 - API 用 SWC 启动（`pnpm dev:api`）— 不要用 plain `tsx` 跑 Nest/TypeORM（legacy 装饰器）。
 - 依赖安全下限、overrides 与发版清单：见 `docs/DEV_NOTES.md`。
 
+## 可维护性（门面瘦身 / 按子域拆分）
+
+Phase 1 已把臃肿域服务与巨型页面拆开；**后续功能必须沿用同一理念**，禁止把逻辑重新堆回「万能文件」。
+
+### 原则
+
+1. **门面稳定、实现可拆**：域对外仍是 `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService` / `ManufacturingService` / `HrService`（及财务并列的 `GlService` / `BankReconService` / `AccountingPeriodService`）。公开方法签名与 HTTP 路径尽量不变；新能力优先落在子服务 / 子面板，再由门面转发。
+2. **Controller / 跨模块只注入门面**：不要让 `sales` / `mfg` / `hr` 等直接依赖兄弟模块的内部同伴服务（如 `ArInvoiceService`、`StockEngineService`）。同模块内子服务可互相协作；HTTP 可按子域拆多个 Controller（如 `Finance*Controller`），路径仍挂在原资源下。
+3. **按子域落文件，忌平铺巨文件**：单文件持续膨胀（约 >800–1000 行或职责明显交叉）时，按职责拆同伴服务，并放入子目录（例：`finance/{ar-ap,gl,bank,periods}`、`manufacturing/{wo,sco,resources}`、`hr/{employees,punch,shifts,leave,payroll}`）。根目录通常只留 `*.module`、门面、必要时一个总 Controller。不新增无意义的 barrel `index.ts`。
+4. **先删死代码、再抽面板/同伴**：前端巨型 `*Console` / `*-client` 先删无用块，再按标签/流程抽 `*-panel.tsx`；后端先拆清边界（查询 vs 变更、CRUD vs 履约、账户 vs 对账），再搬文件。禁止为「好看」空转重命名。
+5. **纯逻辑进 `*.util.ts` + Vitest**：税率拆分、账龄天数、FIFO 过滤、薪资公式、打卡解析等无 Nest 依赖的函数放同子域 util，写单测；行为回归靠 `pnpm test` / `pnpm smoke:business`，拆分不得改变 UX/API 契约。
+6. **拆分不是功能**：重构提交与功能提交分开；中文 conventional 信息说明「为何更好维护」。改完跑 `pnpm typecheck`；涉及 util 跑对应 Vitest。
+
+现状门面 ↔ 子服务对照见 `docs/DEV_NOTES.md`「域服务拆分」；架构总述见 `docs/ARCHITECTURE.md`。
+
 ## 后端（NestJS）
 
-- 按领域一个 Nest 模块（`organization`、`rbac`、`inventory`、`purchase`、`sales`、`identity`）。
-- Controller 保持薄：校验 → 派发 Command/Query → 映射响应。
+- 按领域一个 Nest 模块（`organization`、`rbac`、`inventory`、`purchase`、`sales`、`identity`、`finance`、`manufacturing`、`hr` 等）。
+- Controller 保持薄：校验 → 派发门面/服务 → 映射响应。
 - 写走 **Command**，读走 **Query**（CQRS 预留；当前可为服务直调）。
 - 鉴权 / 角色 / 租户用 Guard，不要在 Controller 里散落临时权限判断。
 - DTO 放模块旁，或与 Web 共享时放 `@silky/contracts`。
 - 禁止日志打印密钥、token 或完整连接串。
 - 优先构造注入；除高级插件场景外避免 `ModuleRef`。
+- 交易与人事/制造域遵循上文「可维护性」：门面 + 子服务 + 子目录；新增逻辑勿回填巨型单文件。
 
 ## 前端（Next.js / React）
 
@@ -28,7 +44,7 @@
 - 默认 Server Components；仅交互岛使用 `"use client"`。
 - 已登录 ERP 屏通过类型化 API 客户端拉数（客户端可用 TanStack Query）。
 - 遵循仓库已有 React 写法；不要默认堆 `useMemo` / `useCallback`。
-- 功能 UI 按域放在 `src/features/<domain>/`。
+- 功能 UI 按域放在 `src/features/<domain>/`；复杂控制台用多个 `*-panel.tsx`（或同级子组件）分担标签页/流程，路由壳保持薄。API 客户端按域放 `lib/api/` barrel，忌单文件堆积全部 endpoint。
 
 ### Tailwind 类名
 
