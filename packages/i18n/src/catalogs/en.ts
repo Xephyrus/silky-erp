@@ -1374,6 +1374,9 @@ export const en: Record<MessageKey, string> = {
     'Delete this draft subcontract order?',
   'manufacturing.subcontract.noIssuable': 'No remaining component qty to issue',
   'manufacturing.subcontract.receiveQtyRequired': 'Enter a receive quantity',
+  'manufacturing.subcontract.openManage': 'Manage',
+  'manufacturing.subcontract.manageTitle': 'Subcontract order {number}',
+  'manufacturing.subcontract.manageActions': 'Issue, unissue & receive',
 
   'manufacturing.bom.title': 'BOM',
   'manufacturing.bom.selectFinished': 'Select finished good',

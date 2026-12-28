@@ -1281,6 +1281,9 @@ export const zhCN = {
   'manufacturing.subcontract.confirmDelete': '确认删除该草稿委外单？',
   'manufacturing.subcontract.noIssuable': '没有可发料的剩余组件',
   'manufacturing.subcontract.receiveQtyRequired': '请填写收回数量',
+  'manufacturing.subcontract.openManage': '管理',
+  'manufacturing.subcontract.manageTitle': '委外单 {number}',
+  'manufacturing.subcontract.manageActions': '发料、退料与收回',
 
   'manufacturing.bom.title': 'BOM',
   'manufacturing.bom.selectFinished': '选择成品',
