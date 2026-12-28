@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
@@ -21,11 +17,7 @@ import type {
   PageMeta,
   UpdateOvertimeRequestRequest,
 } from '@silky/contracts';
-import {
-  ApprovalRequestEntity,
-  OvertimeRequestEntity,
-  PayrollRunEntity,
-} from '@silky/database';
+import { ApprovalRequestEntity, OvertimeRequestEntity, PayrollRunEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
@@ -102,10 +94,7 @@ export class OvertimeRequestService {
     return this.toDto(row);
   }
 
-  async create(
-    tenantId: string,
-    input: CreateOvertimeRequestRequest,
-  ): Promise<OvertimeRequestDto> {
+  async create(tenantId: string, input: CreateOvertimeRequestRequest): Promise<OvertimeRequestDto> {
     await this.employees.requireActiveEmployee(tenantId, input.employeeId);
     const workDate = requireIsoDate(input.workDate, 'workDate');
     const hours = this.requirePositiveHours(input.hours);
@@ -128,11 +117,7 @@ export class OvertimeRequestService {
     id: string,
     input: UpdateOvertimeRequestRequest,
   ): Promise<OvertimeRequestDto> {
-    if (
-      input.workDate === undefined &&
-      input.hours === undefined &&
-      input.reason === undefined
-    ) {
+    if (input.workDate === undefined && input.hours === undefined && input.reason === undefined) {
       throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
@@ -301,10 +286,10 @@ export class OvertimeRequestService {
             year,
             month,
             status: In([
-          PayrollRunStatus.POSTED,
-          PayrollRunStatus.PARTIALLY_PAID,
-          PayrollRunStatus.PAID,
-        ]),
+              PayrollRunStatus.POSTED,
+              PayrollRunStatus.PARTIALLY_PAID,
+              PayrollRunStatus.PAID,
+            ]),
           },
         });
         if (posted) {
@@ -321,9 +306,7 @@ export class OvertimeRequestService {
 
   /** Lazy resolve avoids ESM cycle with ApprovalService → HrService. */
   private async approvalService() {
-    const { ApprovalService } = await import(
-      '../../approval/approval.service.js'
-    );
+    const { ApprovalService } = await import('../../approval/approval.service.js');
     return this.moduleRef.get(ApprovalService, { strict: false });
   }
 
@@ -331,16 +314,14 @@ export class OvertimeRequestService {
     tenantId: string,
     documentId: string,
   ): Promise<ApprovalRequestEntity> {
-    const pending = await this.dataSource
-      .getRepository(ApprovalRequestEntity)
-      .findOne({
-        where: {
-          tenantId,
-          documentType: ApprovalDocumentType.OVERTIME_REQUEST,
-          documentId,
-          status: ApprovalRequestStatus.PENDING,
-        },
-      });
+    const pending = await this.dataSource.getRepository(ApprovalRequestEntity).findOne({
+      where: {
+        tenantId,
+        documentType: ApprovalDocumentType.OVERTIME_REQUEST,
+        documentId,
+        status: ApprovalRequestStatus.PENDING,
+      },
+    });
     if (!pending) {
       throw new BadRequestException('hr.overtime.noPendingApproval');
     }

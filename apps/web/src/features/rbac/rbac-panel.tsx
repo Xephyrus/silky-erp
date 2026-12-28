@@ -3,13 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
-import type {
-  OrganizationDto,
-  PageMeta,
-  PermissionDto,
-  RoleDto,
-  UserDto,
-} from '@silky/contracts';
+import type { OrganizationDto, PageMeta, PermissionDto, RoleDto, UserDto } from '@silky/contracts';
 import { organizationApi, rbacApi, usersApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
@@ -38,13 +32,7 @@ export function RbacPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [
-        nextPermissions,
-        pagedRoles,
-        liveRolePage,
-        pagedUsers,
-        nextOrgs,
-      ] = await Promise.all([
+      const [nextPermissions, pagedRoles, liveRolePage, pagedUsers, nextOrgs] = await Promise.all([
         rbacApi.listPermissions(),
         rbacApi.listRoles({ page: 1, pageSize: 20 }),
         rbacApi.listRoles({ page: 1, pageSize: 100 }),
@@ -105,11 +93,7 @@ export function RbacPanel() {
   if (!hasLoaded) {
     return (
       <div className="page">
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('rbac.loadingRolesUsers')}
-        />
+        <StatusBanner error={error} message={message} loading={t('rbac.loadingRolesUsers')} />
         <PageContentLoading />
       </div>
     );

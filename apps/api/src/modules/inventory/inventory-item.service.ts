@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -59,10 +55,7 @@ export class InventoryItemService {
 
   private readonly referenceCache = createReferenceCache();
 
-  async listItems(
-    tenantId: string,
-    query: ListMasterQuery = {},
-  ): Promise<Paginated<ItemDto>> {
+  async listItems(tenantId: string, query: ListMasterQuery = {}): Promise<Paginated<ItemDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -73,9 +66,7 @@ export class InventoryItemService {
       `items:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
         const [rows, total] = await this.items.findAndCount({
-          where: deletedOnly
-            ? { tenantId, deletedAt: Not(IsNull()) }
-            : { tenantId },
+          where: deletedOnly ? { tenantId, deletedAt: Not(IsNull()) } : { tenantId },
           withDeleted: deletedOnly,
           order: { sku: 'ASC' },
           skip: (page - 1) * pageSize,
@@ -126,11 +117,7 @@ export class InventoryItemService {
     return this.toItemDto(saved);
   }
 
-  async updateItem(
-    tenantId: string,
-    itemId: string,
-    input: UpdateItemRequest,
-  ): Promise<ItemDto> {
+  async updateItem(tenantId: string, itemId: string, input: UpdateItemRequest): Promise<ItemDto> {
     const row = await this.items.findOne({ where: { id: itemId, tenantId } });
     if (!row) {
       throw new NotFoundException('inventory.item.notFound');
@@ -317,7 +304,10 @@ export class InventoryItemService {
       throw new NotFoundException('inventory.item.notFound');
     }
     if (options?.requireActive && !item.isActive) {
-      throw new BadRequestException({ message: 'inventory.item.inactive', args: { sku: item.sku } });
+      throw new BadRequestException({
+        message: 'inventory.item.inactive',
+        args: { sku: item.sku },
+      });
     }
     return item;
   }
@@ -417,8 +407,7 @@ export class InventoryItemService {
     const openPurchaseQuantity = openPoByItem.get(item.id) ?? 0;
     const projectedAvailableQuantity = agg.available + openPurchaseQuantity;
     if (projectedAvailableQuantity + 1e-9 >= reorderPoint) return null;
-    const safetyStock =
-      item.safetyStock == null ? null : Number(item.safetyStock);
+    const safetyStock = item.safetyStock == null ? null : Number(item.safetyStock);
     return {
       safetyStock,
       reorderPoint,
@@ -476,9 +465,7 @@ export class InventoryItemService {
       },
       select: ['itemId', 'code'],
     });
-    const closedKeys = new Set(
-      closedLots.map((lot) => `${lot.itemId}::${lot.code}`),
-    );
+    const closedKeys = new Set(closedLots.map((lot) => `${lot.itemId}::${lot.code}`));
     const transitIds = new Set(
       (
         await this.warehouses.find({
@@ -487,18 +474,12 @@ export class InventoryItemService {
         })
       ).map((row) => row.id),
     );
-    const totals = new Map<
-      string,
-      { onHand: number; reserved: number; available: number }
-    >();
+    const totals = new Map<string, { onHand: number; reserved: number; available: number }>();
     for (const level of levels) {
       if (!query.warehouseId && transitIds.has(level.warehouseId)) {
         continue;
       }
-      if (
-        level.lotCode &&
-        closedKeys.has(`${level.itemId}::${level.lotCode}`)
-      ) {
+      if (level.lotCode && closedKeys.has(`${level.itemId}::${level.lotCode}`)) {
         continue;
       }
       const onHand = Number(level.quantity);
@@ -515,10 +496,7 @@ export class InventoryItemService {
       });
     }
 
-    const openPoByItem = await this.sumOpenPurchaseByItem(
-      tenantId,
-      query.warehouseId,
-    );
+    const openPoByItem = await this.sumOpenPurchaseByItem(tenantId, query.warehouseId);
 
     return { candidates, totals, openPoByItem };
   }
@@ -567,9 +545,7 @@ export class InventoryItemService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.items.findOne({
-      where: excludeId
-        ? { tenantId, sku, id: Not(excludeId) }
-        : { tenantId, sku },
+      where: excludeId ? { tenantId, sku, id: Not(excludeId) } : { tenantId, sku },
     });
     if (existing) {
       throw new BadRequestException({
@@ -579,10 +555,7 @@ export class InventoryItemService {
     }
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -591,7 +564,10 @@ export class InventoryItemService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException({ message: 'inventory.validation.textTooLong', args: { maxLen } });
+      throw new BadRequestException({
+        message: 'inventory.validation.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }
@@ -600,15 +576,15 @@ export class InventoryItemService {
     safetyStock?: number | null;
     reorderPoint?: number | null;
   }): { safetyStock: string | null; reorderPoint: string | null } {
-    const toQty = (
-      value: number | null | undefined,
-      label: string,
-    ): string | null => {
+    const toQty = (value: number | null | undefined, label: string): string | null => {
       if (value == null) {
         return null;
       }
       if (!Number.isFinite(value) || value < 0) {
-        throw new BadRequestException({ message: 'inventory.validation.nonNegativeNumber', args: { label } });
+        throw new BadRequestException({
+          message: 'inventory.validation.nonNegativeNumber',
+          args: { label },
+        });
       }
       return String(value);
     };

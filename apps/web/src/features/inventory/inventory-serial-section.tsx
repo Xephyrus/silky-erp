@@ -15,12 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import type {
-  ItemDto,
-  PageMeta,
-  SerialNumberDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, SerialNumberDto, WarehouseDto } from '@silky/contracts';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
@@ -48,14 +43,8 @@ export function InventorySerialSection() {
   const [warehouseFilter, setWarehouseFilter] = useState('');
   const [codeFilter, setCodeFilter] = useState('');
 
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
-  const warehouseMap = useMemo(
-    () => new Map(warehouses.map((wh) => [wh.id, wh])),
-    [warehouses],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const warehouseMap = useMemo(() => new Map(warehouses.map((wh) => [wh.id, wh])), [warehouses]);
 
   const loadPage = useCallback(
     async (nextPage: number) => {
@@ -64,9 +53,7 @@ export function InventorySerialSection() {
         const result = await inventoryApi.listSerialNumbers({
           page: nextPage,
           pageSize: 20,
-          status: statusFilter
-            ? (statusFilter as SerialNumberStatus)
-            : undefined,
+          status: statusFilter ? (statusFilter as SerialNumberStatus) : undefined,
           itemId: itemFilter || undefined,
           warehouseId: warehouseFilter || undefined,
           code: codeFilter.trim() || undefined,
@@ -91,9 +78,7 @@ export function InventorySerialSection() {
         inventoryApi.listSerialNumbers({
           page,
           pageSize: 20,
-          status: statusFilter
-            ? (statusFilter as SerialNumberStatus)
-            : undefined,
+          status: statusFilter ? (statusFilter as SerialNumberStatus) : undefined,
           itemId: itemFilter || undefined,
           warehouseId: warehouseFilter || undefined,
           code: codeFilter.trim() || undefined,
@@ -119,11 +104,7 @@ export function InventorySerialSection() {
   if (!hasLoaded && loading) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );
@@ -226,9 +207,7 @@ export function InventorySerialSection() {
             <TableBody>
               {rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6}>
-                    {t('inventory.serial.empty')}
-                  </TableCell>
+                  <TableCell colSpan={6}>{t('inventory.serial.empty')}</TableCell>
                 </TableRow>
               ) : (
                 rows.map((row) => (
@@ -237,19 +216,12 @@ export function InventorySerialSection() {
                     <TableCell>
                       <StatusBadge status={row.status} />
                     </TableCell>
+                    <TableCell>{itemMap.get(row.itemId)?.sku ?? row.itemId}</TableCell>
                     <TableCell>
-                      {itemMap.get(row.itemId)?.sku ?? row.itemId}
+                      {warehouseMap.get(row.warehouseId)?.code ?? row.warehouseId}
                     </TableCell>
-                    <TableCell>
-                      {warehouseMap.get(row.warehouseId)?.code ??
-                        row.warehouseId}
-                    </TableCell>
-                    <TableCell className="mono">
-                      {row.lotCode || '—'}
-                    </TableCell>
-                    <TableCell>
-                      {t(`inventory.serial.source.${row.inboundSourceType}`)}
-                    </TableCell>
+                    <TableCell className="mono">{row.lotCode || '—'}</TableCell>
+                    <TableCell>{t(`inventory.serial.source.${row.inboundSourceType}`)}</TableCell>
                   </TableRow>
                 ))
               )}

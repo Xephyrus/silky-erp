@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Post,
-  Put,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   ApiSuccess,
   BankAccountDto,
@@ -37,13 +28,10 @@ export class FinanceBankController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: BankAccountDto[]; meta: PageMeta }> {
-    const result = await this.bankRecon.listBankAccounts(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.bankRecon.listBankAccounts(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -53,10 +41,7 @@ export class FinanceBankController {
     @Body() body: CreateBankAccountRequest,
   ): Promise<ApiSuccess<BankAccountDto>> {
     return {
-      data: await this.bankRecon.createBankAccount(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.bankRecon.createBankAccount(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -67,23 +52,14 @@ export class FinanceBankController {
     @Body() body: UpdateBankAccountRequest,
   ): Promise<ApiSuccess<BankAccountDto>> {
     return {
-      data: await this.bankRecon.updateBankAccount(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.bankRecon.updateBankAccount(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('bank-accounts/:id')
   @RequirePermissions('bank_account:delete')
-  async deleteBankAccount(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.bankRecon.deleteBankAccount(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteBankAccount(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.bankRecon.deleteBankAccount(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -95,11 +71,10 @@ export class FinanceBankController {
     @Query('to') to?: string,
   ): Promise<ApiSuccess<BankReconCandidateDto[]>> {
     return {
-      data: await this.bankRecon.listCandidates(
-        RequestContext.currentTenantId(),
-        id,
-        { from: from || undefined, to: to || undefined },
-      ),
+      data: await this.bankRecon.listCandidates(RequestContext.currentTenantId(), id, {
+        from: from || undefined,
+        to: to || undefined,
+      }),
     };
   }
 
@@ -110,27 +85,19 @@ export class FinanceBankController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: BankStatementDto[]; meta: PageMeta }> {
-    const result = await this.bankRecon.listStatements(
-      RequestContext.currentTenantId(),
-      {
-        bankAccountId: bankAccountId || undefined,
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.bankRecon.listStatements(RequestContext.currentTenantId(), {
+      bankAccountId: bankAccountId || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Get('bank-statements/:id')
   @RequirePermissions('bank_statement:read')
-  async getBankStatement(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<BankStatementDto>> {
+  async getBankStatement(@Param('id') id: string): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.getStatement(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.bankRecon.getStatement(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -140,10 +107,7 @@ export class FinanceBankController {
     @Body() body: CreateBankStatementRequest,
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.createStatement(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.bankRecon.createStatement(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -154,23 +118,14 @@ export class FinanceBankController {
     @Body() body: UpdateBankStatementRequest,
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.updateStatement(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.bankRecon.updateStatement(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('bank-statements/:id')
   @RequirePermissions('bank_statement:delete')
-  async deleteBankStatement(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.bankRecon.deleteStatement(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteBankStatement(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.bankRecon.deleteStatement(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -181,11 +136,7 @@ export class FinanceBankController {
     @Body() body: ImportBankStatementRequest,
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.importLines(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.bankRecon.importLines(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -196,16 +147,12 @@ export class FinanceBankController {
     @Query('dateWindowDays') dateWindowDays?: string,
   ): Promise<ApiSuccess<BankReconMatchSuggestionDto[]>> {
     return {
-      data: await this.bankRecon.listMatchSuggestions(
-        RequestContext.currentTenantId(),
-        id,
-        {
-          dateWindowDays:
-            dateWindowDays === undefined || dateWindowDays === ''
-              ? undefined
-              : Number(dateWindowDays),
-        },
-      ),
+      data: await this.bankRecon.listMatchSuggestions(RequestContext.currentTenantId(), id, {
+        dateWindowDays:
+          dateWindowDays === undefined || dateWindowDays === ''
+            ? undefined
+            : Number(dateWindowDays),
+      }),
     };
   }
 
@@ -216,11 +163,7 @@ export class FinanceBankController {
     @Body() body: ConfirmBankReconMatchesRequest,
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.confirmMatches(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.bankRecon.confirmMatches(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -231,11 +174,7 @@ export class FinanceBankController {
     @Body() body: MatchBankStatementLineRequest,
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.matchLine(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.bankRecon.matchLine(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -246,37 +185,23 @@ export class FinanceBankController {
     @Body() body: { lineId: string },
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.unmatchLine(
-        RequestContext.currentTenantId(),
-        id,
-        body.lineId,
-      ),
+      data: await this.bankRecon.unmatchLine(RequestContext.currentTenantId(), id, body.lineId),
     };
   }
 
   @Post('bank-statements/:id/complete')
   @RequirePermissions('bank_statement:update')
-  async completeBankStatement(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<BankStatementDto>> {
+  async completeBankStatement(@Param('id') id: string): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.completeStatement(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.bankRecon.completeStatement(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('bank-statements/:id/reopen')
   @RequirePermissions('bank_statement:update')
-  async reopenBankStatement(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<BankStatementDto>> {
+  async reopenBankStatement(@Param('id') id: string): Promise<ApiSuccess<BankStatementDto>> {
     return {
-      data: await this.bankRecon.reopenStatement(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.bankRecon.reopenStatement(RequestContext.currentTenantId(), id),
     };
   }
 }

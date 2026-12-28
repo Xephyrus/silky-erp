@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Tenant cash-flow classification master (GL account → section / WC role).
  */
-export class CashFlowAccountMappings1734090000000
-  implements MigrationInterface
-{
+export class CashFlowAccountMappings1734090000000 implements MigrationInterface {
   name = 'CashFlowAccountMappings1734090000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -30,11 +28,7 @@ export class CashFlowAccountMappings1734090000000
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_cash_flow_account_mappings_tenant_account"`,
-    );
-    await queryRunner.query(
-      `DROP TABLE IF EXISTS "cash_flow_account_mappings"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_cash_flow_account_mappings_tenant_account"`);
+    await queryRunner.query(`DROP TABLE IF EXISTS "cash_flow_account_mappings"`);
   }
 }

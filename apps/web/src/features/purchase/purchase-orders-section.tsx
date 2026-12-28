@@ -69,19 +69,10 @@ export function PurchaseOrdersSection() {
     let nextSoNumbers = new Map<string, string>();
     if (linkedSoIds.length) {
       const soPage = await salesApi.listOrders({ page: 1, pageSize: 20 });
-      nextSoNumbers = new Map(
-        soPage.items.map((order) => [order.id, order.number] as const),
-      );
+      nextSoNumbers = new Map(soPage.items.map((order) => [order.id, order.number] as const));
     }
     return { pagedOrders, nextSoNumbers };
-  }, [
-    filterFrom,
-    filterTo,
-    filterVendorId,
-    orderNumber,
-    orderPage,
-    orderStatus,
-  ]);
+  }, [filterFrom, filterTo, filterVendorId, orderNumber, orderPage, orderStatus]);
 
   /** Pagination/filter changes only refresh the PO page, not master lists. */
   const loadOrders = useCallback(async () => {
@@ -107,9 +98,7 @@ export function PurchaseOrdersSection() {
         await Promise.all([
           purchaseApi.listVendors({ page: 1, pageSize: 100 }),
           inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-          inventoryApi
-            .listWarehouses({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
+          inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
           fetchOrders(),
         ]);
 

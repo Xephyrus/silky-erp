@@ -79,10 +79,7 @@ describe('evaluateShiftDay', () => {
       shift: dayShift,
       workDate: '2026-12-14',
       timeZone: 'UTC',
-      punches: [
-        new Date('2026-12-14T09:15:00.000Z'),
-        new Date('2026-12-14T18:00:00.000Z'),
-      ],
+      punches: [new Date('2026-12-14T09:15:00.000Z'), new Date('2026-12-14T18:00:00.000Z')],
     });
     expect(result.kind).toBe('LATE');
     expect(result.lateMinutes).toBe(15);
@@ -93,10 +90,7 @@ describe('evaluateShiftDay', () => {
       shift: dayShift,
       workDate: '2026-12-14',
       timeZone: 'UTC',
-      punches: [
-        new Date('2026-12-14T09:00:00.000Z'),
-        new Date('2026-12-14T17:30:00.000Z'),
-      ],
+      punches: [new Date('2026-12-14T09:00:00.000Z'), new Date('2026-12-14T17:30:00.000Z')],
     });
     expect(result.kind).toBe('EARLY_LEAVE');
     expect(result.earlyLeaveMinutes).toBe(30);
@@ -107,10 +101,7 @@ describe('evaluateShiftDay', () => {
       shift: { ...dayShift, lateGraceMinutes: 15 },
       workDate: '2026-12-14',
       timeZone: 'UTC',
-      punches: [
-        new Date('2026-12-14T09:10:00.000Z'),
-        new Date('2026-12-14T18:00:00.000Z'),
-      ],
+      punches: [new Date('2026-12-14T09:10:00.000Z'), new Date('2026-12-14T18:00:00.000Z')],
     });
     expect(result.kind).toBe('OK');
     expect(result.lateMinutes).toBe(0);
@@ -128,10 +119,7 @@ describe('evaluateShiftDay', () => {
       },
       workDate: '2026-12-14',
       timeZone: 'UTC',
-      punches: [
-        new Date('2026-12-14T22:00:00.000Z'),
-        new Date('2026-12-15T06:00:00.000Z'),
-      ],
+      punches: [new Date('2026-12-14T22:00:00.000Z'), new Date('2026-12-15T06:00:00.000Z')],
     });
     expect(result.kind).toBe('OK');
     expect(result.expectedMinutes).toBe(480);
@@ -143,10 +131,7 @@ describe('evaluateShiftDay', () => {
       shift: dayShift,
       workDate: '2026-12-14',
       timeZone: 'Asia/Shanghai',
-      punches: [
-        new Date('2026-12-14T01:15:00.000Z'),
-        new Date('2026-12-14T10:00:00.000Z'),
-      ],
+      punches: [new Date('2026-12-14T01:15:00.000Z'), new Date('2026-12-14T10:00:00.000Z')],
     });
     expect(result.kind).toBe('LATE');
     expect(result.lateMinutes).toBe(15);
@@ -158,10 +143,7 @@ describe('evaluateShiftDay', () => {
       workDate: '2026-12-19', // Sat
       timeZone: 'UTC',
       ignoreWeekdayMask: true,
-      punches: [
-        new Date('2026-12-19T09:00:00.000Z'),
-        new Date('2026-12-19T18:00:00.000Z'),
-      ],
+      punches: [new Date('2026-12-19T09:00:00.000Z'), new Date('2026-12-19T18:00:00.000Z')],
     });
     expect(result.kind).toBe('OK');
   });

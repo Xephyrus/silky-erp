@@ -121,22 +121,14 @@ function toDraftSteps(flow: ApprovalFlowDto | null): DraftStep[] {
     });
 }
 
-function roleCodesLabel(
-  roleIds: string[],
-  roleCodeById: Map<string, string>,
-): string {
+function roleCodesLabel(roleIds: string[], roleCodeById: Map<string, string>): string {
   if (roleIds.length === 0) return '—';
   return roleIds.map((id) => roleCodeById.get(id) ?? id.slice(0, 8)).join('+');
 }
 
-function userLabels(
-  userIds: string[],
-  userLabelById: Map<string, string>,
-): string {
+function userLabels(userIds: string[], userLabelById: Map<string, string>): string {
   if (userIds.length === 0) return '—';
-  return userIds
-    .map((id) => userLabelById.get(id) ?? id.slice(0, 8))
-    .join('+');
+  return userIds.map((id) => userLabelById.get(id) ?? id.slice(0, 8)).join('+');
 }
 
 export function ApprovalsPanel() {
@@ -160,9 +152,7 @@ export function ApprovalsPanel() {
   const [configType, setConfigType] = useState<ApprovalDocumentType>(
     ApprovalDocumentType.SALES_ORDER,
   );
-  const [draftSteps, setDraftSteps] = useState<DraftStep[]>([
-    emptyDraftStep(1),
-  ]);
+  const [draftSteps, setDraftSteps] = useState<DraftStep[]>([emptyDraftStep(1)]);
   const [flowName, setFlowName] = useState('');
   const [flowActive, setFlowActive] = useState(true);
   const [flowBusy, setFlowBusy] = useState(false);
@@ -170,21 +160,12 @@ export function ApprovalsPanel() {
 
   const roleCodeById = useMemo(() => new Map(roles.map((r) => [r.id, r.code])), [roles]);
   const userLabelById = useMemo(
-    () =>
-      new Map(
-        users.map((u) => [u.id, u.displayName || u.email || u.id.slice(0, 8)]),
-      ),
+    () => new Map(users.map((u) => [u.id, u.displayName || u.email || u.id.slice(0, 8)])),
     [users],
   );
-  const activeUsers = useMemo(
-    () => users.filter((u) => u.isActive),
-    [users],
-  );
+  const activeUsers = useMemo(() => users.filter((u) => u.isActive), [users]);
 
-  const docLabel = useCallback(
-    (type: ApprovalDocumentType) => t(DOC_TYPE_KEYS[type]),
-    [t],
-  );
+  const docLabel = useCallback((type: ApprovalDocumentType) => t(DOC_TYPE_KEYS[type]), [t]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -264,18 +245,14 @@ export function ApprovalsPanel() {
     const requiredUsers = row.requiredUserIds ?? [];
     if (requiredRoles.length === 0 && requiredUsers.length === 0) return true;
 
-    const pendingRoles =
-      row.pendingRoleIds?.length > 0 ? row.pendingRoleIds : requiredRoles;
-    const pendingUsers =
-      row.pendingUserIds?.length > 0 ? row.pendingUserIds : requiredUsers;
+    const pendingRoles = row.pendingRoleIds?.length > 0 ? row.pendingRoleIds : requiredRoles;
+    const pendingUsers = row.pendingUserIds?.length > 0 ? row.pendingUserIds : requiredUsers;
 
     const roleOk = pendingRoles.some((id) => {
       const code = roleCodeById.get(id);
       return Boolean(code && myRoles.includes(code));
     });
-    const userOk = Boolean(
-      myUserId && pendingUsers.includes(myUserId),
-    );
+    const userOk = Boolean(myUserId && pendingUsers.includes(myUserId));
     const mode =
       row.decisionMode === ApprovalStepDecisionMode.ALL
         ? ApprovalStepDecisionMode.ALL
@@ -286,10 +263,7 @@ export function ApprovalsPanel() {
     return roleOk || userOk;
   }
 
-  async function runAction(
-    row: ApprovalRequestDto,
-    action: 'approve' | 'reject' | 'cancel',
-  ) {
+  async function runAction(row: ApprovalRequestDto, action: 'approve' | 'reject' | 'cancel') {
     setBusyId(`${action}-${row.id}`);
     setError(null);
     setMessage(null);
@@ -366,14 +340,16 @@ export function ApprovalsPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <PageHeaderHeading href="/approvals">
-            {t('approval.pageTitle')}
-          </PageHeaderHeading>
+          <PageHeaderHeading href="/approvals">{t('approval.pageTitle')}</PageHeaderHeading>
           <p className="lede">{t('approval.pageLede')}</p>
         </div>
       </div>
 
-      <StatusBanner error={error} message={message} loading={loading ? t('common.refreshing') : null} />
+      <StatusBanner
+        error={error}
+        message={message}
+        loading={loading ? t('common.refreshing') : null}
+      />
 
       <section className="panel">
         <div className="panel-toolbar">
@@ -467,13 +443,9 @@ export function ApprovalsPanel() {
                         : [];
                   const requiredUserIds = row.requiredUserIds ?? [];
                   const pendingIds =
-                    row.pendingRoleIds?.length > 0
-                      ? row.pendingRoleIds
-                      : requiredIds;
+                    row.pendingRoleIds?.length > 0 ? row.pendingRoleIds : requiredIds;
                   const pendingUserIds =
-                    row.pendingUserIds?.length > 0
-                      ? row.pendingUserIds
-                      : requiredUserIds;
+                    row.pendingUserIds?.length > 0 ? row.pendingUserIds : requiredUserIds;
                   const mode =
                     row.decisionMode === ApprovalStepDecisionMode.ALL
                       ? ApprovalStepDecisionMode.ALL
@@ -504,14 +476,9 @@ export function ApprovalsPanel() {
                           ? ` · ${modeLabel} · ${partyLabel}`
                           : ''}
                       </TableCell>
-                      <TableCell className="num">
-                        {formatAmount(row.documentAmount)}
-                      </TableCell>
+                      <TableCell className="num">{formatAmount(row.documentAmount)}</TableCell>
                       <TableCell>
-                        <StatusBadge
-                          status={row.status}
-                          label={t(STATUS_KEYS[row.status])}
-                        />
+                        <StatusBadge status={row.status} label={t(STATUS_KEYS[row.status])} />
                       </TableCell>
                       <TableCell className="text-xs">
                         {row.submittedAt.replace('T', ' ').slice(0, 19)}
@@ -601,11 +568,7 @@ export function ApprovalsPanel() {
           </Field>
           <Field className="sm:col-span-2">
             <FieldLabel>{t('approval.flowName')}</FieldLabel>
-            <Input
-              value={flowName}
-              onChange={(e) => setFlowName(e.target.value)}
-              maxLength={120}
-            />
+            <Input value={flowName} onChange={(e) => setFlowName(e.target.value)} maxLength={120} />
           </Field>
           <Field>
             <FieldLabel>{t('approval.enabled')}</FieldLabel>
@@ -663,9 +626,7 @@ export function ApprovalsPanel() {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, stepOrder: Number(value) || 1 }
-                            : row,
+                          i === index ? { ...row, stepOrder: Number(value) || 1 } : row,
                         ),
                       );
                     }}
@@ -679,9 +640,7 @@ export function ApprovalsPanel() {
                     onChange={(e) => {
                       const value = e.target.value;
                       setDraftSteps((prev) =>
-                        prev.map((row, i) =>
-                          i === index ? { ...row, amountMin: value } : row,
-                        ),
+                        prev.map((row, i) => (i === index ? { ...row, amountMin: value } : row)),
                       );
                     }}
                   />
@@ -695,9 +654,7 @@ export function ApprovalsPanel() {
                           ? ApprovalStepDecisionMode.ALL
                           : ApprovalStepDecisionMode.ANY;
                       setDraftSteps((prev) =>
-                        prev.map((row, i) =>
-                          i === index ? { ...row, decisionMode: value } : row,
-                        ),
+                        prev.map((row, i) => (i === index ? { ...row, decisionMode: value } : row)),
                       );
                     }}
                   >
@@ -712,18 +669,14 @@ export function ApprovalsPanel() {
                 <TableCell>
                   <div className="flex max-w-xs flex-col gap-1">
                     <span className="status-msg text-xs">
-                      {step.approverRoleIds.length === 0 &&
-                      step.approverUserIds.length === 0
+                      {step.approverRoleIds.length === 0 && step.approverUserIds.length === 0
                         ? t('approval.anyUpdater')
                         : null}
                     </span>
                     {roles.map((role) => {
                       const checked = step.approverRoleIds.includes(role.id);
                       return (
-                        <label
-                          key={role.id}
-                          className="flex items-center gap-2 text-sm"
-                        >
+                        <label key={role.id} className="flex items-center gap-2 text-sm">
                           <Checkbox
                             checked={checked}
                             onCheckedChange={(v) => {
@@ -733,9 +686,7 @@ export function ApprovalsPanel() {
                                   if (i !== index) return row;
                                   const next = on
                                     ? [...row.approverRoleIds, role.id]
-                                    : row.approverRoleIds.filter(
-                                        (id) => id !== role.id,
-                                      );
+                                    : row.approverRoleIds.filter((id) => id !== role.id);
                                   return {
                                     ...row,
                                     approverRoleIds: [...new Set(next)],
@@ -755,10 +706,7 @@ export function ApprovalsPanel() {
                     {activeUsers.map((user) => {
                       const checked = step.approverUserIds.includes(user.id);
                       return (
-                        <label
-                          key={user.id}
-                          className="flex items-center gap-2 text-sm"
-                        >
+                        <label key={user.id} className="flex items-center gap-2 text-sm">
                           <Checkbox
                             checked={checked}
                             onCheckedChange={(v) => {
@@ -768,9 +716,7 @@ export function ApprovalsPanel() {
                                   if (i !== index) return row;
                                   const next = on
                                     ? [...row.approverUserIds, user.id]
-                                    : row.approverUserIds.filter(
-                                        (id) => id !== user.id,
-                                      );
+                                    : row.approverUserIds.filter((id) => id !== user.id);
                                   return {
                                     ...row,
                                     approverUserIds: [...new Set(next)],
@@ -779,9 +725,7 @@ export function ApprovalsPanel() {
                               );
                             }}
                           />
-                          <span className="truncate">
-                            {user.displayName || user.email}
-                          </span>
+                          <span className="truncate">{user.displayName || user.email}</span>
                         </label>
                       );
                     })}
@@ -792,11 +736,7 @@ export function ApprovalsPanel() {
                     type="button"
                     variant="secondary"
                     disabled={draftSteps.length <= 1}
-                    onClick={() =>
-                      setDraftSteps((prev) =>
-                        prev.filter((_, i) => i !== index),
-                      )
-                    }
+                    onClick={() => setDraftSteps((prev) => prev.filter((_, i) => i !== index))}
                   >
                     {t('common.delete')}
                   </Button>

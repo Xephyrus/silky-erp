@@ -27,9 +27,7 @@ export function ManufacturingBomSection() {
     setError(null);
     try {
       const [nextItems, pagedBoms, liveBomPage] = await Promise.all([
-        inventoryApi
-          .listItems({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         bomApi.list({ page: 1, pageSize: 20 }),
         bomApi.list({ page: 1, pageSize: 100 }),
       ]);
@@ -68,11 +66,7 @@ export function ManufacturingBomSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('manufacturing.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('manufacturing.loading')} />
         <PageContentLoading />
       </>
     );

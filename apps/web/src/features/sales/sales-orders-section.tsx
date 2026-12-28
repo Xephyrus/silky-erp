@@ -58,14 +58,7 @@ export function SalesOrdersSection() {
       from: filterFrom ? new Date(`${filterFrom}T00:00:00`).toISOString() : undefined,
       to: filterTo ? new Date(`${filterTo}T23:59:59.999`).toISOString() : undefined,
     });
-  }, [
-    filterCustomerId,
-    filterFrom,
-    filterTo,
-    orderNumber,
-    orderPage,
-    orderStatus,
-  ]);
+  }, [filterCustomerId, filterFrom, filterTo, orderNumber, orderPage, orderStatus]);
 
   /** Pagination/filter changes only refresh the SO page, not every panel list. */
   const loadOrders = useCallback(async () => {
@@ -90,9 +83,7 @@ export function SalesOrdersSection() {
         await Promise.all([
           salesApi.listCustomers({ page: 1, pageSize: 100 }),
           inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-          inventoryApi
-            .listWarehouses({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
+          inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
           purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
           fetchOrders(),
         ]);

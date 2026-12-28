@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Headers,
-  Param,
-  Post,
-  Put,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import type { SubcontractOrderStatus, WorkOrderStatus } from '@silky/common';
 import type {
   ApiSuccess,
@@ -67,13 +57,10 @@ export class ManufacturingController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: BomDto[]; meta: PageMeta }> {
-    const result = await this.manufacturingService.listBoms(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.manufacturingService.listBoms(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -81,10 +68,7 @@ export class ManufacturingController {
   @RequirePermissions('bom:read')
   async getBom(@Param('id') id: string): Promise<ApiSuccess<BomDto>> {
     return {
-      data: await this.manufacturingService.getBom(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.getBom(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -92,10 +76,7 @@ export class ManufacturingController {
   @RequirePermissions('bom:create')
   async createBom(@Body() body: CreateBomRequest): Promise<ApiSuccess<BomDto>> {
     return {
-      data: await this.manufacturingService.createBom(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.manufacturingService.createBom(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -106,21 +87,14 @@ export class ManufacturingController {
     @Body() body: UpdateBomRequest,
   ): Promise<ApiSuccess<BomDto>> {
     return {
-      data: await this.manufacturingService.updateBom(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.manufacturingService.updateBom(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('boms/:id')
   @RequirePermissions('bom:delete')
   async deleteBom(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
-    await this.manufacturingService.deleteBom(
-      RequestContext.currentTenantId(),
-      id,
-    );
+    await this.manufacturingService.deleteBom(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -142,14 +116,9 @@ export class ManufacturingController {
 
   @Get('work-centers/:id')
   @RequirePermissions('work_center:read')
-  async getWorkCenter(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkCenterDto>> {
+  async getWorkCenter(@Param('id') id: string): Promise<ApiSuccess<WorkCenterDto>> {
     return {
-      data: await this.manufacturingService.getWorkCenter(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.getWorkCenter(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -183,13 +152,8 @@ export class ManufacturingController {
 
   @Delete('work-centers/:id')
   @RequirePermissions('work_center:delete')
-  async deleteWorkCenter(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.manufacturingService.deleteWorkCenter(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteWorkCenter(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteWorkCenter(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -259,16 +223,10 @@ export class ManufacturingController {
     @Query('warehouseId') warehouseId?: string,
   ): Promise<ApiSuccess<CapacityLoadDto>> {
     return {
-      data: await this.manufacturingService.loadCapacity(
-        RequestContext.currentTenantId(),
-        {
-          horizonDays:
-            horizonDays == null || horizonDays === ''
-              ? undefined
-              : Number(horizonDays),
-          warehouseId: warehouseId || undefined,
-        },
-      ),
+      data: await this.manufacturingService.loadCapacity(RequestContext.currentTenantId(), {
+        horizonDays: horizonDays == null || horizonDays === '' ? undefined : Number(horizonDays),
+        warehouseId: warehouseId || undefined,
+      }),
     };
   }
 
@@ -280,17 +238,11 @@ export class ManufacturingController {
     @Query('warehouseId') warehouseId?: string,
   ): Promise<ApiSuccess<CapacityCalendarDto>> {
     return {
-      data: await this.manufacturingService.calendarCapacity(
-        RequestContext.currentTenantId(),
-        {
-          startDate: startDate || undefined,
-          horizonDays:
-            horizonDays == null || horizonDays === ''
-              ? undefined
-              : Number(horizonDays),
-          warehouseId: warehouseId || undefined,
-        },
-      ),
+      data: await this.manufacturingService.calendarCapacity(RequestContext.currentTenantId(), {
+        startDate: startDate || undefined,
+        horizonDays: horizonDays == null || horizonDays === '' ? undefined : Number(horizonDays),
+        warehouseId: warehouseId || undefined,
+      }),
     };
   }
 
@@ -313,13 +265,10 @@ export class ManufacturingController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: RoutingDto[]; meta: PageMeta }> {
-    const result = await this.manufacturingService.listRoutings(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.manufacturingService.listRoutings(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -327,23 +276,15 @@ export class ManufacturingController {
   @RequirePermissions('routing:read')
   async getRouting(@Param('id') id: string): Promise<ApiSuccess<RoutingDto>> {
     return {
-      data: await this.manufacturingService.getRouting(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.getRouting(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('routings')
   @RequirePermissions('routing:create')
-  async createRouting(
-    @Body() body: CreateRoutingRequest,
-  ): Promise<ApiSuccess<RoutingDto>> {
+  async createRouting(@Body() body: CreateRoutingRequest): Promise<ApiSuccess<RoutingDto>> {
     return {
-      data: await this.manufacturingService.createRouting(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.manufacturingService.createRouting(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -364,13 +305,8 @@ export class ManufacturingController {
 
   @Delete('routings/:id')
   @RequirePermissions('routing:delete')
-  async deleteRouting(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.manufacturingService.deleteRouting(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteRouting(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteRouting(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -402,18 +338,13 @@ export class ManufacturingController {
   @RequirePermissions('work_order:read')
   async getWorkOrder(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.getWorkOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.getWorkOrder(RequestContext.currentTenantId(), id),
     };
   }
 
   @Get('work-orders/:id/kit-status')
   @RequirePermissions('work_order:read')
-  async getWorkOrderKitStatus(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkOrderKitStatusDto>> {
+  async getWorkOrderKitStatus(@Param('id') id: string): Promise<ApiSuccess<WorkOrderKitStatusDto>> {
     return {
       data: await this.manufacturingService.getWorkOrderKitStatus(
         RequestContext.currentTenantId(),
@@ -424,40 +355,25 @@ export class ManufacturingController {
 
   @Post('work-orders/:id/kit-lock')
   @RequirePermissions('work_order:update')
-  async lockWorkOrderKit(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkOrderDto>> {
+  async lockWorkOrderKit(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.lockKit(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.lockKit(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('work-orders/:id/kit-unlock')
   @RequirePermissions('work_order:update')
-  async unlockWorkOrderKit(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkOrderDto>> {
+  async unlockWorkOrderKit(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.unlockKit(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.unlockKit(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('work-orders')
   @RequirePermissions('work_order:create')
-  async createWorkOrder(
-    @Body() body: CreateWorkOrderRequest,
-  ): Promise<ApiSuccess<WorkOrderDto>> {
+  async createWorkOrder(@Body() body: CreateWorkOrderRequest): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.createWorkOrder(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.manufacturingService.createWorkOrder(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -478,39 +394,24 @@ export class ManufacturingController {
 
   @Delete('work-orders/:id')
   @RequirePermissions('work_order:delete')
-  async deleteWorkOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.manufacturingService.deleteWorkOrder(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteWorkOrder(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteWorkOrder(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('work-orders/:id/submit')
   @RequirePermissions('work_order:update')
-  async submitWorkOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkOrderDto>> {
+  async submitWorkOrder(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.submitWorkOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.submitWorkOrder(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('work-orders/:id/release')
   @RequirePermissions('work_order:update')
-  async releaseWorkOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkOrderDto>> {
+  async releaseWorkOrder(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.releaseWorkOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.releaseWorkOrder(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -582,14 +483,9 @@ export class ManufacturingController {
 
   @Post('work-orders/:id/cancel')
   @RequirePermissions('work_order:update')
-  async cancelWorkOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WorkOrderDto>> {
+  async cancelWorkOrder(@Param('id') id: string): Promise<ApiSuccess<WorkOrderDto>> {
     return {
-      data: await this.manufacturingService.cancelWorkOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.manufacturingService.cancelWorkOrder(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -705,9 +601,7 @@ export class ManufacturingController {
 
   @Get('subcontract-orders/:id')
   @RequirePermissions('subcontract_order:read')
-  async getSubcontractOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+  async getSubcontractOrder(@Param('id') id: string): Promise<ApiSuccess<SubcontractOrderDto>> {
     return {
       data: await this.manufacturingService.getSubcontractOrder(
         RequestContext.currentTenantId(),
@@ -746,21 +640,14 @@ export class ManufacturingController {
 
   @Delete('subcontract-orders/:id')
   @RequirePermissions('subcontract_order:delete')
-  async deleteSubcontractOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.manufacturingService.deleteSubcontractOrder(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteSubcontractOrder(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.manufacturingService.deleteSubcontractOrder(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('subcontract-orders/:id/submit')
   @RequirePermissions('subcontract_order:update')
-  async submitSubcontractOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+  async submitSubcontractOrder(@Param('id') id: string): Promise<ApiSuccess<SubcontractOrderDto>> {
     return {
       data: await this.manufacturingService.submitSubcontractOrder(
         RequestContext.currentTenantId(),
@@ -816,9 +703,7 @@ export class ManufacturingController {
 
   @Post('subcontract-orders/:id/cancel')
   @RequirePermissions('subcontract_order:update')
-  async cancelSubcontractOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+  async cancelSubcontractOrder(@Param('id') id: string): Promise<ApiSuccess<SubcontractOrderDto>> {
     return {
       data: await this.manufacturingService.cancelSubcontractOrder(
         RequestContext.currentTenantId(),

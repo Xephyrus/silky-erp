@@ -1,12 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  cn,
-} from '@silky/ui';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from '@silky/ui';
 import { useT } from '../features/i18n/locale-provider';
 import { BrandMark } from './brand-mark';
 import { ConsoleNavIcon } from './console-icons';
@@ -74,9 +69,7 @@ export function ConsoleNavPanel({
       {showBrand ? (
         <div className="border-sidebar-border/70 flex flex-col gap-1.5 border-b px-1.5 pb-4">
           <BrandMark size={36} wordmark="short" />
-          <div className="text-muted-foreground pl-0.5 text-xs">
-            {t('shell.opsConsole')}
-          </div>
+          <div className="text-muted-foreground pl-0.5 text-xs">{t('shell.opsConsole')}</div>
         </div>
       ) : null}
       <nav
@@ -112,9 +105,7 @@ export function ConsoleNavPanel({
             <Collapsible
               key={item.href}
               open={open}
-              onOpenChange={(nextOpen) =>
-                onOpenGroupChange(nextOpen ? item.href : null)
-              }
+              onOpenChange={(nextOpen) => onOpenGroupChange(nextOpen ? item.href : null)}
             >
               <CollapsibleTrigger className={groupTriggerClass(groupActive)}>
                 <span className="flex items-center gap-2.5">

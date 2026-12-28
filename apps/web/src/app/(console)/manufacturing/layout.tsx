@@ -4,11 +4,7 @@ import type { ReactNode } from 'react';
 import { PageHeaderHeading } from '../../../components/console-icons';
 import { useT } from '../../../features/i18n/locale-provider';
 
-export default function ManufacturingLayout({
-  children,
-}: {
-  children: ReactNode;
-}) {
+export default function ManufacturingLayout({ children }: { children: ReactNode }) {
   const t = useT();
 
   return (

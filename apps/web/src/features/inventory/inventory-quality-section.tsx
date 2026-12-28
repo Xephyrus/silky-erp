@@ -1,10 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  QualityInspectionSourceType,
-  QualityInspectionStatus,
-} from '@silky/common';
+import { QualityInspectionSourceType, QualityInspectionStatus } from '@silky/common';
 import {
   Button,
   Field,
@@ -18,12 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import type {
-  ItemDto,
-  PageMeta,
-  QualityInspectionDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, QualityInspectionDto, WarehouseDto } from '@silky/contracts';
 import { PageContentLoading, TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBanner } from '../../components/status-banner';
@@ -48,19 +40,11 @@ export function InventoryQualitySection() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>(
-    QualityInspectionStatus.PENDING,
-  );
+  const [statusFilter, setStatusFilter] = useState<string>(QualityInspectionStatus.PENDING);
   const [sourceFilter, setSourceFilter] = useState('');
 
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
-  const warehouseMap = useMemo(
-    () => new Map(warehouses.map((wh) => [wh.id, wh])),
-    [warehouses],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const warehouseMap = useMemo(() => new Map(warehouses.map((wh) => [wh.id, wh])), [warehouses]);
 
   const loadPage = useCallback(
     async (nextPage: number) => {
@@ -69,12 +53,8 @@ export function InventoryQualitySection() {
         const result = await inventoryApi.listQualityInspections({
           page: nextPage,
           pageSize: 20,
-          status: statusFilter
-            ? (statusFilter as QualityInspectionStatus)
-            : undefined,
-          sourceType: sourceFilter
-            ? (sourceFilter as QualityInspectionSourceType)
-            : undefined,
+          status: statusFilter ? (statusFilter as QualityInspectionStatus) : undefined,
+          sourceType: sourceFilter ? (sourceFilter as QualityInspectionSourceType) : undefined,
         });
         setRows(result.items);
         setMeta(result.meta);
@@ -96,12 +76,8 @@ export function InventoryQualitySection() {
         inventoryApi.listQualityInspections({
           page,
           pageSize: 20,
-          status: statusFilter
-            ? (statusFilter as QualityInspectionStatus)
-            : undefined,
-          sourceType: sourceFilter
-            ? (sourceFilter as QualityInspectionSourceType)
-            : undefined,
+          status: statusFilter ? (statusFilter as QualityInspectionStatus) : undefined,
+          sourceType: sourceFilter ? (sourceFilter as QualityInspectionSourceType) : undefined,
         }),
       ]);
       setItems(itemPage.items);
@@ -121,10 +97,7 @@ export function InventoryQualitySection() {
     void refresh();
   }, [refresh]);
 
-  async function decide(
-    row: QualityInspectionDto,
-    action: 'pass' | 'fail',
-  ) {
+  async function decide(row: QualityInspectionDto, action: 'pass' | 'fail') {
     setBusyId(row.id);
     setError(null);
     setMessage(null);
@@ -134,12 +107,9 @@ export function InventoryQualitySection() {
           ? await inventoryApi.passQualityInspection(row.id, {})
           : await inventoryApi.failQualityInspection(row.id, {});
       setMessage(
-        t(
-          action === 'pass'
-            ? 'inventory.quality.passed'
-            : 'inventory.quality.failed',
-          { number: updated.number },
-        ),
+        t(action === 'pass' ? 'inventory.quality.passed' : 'inventory.quality.failed', {
+          number: updated.number,
+        }),
       );
       await loadPage(page);
     } catch (err) {
@@ -152,11 +122,7 @@ export function InventoryQualitySection() {
   if (!hasLoaded && loading) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );
@@ -186,9 +152,7 @@ export function InventoryQualitySection() {
                 setPage(1);
               }}
             >
-              <NativeSelectOption value="">
-                {t('common.all')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {QI_STATUSES.map((status) => (
                 <NativeSelectOption key={status} value={status}>
                   {status}
@@ -206,9 +170,7 @@ export function InventoryQualitySection() {
                 setPage(1);
               }}
             >
-              <NativeSelectOption value="">
-                {t('common.all')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
               {QI_SOURCES.map((source) => (
                 <NativeSelectOption key={source} value={source}>
                   {t(`inventory.quality.source.${source}`)}
@@ -236,14 +198,11 @@ export function InventoryQualitySection() {
             <TableBody>
               {rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8}>
-                    {t('inventory.quality.empty')}
-                  </TableCell>
+                  <TableCell colSpan={8}>{t('inventory.quality.empty')}</TableCell>
                 </TableRow>
               ) : (
                 rows.map((row) => {
-                  const pending =
-                    row.status === QualityInspectionStatus.PENDING;
+                  const pending = row.status === QualityInspectionStatus.PENDING;
                   const serials = row.serialNumbers ?? [];
                   return (
                     <TableRow key={row.id}>
@@ -251,17 +210,12 @@ export function InventoryQualitySection() {
                       <TableCell>
                         <StatusBadge status={row.status} />
                       </TableCell>
+                      <TableCell>{itemMap.get(row.itemId)?.sku ?? row.itemId}</TableCell>
                       <TableCell>
-                        {itemMap.get(row.itemId)?.sku ?? row.itemId}
-                      </TableCell>
-                      <TableCell>
-                        {warehouseMap.get(row.warehouseId)?.code ??
-                          row.warehouseId}
+                        {warehouseMap.get(row.warehouseId)?.code ?? row.warehouseId}
                       </TableCell>
                       <TableCell className="num">{row.quantity}</TableCell>
-                      <TableCell>
-                        {t(`inventory.quality.source.${row.sourceType}`)}
-                      </TableCell>
+                      <TableCell>{t(`inventory.quality.source.${row.sourceType}`)}</TableCell>
                       <TableCell className="font-mono text-xs">
                         {serials.length > 0 ? serials.join(', ') : '—'}
                       </TableCell>

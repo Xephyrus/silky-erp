@@ -5,9 +5,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * append `#<seq>` and FX/close catch-up uses `#<n>`/`#<timestamp>`. The old
  * varchar(36) made those inserts fail once COGS/payout posting was exercised.
  */
-export class GlJournalSourceIdLength1734160000000
-  implements MigrationInterface
-{
+export class GlJournalSourceIdLength1734160000000 implements MigrationInterface {
   name = 'GlJournalSourceIdLength1734160000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

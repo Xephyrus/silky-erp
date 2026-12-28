@@ -33,10 +33,7 @@ export function roundBomQty(n: number): number {
   return Math.round((n + Number.EPSILON) * 10000) / 10000;
 }
 
-export function requireBomExplosionMode(
-  value: unknown,
-  field = 'explosionMode',
-): BomExplosionMode {
+export function requireBomExplosionMode(value: unknown, field = 'explosionMode'): BomExplosionMode {
   if (value === undefined || value === null || value === '') {
     return BomExplosionMode.LEAF;
   }
@@ -90,10 +87,7 @@ export function assertAcyclicBomGraph(graph: ActiveBomGraph): void {
 }
 
 /** Validate a proposed active BOM against other active nodes (replace same itemId). */
-export function assertBomSaveAcyclic(
-  existingActive: ActiveBomGraph,
-  proposed: BomGraphNode,
-): void {
+export function assertBomSaveAcyclic(existingActive: ActiveBomGraph, proposed: BomGraphNode): void {
   const next = new Map(existingActive);
   next.set(proposed.itemId, proposed);
   assertAcyclicBomGraph(next);
@@ -234,9 +228,7 @@ export function explodeBomWithLevelNetting(
     }
     path.add(itemId);
     for (const line of node.lines) {
-      const childQty = roundBomQty(
-        (explodeQty * Number(line.quantity)) / outputQty,
-      );
+      const childQty = roundBomQty((explodeQty * Number(line.quantity)) / outputQty);
       if (!(childQty > 0)) continue;
       visit(line.componentItemId, childQty, depth + 1);
     }

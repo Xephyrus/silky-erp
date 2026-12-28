@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Checkbox,
@@ -219,23 +214,16 @@ export function FinanceMastersSection() {
         <form className="form-grid mb-4" onSubmit={onCreateTaxRate}>
           <label>
             {t('common.encoding')}
-            <Input
-              value={taxCode}
-              onChange={(e) => setTaxCode(e.target.value)}
-              required
-            />
+            <Input value={taxCode} onChange={(e) => setTaxCode(e.target.value)} required />
           </label>
           <label>
             {t('common.name')}
-            <Input
-              value={taxName}
-              onChange={(e) => setTaxName(e.target.value)}
-              required
-            />
+            <Input value={taxName} onChange={(e) => setTaxName(e.target.value)} required />
           </label>
           <label>
             {t('finance.tax.rate')}
-            <Input className="num"
+            <Input
+              className="num"
               type="number"
               min="0"
               step="any"
@@ -313,23 +301,16 @@ export function FinanceMastersSection() {
         <form className="form-grid mb-4" onSubmit={onCreateAccount}>
           <label>
             {t('common.encoding')}
-            <Input
-              value={acctCode}
-              onChange={(e) => setAcctCode(e.target.value)}
-              required
-            />
+            <Input value={acctCode} onChange={(e) => setAcctCode(e.target.value)} required />
           </label>
           <label>
             {t('common.name')}
-            <Input
-              value={acctName}
-              onChange={(e) => setAcctName(e.target.value)}
-              required
-            />
+            <Input value={acctName} onChange={(e) => setAcctName(e.target.value)} required />
           </label>
           <label>
             {t('common.type')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={acctType}
               onChange={(e) => setAcctType(e.target.value as GlAccountType)}
             >

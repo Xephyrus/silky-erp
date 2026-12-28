@@ -309,15 +309,13 @@ export function PurchaseDebitNotesPanel({
           <TableBody>
             {debitNotes.map((doc) => {
               const vendor = vendorMap.get(doc.vendorId);
-              const canRefund =
-                doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+              const canRefund = doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
               const refundedAmount = sumNoteUsage(doc.payments);
               const appliedAmount = sumNoteUsage(doc.applications);
               const openBalance = Math.max(
                 0,
                 Math.round(
-                  (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) *
-                    10000,
+                  (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) * 10000,
                 ) / 10000,
               );
               return (
@@ -325,8 +323,7 @@ export function PurchaseDebitNotesPanel({
                   <TableCell className="mono">{doc.number}</TableCell>
                   <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
                   <TableCell className="mono">
-                    {returnNumberById.get(doc.purchaseReturnId) ??
-                      doc.purchaseReturnId.slice(0, 8)}
+                    {returnNumberById.get(doc.purchaseReturnId) ?? doc.purchaseReturnId.slice(0, 8)}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={doc.status} />
@@ -391,16 +388,12 @@ export function PurchaseDebitNotesPanel({
                               .filter(
                                 (inv) =>
                                   inv.vendorId === doc.vendorId &&
-                                  (inv.currency ?? 'CNY') ===
-                                    (doc.currency ?? 'CNY'),
+                                  (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY'),
                               )
                               .map((inv) => (
                                 <NativeSelectOption key={inv.id} value={inv.id}>
                                   {inv.number} ·{' '}
-                                  {formatMoney(
-                                    Number(inv.totalAmount) -
-                                      Number(inv.paidAmount),
-                                  )}
+                                  {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>

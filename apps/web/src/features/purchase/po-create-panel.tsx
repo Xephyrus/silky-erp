@@ -49,16 +49,12 @@ export function PoCreatePanel({
       if (prev.length === 1 && !prev[0].itemId) {
         return [{ ...prev[0], itemId: firstActive.id }];
       }
-      return prev.map((line) =>
-        line.itemId ? line : { ...line, itemId: firstActive.id },
-      );
+      return prev.map((line) => (line.itemId ? line : { ...line, itemId: firstActive.id }));
     });
   }, [activeItems]);
 
   function updateDraftLine(key: string, patch: Partial<DraftLine>) {
-    setDraftLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
-    );
+    setDraftLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   }
 
   function addDraftLine() {
@@ -67,9 +63,7 @@ export function PoCreatePanel({
   }
 
   function removeDraftLine(key: string) {
-    setDraftLines((prev) =>
-      prev.length <= 1 ? prev : prev.filter((line) => line.key !== key),
-    );
+    setDraftLines((prev) => (prev.length <= 1 ? prev : prev.filter((line) => line.key !== key)));
   }
 
   async function onCreateOrder(event: SubmitEvent) {

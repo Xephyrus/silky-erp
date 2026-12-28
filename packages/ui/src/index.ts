@@ -5,11 +5,7 @@ export { Button as ShadcnButton, buttonVariants } from './components/button';
 export { Input } from './components/input';
 export { Checkbox } from './components/checkbox';
 export { Label } from './components/label';
-export {
-  NativeSelect,
-  NativeSelectOption,
-  NativeSelectOptGroup,
-} from './components/native-select';
+export { NativeSelect, NativeSelectOption, NativeSelectOptGroup } from './components/native-select';
 export {
   Card,
   CardHeader,
@@ -31,11 +27,7 @@ export {
 } from './components/table';
 export { Badge, badgeVariants } from './components/badge';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs';
-export {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from './components/collapsible';
+export { Collapsible, CollapsibleTrigger, CollapsibleContent } from './components/collapsible';
 export {
   Select,
   SelectContent,

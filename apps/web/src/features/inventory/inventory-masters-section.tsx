@@ -1,13 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  ItemDto,
-  LotDto,
-  PageMeta,
-  WarehouseBinDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { ItemDto, LotDto, PageMeta, WarehouseBinDto, WarehouseDto } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { inventoryApi } from '../../lib/api';
@@ -28,9 +22,7 @@ export function InventoryMastersSection() {
   const [warehousePage, setWarehousePage] = useState(1);
   const [warehouseMeta, setWarehouseMeta] = useState<PageMeta | null>(null);
   const [liveWarehouses, setLiveWarehouses] = useState<WarehouseDto[]>([]);
-  const [binsByWarehouse, setBinsByWarehouse] = useState<
-    Record<string, WarehouseBinDto[]>
-  >({});
+  const [binsByWarehouse, setBinsByWarehouse] = useState<Record<string, WarehouseBinDto[]>>({});
   const [binWarehouseId, setBinWarehouseId] = useState('');
   const [lots, setLots] = useState<LotDto[]>([]);
   const [lotPage, setLotPage] = useState(1);
@@ -87,12 +79,7 @@ export function InventoryMastersSection() {
     setLoading(true);
     setError(null);
     try {
-      const [
-        pagedItems,
-        liveItemPage,
-        pagedWarehouses,
-        liveWarehousePage,
-      ] = await Promise.all([
+      const [pagedItems, liveItemPage, pagedWarehouses, liveWarehousePage] = await Promise.all([
         inventoryApi.listItems({
           page: 1,
           pageSize: 20,
@@ -115,9 +102,7 @@ export function InventoryMastersSection() {
       setWarehouseMeta(pagedWarehouses.meta);
       setLiveWarehouses(liveWarehousePage.items);
 
-      const operable = liveWarehousePage.items.filter(
-        (warehouse) => !warehouse.isTransit,
-      );
+      const operable = liveWarehousePage.items.filter((warehouse) => !warehouse.isTransit);
       setBinWarehouseId((value) => value || operable[0]?.id || '');
       setMastersLoaded(true);
     } catch (err) {
@@ -185,11 +170,7 @@ export function InventoryMastersSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );

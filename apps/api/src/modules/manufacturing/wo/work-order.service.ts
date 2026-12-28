@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
@@ -84,7 +80,10 @@ export class WorkOrderService {
       .where('wo.tenantId = :tenantId', { tenantId });
     if (query.status) {
       if (!Object.values(WorkOrderStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('wo.status = :status', { status: query.status });
     }
@@ -171,10 +170,7 @@ export class WorkOrderService {
     return this.support.toWorkOrderDto(row);
   }
 
-  async createWorkOrder(
-    tenantId: string,
-    input: CreateWorkOrderRequest,
-  ): Promise<WorkOrderDto> {
+  async createWorkOrder(tenantId: string, input: CreateWorkOrderRequest): Promise<WorkOrderDto> {
     const bomId = String(input.bomId ?? '').trim();
     if (!bomId) {
       throw new BadRequestException('manufacturing.workOrder.bomIdRequired');
@@ -183,10 +179,7 @@ export class WorkOrderService {
     if (!warehouseId) {
       throw new BadRequestException('manufacturing.workOrder.warehouseIdRequired');
     }
-    const plannedQuantity = requirePositiveQty(
-      input.plannedQuantity,
-      'plannedQuantity',
-    );
+    const plannedQuantity = requirePositiveQty(input.plannedQuantity, 'plannedQuantity');
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
     const bom = await this.boms.findOne({ where: { id: bomId, tenantId } });
@@ -250,12 +243,7 @@ export class WorkOrderService {
           }),
         ),
       );
-      await this.snapshotRoutingOperations(
-        tenantId,
-        saved.id,
-        bom.itemId,
-        manager,
-      );
+      await this.snapshotRoutingOperations(tenantId, saved.id, bom.itemId, manager);
       return this.support.toWorkOrderDto(
         saved,
         workOrderLines,
@@ -293,7 +281,10 @@ export class WorkOrderService {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (row.status !== WorkOrderStatus.DRAFT) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotUpdateStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotUpdateStatus',
+          args: { status: row.status },
+        });
       }
 
       let bom = await manager.getRepository(BomEntity).findOne({
@@ -328,17 +319,12 @@ export class WorkOrderService {
         if (!warehouseId) {
           throw new BadRequestException('manufacturing.workOrder.warehouseIdRequired');
         }
-        await this.inventoryService.assertFulfillmentWarehouse(
-          tenantId,
-          warehouseId,
-        );
+        await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
         row.warehouseId = warehouseId;
       }
 
       if (input.plannedQuantity !== undefined) {
-        row.plannedQuantity = String(
-          requirePositiveQty(input.plannedQuantity, 'plannedQuantity'),
-        );
+        row.plannedQuantity = String(requirePositiveQty(input.plannedQuantity, 'plannedQuantity'));
       }
 
       if (input.notes !== undefined) {
@@ -350,13 +336,9 @@ export class WorkOrderService {
       }
 
       const pegInputSalesOrderId =
-        input.salesOrderId !== undefined
-          ? input.salesOrderId
-          : row.salesOrderId;
+        input.salesOrderId !== undefined ? input.salesOrderId : row.salesOrderId;
       const pegInputSalesOrderLineId =
-        input.salesOrderLineId !== undefined
-          ? input.salesOrderLineId
-          : row.salesOrderLineId;
+        input.salesOrderLineId !== undefined ? input.salesOrderLineId : row.salesOrderLineId;
       const peg = await this.resolveSalesPeg(
         tenantId,
         {
@@ -394,12 +376,7 @@ export class WorkOrderService {
           }),
         ),
       );
-      await this.snapshotRoutingOperations(
-        tenantId,
-        row.id,
-        bom.itemId,
-        manager,
-      );
+      await this.snapshotRoutingOperations(tenantId, row.id, bom.itemId, manager);
 
       const saved = await workOrders.save(row);
       return this.support.toWorkOrderDto(
@@ -424,7 +401,10 @@ export class WorkOrderService {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (row.status !== WorkOrderStatus.DRAFT) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotDeleteStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotDeleteStatus',
+          args: { status: row.status },
+        });
       }
       await workOrderOps.delete({ workOrderId: row.id, tenantId });
       await workOrderLines.delete({ workOrderId: row.id, tenantId });
@@ -432,10 +412,7 @@ export class WorkOrderService {
     });
   }
 
-  async submitWorkOrder(
-    tenantId: string,
-    workOrderId: string,
-  ): Promise<WorkOrderDto> {
+  async submitWorkOrder(tenantId: string, workOrderId: string): Promise<WorkOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
@@ -447,7 +424,10 @@ export class WorkOrderService {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
       if (row.status !== WorkOrderStatus.DRAFT) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotSubmitStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotSubmitStatus',
+          args: { status: row.status },
+        });
       }
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
@@ -476,10 +456,7 @@ export class WorkOrderService {
   }
 
   /** Direct release is disabled; use submit + approval. */
-  async releaseWorkOrder(
-    _tenantId: string,
-    _workOrderId: string,
-  ): Promise<WorkOrderDto> {
+  async releaseWorkOrder(_tenantId: string, _workOrderId: string): Promise<WorkOrderDto> {
     throw new BadRequestException('manufacturing.workOrder.releaseDisabled');
   }
 
@@ -498,7 +475,10 @@ export class WorkOrderService {
       throw new NotFoundException('manufacturing.workOrder.notFound');
     }
     if (row.status !== WorkOrderStatus.PENDING_APPROVAL) {
-      throw new BadRequestException({ message: 'manufacturing.workOrder.cannotApproveStatus', args: { status: row.status } });
+      throw new BadRequestException({
+        message: 'manufacturing.workOrder.cannotApproveStatus',
+        args: { status: row.status },
+      });
     }
     const lines = await workOrderLines.find({
       where: { workOrderId: row.id, tenantId },
@@ -524,7 +504,10 @@ export class WorkOrderService {
       throw new NotFoundException('manufacturing.workOrder.notFound');
     }
     if (row.status !== WorkOrderStatus.PENDING_APPROVAL) {
-      throw new BadRequestException({ message: 'manufacturing.workOrder.cannotRevertStatus', args: { status: row.status } });
+      throw new BadRequestException({
+        message: 'manufacturing.workOrder.cannotRevertStatus',
+        args: { status: row.status },
+      });
     }
     row.status = WorkOrderStatus.DRAFT;
     await workOrders.save(row);
@@ -545,12 +528,7 @@ export class WorkOrderService {
     const mode = explosionMode ?? BomExplosionMode.LEAF;
     const graph = await this.bomService.loadActiveBomGraph(tenantId, manager);
     try {
-      const leaves = explodeBomToLeaves(
-        graph,
-        finishedItemId,
-        plannedQuantity,
-        mode,
-      );
+      const leaves = explodeBomToLeaves(graph, finishedItemId, plannedQuantity, mode);
       if (leaves.length === 0) {
         throw new BadRequestException('manufacturing.bom.explodeEmpty');
       }
@@ -578,12 +556,9 @@ export class WorkOrderService {
     },
     manager?: EntityManager,
   ): Promise<{ salesOrderId: string | null; salesOrderLineId: string | null }> {
-    const salesOrderId =
-      input.salesOrderId == null ? '' : String(input.salesOrderId).trim();
+    const salesOrderId = input.salesOrderId == null ? '' : String(input.salesOrderId).trim();
     const salesOrderLineId =
-      input.salesOrderLineId == null
-        ? ''
-        : String(input.salesOrderLineId).trim();
+      input.salesOrderLineId == null ? '' : String(input.salesOrderLineId).trim();
     if (!salesOrderId && !salesOrderLineId) {
       return { salesOrderId: null, salesOrderLineId: null };
     }
@@ -591,15 +566,9 @@ export class WorkOrderService {
       throw new BadRequestException('manufacturing.workOrder.pegBothRequired');
     }
 
-    const orders = manager
-      ? manager.getRepository(SalesOrderEntity)
-      : this.salesOrders;
-    const lines = manager
-      ? manager.getRepository(SalesOrderLineEntity)
-      : this.salesOrderLines;
-    const workOrders = manager
-      ? manager.getRepository(WorkOrderEntity)
-      : this.workOrders;
+    const orders = manager ? manager.getRepository(SalesOrderEntity) : this.salesOrders;
+    const lines = manager ? manager.getRepository(SalesOrderLineEntity) : this.salesOrderLines;
+    const workOrders = manager ? manager.getRepository(WorkOrderEntity) : this.workOrders;
 
     const order = manager
       ? await findOneForUpdate(manager, orders, { id: salesOrderId, tenantId })
@@ -607,18 +576,14 @@ export class WorkOrderService {
     if (!order) {
       throw new NotFoundException('manufacturing.workOrder.salesOrderNotFound');
     }
-    if (
-      !FIRM_SALES_ORDER_FOR_PEG.includes(order.status as SalesOrderStatus)
-    ) {
+    if (!FIRM_SALES_ORDER_FOR_PEG.includes(order.status as SalesOrderStatus)) {
       throw new BadRequestException({
         message: 'manufacturing.workOrder.salesOrderNotFirm',
         args: { status: order.status },
       });
     }
     if (!order.warehouseId || order.warehouseId !== input.warehouseId) {
-      throw new BadRequestException(
-        'manufacturing.workOrder.salesOrderWarehouseMismatch',
-      );
+      throw new BadRequestException('manufacturing.workOrder.salesOrderWarehouseMismatch');
     }
 
     const line = manager
@@ -631,22 +596,15 @@ export class WorkOrderService {
           where: { id: salesOrderLineId, tenantId, salesOrderId },
         });
     if (!line) {
-      throw new NotFoundException(
-        'manufacturing.workOrder.salesOrderLineNotFound',
-      );
+      throw new NotFoundException('manufacturing.workOrder.salesOrderLineNotFound');
     }
     if (line.itemId !== input.finishedItemId) {
-      throw new BadRequestException(
-        'manufacturing.workOrder.pegItemMismatch',
-      );
+      throw new BadRequestException('manufacturing.workOrder.pegItemMismatch');
     }
 
-    const lineOpen =
-      Number(line.quantity) - Number(line.shippedQuantity);
+    const lineOpen = Number(line.quantity) - Number(line.shippedQuantity);
     if (!Number.isFinite(lineOpen) || lineOpen <= 1e-9) {
-      throw new BadRequestException(
-        'manufacturing.workOrder.salesOrderLineNoOpen',
-      );
+      throw new BadRequestException('manufacturing.workOrder.salesOrderLineNoOpen');
     }
 
     const pegged = await workOrders.find({
@@ -654,16 +612,12 @@ export class WorkOrderService {
         tenantId,
         salesOrderLineId,
         status: In(OPEN_WORK_ORDER_STATUSES),
-        ...(input.excludeWorkOrderId
-          ? { id: Not(input.excludeWorkOrderId) }
-          : {}),
+        ...(input.excludeWorkOrderId ? { id: Not(input.excludeWorkOrderId) } : {}),
       },
       select: ['plannedQuantity', 'completedQuantity'],
     });
     const alreadyPegged = pegged.reduce(
-      (sum, row) =>
-        sum +
-        workOrderFgRemaining(row.plannedQuantity, row.completedQuantity),
+      (sum, row) => sum + workOrderFgRemaining(row.plannedQuantity, row.completedQuantity),
       0,
     );
     const available = round4(lineOpen - alreadyPegged);
@@ -696,11 +650,7 @@ export class WorkOrderService {
     if (!routing) {
       return;
     }
-    const steps = await this.routingService.listOperationsForRouting(
-      tenantId,
-      routing.id,
-      manager,
-    );
+    const steps = await this.routingService.listOperationsForRouting(tenantId, routing.id, manager);
     if (steps.length === 0) {
       return;
     }

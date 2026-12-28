@@ -28,27 +28,16 @@ describe('routing-time.util', () => {
 
   it('laborCostAmount is hours × rate', () => {
     // 15 min × 60/hour = 15 currency
-    expect(
-      laborCostAmount({ plannedMinutes: 15, laborRatePerHour: 60 }),
-    ).toBe(15);
+    expect(laborCostAmount({ plannedMinutes: 15, laborRatePerHour: 60 })).toBe(15);
   });
 
   it('laborCostAmount returns 0 when rate or minutes missing', () => {
-    expect(laborCostAmount({ plannedMinutes: 15, laborRatePerHour: 0 })).toBe(
-      0,
-    );
-    expect(laborCostAmount({ plannedMinutes: 0, laborRatePerHour: 60 })).toBe(
-      0,
-    );
+    expect(laborCostAmount({ plannedMinutes: 15, laborRatePerHour: 0 })).toBe(0);
+    expect(laborCostAmount({ plannedMinutes: 0, laborRatePerHour: 60 })).toBe(0);
   });
 
   it('countPendingOperations gates FG complete', () => {
-    expect(
-      countPendingOperations([
-        { status: 'DONE' },
-        { status: 'PENDING' },
-      ]),
-    ).toBe(1);
+    expect(countPendingOperations([{ status: 'DONE' }, { status: 'PENDING' }])).toBe(1);
     expect(countPendingOperations([{ status: 'DONE' }])).toBe(0);
     expect(countPendingOperations([])).toBe(0);
   });

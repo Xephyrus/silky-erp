@@ -1,16 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import {
-  BadRequestException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import {
-  ErrorCode,
-  SerialNumberSourceType,
-  SilkyError,
-  StockMovementType,
-} from '@silky/common';
+import { ErrorCode, SerialNumberSourceType, SilkyError, StockMovementType } from '@silky/common';
 import {
   excludeBlockedLotSlices,
   isBlockedLotStatus,
@@ -18,23 +10,13 @@ import {
   sortSlicesFefoThenFifo,
 } from './lot-filter.util.js';
 import { businessTodayIsoDate } from '../../common/business-date.js';
-import type {
-  AdjustStockRequest,
-  StockLevelDto,
-} from '@silky/contracts';
-import {
-  LotEntity,
-  StockLevelEntity,
-  StockMovementEntity,
-} from '@silky/database';
+import type { AdjustStockRequest, StockLevelDto } from '@silky/contracts';
+import { LotEntity, StockLevelEntity, StockMovementEntity } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryItemService } from './inventory-item.service.js';
 import { InventoryLocationService } from './inventory-location.service.js';
 import { InventoryLotService } from './inventory-lot.service.js';
-import {
-  SerialNumberService,
-  type SerialOutboundAllocation,
-} from './serial-number.service.js';
+import { SerialNumberService, type SerialOutboundAllocation } from './serial-number.service.js';
 
 export interface StockAdjustInput {
   tenantId: string;
@@ -78,11 +60,7 @@ export class StockEngineService {
       const sliceSpecified = hasBin && hasLot;
       const isOutbound = input.type === StockMovementType.OUTBOUND;
       if (hasBin) {
-        await this.locations.assertBin(
-          input.tenantId,
-          input.warehouseId,
-          input.binId!.trim(),
-        );
+        await this.locations.assertBin(input.tenantId, input.warehouseId, input.binId!.trim());
       }
 
       if (isOutbound && !sliceSpecified) {
@@ -92,9 +70,7 @@ export class StockEngineService {
           warehouseId: input.warehouseId,
           quantity: input.quantity,
           ...(hasBin ? { binId: input.binId!.trim() } : {}),
-          ...(hasLot
-            ? { lotCode: this.lotMaster.normalizeLotCode(input.lotCode) }
-            : {}),
+          ...(hasLot ? { lotCode: this.lotMaster.normalizeLotCode(input.lotCode) } : {}),
           movementType: input.type,
           referenceType: input.referenceType,
           referenceId: input.referenceId,
@@ -154,10 +130,7 @@ export class StockEngineService {
     await this.dataSource.transaction(async (manager) => run(manager));
   }
 
-  async adjustStockManual(
-    tenantId: string,
-    input: AdjustStockRequest,
-  ): Promise<StockLevelDto> {
+  async adjustStockManual(tenantId: string, input: AdjustStockRequest): Promise<StockLevelDto> {
     if (!Number.isFinite(input.quantity) || input.quantity === 0) {
       throw new BadRequestException('inventory.adjust.quantityNonZero');
     }
@@ -289,18 +262,12 @@ export class StockEngineService {
       throw new BadRequestException('inventory.reserve.quantityMustBePositive');
     }
 
-    const sliceSpecified =
-      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    const sliceSpecified = Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
       const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
       await this.locations.assertBin(input.tenantId, input.warehouseId, binId);
-      await this.assertLotNotClosed(
-        input.tenantId,
-        input.itemId,
-        lotCode,
-        input.manager,
-      );
+      await this.assertLotNotClosed(input.tenantId, input.itemId, lotCode, input.manager);
       const levelsRepo = input.manager.getRepository(StockLevelEntity);
       let locked = await this.findStockLevelLocked(input.manager, {
         tenantId: input.tenantId,
@@ -378,13 +345,10 @@ export class StockEngineService {
         lotCode: row.lotCode ?? '',
       });
       if (!locked) continue;
-      const free =
-        Number(locked.quantity) - Number(locked.reservedQuantity ?? 0);
+      const free = Number(locked.quantity) - Number(locked.reservedQuantity ?? 0);
       if (free <= 1e-9) continue;
       const take = Math.min(left, free);
-      locked.reservedQuantity = String(
-        Number(locked.reservedQuantity ?? 0) + take,
-      );
+      locked.reservedQuantity = String(Number(locked.reservedQuantity ?? 0) + take);
       last = await levelsRepo.save(locked);
       left -= take;
     }
@@ -417,8 +381,7 @@ export class StockEngineService {
       throw new BadRequestException('inventory.release.quantityMustBePositive');
     }
 
-    const sliceSpecified =
-      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    const sliceSpecified = Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
       const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
@@ -451,10 +414,7 @@ export class StockEngineService {
       order: { createdAt: 'ASC' },
     });
 
-    const reservedTotal = rows.reduce(
-      (sum, row) => sum + Number(row.reservedQuantity ?? 0),
-      0,
-    );
+    const reservedTotal = rows.reduce((sum, row) => sum + Number(row.reservedQuantity ?? 0), 0);
     if (input.quantity > reservedTotal + 1e-9) {
       throw new BadRequestException({
         message: 'inventory.release.exceedsReserved',
@@ -507,8 +467,7 @@ export class StockEngineService {
     if (input.quantity <= 0) {
       throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
-    const sliceSpecified =
-      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    const sliceSpecified = Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       await this.adjustStock({
         tenantId: input.tenantId,
@@ -586,8 +545,7 @@ export class StockEngineService {
     if (input.quantity <= 0) {
       throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
-    const sliceSpecified =
-      Boolean(input.binId?.trim()) && input.lotCode !== undefined;
+    const sliceSpecified = Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
       const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
@@ -618,8 +576,7 @@ export class StockEngineService {
       referenceId: input.referenceId,
     });
 
-    const applied: Array<{ binId: string; lotCode: string; quantity: number }> =
-      [];
+    const applied: Array<{ binId: string; lotCode: string; quantity: number }> = [];
     let left = input.quantity;
     for (let i = slices.length - 1; i >= 0 && left > 1e-9; i -= 1) {
       const slice = slices[i]!;
@@ -705,11 +662,7 @@ export class StockEngineService {
     const today = businessTodayIsoDate();
     return new Set(
       rows
-        .filter(
-          (row) =>
-            isBlockedLotStatus(row.status) ||
-            isExpiredLotDate(row.expiryDate, today),
-        )
+        .filter((row) => isBlockedLotStatus(row.status) || isExpiredLotDate(row.expiryDate, today))
         .map((row) => row.code),
     );
   }
@@ -746,11 +699,7 @@ export class StockEngineService {
     },
   ): Promise<StockLevelEntity[]> {
     const levelsRepo = manager.getRepository(StockLevelEntity);
-    const blockedLots = await this.blockedLotCodes(
-      params.tenantId,
-      params.itemId,
-      manager,
-    );
+    const blockedLots = await this.blockedLotCodes(params.tenantId, params.itemId, manager);
     const rows = excludeBlockedLotSlices(
       await levelsRepo.find({
         where: {
@@ -764,11 +713,7 @@ export class StockEngineService {
       }),
       blockedLots,
     );
-    const expiryByCode = await this.lotExpiryByCode(
-      params.tenantId,
-      params.itemId,
-      manager,
-    );
+    const expiryByCode = await this.lotExpiryByCode(params.tenantId, params.itemId, manager);
     return sortSlicesFefoThenFifo(rows, expiryByCode);
   }
 
@@ -833,8 +778,7 @@ export class StockEngineService {
       reverseByKey.set(key, (reverseByKey.get(key) ?? 0) + Number(move.quantity));
     }
 
-    const remaining: Array<{ binId: string; lotCode: string; quantity: number }> =
-      [];
+    const remaining: Array<{ binId: string; lotCode: string; quantity: number }> = [];
     for (const move of forwardMoves) {
       const lotCode = move.lotCode ?? '';
       const key = `${move.binId}::${lotCode}`;
@@ -893,8 +837,7 @@ export class StockEngineService {
       );
     }
 
-    const applied: Array<{ binId: string; lotCode: string; quantity: number }> =
-      [];
+    const applied: Array<{ binId: string; lotCode: string; quantity: number }> = [];
     let left = params.quantity;
     for (const row of rows) {
       if (left <= 1e-9) break;
@@ -965,12 +908,7 @@ export class StockEngineService {
       await this.lotMaster.ensureLot(params.tenantId, params.itemId, lotCode, undefined, manager);
     }
     if (lotCode) {
-      await this.assertLotNotClosed(
-        params.tenantId,
-        params.itemId,
-        lotCode,
-        manager,
-      );
+      await this.assertLotNotClosed(params.tenantId, params.itemId, lotCode, manager);
     }
 
     let level = await this.findStockLevelLocked(manager, {
@@ -1053,9 +991,7 @@ export class StockEngineService {
     };
   }
 
-  private serialSourceTypeForReference(
-    referenceType: string,
-  ): SerialNumberSourceType | null {
+  private serialSourceTypeForReference(referenceType: string): SerialNumberSourceType | null {
     switch (referenceType) {
       case 'work_order':
         return SerialNumberSourceType.WORK_ORDER;

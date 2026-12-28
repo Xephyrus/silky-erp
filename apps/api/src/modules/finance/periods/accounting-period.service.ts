@@ -1,15 +1,8 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, Repository } from 'typeorm';
 import { AccountingPeriodStatus } from '@silky/common';
-import type {
-  AccountingPeriodDto,
-  ListAccountingPeriodsQuery,
-} from '@silky/contracts';
+import type { AccountingPeriodDto, ListAccountingPeriodsQuery } from '@silky/contracts';
 import { AccountingPeriodEntity } from '@silky/database';
 import { businessIsoDate } from '../../../common/business-date.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
@@ -53,11 +46,7 @@ export function requireIsoDate(value: unknown, field = 'date'): string {
   const trimmed = value.trim();
   const [y, m, d] = trimmed.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
-  if (
-    dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() !== m - 1 ||
-    dt.getUTCDate() !== d
-  ) {
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
     throw new BadRequestException({ message: 'hr.date.invalidCalendar', args: { field: field } });
   }
   return trimmed;
@@ -88,7 +77,10 @@ export class AccountingPeriodService {
     }
     if (query.status !== undefined) {
       if (!Object.values(AccountingPeriodStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'finance.period.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'finance.period.invalidStatus',
+          args: { status: query.status },
+        });
       }
       where.status = query.status;
     }

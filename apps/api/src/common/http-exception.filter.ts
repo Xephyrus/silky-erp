@@ -1,19 +1,7 @@
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-} from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import type { Response } from 'express';
 import { ErrorCode, SilkyError } from '@silky/common';
-import {
-  DEFAULT_LOCALE,
-  ERROR_CODE_KEYS,
-  isMessageKey,
-  t,
-  type Locale,
-} from '@silky/i18n';
+import { DEFAULT_LOCALE, ERROR_CODE_KEYS, isMessageKey, t, type Locale } from '@silky/i18n';
 import { LocaleContext, type RequestWithLocale } from './locale-context.js';
 
 @Catch()
@@ -22,8 +10,7 @@ export class SilkyExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<RequestWithLocale>();
-    const locale: Locale =
-      request.silkyLocale ?? LocaleContext.currentLocale() ?? DEFAULT_LOCALE;
+    const locale: Locale = request.silkyLocale ?? LocaleContext.currentLocale() ?? DEFAULT_LOCALE;
 
     if (exception instanceof SilkyError) {
       const status =
@@ -49,10 +36,7 @@ export class SilkyExceptionFilter implements ExceptionFilter {
               args?: Record<string, string | number>;
             })
           : null;
-      const rawMessage =
-        typeof body === 'string'
-          ? body
-          : (bodyObj?.message ?? exception.message);
+      const rawMessage = typeof body === 'string' ? body : (bodyObj?.message ?? exception.message);
       const args = bodyObj?.args;
 
       let message: string;
@@ -65,8 +49,7 @@ export class SilkyExceptionFilter implements ExceptionFilter {
       } else if (status === HttpStatus.FORBIDDEN) {
         message = t(locale, 'errors.forbidden');
       } else {
-        message =
-          typeof rawMessage === 'string' ? rawMessage : String(rawMessage);
+        message = typeof rawMessage === 'string' ? rawMessage : String(rawMessage);
       }
 
       response.status(status).json({

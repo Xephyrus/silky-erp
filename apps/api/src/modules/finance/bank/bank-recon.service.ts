@@ -34,10 +34,7 @@ export class BankReconService {
     return this.accounts.listBankAccounts(tenantId, query);
   }
 
-  createBankAccount(
-    tenantId: string,
-    input: CreateBankAccountRequest,
-  ): Promise<BankAccountDto> {
+  createBankAccount(tenantId: string, input: CreateBankAccountRequest): Promise<BankAccountDto> {
     return this.accounts.createBankAccount(tenantId, input);
   }
 
@@ -64,10 +61,7 @@ export class BankReconService {
     return this.statements.getStatement(tenantId, id);
   }
 
-  createStatement(
-    tenantId: string,
-    input: CreateBankStatementRequest,
-  ): Promise<BankStatementDto> {
+  createStatement(tenantId: string, input: CreateBankStatementRequest): Promise<BankStatementDto> {
     return this.statements.createStatement(tenantId, input);
   }
 
@@ -123,25 +117,15 @@ export class BankReconService {
     return this.statements.matchLine(tenantId, statementId, input);
   }
 
-  unmatchLine(
-    tenantId: string,
-    statementId: string,
-    lineId: string,
-  ): Promise<BankStatementDto> {
+  unmatchLine(tenantId: string, statementId: string, lineId: string): Promise<BankStatementDto> {
     return this.statements.unmatchLine(tenantId, statementId, lineId);
   }
 
-  reopenStatement(
-    tenantId: string,
-    statementId: string,
-  ): Promise<BankStatementDto> {
+  reopenStatement(tenantId: string, statementId: string): Promise<BankStatementDto> {
     return this.statements.reopenStatement(tenantId, statementId);
   }
 
-  completeStatement(
-    tenantId: string,
-    statementId: string,
-  ): Promise<BankStatementDto> {
+  completeStatement(tenantId: string, statementId: string): Promise<BankStatementDto> {
     return this.statements.completeStatement(tenantId, statementId);
   }
 }

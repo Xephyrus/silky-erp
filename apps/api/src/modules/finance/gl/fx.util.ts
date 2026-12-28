@@ -23,10 +23,7 @@ export function assertValidRate(raw: number | string | null | undefined): number
 }
 
 /** Convert document amount to tenant base currency (4dp). */
-export function toBase(
-  amount: number,
-  exchangeRate: number | string | null | undefined,
-): number {
+export function toBase(amount: number, exchangeRate: number | string | null | undefined): number {
   const rate = assertValidRate(exchangeRate);
   return round4(Number(amount) * rate);
 }
@@ -52,10 +49,7 @@ export function buildForeignCashLine(input: {
   if (foreignDebit < 0 || foreignCredit < 0) {
     throw new Error('finance.fx.foreignAmountsNonNegative');
   }
-  if (
-    (foreignDebit > 0 && foreignCredit > 0) ||
-    (foreignDebit === 0 && foreignCredit === 0)
-  ) {
+  if ((foreignDebit > 0 && foreignCredit > 0) || (foreignDebit === 0 && foreignCredit === 0)) {
     throw new Error('finance.fx.foreignExactlyOneAmount');
   }
   if (foreignDebit > 0) {

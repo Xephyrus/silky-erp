@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
 import { SalesOrderStatus, WorkOrderStatus } from '@silky/common';
@@ -30,10 +26,7 @@ import {
 } from '@silky/database';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { businessTodayIsoDate } from '../../common/business-date.js';
-import {
-  isBlockedLotStatus,
-  isExpiredLotDate,
-} from '../inventory/lot-filter.util.js';
+import { isBlockedLotStatus, isExpiredLotDate } from '../inventory/lot-filter.util.js';
 import {
   OPEN_PURCHASE_SUPPLY_STATUSES,
   openPurchaseRemaining,
@@ -48,27 +41,19 @@ import {
   roundBomQty,
 } from './resources/bom-explode.util.js';
 import { WorkOrderService } from './wo/work-order.service.js';
-import {
-  applySoFgCoverage,
-  workOrderFgRemaining,
-} from './wo/wo-so-peg.util.js';
+import { applySoFgCoverage, workOrderFgRemaining } from './wo/wo-so-peg.util.js';
 
 function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {
     throw new BadRequestException(
-      error.args
-        ? { message: error.message, args: error.args }
-        : error.message,
+      error.args ? { message: error.message, args: error.args } : error.message,
     );
   }
   throw error;
 }
 
 /** Open WO component demand (issued path only). */
-const FIRM_WORK_ORDER_STATUSES = [
-  WorkOrderStatus.RELEASED,
-  WorkOrderStatus.IN_PROGRESS,
-] as const;
+const FIRM_WORK_ORDER_STATUSES = [WorkOrderStatus.RELEASED, WorkOrderStatus.IN_PROGRESS] as const;
 
 /** Planned FG supply for level-net / cover (mirrors DRAFT PO as open buy supply). */
 const OPEN_WORK_ORDER_SUPPLY_STATUSES = [
@@ -95,11 +80,7 @@ function requirePositiveQty(value: unknown, field: string): number {
   return rounded;
 }
 
-function parseIncludeFlag(
-  value: unknown,
-  field: string,
-  defaultValue: boolean,
-): boolean {
+function parseIncludeFlag(value: unknown, field: string, defaultValue: boolean): boolean {
   if (value === undefined || value === null) return defaultValue;
   return parseBooleanFlag(value, field);
 }
@@ -198,11 +179,7 @@ export class MrpService {
     }
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
 
-    const includeWorkOrders = parseIncludeFlag(
-      input.includeWorkOrders,
-      'includeWorkOrders',
-      true,
-    );
+    const includeWorkOrders = parseIncludeFlag(input.includeWorkOrders, 'includeWorkOrders', true);
     const includeSalesOrders = parseIncludeFlag(
       input.includeSalesOrders,
       'includeSalesOrders',
@@ -221,10 +198,7 @@ export class MrpService {
     let woPeggedCoverByLine = new Map<string, number>();
 
     if (includeWorkOrders) {
-      const { count, quantities } = await this.sumOpenWorkOrderDemand(
-        tenantId,
-        warehouseId,
-      );
+      const { count, quantities } = await this.sumOpenWorkOrderDemand(tenantId, warehouseId);
       workOrderCount = count;
       for (const [itemId, qty] of quantities) {
         gross.set(itemId, roundBomQty((gross.get(itemId) ?? 0) + qty));
@@ -234,14 +208,8 @@ export class MrpService {
     if (includeSalesOrders) {
       // Planned/firm WO output is a supply source for SO demand even when the
       // caller is not exploding the WOs' own component demand.
-      woFgCoverByItem = await this.sumUnpeggedWorkOrderFgCover(
-        tenantId,
-        warehouseId,
-      );
-      woPeggedCoverByLine = await this.sumPeggedWorkOrderFgCover(
-        tenantId,
-        warehouseId,
-      );
+      woFgCoverByItem = await this.sumUnpeggedWorkOrderFgCover(tenantId, warehouseId);
+      woPeggedCoverByLine = await this.sumPeggedWorkOrderFgCover(tenantId, warehouseId);
       const { count, quantities } = await this.sumOpenSalesOrderDemand(
         tenantId,
         warehouseId,
@@ -259,12 +227,7 @@ export class MrpService {
       .filter((row) => row.quantity > 1e-9)
       .sort((a, b) => a.itemId.localeCompare(b.itemId));
 
-    const lines = await this.buildNetLines(
-      tenantId,
-      warehouseId,
-      leaves,
-      true,
-    );
+    const lines = await this.buildNetLines(tenantId, warehouseId, leaves, true);
 
     return {
       warehouseId,
@@ -288,10 +251,7 @@ export class MrpService {
     if (!warehouseId) {
       throw new BadRequestException('manufacturing.mrp.warehouseIdRequired');
     }
-    await this.inventoryService.assertFulfillmentWarehouse(
-      tenantId,
-      warehouseId,
-    );
+    await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
       throw new BadRequestException('manufacturing.mrp.linesRequired');
     }
@@ -299,12 +259,18 @@ export class MrpService {
       const label = `lines[${index}]`;
       const itemId = String(line?.itemId ?? '').trim();
       if (!itemId) {
-        throw new BadRequestException({ message: 'manufacturing.mrp.lineItemIdRequired', args: { label } });
+        throw new BadRequestException({
+          message: 'manufacturing.mrp.lineItemIdRequired',
+          args: { label },
+        });
       }
       const quantity = requirePositiveQty(line.quantity, `${label}.quantity`);
       const unitPrice = Number(line.unitPrice);
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new BadRequestException({ message: 'manufacturing.mrp.unitPriceNonNegative', args: { label } });
+        throw new BadRequestException({
+          message: 'manufacturing.mrp.unitPriceNonNegative',
+          args: { label },
+        });
       }
       return {
         itemId,
@@ -319,9 +285,7 @@ export class MrpService {
     );
     const skippedMakePartItemIds = [
       ...new Set(
-        parsed
-          .filter((line) => activeBomItemIds.has(line.itemId))
-          .map((line) => line.itemId),
+        parsed.filter((line) => activeBomItemIds.has(line.itemId)).map((line) => line.itemId),
       ),
     ];
     const buyLines = parsed.filter((line) => !activeBomItemIds.has(line.itemId));
@@ -329,14 +293,11 @@ export class MrpService {
       throw new BadRequestException('manufacturing.mrp.allMakeParts');
     }
 
-    const purchaseOrder = await this.purchaseService.createPurchaseOrder(
-      tenantId,
-      {
-        vendorId,
-        warehouseId,
-        lines: buyLines,
-      },
-    );
+    const purchaseOrder = await this.purchaseService.createPurchaseOrder(tenantId, {
+      vendorId,
+      warehouseId,
+      lines: buyLines,
+    });
     return { purchaseOrder, skippedMakePartItemIds };
   }
 
@@ -348,10 +309,7 @@ export class MrpService {
     if (!warehouseId) {
       throw new BadRequestException('manufacturing.mrp.warehouseIdRequired');
     }
-    await this.inventoryService.assertFulfillmentWarehouse(
-      tenantId,
-      warehouseId,
-    );
+    await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
       throw new BadRequestException('manufacturing.mrp.linesRequired');
     }
@@ -431,8 +389,7 @@ export class MrpService {
       select: ['componentItemId', 'requiredQuantity', 'issuedQuantity'],
     });
     for (const line of lines) {
-      const remaining =
-        Number(line.requiredQuantity) - Number(line.issuedQuantity);
+      const remaining = Number(line.requiredQuantity) - Number(line.issuedQuantity);
       if (!Number.isFinite(remaining) || remaining <= 1e-9) continue;
       quantities.set(
         line.componentItemId,
@@ -461,15 +418,9 @@ export class MrpService {
       select: ['itemId', 'plannedQuantity', 'completedQuantity'],
     });
     for (const row of orders) {
-      const remaining = workOrderFgRemaining(
-        row.plannedQuantity,
-        row.completedQuantity,
-      );
+      const remaining = workOrderFgRemaining(row.plannedQuantity, row.completedQuantity);
       if (remaining <= 0) continue;
-      cover.set(
-        row.itemId,
-        roundBomQty((cover.get(row.itemId) ?? 0) + remaining),
-      );
+      cover.set(row.itemId, roundBomQty((cover.get(row.itemId) ?? 0) + remaining));
     }
     return cover;
   }
@@ -491,10 +442,7 @@ export class MrpService {
     });
     for (const row of orders) {
       if (!row.salesOrderLineId) continue;
-      const remaining = workOrderFgRemaining(
-        row.plannedQuantity,
-        row.completedQuantity,
-      );
+      const remaining = workOrderFgRemaining(row.plannedQuantity, row.completedQuantity);
       if (remaining <= 0) continue;
       cover.set(
         row.salesOrderLineId,
@@ -517,12 +465,8 @@ export class MrpService {
     woPeggedCoverByLine?: Map<string, number>,
   ): Promise<{ count: number; quantities: Map<string, number> }> {
     const quantities = new Map<string, number>();
-    const remainingCover = woFgCoverByItem
-      ? new Map(woFgCoverByItem)
-      : null;
-    const peggedCover = woPeggedCoverByLine
-      ? new Map(woPeggedCoverByLine)
-      : null;
+    const remainingCover = woFgCoverByItem ? new Map(woFgCoverByItem) : null;
+    const peggedCover = woPeggedCoverByLine ? new Map(woPeggedCoverByLine) : null;
     const orders = await this.salesOrders.find({
       where: {
         tenantId,
@@ -546,9 +490,7 @@ export class MrpService {
       where: { tenantId, isActive: true },
       select: ['itemId', 'explosionMode'],
     });
-    const explosionByItem = new Map(
-      activeBoms.map((row) => [row.itemId, row.explosionMode]),
-    );
+    const explosionByItem = new Map(activeBoms.map((row) => [row.itemId, row.explosionMode]));
     /** Shared across SO lines so intermediate supply is not double-counted. */
     const supplyByItem = await this.buildLevelSupplyByItem(
       tenantId,
@@ -567,10 +509,7 @@ export class MrpService {
       });
       if (open <= 1e-9) continue;
       if (!graph.has(line.itemId)) {
-        quantities.set(
-          line.itemId,
-          roundBomQty((quantities.get(line.itemId) ?? 0) + open),
-        );
+        quantities.set(line.itemId, roundBomQty((quantities.get(line.itemId) ?? 0) + open));
         continue;
       }
       let exploded: Array<{ itemId: string; quantity: number }>;
@@ -614,15 +553,8 @@ export class MrpService {
       itemIds,
       ignoreReserved,
     );
-    const openPoByItem = await this.sumOpenPurchaseByItem(
-      tenantId,
-      warehouseId,
-      itemIds,
-    );
-    const woFgByItem = await this.sumFirmWorkOrderFgByItem(
-      tenantId,
-      warehouseId,
-    );
+    const openPoByItem = await this.sumOpenPurchaseByItem(tenantId, warehouseId, itemIds);
+    const woFgByItem = await this.sumFirmWorkOrderFgByItem(tenantId, warehouseId);
     for (const itemId of itemIds) {
       const total = roundBomQty(
         (availableByItem.get(itemId) ?? 0) +
@@ -651,15 +583,9 @@ export class MrpService {
       select: ['itemId', 'plannedQuantity', 'completedQuantity'],
     });
     for (const row of orders) {
-      const remaining = workOrderFgRemaining(
-        row.plannedQuantity,
-        row.completedQuantity,
-      );
+      const remaining = workOrderFgRemaining(row.plannedQuantity, row.completedQuantity);
       if (remaining <= 0) continue;
-      cover.set(
-        row.itemId,
-        roundBomQty((cover.get(row.itemId) ?? 0) + remaining),
-      );
+      cover.set(row.itemId, roundBomQty((cover.get(row.itemId) ?? 0) + remaining));
     }
     return cover;
   }
@@ -684,21 +610,17 @@ export class MrpService {
       itemIds,
       ignoreReserved,
     );
-    const openPoByItem = await this.sumOpenPurchaseByItem(
-      tenantId,
-      warehouseId,
-      itemIds,
-    );
-    const openWoByItem = await this.sumFirmWorkOrderFgByItem(
-      tenantId,
-      warehouseId,
-    );
+    const openPoByItem = await this.sumOpenPurchaseByItem(tenantId, warehouseId, itemIds);
+    const openWoByItem = await this.sumFirmWorkOrderFgByItem(tenantId, warehouseId);
     const activeBomItemIds = await this.activeBomItemIdSet(tenantId, itemIds);
 
     return leaves.map((leaf) => {
       const item = itemMap.get(leaf.itemId);
       if (!item) {
-        throw new NotFoundException({ message: 'manufacturing.mrp.itemNotFound', args: { itemId: leaf.itemId } });
+        throw new NotFoundException({
+          message: 'manufacturing.mrp.itemNotFound',
+          args: { itemId: leaf.itemId },
+        });
       }
       const availableQuantity = availableByItem.get(leaf.itemId) ?? 0;
       const openPurchaseQuantity = openPoByItem.get(leaf.itemId) ?? 0;
@@ -706,10 +628,7 @@ export class MrpService {
       const netQuantity = roundBomQty(
         Math.max(
           0,
-          leaf.quantity -
-            availableQuantity -
-            openPurchaseQuantity -
-            openWorkOrderQuantity,
+          leaf.quantity - availableQuantity - openPurchaseQuantity - openWorkOrderQuantity,
         ),
       );
       return {
@@ -727,10 +646,7 @@ export class MrpService {
     });
   }
 
-  private async activeBomItemIdSet(
-    tenantId: string,
-    itemIds: string[],
-  ): Promise<Set<string>> {
+  private async activeBomItemIdSet(tenantId: string, itemIds: string[]): Promise<Set<string>> {
     const set = new Set<string>();
     if (itemIds.length === 0) return set;
     const rows = await this.boms.find({
@@ -800,27 +716,16 @@ export class MrpService {
     const today = businessTodayIsoDate();
     const blockedKeys = new Set(
       lotRows
-        .filter(
-          (lot) =>
-            isBlockedLotStatus(lot.status) ||
-            isExpiredLotDate(lot.expiryDate, today),
-        )
+        .filter((lot) => isBlockedLotStatus(lot.status) || isExpiredLotDate(lot.expiryDate, today))
         .map((lot) => `${lot.itemId}::${lot.code}`),
     );
     for (const level of levels) {
-      if (
-        level.lotCode &&
-        blockedKeys.has(`${level.itemId}::${level.lotCode}`)
-      ) {
+      if (level.lotCode && blockedKeys.has(`${level.itemId}::${level.lotCode}`)) {
         continue;
       }
       const available =
-        Number(level.quantity) -
-        (ignoreReserved ? 0 : Number(level.reservedQuantity ?? 0));
-      map.set(
-        level.itemId,
-        roundBomQty((map.get(level.itemId) ?? 0) + available),
-      );
+        Number(level.quantity) - (ignoreReserved ? 0 : Number(level.reservedQuantity ?? 0));
+      map.set(level.itemId, roundBomQty((map.get(level.itemId) ?? 0) + available));
     }
     return map;
   }

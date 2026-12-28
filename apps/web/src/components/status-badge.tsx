@@ -44,13 +44,7 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   REMOTE: 'secondary',
 };
 
-export function StatusBadge({
-  status,
-  label,
-}: {
-  status: string;
-  label?: string;
-}) {
+export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const variant = toneByStatus[status] ?? 'outline';
   return <Badge variant={variant}>{label ?? status}</Badge>;
 }

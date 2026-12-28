@@ -19,10 +19,7 @@ import type {
   UserDto,
 } from '@silky/contracts';
 import { PermissionEntity, RoleEntity, UserEntity } from '@silky/database';
-import {
-  RequestContext,
-  type RequestActor,
-} from '../../common/request-context.js';
+import { RequestContext, type RequestActor } from '../../common/request-context.js';
 import { createReferenceCache } from '../../common/ttl-cache.js';
 
 @Injectable()
@@ -47,109 +44,101 @@ export class RbacService {
     });
   }
 
-  async listRoles(
-    tenantId: string,
-    query: ListRolesQuery = {},
-  ): Promise<Paginated<RoleDto>> {
+  async listRoles(tenantId: string, query: ListRolesQuery = {}): Promise<Paginated<RoleDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    return this.referenceCache.getOrLoad(
-      `roles:${tenantId}:p${page}:s${pageSize}`,
-      async () => {
-        const [pageRoles, total] = await this.roles.findAndCount({
-          where: { tenantId },
-          order: { code: 'ASC' },
-          skip: (page - 1) * pageSize,
-          take: pageSize,
-        });
-        const meta = {
-          page,
-          pageSize,
-          total,
-          totalPages: Math.max(1, Math.ceil(total / pageSize)),
-        };
-        if (pageRoles.length === 0) {
-          return { items: [], meta };
-        }
-        const ids = pageRoles.map((row) => row.id);
-        const rows = await this.roles
-          .createQueryBuilder('role')
-          .leftJoin('role.permissions', 'permission')
-          .select('role.id', 'roleId')
-          .addSelect('role.code', 'roleCode')
-          .addSelect('role.name', 'roleName')
-          .addSelect('permission.id', 'permissionId')
-          .addSelect('permission.resource', 'resource')
-          .addSelect('permission.action', 'action')
-          .where('role.id IN (:...ids)', { ids })
-          .orderBy('role.code', 'ASC')
-          .getRawMany<{
-            roleId: string;
-            roleCode: string;
-            roleName: string;
-            permissionId: string | null;
-            resource: string | null;
-            action: string | null;
-          }>();
+    return this.referenceCache.getOrLoad(`roles:${tenantId}:p${page}:s${pageSize}`, async () => {
+      const [pageRoles, total] = await this.roles.findAndCount({
+        where: { tenantId },
+        order: { code: 'ASC' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      });
+      const meta = {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      };
+      if (pageRoles.length === 0) {
+        return { items: [], meta };
+      }
+      const ids = pageRoles.map((row) => row.id);
+      const rows = await this.roles
+        .createQueryBuilder('role')
+        .leftJoin('role.permissions', 'permission')
+        .select('role.id', 'roleId')
+        .addSelect('role.code', 'roleCode')
+        .addSelect('role.name', 'roleName')
+        .addSelect('permission.id', 'permissionId')
+        .addSelect('permission.resource', 'resource')
+        .addSelect('permission.action', 'action')
+        .where('role.id IN (:...ids)', { ids })
+        .orderBy('role.code', 'ASC')
+        .getRawMany<{
+          roleId: string;
+          roleCode: string;
+          roleName: string;
+          permissionId: string | null;
+          resource: string | null;
+          action: string | null;
+        }>();
 
-        const byRole = new Map<
-          string,
-          {
+      const byRole = new Map<
+        string,
+        {
+          id: string;
+          code: string;
+          name: string;
+          permissions: PermissionDto[];
+        }
+      >();
+      for (const row of rows) {
+        let role = byRole.get(row.roleId);
+        if (!role) {
+          role = {
+            id: row.roleId,
+            code: row.roleCode,
+            name: row.roleName,
+            permissions: [],
+          };
+          byRole.set(row.roleId, role);
+        }
+        if (row.permissionId && row.resource && row.action) {
+          role.permissions.push({
+            id: row.permissionId,
+            resource: row.resource as PermissionDto['resource'],
+            action: row.action as PermissionDto['action'],
+          });
+        }
+      }
+
+      const items = ids
+        .map((id) => byRole.get(id))
+        .filter(
+          (
+            role,
+          ): role is {
             id: string;
             code: string;
             name: string;
             permissions: PermissionDto[];
-          }
-        >();
-        for (const row of rows) {
-          let role = byRole.get(row.roleId);
-          if (!role) {
-            role = {
-              id: row.roleId,
-              code: row.roleCode,
-              name: row.roleName,
-              permissions: [],
-            };
-            byRole.set(row.roleId, role);
-          }
-          if (row.permissionId && row.resource && row.action) {
-            role.permissions.push({
-              id: row.permissionId,
-              resource: row.resource as PermissionDto['resource'],
-              action: row.action as PermissionDto['action'],
-            });
-          }
-        }
-
-        const items = ids
-          .map((id) => byRole.get(id))
-          .filter(
-            (
-              role,
-            ): role is {
-              id: string;
-              code: string;
-              name: string;
-              permissions: PermissionDto[];
-            } => role != null,
-          )
-          .map((role) => ({
-            id: role.id,
-            tenantId,
-            code: role.code,
-            name: role.name,
-            permissions: role.permissions.sort((a, b) =>
-              `${a.resource}:${a.action}`.localeCompare(
-                `${b.resource}:${b.action}`,
-              ),
-            ),
-          }));
-        return { items, meta };
-      },
-    );
+          } => role != null,
+        )
+        .map((role) => ({
+          id: role.id,
+          tenantId,
+          code: role.code,
+          name: role.name,
+          permissions: role.permissions.sort((a, b) =>
+            `${a.resource}:${a.action}`.localeCompare(`${b.resource}:${b.action}`),
+          ),
+        }));
+      return { items, meta };
+    });
   }
 
   async createRole(tenantId: string, input: CreateRoleRequest): Promise<RoleDto> {
@@ -181,11 +170,7 @@ export class RbacService {
     return this.toRoleDto(saved);
   }
 
-  async updateRole(
-    tenantId: string,
-    roleId: string,
-    input: UpdateRoleRequest,
-  ): Promise<RoleDto> {
+  async updateRole(tenantId: string, roleId: string, input: UpdateRoleRequest): Promise<RoleDto> {
     const nextName = input.name !== undefined ? input.name.trim() : undefined;
     const nextCode = input.code !== undefined ? input.code.trim() : undefined;
 
@@ -353,10 +338,7 @@ export class RbacService {
     return this.toUserDto(saved);
   }
 
-  async assertCanAssignRoleIds(
-    tenantId: string,
-    roleIds: string[],
-  ): Promise<void> {
+  async assertCanAssignRoleIds(tenantId: string, roleIds: string[]): Promise<void> {
     if (roleIds.length === 0) return;
     const nextRoles = await this.roles.find({
       where: { tenantId, id: In(roleIds) },
@@ -384,11 +366,7 @@ export class RbacService {
     const owned = new Set(actor.permissions);
     const missing = permissions
       .map((permission) => this.permissionKey(permission))
-      .filter(
-        (key) =>
-          !owned.has(key) &&
-          !owned.has(`${key.split(':', 1)[0]}:manage`),
-      );
+      .filter((key) => !owned.has(key) && !owned.has(`${key.split(':', 1)[0]}:manage`));
     if (missing.length > 0) {
       throw new ForbiddenException({
         message: 'rbac.cannotGrantBeyondSelf',
@@ -436,9 +414,7 @@ export class RbacService {
       tenantId: row.tenantId,
       code: row.code,
       name: row.name,
-      permissions: (row.permissions ?? []).map((permission) =>
-        this.toPermissionDto(permission),
-      ),
+      permissions: (row.permissions ?? []).map((permission) => this.toPermissionDto(permission)),
     };
   }
 

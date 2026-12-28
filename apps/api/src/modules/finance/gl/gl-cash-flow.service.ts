@@ -1,16 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, type EntityManager, Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  GlAccountType,
-  GlJournalStatus,
-  MAX_PAGE_SIZE,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, GlAccountType, GlJournalStatus, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CashFlowAccountMappingDto,
   CashFlowMethod,
@@ -32,10 +23,7 @@ import {
   GlJournalLineEntity,
 } from '@silky/database';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
-import {
-  requireIsoDate,
-  toIsoDateOnly,
-} from '../periods/accounting-period.service.js';
+import { requireIsoDate, toIsoDateOnly } from '../periods/accounting-period.service.js';
 import {
   applyCashSignedAmount,
   buildIndirectOperatingAdjustments,
@@ -67,17 +55,12 @@ export class GlCashFlowService {
   ) {}
 
   /** Seed default cash-flow mappings from former hardcoded code sets (idempotent). */
-  async ensureDefaultCashFlowMappings(
-    tenantId: string,
-    manager?: EntityManager,
-  ): Promise<void> {
+  async ensureDefaultCashFlowMappings(tenantId: string, manager?: EntityManager): Promise<void> {
     await this.coa.ensureDefaultAccounts(tenantId, manager);
     const mappingRepo = manager
       ? manager.getRepository(CashFlowAccountMappingEntity)
       : this.cashFlowMappings;
-    const accountsRepo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
+    const accountsRepo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
     const existing = await mappingRepo.find({ where: { tenantId } });
     const byAccountId = new Set(existing.map((row) => row.accountId));
     const seeds = defaultCashFlowMappingSeeds();
@@ -203,10 +186,7 @@ export class GlCashFlowService {
     return dto;
   }
 
-  async deleteCashFlowAccountMapping(
-    tenantId: string,
-    id: string,
-  ): Promise<void> {
+  async deleteCashFlowAccountMapping(tenantId: string, id: string): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(CashFlowAccountMappingEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
@@ -221,9 +201,7 @@ export class GlCashFlowService {
     });
   }
 
-  private async loadCashFlowClassificationMaps(
-    tenantId: string,
-  ): Promise<{
+  private async loadCashFlowClassificationMaps(tenantId: string): Promise<{
     sectionByCode: Map<string, CashFlowSection>;
     wcCodes: Set<string>;
   }> {
@@ -278,11 +256,7 @@ export class GlCashFlowService {
   }
 
   private requireCashFlowSection(value: string): CashFlowSection {
-    if (
-      value !== 'operating' &&
-      value !== 'investing' &&
-      value !== 'financing'
-    ) {
+    if (value !== 'operating' && value !== 'investing' && value !== 'financing') {
       throw new BadRequestException('finance.cashFlow.mapping.invalidSection');
     }
     return value;
@@ -311,22 +285,17 @@ export class GlCashFlowService {
     const method: CashFlowMethod = methodRaw;
 
     await this.coa.ensureDefaultAccounts(tenantId);
-    const { sectionByCode, wcCodes } =
-      await this.loadCashFlowClassificationMaps(tenantId);
+    const { sectionByCode, wcCodes } = await this.loadCashFlowClassificationMaps(tenantId);
     const accounts = await this.accounts.find({ where: { tenantId } });
     const accountById = new Map(accounts.map((row) => [row.id, row]));
     const bankRows = await this.bankAccounts.find({
       where: { tenantId },
       select: ['glAccountId'],
     });
-    const bankGlAccountIds = new Set(
-      bankRows.map((row) => row.glAccountId).filter(Boolean),
-    );
+    const bankGlAccountIds = new Set(bankRows.map((row) => row.glAccountId).filter(Boolean));
     const cashAccounts = accounts.filter(
       (account) =>
-        account.code === '1001' ||
-        Boolean(account.currency) ||
-        bankGlAccountIds.has(account.id),
+        account.code === '1001' || Boolean(account.currency) || bankGlAccountIds.has(account.id),
     );
     const cashIds = cashAccounts.map((account) => account.id);
     if (cashIds.length === 0) {
@@ -345,23 +314,13 @@ export class GlCashFlowService {
     const { items: closingBalances } = await this.getAccountBalances(tenantId, {
       asOf: to,
     });
-    const openingById = new Map(
-      openingBalances.map((row) => [row.accountId, row]),
-    );
-    const closingById = new Map(
-      closingBalances.map((row) => [row.accountId, row]),
-    );
+    const openingById = new Map(openingBalances.map((row) => [row.accountId, row]));
+    const closingById = new Map(closingBalances.map((row) => [row.accountId, row]));
     const openingCash = round4(
-      cashIds.reduce(
-        (sum, accountId) => sum + (openingById.get(accountId)?.balance ?? 0),
-        0,
-      ),
+      cashIds.reduce((sum, accountId) => sum + (openingById.get(accountId)?.balance ?? 0), 0),
     );
     const closingCash = round4(
-      cashIds.reduce(
-        (sum, accountId) => sum + (closingById.get(accountId)?.balance ?? 0),
-        0,
-      ),
+      cashIds.reduce((sum, accountId) => sum + (closingById.get(accountId)?.balance ?? 0), 0),
     );
 
     const cashLines = await this.journalLines
@@ -392,22 +351,18 @@ export class GlCashFlowService {
 
     const totals = emptySectionTotals();
     for (const cashLine of cashLines) {
-      const journalLines = (linesByJournal.get(cashLine.journalId) ?? []).map(
-        (line) => ({
-          accountId: line.accountId,
-          debit: Number(line.debit),
-          credit: Number(line.credit),
-        }),
-      );
+      const journalLines = (linesByJournal.get(cashLine.journalId) ?? []).map((line) => ({
+        accountId: line.accountId,
+        debit: Number(line.debit),
+        credit: Number(line.credit),
+      }));
       const counterpart = pickCounterpartLine(cashIds, journalLines);
       // Pure cash-to-cash transfer: no non-cash counterpart, so it must not be
       // classified into investing/financing. Net cash is unchanged.
       if (!counterpart) {
         continue;
       }
-      const counterpartAccount = counterpart
-        ? accountById.get(counterpart.accountId)
-        : null;
+      const counterpartAccount = counterpart ? accountById.get(counterpart.accountId) : null;
       const section = classifyCashFlowSection(
         counterpartAccount?.code,
         counterpartAccount?.type ?? null,
@@ -471,9 +426,7 @@ export class GlCashFlowService {
       totals.operating.outflow = op.outflow;
     }
 
-    const sections = (
-      ['operating', 'investing', 'financing'] as const
-    ).map((section) => {
+    const sections = (['operating', 'investing', 'financing'] as const).map((section) => {
       const row = totals[section];
       return {
         section,
@@ -482,9 +435,7 @@ export class GlCashFlowService {
         net: round4(row.inflow - row.outflow),
       };
     });
-    const netChange = round4(
-      sections.reduce((sum, row) => round4(sum + row.net), 0),
-    );
+    const netChange = round4(sections.reduce((sum, row) => round4(sum + row.net), 0));
 
     return {
       from,
@@ -504,12 +455,8 @@ export class GlCashFlowService {
     manager?: EntityManager,
   ): Promise<Paginated<GlAccountBalanceDto>> {
     await this.coa.ensureDefaultAccounts(tenantId, manager);
-    const accountsRepo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
-    const linesRepo = manager
-      ? manager.getRepository(GlJournalLineEntity)
-      : this.journalLines;
+    const accountsRepo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
+    const linesRepo = manager ? manager.getRepository(GlJournalLineEntity) : this.journalLines;
     const asOfDate = query.asOf
       ? (() => {
           const raw = query.asOf!.trim();
@@ -570,10 +517,7 @@ export class GlCashFlowService {
       creditTotal: string;
       foreignDebitTotal: string;
       foreignCreditTotal: string;
-    }> =
-      accounts.length === 0
-        ? []
-        : await sumsQb.getRawMany();
+    }> = accounts.length === 0 ? [] : await sumsQb.getRawMany();
 
     const byAccount = new Map(
       rows.map((row) => [
@@ -615,9 +559,7 @@ export class GlCashFlowService {
         page: paginate ? page : 1,
         pageSize: paginate ? pageSize : Math.max(1, resolvedTotal),
         total: resolvedTotal,
-        totalPages: paginate
-          ? Math.max(1, Math.ceil(resolvedTotal / pageSize))
-          : 1,
+        totalPages: paginate ? Math.max(1, Math.ceil(resolvedTotal / pageSize)) : 1,
       },
     };
   }

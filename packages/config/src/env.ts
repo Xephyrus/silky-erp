@@ -43,12 +43,15 @@ const envSchema = z
      * Seed demo tenant + admin/viewer. Defaults on in non-production, off in
      * production. Never commit real passwords; demo password is local-only.
      */
-    SEED_DEMO: z.preprocess((val) => {
-      if (val === undefined || val === '') {
-        return process.env.NODE_ENV === 'production' ? 'false' : 'true';
-      }
-      return val;
-    }, z.enum(['true', 'false']).transform((v) => v === 'true')),
+    SEED_DEMO: z.preprocess(
+      (val) => {
+        if (val === undefined || val === '') {
+          return process.env.NODE_ENV === 'production' ? 'false' : 'true';
+        }
+        return val;
+      },
+      z.enum(['true', 'false']).transform((v) => v === 'true'),
+    ),
     /** One-shot production admin when SEED_DEMO=false. */
     BOOTSTRAP_ADMIN_EMAIL: z.string().default(''),
     BOOTSTRAP_ADMIN_PASSWORD: z.string().default(''),
@@ -56,10 +59,7 @@ const envSchema = z
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV === 'production') {
-      if (
-        value.JWT_SECRET === DEV_JWT_SECRET ||
-        value.JWT_SECRET.length < 32
-      ) {
+      if (value.JWT_SECRET === DEV_JWT_SECRET || value.JWT_SECRET.length < 32) {
         ctx.addIssue({
           code: 'custom',
           path: ['JWT_SECRET'],
@@ -92,8 +92,7 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['BOOTSTRAP_ADMIN_EMAIL'],
-        message:
-          'BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together',
+        message: 'BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together',
       });
     }
     if (email && !z.string().email().safeParse(email).success) {

@@ -1,15 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  SalesOrderStatus,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, SalesOrderStatus } from '@silky/common';
 import type {
   CreateCustomerRequest,
   CustomerDto,
@@ -17,11 +9,7 @@ import type {
   Paginated,
   UpdateCustomerRequest,
 } from '@silky/contracts';
-import {
-  CustomerEntity,
-  PriceListEntity,
-  SalesOrderEntity,
-} from '@silky/database';
+import { CustomerEntity, PriceListEntity, SalesOrderEntity } from '@silky/database';
 import { createReferenceCache } from '../../common/ttl-cache.js';
 
 @Injectable()
@@ -51,9 +39,7 @@ export class CustomerService {
       `customers:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
         const [rows, total] = await this.customers.findAndCount({
-          where: deletedOnly
-            ? { tenantId, deletedAt: Not(IsNull()) }
-            : { tenantId },
+          where: deletedOnly ? { tenantId, deletedAt: Not(IsNull()) } : { tenantId },
           withDeleted: deletedOnly,
           order: { code: 'ASC' },
           skip: (page - 1) * pageSize,
@@ -80,21 +66,13 @@ export class CustomerService {
     return this.toCustomerDto(row);
   }
 
-  async createCustomer(
-    tenantId: string,
-    input: CreateCustomerRequest,
-  ): Promise<CustomerDto> {
+  async createCustomer(tenantId: string, input: CreateCustomerRequest): Promise<CustomerDto> {
     const code = input.code.trim();
     await this.assertUniqueCustomerCode(tenantId, code);
     const contact = this.normalizePartnerContact(input);
-    const priceListId = await this.normalizeCustomerPriceListId(
-      tenantId,
-      input.priceListId,
-    );
+    const priceListId = await this.normalizeCustomerPriceListId(tenantId, input.priceListId);
     const creditLimit = this.normalizeCreditLimit(input.creditLimit);
-    const paymentTermsDays = this.normalizePaymentTermsDays(
-      input.paymentTermsDays,
-    );
+    const paymentTermsDays = this.normalizePaymentTermsDays(input.paymentTermsDays);
     const saved = await this.customers.save(
       this.customers.create({
         tenantId,
@@ -153,18 +131,13 @@ export class CustomerService {
       row.address = this.normalizeOptionalText(input.address, 500);
     }
     if (input.priceListId !== undefined) {
-      row.priceListId = await this.normalizeCustomerPriceListId(
-        tenantId,
-        input.priceListId,
-      );
+      row.priceListId = await this.normalizeCustomerPriceListId(tenantId, input.priceListId);
     }
     if (input.creditLimit !== undefined) {
       row.creditLimit = this.normalizeCreditLimit(input.creditLimit);
     }
     if (input.paymentTermsDays !== undefined) {
-      row.paymentTermsDays = this.normalizePaymentTermsDays(
-        input.paymentTermsDays,
-      );
+      row.paymentTermsDays = this.normalizePaymentTermsDays(input.paymentTermsDays);
     }
     const saved = await this.customers.save(row);
     this.referenceCache.deletePrefix(`customers:${tenantId}:`);
@@ -218,9 +191,7 @@ export class CustomerService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.customers.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
       withDeleted: true,
     });
     if (existing) {
@@ -231,10 +202,7 @@ export class CustomerService {
     }
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -282,11 +250,8 @@ export class CustomerService {
       address: row.address ?? null,
       priceListId: row.priceListId ?? null,
       creditLimit:
-        row.creditLimit == null || row.creditLimit === ''
-          ? null
-          : Number(row.creditLimit),
-      paymentTermsDays:
-        row.paymentTermsDays == null ? null : Number(row.paymentTermsDays),
+        row.creditLimit == null || row.creditLimit === '' ? null : Number(row.creditLimit),
+      paymentTermsDays: row.paymentTermsDays == null ? null : Number(row.paymentTermsDays),
     };
   }
 
@@ -300,9 +265,7 @@ export class CustomerService {
     return String(value);
   }
 
-  private normalizePaymentTermsDays(
-    value: number | null | undefined,
-  ): number | null {
+  private normalizePaymentTermsDays(value: number | null | undefined): number | null {
     if (value === undefined || value === null) {
       return null;
     }

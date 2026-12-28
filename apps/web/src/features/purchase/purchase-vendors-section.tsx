@@ -50,8 +50,7 @@ export function PurchaseVendorsSection() {
   const [editVendorContactPhone, setEditVendorContactPhone] = useState('');
   const [editVendorContactEmail, setEditVendorContactEmail] = useState('');
   const [editVendorAddress, setEditVendorAddress] = useState('');
-  const [editVendorPaymentTermsDays, setEditVendorPaymentTermsDays] =
-    useState('');
+  const [editVendorPaymentTermsDays, setEditVendorPaymentTermsDays] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -236,10 +235,7 @@ export function PurchaseVendorsSection() {
                 setShowDeletedVendors(checked === true);
               }}
             />
-            <FieldLabel
-              htmlFor="show-deleted-vendors"
-              className="h-4 items-center leading-none"
-            >
+            <FieldLabel htmlFor="show-deleted-vendors" className="h-4 items-center leading-none">
               {t('common.showDeleted')}
             </FieldLabel>
           </Field>

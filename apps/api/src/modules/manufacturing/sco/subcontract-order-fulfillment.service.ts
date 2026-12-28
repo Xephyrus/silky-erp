@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   ApprovalDocumentType,
@@ -11,14 +7,8 @@ import {
   StockMovementType,
   SubcontractOrderStatus,
 } from '@silky/common';
-import type {
-  ReceiveSubcontractOrderRequest,
-  SubcontractOrderDto,
-} from '@silky/contracts';
-import {
-  SubcontractOrderEntity,
-  SubcontractOrderLineEntity,
-} from '@silky/database';
+import type { ReceiveSubcontractOrderRequest, SubcontractOrderDto } from '@silky/contracts';
+import { SubcontractOrderEntity, SubcontractOrderLineEntity } from '@silky/database';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
 import { moneyProduct, round4 } from '../../finance/gl/gl-math.util.js';
@@ -34,10 +24,7 @@ import {
   nextGlEventSourceId,
   roundWipAmount,
 } from '../wo/wo-cost.util.js';
-import {
-  requirePositiveQty,
-  SubcontractOrderSupportService,
-} from './subcontract-order-support.js';
+import { requirePositiveQty, SubcontractOrderSupportService } from './subcontract-order-support.js';
 
 @Injectable()
 export class SubcontractOrderFulfillmentService {
@@ -184,9 +171,7 @@ export class SubcontractOrderFulfillmentService {
           manager,
         );
         row.glEventSeq = nextSeq;
-        row.wipAmount = String(
-          roundWipAmount(Number(row.wipAmount ?? 0) + fee),
-        );
+        row.wipAmount = String(roundWipAmount(Number(row.wipAmount ?? 0) + fee));
       }
 
       const released = await this.support.postCompleteWipGl(
@@ -200,13 +185,7 @@ export class SubcontractOrderFulfillmentService {
         manager,
       );
       if (released > 0) {
-        await this.support.applyManufactureUnitCost(
-          tenantId,
-          row.itemId,
-          qty,
-          released,
-          manager,
-        );
+        await this.support.applyManufactureUnitCost(tenantId, row.itemId, qty, released, manager);
       }
 
       if (row.purchaseOrderId) {
@@ -228,10 +207,7 @@ export class SubcontractOrderFulfillmentService {
     });
   }
 
-  async cancelSubcontractOrder(
-    tenantId: string,
-    id: string,
-  ): Promise<SubcontractOrderDto> {
+  async cancelSubcontractOrder(tenantId: string, id: string): Promise<SubcontractOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(SubcontractOrderEntity);
       const linesRepo = manager.getRepository(SubcontractOrderLineEntity);
@@ -251,9 +227,7 @@ export class SubcontractOrderFulfillmentService {
         });
       }
       if (Number(row.completedQuantity) > 1e-9) {
-        throw new BadRequestException(
-          'manufacturing.subcontract.cannotCancelAfterReceive',
-        );
+        throw new BadRequestException('manufacturing.subcontract.cannotCancelAfterReceive');
       }
       const lines = await linesRepo.find({
         where: { subcontractOrderId: row.id, tenantId },
@@ -277,22 +251,14 @@ export class SubcontractOrderFulfillmentService {
         );
       }
       if (issuedByItem.size > 0) {
-        const expectedSerials = await expectedIssuedSerialCount(
-          tenantId,
-          issuedByItem,
-          manager,
-        );
+        const expectedSerials = await expectedIssuedSerialCount(tenantId, issuedByItem, manager);
         // Same pattern as WO cancel / SO unship: restore SN then reverse stock.
-        const restored =
-          await this.inventoryService.restoreAllSerialsForOutboundSource(
-            tenantId,
-            {
-              warehouseId: row.warehouseId,
-              sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
-              sourceId: row.id,
-              manager,
-            },
-          );
+        const restored = await this.inventoryService.restoreAllSerialsForOutboundSource(tenantId, {
+          warehouseId: row.warehouseId,
+          sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+          sourceId: row.id,
+          manager,
+        });
         // Legacy issues may have no serial outbound records; allow restoring
         // fewer than issued, but never more than issued.
         if (restored > expectedSerials) {

@@ -87,9 +87,7 @@ export function PurchaseReturnsSection() {
         await Promise.all([
           purchaseApi.listVendors({ page: 1, pageSize: 100 }),
           inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-          inventoryApi
-            .listWarehouses({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
+          inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
           purchaseApi.listOrders({ page: 1, pageSize: 100 }),
           purchaseReturnApi.list({ page: 1, pageSize: 20 }),
         ]);
@@ -106,8 +104,7 @@ export function PurchaseReturnsSection() {
       setPrVendorId((value) => value || liveVendorPage.items[0]?.id || '');
       setPrItemId((value) => value || firstActive?.id || '');
       setReceiveWarehouseId(
-        (value) =>
-          value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
+        (value) => value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
       );
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -149,9 +146,7 @@ export function PurchaseReturnsSection() {
     }
     setBusyId('create-pr');
     try {
-      const sourcePo = prSourcePoId
-        ? orders.find((order) => order.id === prSourcePoId)
-        : undefined;
+      const sourcePo = prSourcePoId ? orders.find((order) => order.id === prSourcePoId) : undefined;
       const sourceLine = sourcePo?.lines.find((line) => line.itemId === prItemId);
       const created = await purchaseReturnApi.create({
         vendorId: prVendorId,
@@ -177,10 +172,7 @@ export function PurchaseReturnsSection() {
     }
   }
 
-  async function runReturnAction(
-    doc: PurchaseReturnDto,
-    action: 'submit' | 'cancel' | 'delete',
-  ) {
+  async function runReturnAction(doc: PurchaseReturnDto, action: 'submit' | 'cancel' | 'delete') {
     setBusyId(doc.id);
     setError(null);
     setMessage(null);
@@ -320,8 +312,7 @@ export function PurchaseReturnsSection() {
                 const po = orders.find((row) => row.id === id);
                 if (po) {
                   setPrVendorId(po.vendorId);
-                  const line =
-                    po.lines.find((row) => row.receivedQuantity > 0) ?? po.lines[0];
+                  const line = po.lines.find((row) => row.receivedQuantity > 0) ?? po.lines[0];
                   if (line) {
                     setPrItemId(line.itemId);
                     setPrQty(String(Math.max(1, line.receivedQuantity)));
@@ -355,12 +346,7 @@ export function PurchaseReturnsSection() {
           </label>
           <label>
             {t('inventory.quantity')}
-            <Input
-              name="prQty"
-              value={prQty}
-              onChange={(e) => setPrQty(e.target.value)}
-              required
-            />
+            <Input name="prQty" value={prQty} onChange={(e) => setPrQty(e.target.value)} required />
           </label>
           <label>
             {t('inventory.reason')}
@@ -405,8 +391,7 @@ export function PurchaseReturnsSection() {
                   })
                   .join(', ');
                 const canSubmit = doc.status === 'DRAFT';
-                const canPost =
-                  doc.status === 'SUBMITTED' || doc.status === 'PARTIALLY_RETURNED';
+                const canPost = doc.status === 'SUBMITTED' || doc.status === 'PARTIALLY_RETURNED';
                 const canCancel =
                   (doc.status === 'DRAFT' ||
                     doc.status === 'PENDING_APPROVAL' ||
@@ -432,10 +417,7 @@ export function PurchaseReturnsSection() {
                           </Button>
                         ) : null}
                         {canPost ? (
-                          <Button
-                            disabled={busyId === doc.id}
-                            onClick={() => startPostReturn(doc)}
-                          >
+                          <Button disabled={busyId === doc.id} onClick={() => startPostReturn(doc)}>
                             {t('purchase.return.post')}
                           </Button>
                         ) : null}
@@ -479,9 +461,7 @@ export function PurchaseReturnsSection() {
                 name="receiveWarehouseId-2"
                 className="w-full"
                 value={receiveWarehouseId}
-                disabled={Boolean(
-                  returns.find((row) => row.id === postingReturnId)?.warehouseId,
-                )}
+                disabled={Boolean(returns.find((row) => row.id === postingReturnId)?.warehouseId)}
                 onChange={(e) => setReceiveWarehouseId(e.target.value)}
               >
                 {fulfillmentWarehouses.map((warehouse) => (
@@ -501,52 +481,50 @@ export function PurchaseReturnsSection() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(returns.find((row) => row.id === postingReturnId)?.lines ?? []).map(
-                  (line) => {
-                    const item = itemMap.get(line.itemId);
-                    const serialTracked = Boolean(item?.serialTracked);
-                    return (
-                      <TableRow key={line.id}>
-                        <TableCell>
-                          {item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.returnedQuantity}/{line.quantity}
-                        </TableCell>
-                        <TableCell className="num">
-                          <Input
-                            name="postQtys"
-                            value={postQtys[line.id] ?? '0'}
+                {(returns.find((row) => row.id === postingReturnId)?.lines ?? []).map((line) => {
+                  const item = itemMap.get(line.itemId);
+                  const serialTracked = Boolean(item?.serialTracked);
+                  return (
+                    <TableRow key={line.id}>
+                      <TableCell>
+                        {item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}
+                      </TableCell>
+                      <TableCell className="num">
+                        {line.returnedQuantity}/{line.quantity}
+                      </TableCell>
+                      <TableCell className="num">
+                        <Input
+                          name="postQtys"
+                          value={postQtys[line.id] ?? '0'}
+                          onChange={(e) =>
+                            setPostQtys((prev) => ({
+                              ...prev,
+                              [line.id]: e.target.value,
+                            }))
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`postSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={postSerials[line.id] ?? ''}
                             onChange={(e) =>
-                              setPostQtys((prev) => ({
+                              setPostSerials((prev) => ({
                                 ...prev,
                                 [line.id]: e.target.value,
                               }))
                             }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
                           />
-                        </TableCell>
-                        <TableCell>
-                          {serialTracked ? (
-                            <Textarea
-                              name={`postSerials-${line.id}`}
-                              className="min-h-16 font-mono text-xs"
-                              value={postSerials[line.id] ?? ''}
-                              onChange={(e) =>
-                                setPostSerials((prev) => ({
-                                  ...prev,
-                                  [line.id]: e.target.value,
-                                }))
-                              }
-                              placeholder={t('inventory.serial.codesPlaceholder')}
-                            />
-                          ) : (
-                            <span className="status-msg">—</span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  },
-                )}
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
             <div className="form-actions">

@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "24"
-  PNPM_VERSION: "12.23.0"
+  NODE_VERSION: '24'
+  PNPM_VERSION: '12.23.0'
 
 jobs:
   quality:
@@ -58,7 +58,7 @@ jobs:
       - name: Migrations (fresh Postgres)
         env:
           DB_TYPE: postgres
-          DB_SSL: "false"
+          DB_SSL: 'false'
           NODE_ENV: production
           JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/silky_ci?sslmode=disable
@@ -67,7 +67,7 @@ jobs:
       - name: Migrations idempotent
         env:
           DB_TYPE: postgres
-          DB_SSL: "false"
+          DB_SSL: 'false'
           NODE_ENV: production
           JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/silky_ci?sslmode=disable

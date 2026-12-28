@@ -42,10 +42,7 @@ export function evaluateKitStatus(lines: KitLineInput[]): KitStatusResult {
   for (const line of lines) {
     const itemId = String(line.componentItemId ?? '');
     if (!itemId || freeLeft.has(itemId)) continue;
-    freeLeft.set(
-      itemId,
-      Math.max(0, Number(line.freeAvailableQuantity) || 0),
-    );
+    freeLeft.set(itemId, Math.max(0, Number(line.freeAvailableQuantity) || 0));
   }
 
   const evaluated: KitLineResult[] = lines.map((line) => {

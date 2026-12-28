@@ -12,16 +12,12 @@ export function backflushIssueQuantity(input: {
   accountedAfter?: number;
 }): number {
   const { requiredQuantity, issuedQuantity, plannedQuantity } = input;
-  const accountedAfter = Number(
-    input.accountedAfter ?? input.completedAfter ?? 0,
-  );
+  const accountedAfter = Number(input.accountedAfter ?? input.completedAfter ?? 0);
   if (!(plannedQuantity > 0) || !(accountedAfter > 0)) {
     return 0;
   }
   const needed =
-    Math.round(
-      ((requiredQuantity * accountedAfter) / plannedQuantity) * 10000,
-    ) / 10000;
+    Math.round(((requiredQuantity * accountedAfter) / plannedQuantity) * 10000) / 10000;
   const shortfall = Math.round((needed - issuedQuantity) * 10000) / 10000;
   return shortfall > 1e-9 ? shortfall : 0;
 }

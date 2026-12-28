@@ -20,11 +20,7 @@ describe('t', () => {
   });
 
   it('interpolates org.codeExists in zh-CN and en', () => {
-    expect(t('zh-CN', 'org.codeExists', { code: 'HQ' })).toBe(
-      '组织编码已存在：HQ',
-    );
-    expect(t('en', 'org.codeExists', { code: 'HQ' })).toBe(
-      'Organization code already exists: HQ',
-    );
+    expect(t('zh-CN', 'org.codeExists', { code: 'HQ' })).toBe('组织编码已存在：HQ');
+    expect(t('en', 'org.codeExists', { code: 'HQ' })).toBe('Organization code already exists: HQ');
   });
 });

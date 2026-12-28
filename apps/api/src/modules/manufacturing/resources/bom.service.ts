@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { BomExplosionMode, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
@@ -30,9 +26,7 @@ import {
 function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {
     throw new BadRequestException(
-      error.args
-        ? { message: error.message, args: error.args }
-        : error.message,
+      error.args ? { message: error.message, args: error.args } : error.message,
     );
   }
   throw error;
@@ -92,10 +86,7 @@ export class BomService {
     private readonly bomLines: Repository<BomLineEntity>,
   ) {}
 
-  async listBoms(
-    tenantId: string,
-    query: ListBomsQuery = {},
-  ): Promise<Paginated<BomDto>> {
+  async listBoms(tenantId: string, query: ListBomsQuery = {}): Promise<Paginated<BomDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -125,9 +116,7 @@ export class BomService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toBomDto(row, undefined, linesByBomId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toBomDto(row, undefined, linesByBomId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -152,10 +141,7 @@ export class BomService {
     const code = requireTrimmed(input.code, 'code');
     const name = requireTrimmed(input.name, 'name');
     const itemId = requireTrimmed(input.itemId, 'itemId');
-    const outputQuantity = requirePositiveQty(
-      input.outputQuantity ?? 1,
-      'outputQuantity',
-    );
+    const outputQuantity = requirePositiveQty(input.outputQuantity ?? 1, 'outputQuantity');
     const isActive = input.isActive === undefined ? true : Boolean(input.isActive);
     const explosionMode = parseExplosionMode(input.explosionMode);
     const lines = this.normalizeLines(input.lines, itemId);
@@ -206,11 +192,7 @@ export class BomService {
     });
   }
 
-  async updateBom(
-    tenantId: string,
-    bomId: string,
-    input: UpdateBomRequest,
-  ): Promise<BomDto> {
+  async updateBom(tenantId: string, bomId: string, input: UpdateBomRequest): Promise<BomDto> {
     if (
       input.code === undefined &&
       input.name === undefined &&
@@ -245,23 +227,15 @@ export class BomService {
         row.itemId = itemId;
       }
       if (input.outputQuantity !== undefined) {
-        row.outputQuantity = String(
-          requirePositiveQty(input.outputQuantity, 'outputQuantity'),
-        );
+        row.outputQuantity = String(requirePositiveQty(input.outputQuantity, 'outputQuantity'));
       }
       if (input.explosionMode !== undefined) {
         row.explosionMode = parseExplosionMode(input.explosionMode);
       }
 
-      const nextActive =
-        input.isActive === undefined ? row.isActive : Boolean(input.isActive);
+      const nextActive = input.isActive === undefined ? row.isActive : Boolean(input.isActive);
       if (nextActive) {
-        await this.lockItemAndClearActiveBoms(
-          tenantId,
-          row.itemId,
-          bomId,
-          manager,
-        );
+        await this.lockItemAndClearActiveBoms(tenantId, row.itemId, bomId, manager);
       }
       row.isActive = nextActive;
 
@@ -310,16 +284,9 @@ export class BomService {
   /**
    * Active BOM graph keyed by finished-good item id (for explode / MRP / WO).
    */
-  async loadActiveBomGraph(
-    tenantId: string,
-    manager?: EntityManager,
-  ): Promise<ActiveBomGraph> {
-    const boms = manager
-      ? manager.getRepository(BomEntity)
-      : this.boms;
-    const bomLines = manager
-      ? manager.getRepository(BomLineEntity)
-      : this.bomLines;
+  async loadActiveBomGraph(tenantId: string, manager?: EntityManager): Promise<ActiveBomGraph> {
+    const boms = manager ? manager.getRepository(BomEntity) : this.boms;
+    const bomLines = manager ? manager.getRepository(BomLineEntity) : this.bomLines;
     const active = await boms.find({ where: { tenantId, isActive: true } });
     const graph: ActiveBomGraph = new Map();
     for (const bom of active) {
@@ -386,10 +353,7 @@ export class BomService {
     const normalized: Array<{ componentItemId: string; quantity: number }> = [];
     for (const [index, line] of lines.entries()) {
       const label = `lines[${index}]`;
-      const componentItemId = requireTrimmed(
-        line?.componentItemId,
-        `${label}.componentItemId`,
-      );
+      const componentItemId = requireTrimmed(line?.componentItemId, `${label}.componentItemId`);
       if (componentItemId === finishedItemId) {
         throw new BadRequestException('manufacturing.bom.componentIsFinished');
       }
@@ -416,9 +380,7 @@ export class BomService {
   ): Promise<void> {
     const boms = manager.getRepository(BomEntity);
     const existing = await boms.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
     });
     if (existing) {
       throw new BadRequestException({

@@ -1,8 +1,4 @@
-import type {
-  SalesOrderStatus,
-  SalesQuoteStatus,
-  SalesReturnStatus,
-} from '@silky/common';
+import type { SalesOrderStatus, SalesQuoteStatus, SalesReturnStatus } from '@silky/common';
 import type { PageQuery, TenantScoped } from './common.js';
 
 export interface CustomerDto extends TenantScoped {

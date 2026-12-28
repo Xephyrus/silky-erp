@@ -78,9 +78,7 @@ export async function runBankReconSuite({
     { token },
   );
   const suggestionHit = (Array.isArray(matchSuggestions) ? matchSuggestions : []).find(
-    (row) =>
-      row.lineId === bankStatement.lines[0].id &&
-      row.journalLineId === cashDebitLine.id,
+    (row) => row.lineId === bankStatement.lines[0].id && row.journalLineId === cashDebitLine.id,
   );
   results.push({
     step: 'bank-statement-match-suggestions',
@@ -92,21 +90,18 @@ export async function runBankReconSuite({
     dayDelta: suggestionHit?.dayDelta,
   });
 
-  const matchedStatement = await req(
-    `/bank-statements/${bankStatement.id}/confirm-matches`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        matches: [
-          {
-            lineId: bankStatement.lines[0].id,
-            journalLineId: cashDebitLine.id,
-          },
-        ],
-      },
+  const matchedStatement = await req(`/bank-statements/${bankStatement.id}/confirm-matches`, {
+    method: 'POST',
+    token,
+    body: {
+      matches: [
+        {
+          lineId: bankStatement.lines[0].id,
+          journalLineId: cashDebitLine.id,
+        },
+      ],
     },
-  );
+  });
   results.push({
     step: 'bank-statement-confirm-matches',
     ok: matchedStatement.lines?.[0]?.matchedJournalLineId === cashDebitLine.id,
@@ -119,21 +114,17 @@ export async function runBankReconSuite({
   });
   results.push({
     step: 'bank-statement-complete',
-    ok:
-      completedStatement.status === 'RECONCILED' &&
-      Boolean(completedStatement.reconciledAt),
+    ok: completedStatement.status === 'RECONCILED' && Boolean(completedStatement.reconciledAt),
     status: completedStatement?.status,
   });
 
-  const reopenedStatement = await req(
-    `/bank-statements/${bankStatement.id}/reopen`,
-    { method: 'POST', token },
-  );
+  const reopenedStatement = await req(`/bank-statements/${bankStatement.id}/reopen`, {
+    method: 'POST',
+    token,
+  });
   results.push({
     step: 'bank-statement-reopen',
-    ok:
-      reopenedStatement.status === 'DRAFT' &&
-      reopenedStatement.reconciledAt == null,
+    ok: reopenedStatement.status === 'DRAFT' && reopenedStatement.reconciledAt == null,
     status: reopenedStatement?.status,
     reconciledAt: reopenedStatement?.reconciledAt,
   });
@@ -152,14 +143,11 @@ export async function runBankReconSuite({
     ok: reopenDraftBlocked,
   });
 
-  const unmatchedAfterReopen = await req(
-    `/bank-statements/${bankStatement.id}/unmatch`,
-    {
-      method: 'POST',
-      token,
-      body: { lineId: reopenedStatement.lines[0].id },
-    },
-  );
+  const unmatchedAfterReopen = await req(`/bank-statements/${bankStatement.id}/unmatch`, {
+    method: 'POST',
+    token,
+    body: { lineId: reopenedStatement.lines[0].id },
+  });
   results.push({
     step: 'bank-statement-unmatch-after-reopen',
     ok:
@@ -168,26 +156,22 @@ export async function runBankReconSuite({
     matchedJournalLineId: unmatchedAfterReopen.lines?.[0]?.matchedJournalLineId,
   });
 
-  const rematchedAfterReopen = await req(
-    `/bank-statements/${bankStatement.id}/match`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        lineId: unmatchedAfterReopen.lines[0].id,
-        journalLineId: cashDebitLine.id,
-      },
+  const rematchedAfterReopen = await req(`/bank-statements/${bankStatement.id}/match`, {
+    method: 'POST',
+    token,
+    body: {
+      lineId: unmatchedAfterReopen.lines[0].id,
+      journalLineId: cashDebitLine.id,
     },
-  );
-  const recompletedStatement = await req(
-    `/bank-statements/${bankStatement.id}/complete`,
-    { method: 'POST', token },
-  );
+  });
+  const recompletedStatement = await req(`/bank-statements/${bankStatement.id}/complete`, {
+    method: 'POST',
+    token,
+  });
   results.push({
     step: 'bank-statement-recomplete-after-reopen',
     ok:
-      rematchedAfterReopen.lines?.[0]?.matchedJournalLineId ===
-        cashDebitLine.id &&
+      rematchedAfterReopen.lines?.[0]?.matchedJournalLineId === cashDebitLine.id &&
       recompletedStatement.status === 'RECONCILED' &&
       Boolean(recompletedStatement.reconciledAt),
     status: recompletedStatement?.status,
@@ -236,17 +220,14 @@ export async function runBankReconSuite({
       lines: [],
     },
   });
-  const multiFormatImported = await req(
-    `/bank-statements/${multiFormatStatement.id}/import`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        format: 'debit_credit',
-        csv: `交易日期,借方金额,贷方金额,摘要\n${journalEntryDate},,7,smoke debit credit\n`,
-      },
+  const multiFormatImported = await req(`/bank-statements/${multiFormatStatement.id}/import`, {
+    method: 'POST',
+    token,
+    body: {
+      format: 'debit_credit',
+      csv: `交易日期,借方金额,贷方金额,摘要\n${journalEntryDate},,7,smoke debit credit\n`,
     },
-  );
+  });
   results.push({
     step: 'bank-statement-multi-format-import',
     ok:
@@ -297,10 +278,7 @@ export async function runBankReconSuite({
       ],
     },
   });
-  const remainderJournalPosted = await submitAndApproveGlJournal(
-    token,
-    remainderJournalDraft.id,
-  );
+  const remainderJournalPosted = await submitAndApproveGlJournal(token, remainderJournalDraft.id);
   const cashDebit3Line = (remainderJournalPosted.lines ?? []).find(
     (line) => line.accountId === cashAccount.id && Number(line.debit) === 3,
   );
@@ -337,10 +315,7 @@ export async function runBankReconSuite({
       ],
     },
   });
-  const journalPartialPosted = await submitAndApproveGlJournal(
-    token,
-    journalPartialDraft.id,
-  );
+  const journalPartialPosted = await submitAndApproveGlJournal(token, journalPartialDraft.id);
   const cashDebit10Line = (journalPartialPosted.lines ?? []).find(
     (line) => line.accountId === cashAccount.id && Number(line.debit) === 10,
   );
@@ -366,18 +341,15 @@ export async function runBankReconSuite({
       ],
     },
   });
-  const journalPartialMatchA = await req(
-    `/bank-statements/${journalPartialStatement.id}/match`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        lineId: journalPartialStatement.lines[0].id,
-        journalLineId: cashDebit10Line.id,
-        amount: 4,
-      },
+  const journalPartialMatchA = await req(`/bank-statements/${journalPartialStatement.id}/match`, {
+    method: 'POST',
+    token,
+    body: {
+      lineId: journalPartialStatement.lines[0].id,
+      journalLineId: cashDebit10Line.id,
+      amount: 4,
     },
-  );
+  });
   const candidatesAfterPartialA = await req(
     `/bank-accounts/${bankAccount.id}/recon-candidates?from=${encodeURIComponent(journalEntryDate)}&to=${encodeURIComponent(journalEntryDate)}`,
     { token },
@@ -385,18 +357,15 @@ export async function runBankReconSuite({
   const openAfterPartialA = (
     Array.isArray(candidatesAfterPartialA) ? candidatesAfterPartialA : []
   ).find((row) => row.journalLineId === cashDebit10Line.id);
-  const journalPartialMatchB = await req(
-    `/bank-statements/${journalPartialStatement.id}/match`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        lineId: journalPartialStatement.lines[1].id,
-        journalLineId: cashDebit10Line.id,
-        amount: 6,
-      },
+  const journalPartialMatchB = await req(`/bank-statements/${journalPartialStatement.id}/match`, {
+    method: 'POST',
+    token,
+    body: {
+      lineId: journalPartialStatement.lines[1].id,
+      journalLineId: cashDebit10Line.id,
+      amount: 6,
     },
-  );
+  });
   const journalPartialCompleted = await req(
     `/bank-statements/${journalPartialStatement.id}/complete`,
     { method: 'POST', token },
@@ -405,22 +374,18 @@ export async function runBankReconSuite({
     `/bank-accounts/${bankAccount.id}/recon-candidates?from=${encodeURIComponent(journalEntryDate)}&to=${encodeURIComponent(journalEntryDate)}`,
     { token },
   );
-  const stillOpenAfterFull = (
-    Array.isArray(candidatesAfterFull) ? candidatesAfterFull : []
-  ).find((row) => row.journalLineId === cashDebit10Line.id);
+  const stillOpenAfterFull = (Array.isArray(candidatesAfterFull) ? candidatesAfterFull : []).find(
+    (row) => row.journalLineId === cashDebit10Line.id,
+  );
   results.push({
     step: 'bank-statement-journal-partial-match',
     ok:
       journalPartialMatchA.lines?.some(
-        (line) =>
-          line.matchedJournalLineId === cashDebit10Line.id &&
-          Number(line.amount) === 4,
+        (line) => line.matchedJournalLineId === cashDebit10Line.id && Number(line.amount) === 4,
       ) &&
       Number(openAfterPartialA?.openAmount) === 6 &&
       Number(openAfterPartialA?.matchedAmount) === 4 &&
-      journalPartialMatchB.lines?.every((line) =>
-        Boolean(line.matchedJournalLineId),
-      ) &&
+      journalPartialMatchB.lines?.every((line) => Boolean(line.matchedJournalLineId)) &&
       journalPartialCompleted.status === 'RECONCILED' &&
       stillOpenAfterFull == null,
     openAfterPartialA: openAfterPartialA?.openAmount,

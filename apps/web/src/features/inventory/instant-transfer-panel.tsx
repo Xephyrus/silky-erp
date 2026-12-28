@@ -1,13 +1,7 @@
 'use client';
 
 import { useEffect, useState, type SubmitEvent } from 'react';
-import {
-  Button,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Textarea,
-} from '@silky/ui';
+import { Button, Input, NativeSelect, NativeSelectOption, Textarea } from '@silky/ui';
 import type { ItemDto, WarehouseDto } from '@silky/contracts';
 import { inventoryApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
@@ -45,11 +39,7 @@ export function InstantTransferPanel({
   useEffect(() => {
     setInstantFromId((value) => value || fulfillmentWarehouses[0]?.id || '');
     setInstantToId(
-      (value) =>
-        value ||
-        fulfillmentWarehouses[1]?.id ||
-        fulfillmentWarehouses[0]?.id ||
-        '',
+      (value) => value || fulfillmentWarehouses[1]?.id || fulfillmentWarehouses[0]?.id || '',
     );
   }, [fulfillmentWarehouses]);
 

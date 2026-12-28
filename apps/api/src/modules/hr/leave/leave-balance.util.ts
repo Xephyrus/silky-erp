@@ -33,11 +33,7 @@ export function resolveAnnualDays(
   return null;
 }
 
-export function canConsume(
-  grantedDays: number,
-  usedDays: number,
-  requestDays: number,
-): boolean {
+export function canConsume(grantedDays: number, usedDays: number, requestDays: number): boolean {
   return remainingDays(grantedDays, usedDays) + 1e-9 >= requestDays;
 }
 
@@ -60,10 +56,7 @@ export function monthlyAccrualChunk(annualDays: number, month: number): number {
 }
 
 /** Sum of monthly chunks for months 1..throughMonth (0 → 0). */
-export function accruedGrantThrough(
-  annualDays: number,
-  throughMonth: number,
-): number {
+export function accruedGrantThrough(annualDays: number, throughMonth: number): number {
   const capped = Math.max(0, Math.min(12, Math.floor(throughMonth)));
   let total = 0;
   for (let m = 1; m <= capped; m += 1) {
@@ -82,10 +75,7 @@ export function carryoverDays(remaining: number, maxDays: number): number {
  * Target accrual month when ensuring a year balance:
  * past years → 12; future years → 0; current year → UTC month.
  */
-export function defaultAccrualThroughMonth(
-  year: number,
-  now: Date = new Date(),
-): number {
+export function defaultAccrualThroughMonth(year: number, now: Date = new Date()): number {
   const currentYear = now.getUTCFullYear();
   if (year < currentYear) return 12;
   if (year > currentYear) return 0;

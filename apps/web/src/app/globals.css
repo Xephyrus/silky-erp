@@ -117,17 +117,17 @@
    * Skip horizontal checkbox/radio rows.
    */
   label:has(
-    > :is(
-      [data-slot='input'],
-      [data-slot='native-select-wrapper'],
-      [data-slot='select-trigger'],
-      [data-slot='textarea'],
-      [data-slot='input-group'],
-      input:not([type='checkbox']):not([type='radio']),
-      select,
-      textarea
-    )
-  ):not(:has(> [data-slot='checkbox'])):not(:has(> [role='checkbox'])) {
+      > :is(
+        [data-slot='input'],
+        [data-slot='native-select-wrapper'],
+        [data-slot='select-trigger'],
+        [data-slot='textarea'],
+        [data-slot='input-group'],
+        input:not([type='checkbox']):not([type='radio']),
+        select,
+        textarea
+      )
+    ):not(:has(> [data-slot='checkbox'])):not(:has(> [role='checkbox'])) {
     display: flex;
     flex-direction: column;
     gap: 0.625rem;

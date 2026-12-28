@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { EmployeeStatus } from '@silky/common';
 import {
   Button,
@@ -33,11 +27,7 @@ import type {
   ShiftRosterEntryDto,
   WorkShiftDto,
 } from '@silky/contracts';
-import {
-  employeeApi,
-  shiftRosterApi,
-  workShiftApi,
-} from '../../lib/api';
+import { employeeApi, shiftRosterApi, workShiftApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import {
@@ -99,18 +89,14 @@ export function HrShiftsSection() {
     try {
       const [nextLiveEmployees, pagedShifts, liveShiftPage] = await Promise.all([
         employeeApi.list({ page: 1, pageSize: 100 }),
-        workShiftApi
-          .list({ page: 1, pageSize: 20 })
-          .catch(() => ({
-            items: [] as WorkShiftDto[],
-            meta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
-          })),
-        workShiftApi
-          .list({ page: 1, pageSize: 100 })
-          .catch(() => ({
-            items: [] as WorkShiftDto[],
-            meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
-          })),
+        workShiftApi.list({ page: 1, pageSize: 20 }).catch(() => ({
+          items: [] as WorkShiftDto[],
+          meta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+        })),
+        workShiftApi.list({ page: 1, pageSize: 100 }).catch(() => ({
+          items: [] as WorkShiftDto[],
+          meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
+        })),
       ]);
       setLiveEmployees(nextLiveEmployees.items);
       setWorkShifts(pagedShifts.items);
@@ -359,22 +345,16 @@ export function HrShiftsSection() {
         <form className="form-grid mb-4" onSubmit={(e) => void onSubmitShift(e)}>
           <label>
             {t('hr.shift.code')}
-            <Input
-              value={shiftCode}
-              onChange={(e) => setShiftCode(e.target.value)}
-              required
-            />
+            <Input value={shiftCode} onChange={(e) => setShiftCode(e.target.value)} required />
           </label>
           <label>
             {t('hr.shift.name')}
-            <Input
-              value={shiftName}
-              onChange={(e) => setShiftName(e.target.value)}
-            />
+            <Input value={shiftName} onChange={(e) => setShiftName(e.target.value)} />
           </label>
           <label>
             {t('hr.shift.startTime')}
-            <Input className="mono"
+            <Input
+              className="mono"
               value={shiftStart}
               onChange={(e) => setShiftStart(e.target.value)}
               placeholder="09:00"
@@ -383,7 +363,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.shift.endTime')}
-            <Input className="mono"
+            <Input
+              className="mono"
               value={shiftEnd}
               onChange={(e) => setShiftEnd(e.target.value)}
               placeholder="18:00"
@@ -392,7 +373,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.shift.breakMinutes')}
-            <Input className="num"
+            <Input
+              className="num"
               type="number"
               min="0"
               step="1"
@@ -402,7 +384,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.shift.lateGrace')}
-            <Input className="num"
+            <Input
+              className="num"
               type="number"
               min="0"
               step="1"
@@ -412,7 +395,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.shift.earlyGrace')}
-            <Input className="num"
+            <Input
+              className="num"
               type="number"
               min="0"
               step="1"
@@ -522,7 +506,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.filterEmployee')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={rosterEmployeeId}
               onChange={(e) => setRosterEmployeeId(e.target.value)}
             >
@@ -551,7 +536,8 @@ export function HrShiftsSection() {
         <form className="form-grid mb-4" onSubmit={(e) => void onSaveRosterDay(e)}>
           <label>
             {t('common.employee')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={rosterEmployeeId}
               onChange={(e) => setRosterEmployeeId(e.target.value)}
               required
@@ -575,7 +561,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.shift.code')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={rosterShiftId}
               onChange={(e) => setRosterShiftId(e.target.value)}
             >
@@ -652,7 +639,8 @@ export function HrShiftsSection() {
           </label>
           <label>
             {t('hr.filterEmployee')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={shiftReportEmployeeId}
               onChange={(e) => setShiftReportEmployeeId(e.target.value)}
             >
@@ -711,7 +699,6 @@ export function HrShiftsSection() {
           </Table>
         )}
       </div>
-
     </div>
   );
 }

@@ -54,16 +54,11 @@ export function SalesBillingSection() {
   );
   const invoiceableSos = useMemo(
     () =>
-      orders.filter(
-        (order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED',
-      ),
+      orders.filter((order) => order.status === 'SHIPPED' || order.status === 'PARTIALLY_SHIPPED'),
     [orders],
   );
   const creditableReturns = useMemo(
-    () =>
-      returns.filter(
-        (doc) => doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED',
-      ),
+    () => returns.filter((doc) => doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED'),
     [returns],
   );
   const orderNumberById = useMemo(

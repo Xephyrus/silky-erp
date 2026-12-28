@@ -1,15 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, Not, Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  LotStatus,
-  MAX_PAGE_SIZE,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, LotStatus, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreateLotRequest,
   ListLotsQuery,
@@ -17,10 +9,7 @@ import type {
   Paginated,
   UpdateLotRequest,
 } from '@silky/contracts';
-import {
-  LotEntity,
-  StockLevelEntity,
-} from '@silky/database';
+import { LotEntity, StockLevelEntity } from '@silky/database';
 import { InventoryItemService } from './inventory-item.service.js';
 
 @Injectable()
@@ -33,10 +22,7 @@ export class InventoryLotService {
     private readonly stockLevels: Repository<StockLevelEntity>,
   ) {}
 
-  async listLots(
-    tenantId: string,
-    query: ListLotsQuery = {},
-  ): Promise<Paginated<LotDto>> {
+  async listLots(tenantId: string, query: ListLotsQuery = {}): Promise<Paginated<LotDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -95,11 +81,7 @@ export class InventoryLotService {
     return this.toLotDto(await this.lots.save(entity));
   }
 
-  async updateLot(
-    tenantId: string,
-    lotId: string,
-    input: UpdateLotRequest,
-  ): Promise<LotDto> {
+  async updateLot(tenantId: string, lotId: string, input: UpdateLotRequest): Promise<LotDto> {
     const row = await this.lots.findOne({ where: { id: lotId, tenantId } });
     if (!row) {
       throw new NotFoundException('inventory.lot.notFound');
@@ -140,11 +122,7 @@ export class InventoryLotService {
     const levels = await this.stockLevels.find({
       where: { tenantId, itemId: row.itemId, lotCode: row.code },
     });
-    if (
-      levels.some(
-        (level) => Number(level.quantity) > 0 || Number(level.reservedQuantity) > 0,
-      )
-    ) {
+    if (levels.some((level) => Number(level.quantity) > 0 || Number(level.reservedQuantity) > 0)) {
       throw new BadRequestException('inventory.lot.cannotDeleteWithStock');
     }
     await this.lots.softRemove(row);
@@ -209,17 +187,10 @@ export class InventoryLotService {
         itemId,
         code: lotCode,
         expiryDate:
-          extras?.expiryDate !== undefined
-            ? this.normalizeExpiryDate(extras.expiryDate)
-            : null,
+          extras?.expiryDate !== undefined ? this.normalizeExpiryDate(extras.expiryDate) : null,
         status:
-          extras?.status !== undefined
-            ? this.normalizeLotStatus(extras.status)
-            : LotStatus.ACTIVE,
-        notes:
-          extras?.notes !== undefined
-            ? this.normalizeOptionalText(extras.notes, 500)
-            : null,
+          extras?.status !== undefined ? this.normalizeLotStatus(extras.status) : LotStatus.ACTIVE,
+        notes: extras?.notes !== undefined ? this.normalizeOptionalText(extras.notes, 500) : null,
       });
     } else {
       if (extras?.expiryDate !== undefined) {
@@ -288,10 +259,7 @@ export class InventoryLotService {
     return trimmed;
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -300,7 +268,10 @@ export class InventoryLotService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException({ message: 'inventory.validation.textTooLong', args: { maxLen } });
+      throw new BadRequestException({
+        message: 'inventory.validation.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }

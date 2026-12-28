@@ -82,9 +82,7 @@ export function ItemsPanel({
     setEditUnit(item.unit);
     setEditCategory(item.category ?? '');
     setEditSafetyStock(item.safetyStock == null ? '' : String(item.safetyStock));
-    setEditReorderPoint(
-      item.reorderPoint == null ? '' : String(item.reorderPoint),
-    );
+    setEditReorderPoint(item.reorderPoint == null ? '' : String(item.reorderPoint));
     setEditInspectionRequired(Boolean(item.inspectionRequired));
     setEditSerialTracked(Boolean(item.serialTracked));
     setEditActive(item.isActive);
@@ -185,10 +183,7 @@ export function ItemsPanel({
               onShowDeletedChange(checked === true);
             }}
           />
-          <FieldLabel
-            htmlFor="show-deleted-items"
-            className="h-4 items-center leading-none"
-          >
+          <FieldLabel htmlFor="show-deleted-items" className="h-4 items-center leading-none">
             {t('common.showDeleted')}
           </FieldLabel>
         </Field>
@@ -217,36 +212,21 @@ export function ItemsPanel({
               <TableCell>{item.category ?? '—'}</TableCell>
               <TableCell className="num">{item.safetyStock ?? '—'}</TableCell>
               <TableCell className="num">{item.reorderPoint ?? '—'}</TableCell>
-              <TableCell>
-                {item.inspectionRequired ? t('common.yes') : t('common.no')}
-              </TableCell>
-              <TableCell>
-                {item.serialTracked ? t('common.yes') : t('common.no')}
-              </TableCell>
-              <TableCell>
-                {item.isActive ? t('common.active') : t('common.inactive')}
-              </TableCell>
+              <TableCell>{item.inspectionRequired ? t('common.yes') : t('common.no')}</TableCell>
+              <TableCell>{item.serialTracked ? t('common.yes') : t('common.no')}</TableCell>
+              <TableCell>{item.isActive ? t('common.active') : t('common.inactive')}</TableCell>
               <TableCell>
                 <div className="flex flex-wrap gap-2">
                   {showDeletedItems ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => void onRestoreItem(item)}
-                    >
+                    <Button variant="secondary" onClick={() => void onRestoreItem(item)}>
                       {t('common.restore')}
                     </Button>
                   ) : (
                     <>
-                      <Button
-                        variant="secondary"
-                        onClick={() => startEditItem(item)}
-                      >
+                      <Button variant="secondary" onClick={() => startEditItem(item)}>
                         {t('common.edit')}
                       </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => void onDeleteItem(item)}
-                      >
+                      <Button variant="secondary" onClick={() => void onDeleteItem(item)}>
                         {t('common.delete')}
                       </Button>
                     </>
@@ -262,12 +242,7 @@ export function ItemsPanel({
           <form className="form-grid mt-4" onSubmit={onCreateItem}>
             <label>
               SKU
-              <Input
-                name="sku"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                required
-              />
+              <Input name="sku" value={sku} onChange={(e) => setSku(e.target.value)} required />
             </label>
             <label>
               {t('common.name')}
@@ -280,12 +255,7 @@ export function ItemsPanel({
             </label>
             <label>
               {t('inventory.unit')}
-              <Input
-                name="unit"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                required
-              />
+              <Input name="unit" value={unit} onChange={(e) => setUnit(e.target.value)} required />
             </label>
             <label>
               {t('inventory.category')}
@@ -324,9 +294,7 @@ export function ItemsPanel({
               <Checkbox
                 id="create-inspection-required"
                 checked={inspectionRequired}
-                onCheckedChange={(checked) =>
-                  setInspectionRequired(checked === true)
-                }
+                onCheckedChange={(checked) => setInspectionRequired(checked === true)}
               />
               <FieldLabel htmlFor="create-inspection-required">
                 {t('inventory.inspectionRequired')}
@@ -336,9 +304,7 @@ export function ItemsPanel({
               <Checkbox
                 id="create-serial-tracked"
                 checked={serialTracked}
-                onCheckedChange={(checked) =>
-                  setSerialTracked(checked === true)
-                }
+                onCheckedChange={(checked) => setSerialTracked(checked === true)}
               />
               <FieldLabel htmlFor="create-serial-tracked">
                 {t('inventory.serialTracked')}
@@ -410,57 +376,38 @@ export function ItemsPanel({
                   placeholder={t('common.optional')}
                 />
               </label>
-              <Field
-                orientation="horizontal"
-                className="w-auto items-center gap-2"
-              >
+              <Field orientation="horizontal" className="w-auto items-center gap-2">
                 <Checkbox
                   id="edit-inspection-required"
                   checked={editInspectionRequired}
-                  onCheckedChange={(checked) =>
-                    setEditInspectionRequired(checked === true)
-                  }
+                  onCheckedChange={(checked) => setEditInspectionRequired(checked === true)}
                 />
                 <FieldLabel htmlFor="edit-inspection-required">
                   {t('inventory.inspectionRequired')}
                 </FieldLabel>
               </Field>
-              <Field
-                orientation="horizontal"
-                className="w-auto items-center gap-2"
-              >
+              <Field orientation="horizontal" className="w-auto items-center gap-2">
                 <Checkbox
                   id="edit-serial-tracked"
                   checked={editSerialTracked}
-                  onCheckedChange={(checked) =>
-                    setEditSerialTracked(checked === true)
-                  }
+                  onCheckedChange={(checked) => setEditSerialTracked(checked === true)}
                 />
                 <FieldLabel htmlFor="edit-serial-tracked">
                   {t('inventory.serialTracked')}
                 </FieldLabel>
               </Field>
-              <Field
-                orientation="horizontal"
-                className="w-auto items-center gap-2"
-              >
+              <Field orientation="horizontal" className="w-auto items-center gap-2">
                 <Checkbox
                   id="edit-active-item"
                   name="editActive"
                   checked={editActive}
                   onCheckedChange={(checked) => setEditActive(checked === true)}
                 />
-                <FieldLabel htmlFor="edit-active-item">
-                  {t('common.active')}
-                </FieldLabel>
+                <FieldLabel htmlFor="edit-active-item">{t('common.active')}</FieldLabel>
               </Field>
               <div className="form-actions">
                 <Button type="submit">{t('inventory.items.save')}</Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setEditingItemId(null)}
-                >
+                <Button type="button" variant="secondary" onClick={() => setEditingItemId(null)}>
                   {t('common.cancel')}
                 </Button>
               </div>

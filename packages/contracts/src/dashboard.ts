@@ -51,11 +51,7 @@ export interface DashboardRecentOrderDto {
 }
 
 export interface DashboardTodoDto {
-  key:
-    | 'pendingApprovals'
-    | 'purchaseSubmitted'
-    | 'salesConfirmed'
-    | 'reorderSuggestions';
+  key: 'pendingApprovals' | 'purchaseSubmitted' | 'salesConfirmed' | 'reorderSuggestions';
   count: number;
   href: string;
 }

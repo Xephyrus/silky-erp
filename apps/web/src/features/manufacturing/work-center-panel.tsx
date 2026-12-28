@@ -72,9 +72,7 @@ export function WorkCenterPanel({
   const [editWcLaborRate, setEditWcLaborRate] = useState('0');
   const [editWcCapacityMinutes, setEditWcCapacityMinutes] = useState('480');
   const [editWcChangeoverMinutes, setEditWcChangeoverMinutes] = useState('0');
-  const [pendingDeleteWc, setPendingDeleteWc] = useState<WorkCenterDto | null>(
-    null,
-  );
+  const [pendingDeleteWc, setPendingDeleteWc] = useState<WorkCenterDto | null>(null);
 
   function resetWcForm() {
     setWcCode('');
@@ -184,19 +182,11 @@ export function WorkCenterPanel({
           <div className="form-grid">
             <Field>
               <FieldLabel>{t('common.encoding')}</FieldLabel>
-              <Input
-                value={wcCode}
-                onChange={(e) => setWcCode(e.target.value)}
-                required
-              />
+              <Input value={wcCode} onChange={(e) => setWcCode(e.target.value)} required />
             </Field>
             <Field>
               <FieldLabel>{t('common.name')}</FieldLabel>
-              <Input
-                value={wcName}
-                onChange={(e) => setWcName(e.target.value)}
-                required
-              />
+              <Input value={wcName} onChange={(e) => setWcName(e.target.value)} required />
             </Field>
             <Field>
               <FieldLabel>{t('manufacturing.workCenter.laborRate')}</FieldLabel>
@@ -209,9 +199,7 @@ export function WorkCenterPanel({
               />
             </Field>
             <Field>
-              <FieldLabel>
-                {t('manufacturing.workCenter.capacityMinutes')}
-              </FieldLabel>
+              <FieldLabel>{t('manufacturing.workCenter.capacityMinutes')}</FieldLabel>
               <Input
                 type="number"
                 min={0}
@@ -221,9 +209,7 @@ export function WorkCenterPanel({
               />
             </Field>
             <Field>
-              <FieldLabel>
-                {t('manufacturing.workCenter.changeoverMinutes')}
-              </FieldLabel>
+              <FieldLabel>{t('manufacturing.workCenter.changeoverMinutes')}</FieldLabel>
               <Input
                 type="number"
                 min={0}
@@ -255,9 +241,7 @@ export function WorkCenterPanel({
               <TableRow>
                 <TableHead>{t('common.encoding')}</TableHead>
                 <TableHead>{t('common.name')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.workCenter.laborRate')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.workCenter.laborRate')}</TableHead>
                 <TableHead className="num">
                   {t('manufacturing.workCenter.capacityMinutes')}
                 </TableHead>
@@ -273,18 +257,10 @@ export function WorkCenterPanel({
                 <TableRow key={row.id}>
                   <TableCell>{row.code}</TableCell>
                   <TableCell>{row.name}</TableCell>
-                  <TableCell className="num">
-                    {Number(row.laborRatePerHour ?? 0)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {Number(row.capacityMinutesPerDay ?? 480)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {Number(row.changeoverMinutes ?? 0)}
-                  </TableCell>
-                  <TableCell>
-                    {row.isActive ? t('common.active') : t('common.inactive')}
-                  </TableCell>
+                  <TableCell className="num">{Number(row.laborRatePerHour ?? 0)}</TableCell>
+                  <TableCell className="num">{Number(row.capacityMinutesPerDay ?? 480)}</TableCell>
+                  <TableCell className="num">{Number(row.changeoverMinutes ?? 0)}</TableCell>
+                  <TableCell>{row.isActive ? t('common.active') : t('common.inactive')}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -353,18 +329,13 @@ export function WorkCenterPanel({
                     required
                   />
                 </Field>
-                <Field
-                  orientation="horizontal"
-                  className="w-auto items-center gap-2 sm:col-span-2"
-                >
+                <Field orientation="horizontal" className="w-auto items-center gap-2 sm:col-span-2">
                   <Checkbox
                     id="wc-edit-active"
                     checked={editWcActive}
                     onCheckedChange={(v) => setEditWcActive(v === true)}
                   />
-                  <FieldLabel htmlFor="wc-edit-active">
-                    {t('common.active')}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="wc-edit-active">{t('common.active')}</FieldLabel>
                 </Field>
               </div>
             </section>
@@ -375,9 +346,7 @@ export function WorkCenterPanel({
               </h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.laborRate')}
-                  </FieldLabel>
+                  <FieldLabel>{t('manufacturing.workCenter.laborRate')}</FieldLabel>
                   <Input
                     type="number"
                     min={0}
@@ -387,9 +356,7 @@ export function WorkCenterPanel({
                   />
                 </Field>
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.capacityMinutes')}
-                  </FieldLabel>
+                  <FieldLabel>{t('manufacturing.workCenter.capacityMinutes')}</FieldLabel>
                   <Input
                     type="number"
                     min={0}
@@ -399,9 +366,7 @@ export function WorkCenterPanel({
                   />
                 </Field>
                 <Field className="sm:col-span-2">
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverMinutes')}
-                  </FieldLabel>
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverMinutes')}</FieldLabel>
                   <Input
                     type="number"
                     min={0}
@@ -417,10 +382,7 @@ export function WorkCenterPanel({
               <Button type="button" variant="secondary" onClick={closeEditWc}>
                 {t('common.cancel')}
               </Button>
-              <Button
-                type="submit"
-                disabled={editWcId != null && busyId === `wc-edit-${editWcId}`}
-              >
+              <Button type="submit" disabled={editWcId != null && busyId === `wc-edit-${editWcId}`}>
                 {t('manufacturing.workCenter.save')}
               </Button>
             </DialogFooter>
@@ -448,10 +410,7 @@ export function WorkCenterPanel({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={
-                pendingDeleteWc != null &&
-                busyId === `wc-del-${pendingDeleteWc.id}`
-              }
+              disabled={pendingDeleteWc != null && busyId === `wc-del-${pendingDeleteWc.id}`}
               onClick={() => void confirmDeleteWorkCenter()}
             >
               {t('common.confirmDeleteAction')}

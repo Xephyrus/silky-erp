@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Tenant functional currency + document FX fields on AR/AP docs and payments.
  */
-export class TenantBaseCurrencyDocFx1734070000000
-  implements MigrationInterface
-{
+export class TenantBaseCurrencyDocFx1734070000000 implements MigrationInterface {
   name = 'TenantBaseCurrencyDocFx1734070000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -48,15 +46,9 @@ export class TenantBaseCurrencyDocFx1734070000000
       'purchase_debit_note_payments',
     ];
     for (const table of docTables) {
-      await queryRunner.query(
-        `ALTER TABLE "${table}" DROP COLUMN IF EXISTS "exchange_rate"`,
-      );
-      await queryRunner.query(
-        `ALTER TABLE "${table}" DROP COLUMN IF EXISTS "currency"`,
-      );
+      await queryRunner.query(`ALTER TABLE "${table}" DROP COLUMN IF EXISTS "exchange_rate"`);
+      await queryRunner.query(`ALTER TABLE "${table}" DROP COLUMN IF EXISTS "currency"`);
     }
-    await queryRunner.query(
-      `ALTER TABLE "tenants" DROP COLUMN IF EXISTS "base_currency"`,
-    );
+    await queryRunner.query(`ALTER TABLE "tenants" DROP COLUMN IF EXISTS "base_currency"`);
   }
 }

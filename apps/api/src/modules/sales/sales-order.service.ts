@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
@@ -134,10 +130,7 @@ export class SalesOrderService {
         : this.salesOrderLines.find({
             where: { tenantId, salesOrderId: In(orderIds) },
           }),
-      this.purchaseService.listLinkedPurchaseOrderIdsBySalesOrders(
-        tenantId,
-        orderIds,
-      ),
+      this.purchaseService.listLinkedPurchaseOrderIdsBySalesOrders(tenantId, orderIds),
     ]);
     const linesByOrderId = new Map<string, SalesOrderLineEntity[]>();
     for (const line of allLines) {
@@ -176,10 +169,7 @@ export class SalesOrderService {
     return this.toSalesOrderDto(order);
   }
 
-  async createSalesOrder(
-    tenantId: string,
-    input: CreateSalesOrderRequest,
-  ): Promise<SalesOrderDto> {
+  async createSalesOrder(tenantId: string, input: CreateSalesOrderRequest): Promise<SalesOrderDto> {
     const customer = await this.customers.findOne({
       where: { id: input.customerId, tenantId },
     });
@@ -583,12 +573,7 @@ export class SalesOrderService {
     const soLines = await this.salesOrderLines.find({
       where: { salesOrderId: order.id, tenantId },
     });
-    const shortage = await this.buildPurchaseShortage(
-      tenantId,
-      order.id,
-      warehouseId,
-      soLines,
-    );
+    const shortage = await this.buildPurchaseShortage(tenantId, order.id, warehouseId, soLines);
     const shortageByItem = new Map(
       shortage.lines
         .filter((line) => line.shortageQuantity > 1e-9)
@@ -673,10 +658,7 @@ export class SalesOrderService {
       }));
     const resolvedLinked =
       linkedPurchaseOrderIds ??
-      (await this.purchaseService.listLinkedPurchaseOrderIds(
-        row.tenantId,
-        row.id,
-      ));
+      (await this.purchaseService.listLinkedPurchaseOrderIds(row.tenantId, row.id));
 
     return {
       id: row.id,
@@ -707,10 +689,9 @@ export class SalesOrderService {
   ): Promise<void> {
     const customer =
       lockedCustomer ??
-      (await (manager
-        ? manager.getRepository(CustomerEntity)
-        : this.customers
-      ).findOne({ where: { id: customerId, tenantId } }));
+      (await (manager ? manager.getRepository(CustomerEntity) : this.customers).findOne({
+        where: { id: customerId, tenantId },
+      }));
     if (!customer) {
       throw new NotFoundException('sales.customer.notFound');
     }
@@ -718,10 +699,7 @@ export class SalesOrderService {
       return;
     }
     const limit = Number(customer.creditLimit);
-    const openAr = await this.financeService.getCustomerOpenArNet(
-      tenantId,
-      customerId,
-    );
+    const openAr = await this.financeService.getCustomerOpenArNet(tenantId, customerId);
     const openSo = await this.getCustomerOpenSalesOrderExposure(
       tenantId,
       customerId,
@@ -766,15 +744,9 @@ export class SalesOrderService {
       SalesOrderStatus.PARTIALLY_SHIPPED,
       SalesOrderStatus.SHIPPED,
     ];
-    const ordersRepo = manager
-      ? manager.getRepository(SalesOrderEntity)
-      : this.salesOrders;
-    const invoicesRepo = manager
-      ? manager.getRepository(SalesInvoiceEntity)
-      : this.salesInvoices;
-    const linesRepo = manager
-      ? manager.getRepository(SalesOrderLineEntity)
-      : this.salesOrderLines;
+    const ordersRepo = manager ? manager.getRepository(SalesOrderEntity) : this.salesOrders;
+    const invoicesRepo = manager ? manager.getRepository(SalesInvoiceEntity) : this.salesInvoices;
+    const linesRepo = manager ? manager.getRepository(SalesOrderLineEntity) : this.salesOrderLines;
 
     const orders = await ordersRepo.find({
       where: {
@@ -808,14 +780,10 @@ export class SalesOrderService {
 
     const orderedByOrder = new Map<string, number>();
     for (const line of lines) {
-      const lineAmount = roundUnitCost(
-        Number(line.quantity) * Number(line.unitPrice),
-      );
+      const lineAmount = roundUnitCost(Number(line.quantity) * Number(line.unitPrice));
       orderedByOrder.set(
         line.salesOrderId,
-        roundUnitCost(
-          (orderedByOrder.get(line.salesOrderId) ?? 0) + lineAmount,
-        ),
+        roundUnitCost((orderedByOrder.get(line.salesOrderId) ?? 0) + lineAmount),
       );
     }
     const invoicedByOrder = new Map<string, number>();
@@ -823,8 +791,7 @@ export class SalesOrderService {
       invoicedByOrder.set(
         invoice.salesOrderId,
         roundUnitCost(
-          (invoicedByOrder.get(invoice.salesOrderId) ?? 0) +
-            Number(invoice.totalAmount),
+          (invoicedByOrder.get(invoice.salesOrderId) ?? 0) + Number(invoice.totalAmount),
         ),
       );
     }
@@ -848,10 +815,7 @@ export class SalesOrderService {
     warehouseId: string,
     lines: SalesOrderLineEntity[],
   ): Promise<SalesOrderPurchaseShortageDto> {
-    const openByItem = new Map<
-      string,
-      { openQuantity: number; salesOrderLineId: string | null }
-    >();
+    const openByItem = new Map<string, { openQuantity: number; salesOrderLineId: string | null }>();
     for (const line of lines) {
       const openQty = Number(line.quantity) - Number(line.shippedQuantity);
       if (openQty <= 1e-9) {
@@ -868,10 +832,7 @@ export class SalesOrderService {
       }
     }
 
-    const covered = await this.purchaseService.sumCoveredQuantityByItem(
-      tenantId,
-      salesOrderId,
-    );
+    const covered = await this.purchaseService.sumCoveredQuantityByItem(tenantId, salesOrderId);
     const levels = await this.inventoryService.listAllStockLevels(tenantId, {
       warehouseId,
     });

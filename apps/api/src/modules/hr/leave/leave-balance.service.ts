@@ -1,16 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  LeaveAccrualMode,
-  LeaveType,
-  MAX_PAGE_SIZE,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, LeaveAccrualMode, LeaveType, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   AccrueLeaveBalancesRequest,
   AccrueLeaveBalancesResult,
@@ -27,11 +18,7 @@ import type {
   UpdateLeavePolicyRequest,
   UpsertLeaveEntitlementRequest,
 } from '@silky/contracts';
-import {
-  LeaveBalanceEntity,
-  LeaveEntitlementEntity,
-  LeavePolicyEntity,
-} from '@silky/database';
+import { LeaveBalanceEntity, LeaveEntitlementEntity, LeavePolicyEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { HrEmployeeService } from '../employees/hr-employee.service.js';
@@ -86,10 +73,7 @@ export class LeaveBalanceService {
     };
   }
 
-  async createPolicy(
-    tenantId: string,
-    input: CreateLeavePolicyRequest,
-  ): Promise<LeavePolicyDto> {
+  async createPolicy(tenantId: string, input: CreateLeavePolicyRequest): Promise<LeavePolicyDto> {
     const leaveType = this.requireBalanceLeaveType(input.leaveType);
     const annualDays = this.requirePositiveDays(input.annualDays, 'annualDays');
     const accrualMode = this.requireAccrualMode(input.accrualMode);
@@ -127,9 +111,7 @@ export class LeaveBalanceService {
     const row = await this.policies.findOne({ where: { id, tenantId } });
     if (!row) throw new NotFoundException('hr.balance.policyNotFound');
     if (input.annualDays !== undefined) {
-      row.annualDays = String(
-        this.requirePositiveDays(input.annualDays, 'annualDays'),
-      );
+      row.annualDays = String(this.requirePositiveDays(input.annualDays, 'annualDays'));
     }
     if (input.accrualMode !== undefined) {
       row.accrualMode = this.requireAccrualMode(input.accrualMode);
@@ -213,10 +195,7 @@ export class LeaveBalanceService {
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    const year =
-      query.year != null
-        ? this.requireYear(query.year)
-        : new Date().getUTCFullYear();
+    const year = query.year != null ? this.requireYear(query.year) : new Date().getUTCFullYear();
 
     const qb = this.balances
       .createQueryBuilder('lb')
@@ -258,9 +237,7 @@ export class LeaveBalanceService {
   ): Promise<AccrueLeaveBalancesResult> {
     const year = this.requireYear(input.year);
     const month =
-      input.month != null
-        ? this.requireMonth(input.month)
-        : new Date().getUTCMonth() + 1;
+      input.month != null ? this.requireMonth(input.month) : new Date().getUTCMonth() + 1;
     let employeeIds: string[];
     if (input.employeeId) {
       employeeIds = [requireTrimmed(input.employeeId, 'employeeId')];
@@ -286,41 +263,15 @@ export class LeaveBalanceService {
       const types = await this.configuredTypes(tenantId, employeeId);
       for (const leaveType of types) {
         const changed = await this.dataSource.transaction(async (manager) => {
-          const before = await this.findBalance(
-            tenantId,
-            employeeId,
-            leaveType,
-            year,
-            manager,
-          );
+          const before = await this.findBalance(tenantId, employeeId, leaveType, year, manager);
           const beforeGranted = before ? Number(before.grantedDays) : null;
           const beforeMonth = before?.accruedThroughMonth ?? null;
-          await this.ensureYearBalance(
-            tenantId,
-            employeeId,
-            leaveType,
-            year,
-            manager,
-          );
-          await this.catchUpAccrual(
-            tenantId,
-            employeeId,
-            leaveType,
-            year,
-            month,
-            manager,
-          );
-          const after = await this.findBalance(
-            tenantId,
-            employeeId,
-            leaveType,
-            year,
-            manager,
-          );
+          await this.ensureYearBalance(tenantId, employeeId, leaveType, year, manager);
+          await this.catchUpAccrual(tenantId, employeeId, leaveType, year, month, manager);
+          const after = await this.findBalance(tenantId, employeeId, leaveType, year, manager);
           if (!after) return false;
           return (
-            beforeGranted !== Number(after.grantedDays) ||
-            beforeMonth !== after.accruedThroughMonth
+            beforeGranted !== Number(after.grantedDays) || beforeMonth !== after.accruedThroughMonth
           );
         });
         if (changed) updated += 1;
@@ -360,16 +311,12 @@ export class LeaveBalanceService {
     for (const from of fromRows) {
       if (!isBalanceLeaveType(from.leaveType)) continue;
       const changed = await this.dataSource.transaction(async (manager) => {
-        const locked = await findOneForUpdate(
-          manager,
-          manager.getRepository(LeaveBalanceEntity),
-          {
-            tenantId,
-            employeeId: from.employeeId,
-            leaveType: from.leaveType,
-            year: fromYear,
-          },
-        );
+        const locked = await findOneForUpdate(manager, manager.getRepository(LeaveBalanceEntity), {
+          tenantId,
+          employeeId: from.employeeId,
+          leaveType: from.leaveType,
+          year: fromYear,
+        });
         if (!locked) return false;
 
         // Make sure MONTHLY accrual is current before measuring the remaining
@@ -383,26 +330,19 @@ export class LeaveBalanceService {
           12,
           manager,
         );
-        const fresh = await findOneForUpdate(
-          manager,
-          manager.getRepository(LeaveBalanceEntity),
-          {
-            tenantId,
-            employeeId: locked.employeeId,
-            leaveType: locked.leaveType,
-            year: fromYear,
-          },
-        );
+        const fresh = await findOneForUpdate(manager, manager.getRepository(LeaveBalanceEntity), {
+          tenantId,
+          employeeId: locked.employeeId,
+          leaveType: locked.leaveType,
+          year: fromYear,
+        });
         if (!fresh) return false;
 
         const policy = await manager.getRepository(LeavePolicyEntity).findOne({
           where: { tenantId, leaveType: from.leaveType },
         });
         const maxCarry = policy ? Number(policy.carryoverMaxDays) : 0;
-        const remaining = remainingDays(
-          Number(fresh.grantedDays),
-          Number(fresh.usedDays),
-        );
+        const remaining = remainingDays(Number(fresh.grantedDays), Number(fresh.usedDays));
         const carry = carryoverDays(remaining, maxCarry);
 
         const next = await this.ensureYearBalance(
@@ -440,12 +380,7 @@ export class LeaveBalanceService {
     manager: EntityManager,
   ): Promise<void> {
     if (!isBalanceLeaveType(leaveType)) return;
-    const annual = await this.resolveAnnualGrant(
-      tenantId,
-      employeeId,
-      leaveType,
-      manager,
-    );
+    const annual = await this.resolveAnnualGrant(tenantId, employeeId, leaveType, manager);
     if (annual == null) return;
 
     const balance = await this.ensureYearBalance(
@@ -459,20 +394,13 @@ export class LeaveBalanceService {
     if (!balance) return;
 
     const throughMonth = defaultAccrualThroughMonth(year);
-    await this.catchUpAccrual(
+    await this.catchUpAccrual(tenantId, employeeId, leaveType, year, throughMonth, manager, annual);
+    const fresh = await findOneForUpdate(manager, manager.getRepository(LeaveBalanceEntity), {
       tenantId,
       employeeId,
       leaveType,
       year,
-      throughMonth,
-      manager,
-      annual,
-    );
-    const fresh = await findOneForUpdate(
-      manager,
-      manager.getRepository(LeaveBalanceEntity),
-      { tenantId, employeeId, leaveType, year },
-    );
+    });
     if (!fresh) return;
 
     const granted = Number(fresh.grantedDays);
@@ -518,10 +446,7 @@ export class LeaveBalanceService {
     await balances.save(balance);
   }
 
-  private async configuredTypes(
-    tenantId: string,
-    employeeId: string,
-  ): Promise<LeaveType[]> {
+  private async configuredTypes(tenantId: string, employeeId: string): Promise<LeaveType[]> {
     const [policies, overrides] = await Promise.all([
       this.policies.find({ where: { tenantId } }),
       this.entitlements.find({ where: { tenantId, employeeId } }),
@@ -604,8 +529,7 @@ export class LeaveBalanceService {
     });
     if (row) return row;
 
-    const grantedDays =
-      mode === LeaveAccrualMode.MONTHLY ? '0' : String(annual);
+    const grantedDays = mode === LeaveAccrualMode.MONTHLY ? '0' : String(annual);
     const accruedThroughMonth = mode === LeaveAccrualMode.MONTHLY ? 0 : 12;
 
     try {
@@ -707,14 +631,9 @@ export class LeaveBalanceService {
     return leaveType;
   }
 
-  private requireAccrualMode(
-    value: LeaveAccrualMode | string | undefined,
-  ): LeaveAccrualMode {
+  private requireAccrualMode(value: LeaveAccrualMode | string | undefined): LeaveAccrualMode {
     if (value == null || value === '') return LeaveAccrualMode.FULL;
-    if (
-      value === LeaveAccrualMode.FULL ||
-      value === LeaveAccrualMode.MONTHLY
-    ) {
+    if (value === LeaveAccrualMode.FULL || value === LeaveAccrualMode.MONTHLY) {
       return value;
     }
     throw new BadRequestException({

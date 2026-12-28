@@ -293,23 +293,17 @@ export function SalesInvoicesPanel({
           <TableBody>
             {invoices.map((doc) => {
               const customer = customerMap.get(doc.customerId);
-              const canPay =
-                doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+              const canPay = doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
               const openBalance = Math.max(
                 0,
                 Math.round(
-                  (Number(doc.totalAmount) -
-                    Number(doc.paidAmount) +
-                    Number.EPSILON) *
-                    10000,
+                  (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) * 10000,
                 ) / 10000,
               );
               return (
                 <TableRow key={doc.id}>
                   <TableCell className="mono">{doc.number}</TableCell>
-                  <TableCell>
-                    {customer ? customer.code : doc.customerId.slice(0, 8)}
-                  </TableCell>
+                  <TableCell>{customer ? customer.code : doc.customerId.slice(0, 8)}</TableCell>
                   <TableCell className="mono">
                     {orderNumberById.get(doc.salesOrderId) ?? doc.salesOrderId.slice(0, 8)}
                   </TableCell>

@@ -1,8 +1,4 @@
-import type {
-  PurchaseOrderStatus,
-  PurchaseReturnStatus,
-  PurchaseRfqStatus,
-} from '@silky/common';
+import type { PurchaseOrderStatus, PurchaseReturnStatus, PurchaseRfqStatus } from '@silky/common';
 import type { TenantScoped } from './common.js';
 
 export interface VendorDto extends TenantScoped {

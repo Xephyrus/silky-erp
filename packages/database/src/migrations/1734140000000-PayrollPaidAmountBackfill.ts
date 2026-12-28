@@ -5,9 +5,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * that were already PAID before the migration have no paid amount, which makes
  * the UI/reporting show "paid 0 / open full amount". Backfill from line net pay.
  */
-export class PayrollPaidAmountBackfill1734140000000
-  implements MigrationInterface
-{
+export class PayrollPaidAmountBackfill1734140000000 implements MigrationInterface {
   name = 'PayrollPaidAmountBackfill1734140000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

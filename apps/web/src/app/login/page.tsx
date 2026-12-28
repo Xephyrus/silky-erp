@@ -67,11 +67,7 @@ export default function LoginPage() {
     return (
       <PageLoading
         className="min-h-screen"
-        label={
-          session
-            ? t('auth.login.enteringConsole')
-            : t('auth.login.restoringSession')
-        }
+        label={session ? t('auth.login.enteringConsole') : t('auth.login.restoringSession')}
       />
     );
   }
@@ -124,9 +120,7 @@ export default function LoginPage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="password">
-                    {t('auth.login.password')}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="password">{t('auth.login.password')}</FieldLabel>
                   <Input
                     id="password"
                     type="password"
@@ -146,9 +140,7 @@ export default function LoginPage() {
             <CardFooter className="flex flex-col items-stretch gap-3.5 px-4 pt-4 pb-5 md:px-6 md:pt-5 md:pb-6">
               <Button type="submit" disabled={submitting}>
                 {submitting ? <Spinner data-icon="inline-start" /> : null}
-                {submitting
-                  ? t('auth.login.submitting')
-                  : t('auth.login.submit')}
+                {submitting ? t('auth.login.submitting') : t('auth.login.submit')}
               </Button>
               <p className="text-muted-foreground text-pretty text-center text-xs leading-relaxed">
                 {t('auth.login.demoHint')}

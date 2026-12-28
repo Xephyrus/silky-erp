@@ -30,13 +30,7 @@ import type {
   UpdateVendorRequest,
   VendorDto,
 } from '@silky/contracts';
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  requestPaged,
-} from './client';
+import { apiDelete, apiGet, apiPost, apiPut, requestPaged } from './client';
 
 function masterListQuery(params?: ListMasterQuery): string {
   const q = new URLSearchParams();
@@ -147,8 +141,7 @@ export const purchaseApi = {
 export const purchaseRfqApi = {
   list: (params?: ListPurchaseRfqsQuery) =>
     requestPaged<PurchaseRfqDto>(`/purchase-rfqs${purchaseRfqListQuery(params)}`),
-  create: (body: CreatePurchaseRfqRequest) =>
-    apiPost<PurchaseRfqDto>('/purchase-rfqs', body),
+  create: (body: CreatePurchaseRfqRequest) => apiPost<PurchaseRfqDto>('/purchase-rfqs', body),
   update: (id: string, body: UpdatePurchaseRfqRequest) =>
     apiPut<PurchaseRfqDto>(`/purchase-rfqs/${id}`, body),
   delete: (id: string) => apiDelete(`/purchase-rfqs/${id}`),
@@ -156,8 +149,7 @@ export const purchaseRfqApi = {
   accept: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/accept`, {}),
   reject: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/reject`, {}),
   cancel: (id: string) => apiPost<PurchaseRfqDto>(`/purchase-rfqs/${id}/cancel`, {}),
-  convert: (id: string) =>
-    apiPost<ConvertPurchaseRfqResult>(`/purchase-rfqs/${id}/convert`, {}),
+  convert: (id: string) => apiPost<ConvertPurchaseRfqResult>(`/purchase-rfqs/${id}/convert`, {}),
 };
 
 export const purchaseReturnApi = {
@@ -174,20 +166,15 @@ export const purchaseReturnApi = {
 
 export const purchaseInvoiceApi = {
   list: (params?: ListPurchaseInvoicesQuery) =>
-    requestPaged<PurchaseInvoiceDto>(
-      `/purchase-invoices${purchaseInvoiceListQuery(params)}`,
-    ),
+    requestPaged<PurchaseInvoiceDto>(`/purchase-invoices${purchaseInvoiceListQuery(params)}`),
   create: (body: CreatePurchaseInvoiceRequest) =>
     apiPost<PurchaseInvoiceDto>('/purchase-invoices', body),
   update: (id: string, body: UpdatePurchaseInvoiceRequest) =>
     apiPut<PurchaseInvoiceDto>(`/purchase-invoices/${id}`, body),
   delete: (id: string) => apiDelete(`/purchase-invoices/${id}`),
-  issue: (id: string) =>
-    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/issue`, {}),
-  submit: (id: string) =>
-    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/submit`, {}),
-  cancel: (id: string) =>
-    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/cancel`, {}),
+  issue: (id: string) => apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/issue`, {}),
+  submit: (id: string) => apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/submit`, {}),
+  cancel: (id: string) => apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordPurchasePaymentRequest) =>
     apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/payments`, body),
 };
@@ -202,12 +189,9 @@ export const purchaseDebitNoteApi = {
   update: (id: string, body: UpdatePurchaseDebitNoteRequest) =>
     apiPut<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}`, body),
   delete: (id: string) => apiDelete(`/purchase-debit-notes/${id}`),
-  issue: (id: string) =>
-    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/issue`, {}),
-  submit: (id: string) =>
-    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/submit`, {}),
-  cancel: (id: string) =>
-    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
+  issue: (id: string) => apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/issue`, {}),
+  submit: (id: string) => apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/submit`, {}),
+  cancel: (id: string) => apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
   apply: (id: string, body: ApplyPurchaseDebitNoteRequest) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/apply`, body),
   recordPayment: (id: string, body: RecordPurchaseDebitNotePaymentRequest) =>

@@ -9,23 +9,23 @@
 
 ## 为什么不能在服务器上 build
 
-| 步骤 | 约需内存 | 2G 机器 |
-| --- | --- | --- |
-| `pnpm install` 全仓 | 1G+ | 易 OOM |
-| Next.js `next build` | 1.5–2.5G | **必挂** |
-| 运行 api+web+nginx | ~1.1–1.3G | 可行（需 swap） |
+| 步骤                 | 约需内存  | 2G 机器         |
+| -------------------- | --------- | --------------- |
+| `pnpm install` 全仓  | 1G+       | 易 OOM          |
+| Next.js `next build` | 1.5–2.5G  | **必挂**        |
+| 运行 api+web+nginx   | ~1.1–1.3G | 可行（需 swap） |
 
 结论：**开发机或 CI 构建镜像 → 传到轻量机 → 只 `up`，禁止 `--build`。**
 
 ## 内存规划（运行时）
 
-| 进程 | mem_limit | Node heap |
-| --- | --- | --- |
-| api | 640MB | `--max-old-space-size=448` |
-| web | 448MB | `--max-old-space-size=320` |
-| nginx | 48MB | — |
-| OS + dockerd | ~450–550MB | — |
-| **swap** | **2GB** | 防迁移/尖峰 |
+| 进程         | mem_limit  | Node heap                  |
+| ------------ | ---------- | -------------------------- |
+| api          | 640MB      | `--max-old-space-size=448` |
+| web          | 448MB      | `--max-old-space-size=320` |
+| nginx        | 48MB       | —                          |
+| OS + dockerd | ~450–550MB | —                          |
+| **swap**     | **2GB**    | 防迁移/尖峰                |
 
 连接池：`DB_POOL_MAX=5`（见 `docker-compose.lite.yml`）。
 
@@ -158,6 +158,7 @@ free -h
 不要 `compose up --build`。只用 load 好的 `:lite` 镜像。
 
 **2. 连不上 Aiven**
+
 - 安全组 / Aiven IP 白名单
 - `.env.docker`：`DB_SSL=true`，URL 可带 `sslmode=require`（应用层会处理）
 - 本机已 `pnpm migration:run` 更稳；容器入口仍会再跑一遍（应快速 no-op）
@@ -179,12 +180,12 @@ free -h
 
 ## 相关文件
 
-| 文件 | 作用 |
-| --- | --- |
-| `docker-compose.lite.yml` | 内存/CPU/heap/池限制 + 镜像名 |
-| `deploy/aliyun/env.docker.lite.example` | IP 访问 env 模板 |
-| `deploy/aliyun/bootstrap-host.sh` | 2G swap |
-| `deploy/aliyun/up.sh` | `--no-build` 启动 |
-| `scripts/aliyun-lite-pack-images.ps1` | Windows 打包镜像 |
-| `scripts/aliyun-lite-pack-images.sh` | Linux/macOS 打包镜像 |
-| `scripts/aliyun-lite-upload.ps1` | 本机 pwsh7：填 IP/密码上传并 load |
+| 文件                                    | 作用                              |
+| --------------------------------------- | --------------------------------- |
+| `docker-compose.lite.yml`               | 内存/CPU/heap/池限制 + 镜像名     |
+| `deploy/aliyun/env.docker.lite.example` | IP 访问 env 模板                  |
+| `deploy/aliyun/bootstrap-host.sh`       | 2G swap                           |
+| `deploy/aliyun/up.sh`                   | `--no-build` 启动                 |
+| `scripts/aliyun-lite-pack-images.ps1`   | Windows 打包镜像                  |
+| `scripts/aliyun-lite-pack-images.sh`    | Linux/macOS 打包镜像              |
+| `scripts/aliyun-lite-upload.ps1`        | 本机 pwsh7：填 IP/密码上传并 load |

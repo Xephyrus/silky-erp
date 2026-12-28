@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -77,7 +73,10 @@ export class ApDebitNoteService {
 
     if (query.status) {
       if (!Object.values(PurchaseDebitNoteStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'finance.journal.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('dn.status = :status', { status: query.status });
     }
@@ -98,14 +97,20 @@ export class ApDebitNoteService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('dn.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('dn.createdAt <= :to', { to });
     }
@@ -167,10 +172,7 @@ export class ApDebitNoteService {
     };
   }
 
-  async getPurchaseDebitNote(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseDebitNoteDto> {
+  async getPurchaseDebitNote(tenantId: string, id: string): Promise<PurchaseDebitNoteDto> {
     const row = await this.purchaseDebitNotes.findOne({ where: { id, tenantId } });
     if (!row) {
       throw new NotFoundException('purchase.debitNote.notFound');
@@ -203,9 +205,7 @@ export class ApDebitNoteService {
         status: Not(PurchaseDebitNoteStatus.CANCELLED),
       });
       if (existing) {
-        throw new BadRequestException(
-          'purchase.debitNote.activeAlreadyExists',
-        );
+        throw new BadRequestException('purchase.debitNote.activeAlreadyExists');
       }
 
       const lines = await returnLines.find({
@@ -234,12 +234,7 @@ export class ApDebitNoteService {
         input.taxRateId,
         manager,
       );
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        input.currency,
-        input.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
 
       const saved = await notes.save(
         notes.create({
@@ -328,7 +323,10 @@ export class ApDebitNoteService {
         throw new NotFoundException('purchase.debitNote.notFound');
       }
       if (row.status !== PurchaseDebitNoteStatus.DRAFT) {
-        throw new BadRequestException({ message: 'purchase.debitNote.cannotDeleteStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'purchase.debitNote.cannotDeleteStatus',
+          args: { status: row.status },
+        });
       }
       await payments.delete({ purchaseDebitNoteId: row.id, tenantId });
       await notes.remove(row);
@@ -336,17 +334,11 @@ export class ApDebitNoteService {
   }
 
   /** Kept for API clarity — issue runs on final approval. */
-  async issuePurchaseDebitNote(
-    _tenantId: string,
-    _id: string,
-  ): Promise<PurchaseDebitNoteDto> {
+  async issuePurchaseDebitNote(_tenantId: string, _id: string): Promise<PurchaseDebitNoteDto> {
     throw new BadRequestException('purchase.debitNote.mustSubmitForApproval');
   }
 
-  async submitPurchaseDebitNote(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseDebitNoteDto> {
+  async submitPurchaseDebitNote(tenantId: string, id: string): Promise<PurchaseDebitNoteDto> {
     return this.dataSource.transaction(async (manager) => {
       const notes = manager.getRepository(PurchaseDebitNoteEntity);
       const returns = manager.getRepository(PurchaseReturnEntity);
@@ -443,12 +435,7 @@ export class ApDebitNoteService {
     }
 
     row.totalAmount = String(totalAmount);
-    const tax = await this.glService.resolveTaxSplit(
-      tenantId,
-      totalAmount,
-      row.taxRateId,
-      manager,
-    );
+    const tax = await this.glService.resolveTaxSplit(tenantId, totalAmount, row.taxRateId, manager);
     row.taxRateId = tax.taxRateId;
     row.taxAmount = String(tax.taxAmount);
     row.netAmount = String(tax.netAmount);
@@ -491,10 +478,7 @@ export class ApDebitNoteService {
     await notes.save(row);
   }
 
-  async cancelPurchaseDebitNote(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseDebitNoteDto> {
+  async cancelPurchaseDebitNote(tenantId: string, id: string): Promise<PurchaseDebitNoteDto> {
     return this.dataSource.transaction(async (manager) => {
       const notes = manager.getRepository(PurchaseDebitNoteEntity);
       const row = await findOneForUpdate(manager, notes, { id, tenantId });
@@ -506,7 +490,10 @@ export class ApDebitNoteService {
         row.status !== PurchaseDebitNoteStatus.PENDING_APPROVAL &&
         row.status !== PurchaseDebitNoteStatus.ISSUED
       ) {
-        throw new BadRequestException({ message: 'purchase.debitNote.cannotCancelStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'purchase.debitNote.cannotCancelStatus',
+          args: { status: row.status },
+        });
       }
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('purchase.debitNote.cannotCancelWithPayments');
@@ -520,12 +507,7 @@ export class ApDebitNoteService {
         );
       }
       if (row.status === PurchaseDebitNoteStatus.ISSUED) {
-        await this.glService.assertCancelAllowed(
-          tenantId,
-          'purchase_debit_note',
-          row.id,
-          manager,
-        );
+        await this.glService.assertCancelAllowed(tenantId, 'purchase_debit_note', row.id, manager);
       }
       row.status = PurchaseDebitNoteStatus.CANCELLED;
       row.activeSourceKey = null;
@@ -675,14 +657,20 @@ export class ApDebitNoteService {
         row.status !== PurchaseDebitNoteStatus.ISSUED &&
         row.status !== PurchaseDebitNoteStatus.PARTIALLY_PAID
       ) {
-        throw new BadRequestException({ message: 'purchase.debitNote.cannotRecordPaymentStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'purchase.debitNote.cannotRecordPaymentStatus',
+          args: { status: row.status },
+        });
       }
 
       const total = round4(Number(row.totalAmount));
       const paid = round4(Number(row.paidAmount));
       const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'purchase.debitNote.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
+        throw new BadRequestException({
+          message: 'purchase.debitNote.paymentExceedsOpenBalance',
+          args: { amount, openBalance: round4(total - paid) },
+        });
       }
 
       const bank = await resolvePaymentBankAccount(
@@ -706,7 +694,11 @@ export class ApDebitNoteService {
       );
 
       row.paidAmount = String(nextPaid);
-      applyIssuedDocPaidStatus(row, { paid: PurchaseDebitNoteStatus.PAID, partiallyPaid: PurchaseDebitNoteStatus.PARTIALLY_PAID, issued: PurchaseDebitNoteStatus.ISSUED });
+      applyIssuedDocPaidStatus(row, {
+        paid: PurchaseDebitNoteStatus.PAID,
+        partiallyPaid: PurchaseDebitNoteStatus.PARTIALLY_PAID,
+        issued: PurchaseDebitNoteStatus.ISSUED,
+      });
       const saved = await notes.save(row);
       await this.glService.postDebitNoteSettlement(
         tenantId,
@@ -732,7 +724,10 @@ export class ApDebitNoteService {
       doc.status !== PurchaseReturnStatus.PARTIALLY_RETURNED &&
       doc.status !== PurchaseReturnStatus.RETURNED
     ) {
-      throw new BadRequestException({ message: 'purchase.debitNote.returnMustBeReturned', args: { status: doc.status } });
+      throw new BadRequestException({
+        message: 'purchase.debitNote.returnMustBeReturned',
+        args: { status: doc.status },
+      });
     }
   }
 
@@ -740,13 +735,7 @@ export class ApDebitNoteService {
     return round4(
       lines.reduce(
         (sum, line) =>
-          round4(
-            sum +
-              moneyProduct(
-                Number(line.returnedQuantity),
-                Number(line.unitPrice),
-              ),
-          ),
+          round4(sum + moneyProduct(Number(line.returnedQuantity), Number(line.unitPrice))),
         0,
       ),
     );
@@ -786,12 +775,8 @@ export class ApDebitNoteService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
-      payments: resolvedPayments.map((payment) =>
-        this.toPurchaseDebitNotePaymentDto(payment),
-      ),
-      applications: resolvedApps.map((app) =>
-        this.toPurchaseDebitNoteApplicationDto(app),
-      ),
+      payments: resolvedPayments.map((payment) => this.toPurchaseDebitNotePaymentDto(payment)),
+      applications: resolvedApps.map((app) => this.toPurchaseDebitNoteApplicationDto(app)),
     };
   }
 

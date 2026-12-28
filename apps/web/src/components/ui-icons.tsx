@@ -2,10 +2,7 @@ import type { ReactNode, SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
-function IconBase({
-  children,
-  ...props
-}: IconProps & { children: ReactNode }) {
+function IconBase({ children, ...props }: IconProps & { children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -26,15 +23,7 @@ function IconBase({
 export function OverviewIcon(props: IconProps) {
   return (
     <IconBase {...props}>
-      <rect
-        x="3.5"
-        y="3.5"
-        width="7"
-        height="7"
-        rx="1.5"
-        fill="currentColor"
-        fillOpacity={0.1}
-      />
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="currentColor" fillOpacity={0.1} />
       <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
       <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
       <path d="M17 13.5v7M13.5 17h7" />
@@ -45,15 +34,7 @@ export function OverviewIcon(props: IconProps) {
 export function OrganizationIcon(props: IconProps) {
   return (
     <IconBase {...props}>
-      <rect
-        x="9"
-        y="3.5"
-        width="6"
-        height="5"
-        rx="1.5"
-        fill="currentColor"
-        fillOpacity={0.1}
-      />
+      <rect x="9" y="3.5" width="6" height="5" rx="1.5" fill="currentColor" fillOpacity={0.1} />
       <rect x="3.5" y="15.5" width="6" height="5" rx="1.5" />
       <rect x="14.5" y="15.5" width="6" height="5" rx="1.5" />
       <path d="M12 8.5V12M6.5 15.5V12h11v3.5" />
@@ -85,15 +66,7 @@ export function HrIcon(props: IconProps) {
 export function InventoryIcon(props: IconProps) {
   return (
     <IconBase {...props}>
-      <rect
-        x="4"
-        y="4.5"
-        width="16"
-        height="4.5"
-        rx="1.2"
-        fill="currentColor"
-        fillOpacity={0.1}
-      />
+      <rect x="4" y="4.5" width="16" height="4.5" rx="1.2" fill="currentColor" fillOpacity={0.1} />
       <rect x="4" y="11" width="16" height="4.5" rx="1.2" />
       <path d="M4 17.5h16M7 6.75h2M7 13.25h2" />
     </IconBase>
@@ -112,11 +85,7 @@ export function ManufacturingIcon(props: IconProps) {
 export function PurchaseIcon(props: IconProps) {
   return (
     <IconBase {...props}>
-      <path
-        d="M3.5 6.5h10v10h-10z"
-        fill="currentColor"
-        fillOpacity={0.1}
-      />
+      <path d="M3.5 6.5h10v10h-10z" fill="currentColor" fillOpacity={0.1} />
       <path d="M13.5 10h3.2l2.8 3v3.5h-6z" />
       <circle cx="7.5" cy="18" r="1.6" />
       <circle cx="17" cy="18" r="1.6" />

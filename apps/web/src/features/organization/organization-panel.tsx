@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  Input,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-} from '@silky/ui';
+import { Input, Table, TableBody, TableCell, TableHead, TableRow } from '@silky/ui';
 
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import { Button } from '@silky/ui';
@@ -40,9 +33,7 @@ export function OrganizationPanel() {
     try {
       setMe(await fetchMe());
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : t('common.loadFailed'),
-      );
+      setError(err instanceof ApiError ? err.message : t('common.loadFailed'));
     }
   }, [t]);
 
@@ -99,9 +90,7 @@ export function OrganizationPanel() {
       setBaseCurrencyDraft(updated.baseCurrency);
       setQtyTolDraft(String(updated.apMatchQtyTolerancePct));
       setPriceTolDraft(String(updated.apMatchPriceTolerancePct));
-      setMessage(
-        t('org.baseCurrency.saved', { currency: updated.baseCurrency }),
-      );
+      setMessage(t('org.baseCurrency.saved', { currency: updated.baseCurrency }));
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -113,9 +102,7 @@ export function OrganizationPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <PageHeaderHeading href="/organization">
-            {t('org.pageTitle')}
-          </PageHeaderHeading>
+          <PageHeaderHeading href="/organization">{t('org.pageTitle')}</PageHeaderHeading>
           <p className="lede">{t('org.pageLede')}</p>
         </div>
       </div>

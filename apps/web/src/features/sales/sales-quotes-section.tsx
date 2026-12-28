@@ -196,13 +196,13 @@ export function SalesQuotesSection() {
       />
       <div className="panel">
         <h2>{t('sales.quote.title')}</h2>
-        <p className="status-msg mt-0">
-          {t('sales.quote.lede')}
-        </p>
+        <p className="status-msg mt-0">{t('sales.quote.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesQuote}>
           <label>
             {t('sales.so.customer')}
-            <NativeSelect name="qtCustomerId" className="w-full"
+            <NativeSelect
+              name="qtCustomerId"
+              className="w-full"
               value={qtCustomerId}
               onChange={(e) => setQtCustomerId(e.target.value)}
               required
@@ -216,7 +216,9 @@ export function SalesQuotesSection() {
           </label>
           <label>
             {t('inventory.item')}
-            <NativeSelect name="qtItemId" className="w-full"
+            <NativeSelect
+              name="qtItemId"
+              className="w-full"
               value={qtItemId}
               onChange={(e) => setQtItemId(e.target.value)}
               required
@@ -230,15 +232,12 @@ export function SalesQuotesSection() {
           </label>
           <label>
             {t('inventory.quantity')}
-            <Input name="qtQty"
-              value={qtQty}
-              onChange={(e) => setQtQty(e.target.value)}
-              required
-            />
+            <Input name="qtQty" value={qtQty} onChange={(e) => setQtQty(e.target.value)} required />
           </label>
           <label>
             {t('common.unitPrice')}
-            <Input name="qtUnitPrice"
+            <Input
+              name="qtUnitPrice"
               value={qtUnitPrice}
               onChange={(e) => setQtUnitPrice(e.target.value)}
               required
@@ -246,7 +245,8 @@ export function SalesQuotesSection() {
           </label>
           <label>
             {t('common.notes')}
-            <Input name="qtNotes"
+            <Input
+              name="qtNotes"
               value={qtNotes}
               onChange={(e) => setQtNotes(e.target.value)}
               placeholder={t('common.optional')}
@@ -361,7 +361,6 @@ export function SalesQuotesSection() {
           onChange={(page) => void loadQuotesPage(page)}
         />
       </div>
-
     </>
   );
 }

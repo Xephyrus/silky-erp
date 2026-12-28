@@ -36,10 +36,7 @@ import {
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
-import {
-  requireIsoDate,
-  toIsoDateOnly,
-} from '../../finance/periods/accounting-period.service.js';
+import { requireIsoDate, toIsoDateOnly } from '../../finance/periods/accounting-period.service.js';
 import { GlService } from '../../finance/gl/gl.service.js';
 import { round4 } from '../hr-date.util.js';
 import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
@@ -107,13 +104,14 @@ export class PayrollService {
     }
     if (query.status) {
       if (!Object.values(PayrollRunStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'hr.payroll.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'hr.payroll.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('pr.status = :status', { status: query.status });
     }
-    qb.orderBy('pr.year', 'DESC')
-      .addOrderBy('pr.month', 'DESC')
-      .addOrderBy('pr.createdAt', 'DESC');
+    qb.orderBy('pr.year', 'DESC').addOrderBy('pr.month', 'DESC').addOrderBy('pr.createdAt', 'DESC');
     const total = await qb.getCount();
     const rows = await qb
       .skip((page - 1) * pageSize)
@@ -137,9 +135,7 @@ export class PayrollService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toDto(row, this.payrollLines, linesByRunId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toDto(row, this.payrollLines, linesByRunId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -158,10 +154,7 @@ export class PayrollService {
     return this.toDto(row, this.payrollLines);
   }
 
-  async create(
-    tenantId: string,
-    input: CreatePayrollRunRequest,
-  ): Promise<PayrollRunDto> {
+  async create(tenantId: string, input: CreatePayrollRunRequest): Promise<PayrollRunDto> {
     const year = this.requireYear(input.year);
     const month = this.requireMonth(input.month);
 
@@ -250,10 +243,7 @@ export class PayrollService {
         throw new BadRequestException('hr.payroll.noLines');
       }
       const totals = this.sumLineTotals(lines);
-      const mapping = await this.payrollGlMappings.requireMapping(
-        tenantId,
-        manager,
-      );
+      const mapping = await this.payrollGlMappings.requireMapping(tenantId, manager);
       await this.glService.postPayrollRunAccrual(
         tenantId,
         {
@@ -366,9 +356,7 @@ export class PayrollService {
         });
         const baseCurrency = tenant?.baseCurrency || 'CNY';
         if (bank.currency && bank.currency !== baseCurrency) {
-          throw new BadRequestException(
-            'hr.payroll.payoutBankBaseCurrencyOnly',
-          );
+          throw new BadRequestException('hr.payroll.payoutBankBaseCurrencyOnly');
         }
         creditAccountId = bank.glAccountId;
         bankAccountId = bank.id;
@@ -380,10 +368,7 @@ export class PayrollService {
           : toIsoDateOnly(new Date());
       const nextSeq = Number(run.payoutEventSeq ?? 0) + 1;
       const sourceId = `${run.id}#${nextSeq}`;
-      const mapping = await this.payrollGlMappings.requireMapping(
-        tenantId,
-        manager,
-      );
+      const mapping = await this.payrollGlMappings.requireMapping(tenantId, manager);
       await this.glService.postPayrollRunPayout(
         tenantId,
         {
@@ -398,8 +383,7 @@ export class PayrollService {
         manager,
       );
 
-      const notes =
-        input.notes == null ? null : String(input.notes).trim() || null;
+      const notes = input.notes == null ? null : String(input.notes).trim() || null;
       if (notes && notes.length > 500) {
         throw new BadRequestException('hr.payroll.notesTooLong');
       }
@@ -413,9 +397,7 @@ export class PayrollService {
         run.payoutNotes = notes;
       }
       run.status =
-        newPaid + 1e-9 >= totals.netPay
-          ? PayrollRunStatus.PAID
-          : PayrollRunStatus.PARTIALLY_PAID;
+        newPaid + 1e-9 >= totals.netPay ? PayrollRunStatus.PAID : PayrollRunStatus.PARTIALLY_PAID;
       const saved = await runs.save(run);
       return this.toDto(saved, linesRepo, lines);
     });
@@ -494,10 +476,7 @@ export class PayrollService {
         empId,
         (productionMinutesByEmployee.get(empId) ?? 0) + minutes,
       );
-      pieceQuantityByEmployee.set(
-        empId,
-        (pieceQuantityByEmployee.get(empId) ?? 0) + 1,
-      );
+      pieceQuantityByEmployee.set(empId, (pieceQuantityByEmployee.get(empId) ?? 0) + 1);
     }
 
     const created: PayrollLineEntity[] = [];
@@ -516,9 +495,7 @@ export class PayrollService {
         approvedOt
           .filter(
             (row) =>
-              row.employeeId === emp.id &&
-              row.workDate >= monthStart &&
-              row.workDate <= monthEnd,
+              row.employeeId === emp.id && row.workDate >= monthStart && row.workDate <= monthEnd,
           )
           .reduce((sum, row) => sum + Number(row.hours), 0),
       );
@@ -536,9 +513,7 @@ export class PayrollService {
         }
       }
       unpaidDays = round4(unpaidDays);
-      const prodHours = minutesToPayrollHours(
-        productionMinutesByEmployee.get(emp.id) ?? 0,
-      );
+      const prodHours = minutesToPayrollHours(productionMinutesByEmployee.get(emp.id) ?? 0);
       const pieceQty = pieceQuantityByEmployee.get(emp.id) ?? 0;
       // OT / unpaid / production rates use full monthly base; line stores prorated base.
       const otPay = overtimePay(fullBase, otHours);
@@ -562,22 +537,10 @@ export class PayrollService {
         emp.contributionBase == null ? null : Number(emp.contributionBase),
         fullBase,
       );
-      const empSi = contributionAmount(
-        contribBase,
-        Number(emp.siEmployeeRate ?? 0),
-      );
-      const erSi = contributionAmount(
-        contribBase,
-        Number(emp.siEmployerRate ?? 0),
-      );
-      const empHf = contributionAmount(
-        contribBase,
-        Number(emp.hfEmployeeRate ?? 0),
-      );
-      const erHf = contributionAmount(
-        contribBase,
-        Number(emp.hfEmployerRate ?? 0),
-      );
+      const empSi = contributionAmount(contribBase, Number(emp.siEmployeeRate ?? 0));
+      const erSi = contributionAmount(contribBase, Number(emp.siEmployerRate ?? 0));
+      const empHf = contributionAmount(contribBase, Number(emp.hfEmployeeRate ?? 0));
+      const erHf = contributionAmount(contribBase, Number(emp.hfEmployerRate ?? 0));
       const capped = capEmployeeContributions(gross, empSi, empHf);
       const net = netPay(gross, capped.employeeSi, capped.employeeHf);
       created.push(
@@ -645,13 +608,9 @@ export class PayrollService {
           ? Number(line.netPay)
           : Number(line.grossPay);
       net = round4(net + lineNet);
-      employer = round4(
-        employer + Number(line.employerSi ?? 0) + Number(line.employerHf ?? 0),
-      );
+      employer = round4(employer + Number(line.employerSi ?? 0) + Number(line.employerHf ?? 0));
       employeeWithholding = round4(
-        employeeWithholding +
-          Number(line.employeeSi ?? 0) +
-          Number(line.employeeHf ?? 0),
+        employeeWithholding + Number(line.employeeSi ?? 0) + Number(line.employeeHf ?? 0),
       );
     }
     return {

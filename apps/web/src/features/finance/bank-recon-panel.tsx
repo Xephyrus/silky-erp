@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Input,
@@ -86,28 +81,16 @@ export function BankReconPanel({
   const [stmtClosing, setStmtClosing] = useState('0');
   const [stmtLineAmount, setStmtLineAmount] = useState('');
   const [stmtLineMemo, setStmtLineMemo] = useState('');
-  const [selectedStatementId, setSelectedStatementId] = useState<string | null>(
-    null,
-  );
-  const [selectedStatement, setSelectedStatement] =
-    useState<BankStatementDto | null>(null);
+  const [selectedStatementId, setSelectedStatementId] = useState<string | null>(null);
+  const [selectedStatement, setSelectedStatement] = useState<BankStatementDto | null>(null);
   const selectedStatementIdRef = useRef(selectedStatementId);
   selectedStatementIdRef.current = selectedStatementId;
   const [candidates, setCandidates] = useState<BankReconCandidateDto[]>([]);
-  const [suggestions, setSuggestions] = useState<
-    BankReconMatchSuggestionDto[]
-  >([]);
-  const [matchCandidateByLine, setMatchCandidateByLine] = useState<
-    Record<string, string>
-  >({});
-  const [matchAmountByLine, setMatchAmountByLine] = useState<
-    Record<string, string>
-  >({});
-  const [importCsvText, setImportCsvText] = useState(
-    'txnDate,amount,memo\n',
-  );
-  const [importCsvFormat, setImportCsvFormat] =
-    useState<BankStatementImportFormat>('auto');
+  const [suggestions, setSuggestions] = useState<BankReconMatchSuggestionDto[]>([]);
+  const [matchCandidateByLine, setMatchCandidateByLine] = useState<Record<string, string>>({});
+  const [matchAmountByLine, setMatchAmountByLine] = useState<Record<string, string>>({});
+  const [importCsvText, setImportCsvText] = useState('txnDate,amount,memo\n');
+  const [importCsvFormat, setImportCsvFormat] = useState<BankStatementImportFormat>('auto');
 
   function applySuggestionsToForm(rows: BankReconMatchSuggestionDto[]) {
     setSuggestions(rows);
@@ -120,10 +103,7 @@ export function BankReconPanel({
     });
   }
 
-  async function loadMatchSuggestions(
-    statement: BankStatementDto,
-    opts?: { announce?: boolean },
-  ) {
+  async function loadMatchSuggestions(statement: BankStatementDto, opts?: { announce?: boolean }) {
     if (statement.status !== 'DRAFT') {
       setSuggestions([]);
       return;
@@ -256,9 +236,7 @@ export function BankReconPanel({
     onError(null);
     onMessage(null);
     try {
-      const nextCandidates = await bankAccountApi.candidates(
-        statement.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await loadMatchSuggestions(statement, { announce: true });
     } catch (err) {
@@ -271,9 +249,7 @@ export function BankReconPanel({
     onError(null);
     onMessage(null);
     try {
-      const nextCandidates = await bankAccountApi.candidates(
-        statement.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await loadMatchSuggestions(statement, { announce: true });
     } catch (err) {
@@ -298,16 +274,12 @@ export function BankReconPanel({
           journalLineId: row.journalLineId,
         })),
       });
-      onMessage(
-        t('finance.bank.suggestionsConfirmed', { count: suggestions.length }),
-      );
+      onMessage(t('finance.bank.suggestionsConfirmed', { count: suggestions.length }));
       setSelectedStatement(updated);
       setMatchCandidateByLine({});
       setMatchAmountByLine({});
       setSuggestions([]);
-      const nextCandidates = await bankAccountApi.candidates(
-        statement.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
       await loadMatchSuggestions(updated);
@@ -318,10 +290,7 @@ export function BankReconPanel({
     }
   }
 
-  async function importStatementCsvText(
-    statement: BankStatementDto,
-    csv: string,
-  ) {
+  async function importStatementCsvText(statement: BankStatementDto, csv: string) {
     if (statement.status !== 'DRAFT') {
       onError(t('finance.bank.importDraftOnly'));
       return;
@@ -337,9 +306,7 @@ export function BankReconPanel({
       onMessage(t('finance.bank.imported', { count: updated.lines.length }));
       setImportCsvText('txnDate,amount,memo\n');
       setSelectedStatement(updated);
-      const nextCandidates = await bankAccountApi.candidates(
-        updated.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(updated.bankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
       await loadMatchSuggestions(updated, { announce: true });
@@ -354,10 +321,7 @@ export function BankReconPanel({
     await importStatementCsvText(statement, importCsvText);
   }
 
-  async function onImportStatementCsvFile(
-    statement: BankStatementDto,
-    file: File | null,
-  ) {
+  async function onImportStatementCsvFile(statement: BankStatementDto, file: File | null) {
     if (!file) return;
     try {
       const csv = await file.text();
@@ -392,18 +356,14 @@ export function BankReconPanel({
         ...(amount === undefined ? {} : { amount }),
       });
       onMessage(
-        amount === undefined
-          ? t('finance.bank.matchedDefault')
-          : t('finance.bank.matchedPartial'),
+        amount === undefined ? t('finance.bank.matchedDefault') : t('finance.bank.matchedPartial'),
       );
       setMatchAmountByLine((prev) => {
         const next = { ...prev };
         delete next[lineId];
         return next;
       });
-      const nextCandidates = await bankAccountApi.candidates(
-        statement.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
       const refreshed = await bankStatementApi.get(statement.id);
@@ -427,9 +387,7 @@ export function BankReconPanel({
     try {
       await bankStatementApi.unmatch(statement.id, lineId);
       onMessage(t('finance.bank.unmatchedDone'));
-      const nextCandidates = await bankAccountApi.candidates(
-        statement.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
       const refreshed = await bankStatementApi.get(statement.id);
@@ -464,9 +422,7 @@ export function BankReconPanel({
     try {
       const draft = await bankStatementApi.reopen(statement.id);
       onMessage(t('finance.bank.reopened', { status: draft.status }));
-      const nextCandidates = await bankAccountApi.candidates(
-        statement.bankAccountId,
-      );
+      const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
     } catch (err) {
@@ -483,19 +439,11 @@ export function BankReconPanel({
       <form className="form-grid mb-4" onSubmit={onCreateBankAccount}>
         <label>
           {t('finance.bank.accountCode')}
-          <Input
-            value={bankCode}
-            onChange={(e) => setBankCode(e.target.value)}
-            required
-          />
+          <Input value={bankCode} onChange={(e) => setBankCode(e.target.value)} required />
         </label>
         <label>
           {t('common.name')}
-          <Input
-            value={bankName}
-            onChange={(e) => setBankName(e.target.value)}
-            required
-          />
+          <Input value={bankName} onChange={(e) => setBankName(e.target.value)} required />
         </label>
         <label>
           {t('finance.bank.glAccount')}
@@ -504,13 +452,9 @@ export function BankReconPanel({
             value={bankGlAccountId}
             onChange={(e) => setBankGlAccountId(e.target.value)}
           >
-            <NativeSelectOption value="">
-              {t('finance.selectAccount')}
-            </NativeSelectOption>
+            <NativeSelectOption value="">{t('finance.selectAccount')}</NativeSelectOption>
             {liveAccounts
-              .filter(
-                (row) => row.type === GlAccountType.ASSET && row.isPostable,
-              )
+              .filter((row) => row.type === GlAccountType.ASSET && row.isPostable)
               .map((acct) => (
                 <NativeSelectOption key={acct.id} value={acct.id}>
                   {acct.code} · {acct.name}
@@ -527,9 +471,7 @@ export function BankReconPanel({
       {bankAccounts.length > 0 ? (
         <p className="status-msg">
           {t('finance.bank.existingAccounts', {
-            list: bankAccounts
-              .map((row) => `${row.code}(${row.name})`)
-              .join(', '),
+            list: bankAccounts.map((row) => `${row.code}(${row.name})`).join(', '),
           })}
         </p>
       ) : null}
@@ -541,9 +483,7 @@ export function BankReconPanel({
             value={stmtBankAccountId}
             onChange={(e) => setStmtBankAccountId(e.target.value)}
           >
-            <NativeSelectOption value="">
-              {t('finance.bank.selectAccount')}
-            </NativeSelectOption>
+            <NativeSelectOption value="">{t('finance.bank.selectAccount')}</NativeSelectOption>
             {bankAccounts.map((row) => (
               <NativeSelectOption key={row.id} value={row.id}>
                 {row.code} · {row.name}
@@ -594,10 +534,7 @@ export function BankReconPanel({
         </label>
         <label>
           {t('finance.bank.lineMemo')}
-          <Input
-            value={stmtLineMemo}
-            onChange={(e) => setStmtLineMemo(e.target.value)}
-          />
+          <Input value={stmtLineMemo} onChange={(e) => setStmtLineMemo(e.target.value)} />
         </label>
         <div className="form-actions">
           <Button type="submit" disabled={busyId === 'create-stmt'}>
@@ -621,26 +558,16 @@ export function BankReconPanel({
           </TableHeader>
           <TableBody>
             {statements.map((statement) => {
-              const bank = bankAccounts.find(
-                (row) => row.id === statement.bankAccountId,
-              );
+              const bank = bankAccounts.find((row) => row.id === statement.bankAccountId);
               return (
                 <TableRow key={statement.id}>
-                  <TableCell className="mono">
-                    {statement.statementDate}
-                  </TableCell>
-                  <TableCell>
-                    {bank?.code ?? statement.bankAccountId.slice(0, 8)}
-                  </TableCell>
+                  <TableCell className="mono">{statement.statementDate}</TableCell>
+                  <TableCell>{bank?.code ?? statement.bankAccountId.slice(0, 8)}</TableCell>
                   <TableCell>
                     <StatusBadge status={statement.status} />
                   </TableCell>
-                  <TableCell className="num">
-                    {formatMoney(statement.openingBalance)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {formatMoney(statement.closingBalance)}
-                  </TableCell>
+                  <TableCell className="num">{formatMoney(statement.openingBalance)}</TableCell>
+                  <TableCell className="num">{formatMoney(statement.closingBalance)}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -708,23 +635,18 @@ export function BankReconPanel({
                     <Button
                       type="button"
                       disabled={
-                        suggestions.length === 0 ||
-                        busyId === `confirm-suggest-${statement.id}`
+                        suggestions.length === 0 || busyId === `confirm-suggest-${statement.id}`
                       }
                       onClick={() => void onConfirmSuggestions(statement)}
                     >
                       {t('finance.bank.confirmSuggestions')}
-                      {suggestions.length > 0
-                        ? ` (${suggestions.length})`
-                        : ''}
+                      {suggestions.length > 0 ? ` (${suggestions.length})` : ''}
                     </Button>
                   </div>
                 ) : null}
                 {statement.status === 'DRAFT' ? (
                   <div className="grid gap-2 border-t pt-3">
-                    <p className="status-msg m-0 text-xs">
-                      {t('finance.bank.csvFormatsHint')}
-                    </p>
+                    <p className="status-msg m-0 text-xs">{t('finance.bank.csvFormatsHint')}</p>
                     <label className="grid gap-2.5">
                       <span className="text-muted-foreground text-xs">
                         {t('finance.bank.csvFormat')}
@@ -732,9 +654,7 @@ export function BankReconPanel({
                       <NativeSelect
                         value={importCsvFormat}
                         onChange={(e) =>
-                          setImportCsvFormat(
-                            e.target.value as BankStatementImportFormat,
-                          )
+                          setImportCsvFormat(e.target.value as BankStatementImportFormat)
                         }
                       >
                         <NativeSelectOption value="auto">
@@ -786,115 +706,104 @@ export function BankReconPanel({
                   </div>
                 ) : null}
                 {statement.lines.map((line) => {
-                  const suggestion = suggestions.find(
-                    (row) => row.lineId === line.id,
-                  );
+                  const suggestion = suggestions.find((row) => row.lineId === line.id);
                   return (
-                  <div
-                    key={line.id}
-                    className="form-grid items-end border-t pt-3"
-                  >
-                    <div>
-                      <div className="text-muted-foreground text-xs">
-                        {t('finance.bank.txnLine')}
-                      </div>
+                    <div key={line.id} className="form-grid items-end border-t pt-3">
                       <div>
-                        {line.txnDate} · {line.amount}
-                        {line.memo ? ` · ${line.memo}` : ''}
-                      </div>
-                      <div className="text-muted-foreground text-xs">
-                        {line.matchedJournalLineId
-                          ? t('finance.bank.matchedShort', {
-                              id: line.matchedJournalLineId.slice(0, 8),
-                            })
-                          : suggestion
-                            ? t('finance.bank.suggestedBadge', {
-                                days: suggestion.dayDelta,
+                        <div className="text-muted-foreground text-xs">
+                          {t('finance.bank.txnLine')}
+                        </div>
+                        <div>
+                          {line.txnDate} · {line.amount}
+                          {line.memo ? ` · ${line.memo}` : ''}
+                        </div>
+                        <div className="text-muted-foreground text-xs">
+                          {line.matchedJournalLineId
+                            ? t('finance.bank.matchedShort', {
+                                id: line.matchedJournalLineId.slice(0, 8),
                               })
-                            : t('finance.bank.unmatched')}
+                            : suggestion
+                              ? t('finance.bank.suggestedBadge', {
+                                  days: suggestion.dayDelta,
+                                })
+                              : t('finance.bank.unmatched')}
+                        </div>
                       </div>
-                    </div>
-                    {statement.status === 'DRAFT' &&
-                    !line.matchedJournalLineId ? (
-                      <>
-                        <label>
-                          {t('finance.bank.candidateLine')}
-                          <NativeSelect
-                            className="w-full"
-                            value={matchCandidateByLine[line.id] ?? ''}
-                            onChange={(e) =>
-                              setMatchCandidateByLine((prev) => ({
-                                ...prev,
-                                [line.id]: e.target.value,
-                              }))
-                            }
-                          >
-                            <NativeSelectOption value="">
-                              {t('finance.bank.selectLine')}
-                            </NativeSelectOption>
-                            {candidates.map((cand) => (
-                              <NativeSelectOption
-                                key={cand.journalLineId}
-                                value={cand.journalLineId}
-                              >
-                                {t('finance.bank.candidateOption', {
-                                  journalNumber: cand.journalNumber,
-                                  openAmount: formatMoney(cand.openAmount),
-                                  matchedSuffix:
-                                    cand.matchedAmount > 0
-                                      ? t(
-                                          'finance.bank.candidateMatchedSuffix',
-                                          {
-                                            amount: cand.matchedAmount,
-                                          },
-                                        )
-                                      : '',
-                                  entryDate: cand.entryDate,
-                                })}
+                      {statement.status === 'DRAFT' && !line.matchedJournalLineId ? (
+                        <>
+                          <label>
+                            {t('finance.bank.candidateLine')}
+                            <NativeSelect
+                              className="w-full"
+                              value={matchCandidateByLine[line.id] ?? ''}
+                              onChange={(e) =>
+                                setMatchCandidateByLine((prev) => ({
+                                  ...prev,
+                                  [line.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">
+                                {t('finance.bank.selectLine')}
                               </NativeSelectOption>
-                            ))}
-                          </NativeSelect>
-                        </label>
-                        <label>
-                          {t('finance.bank.matchAmount')}
-                          <Input
-                            className="num"
-                            type="number"
-                            step="any"
-                            value={matchAmountByLine[line.id] ?? ''}
-                            onChange={(e) =>
-                              setMatchAmountByLine((prev) => ({
-                                ...prev,
-                                [line.id]: e.target.value,
-                              }))
-                            }
-                            placeholder={t(
-                              'finance.bank.matchAmountPlaceholder',
-                              { amount: line.amount },
-                            )}
-                          />
-                        </label>
+                              {candidates.map((cand) => (
+                                <NativeSelectOption
+                                  key={cand.journalLineId}
+                                  value={cand.journalLineId}
+                                >
+                                  {t('finance.bank.candidateOption', {
+                                    journalNumber: cand.journalNumber,
+                                    openAmount: formatMoney(cand.openAmount),
+                                    matchedSuffix:
+                                      cand.matchedAmount > 0
+                                        ? t('finance.bank.candidateMatchedSuffix', {
+                                            amount: cand.matchedAmount,
+                                          })
+                                        : '',
+                                    entryDate: cand.entryDate,
+                                  })}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
+                          </label>
+                          <label>
+                            {t('finance.bank.matchAmount')}
+                            <Input
+                              className="num"
+                              type="number"
+                              step="any"
+                              value={matchAmountByLine[line.id] ?? ''}
+                              onChange={(e) =>
+                                setMatchAmountByLine((prev) => ({
+                                  ...prev,
+                                  [line.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={t('finance.bank.matchAmountPlaceholder', {
+                                amount: line.amount,
+                              })}
+                            />
+                          </label>
+                          <Button
+                            type="button"
+                            disabled={busyId === `match-${line.id}`}
+                            onClick={() => void onMatchLine(statement, line.id)}
+                          >
+                            {t('finance.bank.match')}
+                          </Button>
+                        </>
+                      ) : null}
+                      {statement.status === 'DRAFT' && line.matchedJournalLineId ? (
                         <Button
                           type="button"
-                          disabled={busyId === `match-${line.id}`}
-                          onClick={() => void onMatchLine(statement, line.id)}
+                          variant="secondary"
+                          disabled={busyId === `unmatch-${line.id}`}
+                          onClick={() => void onUnmatchLine(statement, line.id)}
                         >
-                          {t('finance.bank.match')}
+                          {t('finance.bank.unmatch')}
                         </Button>
-                      </>
-                    ) : null}
-                    {statement.status === 'DRAFT' &&
-                    line.matchedJournalLineId ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busyId === `unmatch-${line.id}`}
-                        onClick={() => void onUnmatchLine(statement, line.id)}
-                      >
-                        {t('finance.bank.unmatch')}
-                      </Button>
-                    ) : null}
-                  </div>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>

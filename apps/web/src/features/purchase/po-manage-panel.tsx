@@ -101,10 +101,7 @@ export function PoManagePanel({
   const [editVendorId, setEditVendorId] = useState('');
   const [editLines, setEditLines] = useState<DraftLine[]>([]);
 
-  const vendorMap = useMemo(
-    () => new Map(vendors.map((v) => [v.id, v])),
-    [vendors],
-  );
+  const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
 
@@ -113,9 +110,7 @@ export function PoManagePanel({
   const editingOrder = orders.find((order) => order.id === editingOrderId) ?? null;
 
   useEffect(() => {
-    setReceiveWarehouseId(
-      (value) => value || fulfillmentWarehouses[0]?.id || '',
-    );
+    setReceiveWarehouseId((value) => value || fulfillmentWarehouses[0]?.id || '');
   }, [fulfillmentWarehouses]);
 
   useEffect(() => {
@@ -190,9 +185,7 @@ export function PoManagePanel({
   }
 
   function updateEditLine(key: string, patch: Partial<DraftLine>) {
-    setEditLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
-    );
+    setEditLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   }
 
   function addEditLine() {
@@ -201,21 +194,14 @@ export function PoManagePanel({
   }
 
   function removeEditLine(key: string) {
-    setEditLines((prev) =>
-      prev.length <= 1 ? prev : prev.filter((line) => line.key !== key),
-    );
+    setEditLines((prev) => (prev.length <= 1 ? prev : prev.filter((line) => line.key !== key)));
   }
 
-  async function runOrderAction(
-    order: PurchaseOrderDto,
-    action: 'submit' | 'cancel' | 'delete',
-  ) {
+  async function runOrderAction(order: PurchaseOrderDto, action: 'submit' | 'cancel' | 'delete') {
     onError(null);
     onMessage(null);
     if (action === 'delete') {
-      const ok = window.confirm(
-        t('inventory.confirmDeleteDraft', { number: order.number }),
-      );
+      const ok = window.confirm(t('inventory.confirmDeleteDraft', { number: order.number }));
       if (!ok) return;
     }
     setBusyId(order.id);
@@ -556,15 +542,12 @@ export function PoManagePanel({
                 order.status === 'SUBMITTED' || order.status === 'PARTIALLY_RECEIVED';
               const canUnreceive = order.lines.some((line) => line.receivedQuantity > 0);
               const linkedSoLabel = order.salesOrderId
-                ? (salesOrderNumberById.get(order.salesOrderId) ??
-                  order.salesOrderId.slice(0, 8))
+                ? (salesOrderNumberById.get(order.salesOrderId) ?? order.salesOrderId.slice(0, 8))
                 : '—';
               return (
                 <TableRow key={order.id}>
                   <TableCell className="mono">{order.number}</TableCell>
-                  <TableCell>
-                    {vendor ? `${vendor.code}` : order.vendorId.slice(0, 8)}
-                  </TableCell>
+                  <TableCell>{vendor ? `${vendor.code}` : order.vendorId.slice(0, 8)}</TableCell>
                   <TableCell className="mono">{linkedSoLabel}</TableCell>
                   <TableCell>
                     <StatusBadge status={order.status} />
@@ -713,9 +696,7 @@ export function PoManagePanel({
                     <Input
                       name="line-quantity-2"
                       value={line.quantity}
-                      onChange={(e) =>
-                        updateEditLine(line.key, { quantity: e.target.value })
-                      }
+                      onChange={(e) => updateEditLine(line.key, { quantity: e.target.value })}
                       required
                     />
                   </TableCell>
@@ -723,9 +704,7 @@ export function PoManagePanel({
                     <Input
                       name="line-unitPrice-2"
                       value={line.unitPrice}
-                      onChange={(e) =>
-                        updateEditLine(line.key, { unitPrice: e.target.value })
-                      }
+                      onChange={(e) => updateEditLine(line.key, { unitPrice: e.target.value })}
                       required
                     />
                   </TableCell>
@@ -767,9 +746,7 @@ export function PoManagePanel({
 
       {receivingOrder ? (
         <form onSubmit={(e) => void onConfirmReceive(e)} className="mt-4">
-          <h3 className="mono">
-            {t('purchase.receive.title', { number: receivingOrder.number })}
-          </h3>
+          <h3 className="mono">{t('purchase.receive.title', { number: receivingOrder.number })}</h3>
           <p className="status-msg mt-0">{t('purchase.receive.hint')}</p>
           <Table className="table">
             <TableHeader>

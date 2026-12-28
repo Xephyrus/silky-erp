@@ -1,20 +1,9 @@
 'use client';
 
 import { useMemo } from 'react';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@silky/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@silky/ui';
 import { GlAccountType } from '@silky/common';
-import type {
-  GlAccountBalanceDto,
-  GlAccountDto,
-  PageMeta,
-} from '@silky/contracts';
+import type { GlAccountBalanceDto, GlAccountDto, PageMeta } from '@silky/contracts';
 import { Pager } from '../../components/pager';
 import { useT } from '../i18n/locale-provider';
 
@@ -77,44 +66,24 @@ export function GlBalancesPanel({
               <TableHead>{t('common.name')}</TableHead>
               <TableHead>{t('common.type')}</TableHead>
               <TableHead>{t('finance.coa.currency')}</TableHead>
-              <TableHead className="num">
-                {t('finance.balances.colDebitTotal')}
-              </TableHead>
-              <TableHead className="num">
-                {t('finance.balances.colCreditTotal')}
-              </TableHead>
-              <TableHead className="num">
-                {t('finance.balances.colBalance')}
-              </TableHead>
-              <TableHead className="num">
-                {t('finance.balances.colForeign')}
-              </TableHead>
+              <TableHead className="num">{t('finance.balances.colDebitTotal')}</TableHead>
+              <TableHead className="num">{t('finance.balances.colCreditTotal')}</TableHead>
+              <TableHead className="num">{t('finance.balances.colBalance')}</TableHead>
+              <TableHead className="num">{t('finance.balances.colForeign')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {balances.map((row) => (
               <TableRow key={row.accountId}>
                 <TableCell className="mono">{row.code}</TableCell>
-                <TableCell>
-                  {accountMap.get(row.accountId)?.name ?? row.name}
-                </TableCell>
-                <TableCell>
-                  {t(ACCOUNT_TYPE_KEYS[row.type]) ?? row.type}
-                </TableCell>
+                <TableCell>{accountMap.get(row.accountId)?.name ?? row.name}</TableCell>
+                <TableCell>{t(ACCOUNT_TYPE_KEYS[row.type]) ?? row.type}</TableCell>
                 <TableCell>{row.currency ?? '—'}</TableCell>
+                <TableCell className="num">{formatMoney(row.debitTotal)}</TableCell>
+                <TableCell className="num">{formatMoney(row.creditTotal)}</TableCell>
+                <TableCell className="num">{formatMoney(row.balance)}</TableCell>
                 <TableCell className="num">
-                  {formatMoney(row.debitTotal)}
-                </TableCell>
-                <TableCell className="num">
-                  {formatMoney(row.creditTotal)}
-                </TableCell>
-                <TableCell className="num">
-                  {formatMoney(row.balance)}
-                </TableCell>
-                <TableCell className="num">
-                  {row.foreignBalance == null
-                    ? '—'
-                    : formatMoney(row.foreignBalance)}
+                  {row.foreignBalance == null ? '—' : formatMoney(row.foreignBalance)}
                 </TableCell>
               </TableRow>
             ))}

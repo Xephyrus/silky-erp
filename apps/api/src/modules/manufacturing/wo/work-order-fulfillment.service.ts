@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
@@ -41,16 +37,8 @@ import {
   laborCostAmount,
   plannedOperationMinutes,
 } from '../resources/routing-time.util.js';
-import {
-  nextGlEventSourceId,
-  releaseWipAmount,
-  roundWipAmount,
-} from './wo-cost.util.js';
-import {
-  requirePositiveQty,
-  round4,
-  WorkOrderSupportService,
-} from './work-order-support.js';
+import { nextGlEventSourceId, releaseWipAmount, roundWipAmount } from './wo-cost.util.js';
+import { requirePositiveQty, round4, WorkOrderSupportService } from './work-order-support.js';
 
 @Injectable()
 export class WorkOrderFulfillmentService {
@@ -86,10 +74,7 @@ export class WorkOrderFulfillmentService {
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
         throw new BadRequestException({
           message: 'manufacturing.workOrder.cannotCompleteOpStatus',
           args: { status: row.status },
@@ -164,9 +149,7 @@ export class WorkOrderFulfillmentService {
           manager,
         );
         row.glEventSeq = nextSeq;
-        row.wipAmount = String(
-          roundWipAmount(Number(row.wipAmount ?? 0) + laborAmount),
-        );
+        row.wipAmount = String(roundWipAmount(Number(row.wipAmount ?? 0) + laborAmount));
       }
 
       if (row.status === WorkOrderStatus.RELEASED) {
@@ -202,22 +185,14 @@ export class WorkOrderFulfillmentService {
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
         throw new BadRequestException({
           message: 'manufacturing.workOrder.cannotUncompleteOpStatus',
           args: { status: row.status },
         });
       }
-      if (
-        Number(row.completedQuantity) > 1e-9 ||
-        Number(row.scrapedQuantity ?? 0) > 1e-9
-      ) {
-        throw new BadRequestException(
-          'manufacturing.workOrder.cannotUncompleteOpAfterComplete',
-        );
+      if (Number(row.completedQuantity) > 1e-9 || Number(row.scrapedQuantity ?? 0) > 1e-9) {
+        throw new BadRequestException('manufacturing.workOrder.cannotUncompleteOpAfterComplete');
       }
 
       const op = await findOneForUpdate(manager, workOrderOps, {
@@ -229,12 +204,7 @@ export class WorkOrderFulfillmentService {
         throw new NotFoundException('manufacturing.workOrder.operationNotFound');
       }
       if (op.status !== WorkOrderOperationStatus.DONE) {
-        return this.support.toWorkOrderDto(
-          row,
-          workOrderLines,
-          undefined,
-          workOrderOps,
-        );
+        return this.support.toWorkOrderDto(row, workOrderLines, undefined, workOrderOps);
       }
 
       const laborAmount = laborCostAmount({
@@ -242,9 +212,7 @@ export class WorkOrderFulfillmentService {
         laborRatePerHour: Number(op.laborRatePerHour ?? 0),
       });
       const wipAmount = roundWipAmount(Number(row.wipAmount ?? 0));
-      const reverseAmount = roundWipAmount(
-        Math.min(laborAmount, Math.max(0, wipAmount)),
-      );
+      const reverseAmount = roundWipAmount(Math.min(laborAmount, Math.max(0, wipAmount)));
       if (reverseAmount > 0) {
         const nextSeq = Number(row.glEventSeq ?? 0) + 1;
         await this.glService.postWorkOrderLaborReverse(
@@ -278,14 +246,10 @@ export class WorkOrderFulfillmentService {
         select: ['id', 'status'],
       });
       const anyDoneOp = remainingOps.some(
-        (entry) =>
-          entry.id !== op.id &&
-          entry.status === WorkOrderOperationStatus.DONE,
+        (entry) => entry.id !== op.id && entry.status === WorkOrderOperationStatus.DONE,
       );
       row.status =
-        !anyIssued && !anyDoneOp
-          ? WorkOrderStatus.RELEASED
-          : WorkOrderStatus.IN_PROGRESS;
+        !anyIssued && !anyDoneOp ? WorkOrderStatus.RELEASED : WorkOrderStatus.IN_PROGRESS;
       await workOrders.save(row);
       return this.support.toWorkOrderDto(row, workOrderLines, undefined, workOrderOps);
     });
@@ -314,26 +278,15 @@ export class WorkOrderFulfillmentService {
       const requestKey = this.support.normalizeIdempotencyKey(idempotencyKey);
       if (
         requestKey &&
-        (await this.support.hasActionRequest(
-          manager,
-          tenantId,
-          row.id,
-          'complete',
-          requestKey,
-        ))
+        (await this.support.hasActionRequest(manager, tenantId, row.id, 'complete', requestKey))
       ) {
-        return this.support.toWorkOrderDto(
-          row,
-          workOrderLines,
-          undefined,
-          workOrderOps,
-        );
+        return this.support.toWorkOrderDto(row, workOrderLines, undefined, workOrderOps);
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotCompleteStatus', args: { status: row.status } });
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotCompleteStatus',
+          args: { status: row.status },
+        });
       }
 
       const planned = Number(row.plannedQuantity);
@@ -341,7 +294,10 @@ export class WorkOrderFulfillmentService {
       const scraped = Number(row.scrapedQuantity ?? 0);
       const remaining = round4(planned - completed - scraped);
       if (qty > remaining + 1e-9) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.completeExceedsPlanned', args: { qty, remaining } });
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.completeExceedsPlanned',
+          args: { qty, remaining },
+        });
       }
 
       const completedAfter = round4(completed + qty);
@@ -376,13 +332,7 @@ export class WorkOrderFulfillmentService {
             accountedAfter,
           });
           if (shortfall <= 0) continue;
-          await this.support.consumeLineReservation(
-            tenantId,
-            row,
-            line,
-            shortfall,
-            manager,
-          );
+          await this.support.consumeLineReservation(tenantId, row, line, shortfall, manager);
           // Backflush has no serial codes; serialTracked components reject here.
           await this.inventoryService.consumeSerialOutbound(tenantId, {
             itemId: line.componentItemId,
@@ -449,26 +399,23 @@ export class WorkOrderFulfillmentService {
         manager,
       });
 
-      const released = await this.postCompleteWipGl(tenantId, row, {
-        plannedQuantity: planned,
-        accountedBefore: round4(completed + scraped),
-        completeQty: qty,
-      }, manager);
+      const released = await this.postCompleteWipGl(
+        tenantId,
+        row,
+        {
+          plannedQuantity: planned,
+          accountedBefore: round4(completed + scraped),
+          completeQty: qty,
+        },
+        manager,
+      );
       if (released > 0) {
-        await this.applyManufactureUnitCost(
-          tenantId,
-          row.itemId,
-          qty,
-          released,
-          manager,
-        );
+        await this.applyManufactureUnitCost(tenantId, row.itemId, qty, released, manager);
       }
 
       row.completedQuantity = String(completedAfter);
       row.status =
-        accountedAfter + 1e-9 >= planned
-          ? WorkOrderStatus.COMPLETED
-          : WorkOrderStatus.IN_PROGRESS;
+        accountedAfter + 1e-9 >= planned ? WorkOrderStatus.COMPLETED : WorkOrderStatus.IN_PROGRESS;
       // Drop leftover kit locks so COMPLETED WOs cannot pin ATP forever
       // (unlockKit only allows RELEASED/IN_PROGRESS).
       if (row.status === WorkOrderStatus.COMPLETED) {
@@ -478,13 +425,7 @@ export class WorkOrderFulfillmentService {
       await workOrderLines.save(lines);
       const saved = await workOrders.save(row);
       if (requestKey) {
-        await this.support.recordActionRequest(
-          manager,
-          tenantId,
-          saved.id,
-          'complete',
-          requestKey,
-        );
+        await this.support.recordActionRequest(manager, tenantId, saved.id, 'complete', requestKey);
       }
       return this.support.toWorkOrderDto(
         saved,
@@ -521,20 +462,11 @@ export class WorkOrderFulfillmentService {
       const requestKey = this.support.normalizeIdempotencyKey(idempotencyKey);
       if (
         requestKey &&
-        (await this.support.hasActionRequest(
-          manager,
-          tenantId,
-          row.id,
-          'scrap',
-          requestKey,
-        ))
+        (await this.support.hasActionRequest(manager, tenantId, row.id, 'scrap', requestKey))
       ) {
         return this.support.toWorkOrderDto(row, workOrderLines);
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
         throw new BadRequestException({
           message: 'manufacturing.workOrder.cannotScrapStatus',
           args: { status: row.status },
@@ -573,13 +505,7 @@ export class WorkOrderFulfillmentService {
             accountedAfter,
           });
           if (shortfall <= 0) continue;
-          await this.support.consumeLineReservation(
-            tenantId,
-            row,
-            line,
-            shortfall,
-            manager,
-          );
+          await this.support.consumeLineReservation(tenantId, row, line, shortfall, manager);
           // Backflush has no serial codes; serialTracked components reject here.
           await this.inventoryService.consumeSerialOutbound(tenantId, {
             itemId: line.componentItemId,
@@ -640,9 +566,7 @@ export class WorkOrderFulfillmentService {
         row.notes = this.support.normalizeNotes(input.notes);
       }
       row.status =
-        accountedAfter + 1e-9 >= planned
-          ? WorkOrderStatus.COMPLETED
-          : WorkOrderStatus.IN_PROGRESS;
+        accountedAfter + 1e-9 >= planned ? WorkOrderStatus.COMPLETED : WorkOrderStatus.IN_PROGRESS;
       if (row.status === WorkOrderStatus.COMPLETED) {
         await this.support.releaseAllLineReservations(tenantId, row, lines, manager);
         row.kitLocked = false;
@@ -650,13 +574,7 @@ export class WorkOrderFulfillmentService {
       await workOrderLines.save(lines);
       const saved = await workOrders.save(row);
       if (requestKey) {
-        await this.support.recordActionRequest(
-          manager,
-          tenantId,
-          saved.id,
-          'scrap',
-          requestKey,
-        );
+        await this.support.recordActionRequest(manager, tenantId, saved.id, 'scrap', requestKey);
       }
       return this.support.toWorkOrderDto(
         saved,
@@ -667,10 +585,7 @@ export class WorkOrderFulfillmentService {
     });
   }
 
-  async cancelWorkOrder(
-    tenantId: string,
-    workOrderId: string,
-  ): Promise<WorkOrderDto> {
+  async cancelWorkOrder(tenantId: string, workOrderId: string): Promise<WorkOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
@@ -687,12 +602,13 @@ export class WorkOrderFulfillmentService {
         row.status !== WorkOrderStatus.RELEASED &&
         row.status !== WorkOrderStatus.IN_PROGRESS
       ) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotCancelStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotCancelStatus',
+          args: { status: row.status },
+        });
       }
       if (Number(row.completedQuantity) > 0 || Number(row.scrapedQuantity ?? 0) > 0) {
-        throw new BadRequestException(
-          'manufacturing.workOrder.cannotCancelCompleted',
-        );
+        throw new BadRequestException('manufacturing.workOrder.cannotCancelCompleted');
       }
       const lines = await workOrderLines.find({
         where: { workOrderId: row.id, tenantId },
@@ -717,22 +633,14 @@ export class WorkOrderFulfillmentService {
         );
       }
       if (issuedByItem.size > 0) {
-        const expectedSerials = await expectedIssuedSerialCount(
-          tenantId,
-          issuedByItem,
-          manager,
-        );
+        const expectedSerials = await expectedIssuedSerialCount(tenantId, issuedByItem, manager);
         // Same pattern as SO unship: restore CONSUMED → AVAILABLE before stock reverse.
-        const restored =
-          await this.inventoryService.restoreAllSerialsForOutboundSource(
-            tenantId,
-            {
-              warehouseId: row.warehouseId,
-              sourceType: SerialNumberSourceType.WORK_ORDER,
-              sourceId: row.id,
-              manager,
-            },
-          );
+        const restored = await this.inventoryService.restoreAllSerialsForOutboundSource(tenantId, {
+          warehouseId: row.warehouseId,
+          sourceType: SerialNumberSourceType.WORK_ORDER,
+          sourceId: row.id,
+          manager,
+        });
         // Pre-upgrade issues have no outbound serial records. A shortfall can
         // therefore be legacy data and must not block cancellation; only
         // restoring more serials than were issued indicates corruption.
@@ -847,9 +755,7 @@ export class WorkOrderFulfillmentService {
       manager,
     );
     row.glEventSeq = nextSeq;
-    row.wipAmount = String(
-      roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)),
-    );
+    row.wipAmount = String(roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)));
     return release;
   }
 
@@ -888,9 +794,7 @@ export class WorkOrderFulfillmentService {
       manager,
     );
     row.glEventSeq = nextSeq;
-    row.wipAmount = String(
-      roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)),
-    );
+    row.wipAmount = String(roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)));
     return release;
   }
 
@@ -914,10 +818,7 @@ export class WorkOrderFulfillmentService {
       select: ['quantity'],
     });
     const onHandAfter = roundUnitCost(
-      levels.reduce(
-        (sum, row) => roundUnitCost(sum + Number(row.quantity)),
-        0,
-      ),
+      levels.reduce((sum, row) => roundUnitCost(sum + Number(row.quantity)), 0),
     );
     const priorQty = roundUnitCost(Math.max(0, onHandAfter - completeQty));
     item.unitCost = String(

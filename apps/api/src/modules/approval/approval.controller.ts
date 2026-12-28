@@ -1,16 +1,5 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Put,
-  Post,
-  Query,
-} from '@nestjs/common';
-import type {
-  ApprovalDocumentType,
-  ApprovalRequestStatus,
-} from '@silky/common';
+import { Body, Controller, Get, Param, Put, Post, Query } from '@nestjs/common';
+import type { ApprovalDocumentType, ApprovalRequestStatus } from '@silky/common';
 import type {
   ApiSuccess,
   ApprovalFlowDto,
@@ -40,16 +29,13 @@ export class ApprovalController {
     @Query('documentType') documentType?: ApprovalDocumentType,
     @Query('documentId') documentId?: string,
   ): Promise<{ data: ApprovalRequestDto[]; meta: PageMeta }> {
-    const result = await this.approvalService.list(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status,
-        documentType,
-        documentId,
-      },
-    );
+    const result = await this.approvalService.list(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status,
+      documentType,
+      documentId,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -57,10 +43,7 @@ export class ApprovalController {
   @RequirePermissions('approval_request:read')
   async get(@Param('id') id: string): Promise<ApiSuccess<ApprovalRequestDto>> {
     return {
-      data: await this.approvalService.get(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.approvalService.get(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -71,11 +54,7 @@ export class ApprovalController {
     @Body() body: DecideApprovalRequestRequest,
   ): Promise<ApiSuccess<ApprovalRequestDto>> {
     return {
-      data: await this.approvalService.approve(
-        RequestContext.currentTenantId(),
-        id,
-        body ?? {},
-      ),
+      data: await this.approvalService.approve(RequestContext.currentTenantId(), id, body ?? {}),
     };
   }
 
@@ -86,11 +65,7 @@ export class ApprovalController {
     @Body() body: DecideApprovalRequestRequest,
   ): Promise<ApiSuccess<ApprovalRequestDto>> {
     return {
-      data: await this.approvalService.reject(
-        RequestContext.currentTenantId(),
-        id,
-        body ?? {},
-      ),
+      data: await this.approvalService.reject(RequestContext.currentTenantId(), id, body ?? {}),
     };
   }
 
@@ -101,11 +76,7 @@ export class ApprovalController {
     @Body() body: DecideApprovalRequestRequest,
   ): Promise<ApiSuccess<ApprovalRequestDto>> {
     return {
-      data: await this.approvalService.cancel(
-        RequestContext.currentTenantId(),
-        id,
-        body ?? {},
-      ),
+      data: await this.approvalService.cancel(RequestContext.currentTenantId(), id, body ?? {}),
     };
   }
 
@@ -115,10 +86,7 @@ export class ApprovalController {
     @Query('documentType') documentType?: ApprovalDocumentType,
   ): Promise<{ data: ApprovalFlowDto[] }> {
     return {
-      data: await this.approvalFlowService.list(
-        RequestContext.currentTenantId(),
-        documentType,
-      ),
+      data: await this.approvalFlowService.list(RequestContext.currentTenantId(), documentType),
     };
   }
 

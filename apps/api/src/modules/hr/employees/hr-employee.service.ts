@@ -1,16 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import {
-  AttendanceStatus,
-  DEFAULT_PAGE_SIZE,
-  EmployeeStatus,
-  MAX_PAGE_SIZE,
-} from '@silky/common';
+import { AttendanceStatus, DEFAULT_PAGE_SIZE, EmployeeStatus, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   AttendanceRecordDto,
   CreateAttendanceRecordRequest,
@@ -57,9 +48,7 @@ export class HrEmployeeService {
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    const where = query.deletedOnly
-      ? { tenantId, deletedAt: Not(IsNull()) }
-      : { tenantId };
+    const where = query.deletedOnly ? { tenantId, deletedAt: Not(IsNull()) } : { tenantId };
     const [rows, total] = await this.employees.findAndCount({
       where,
       withDeleted: Boolean(query.deletedOnly),
@@ -82,27 +71,18 @@ export class HrEmployeeService {
     return this.toEmployeeDto(await this.requireEmployee(tenantId, employeeId));
   }
 
-  async createEmployee(
-    tenantId: string,
-    input: CreateEmployeeRequest,
-  ): Promise<EmployeeDto> {
+  async createEmployee(tenantId: string, input: CreateEmployeeRequest): Promise<EmployeeDto> {
     const code = input.code?.trim() ?? '';
     const name = input.name?.trim() ?? '';
     if (!code || !name) {
       throw new BadRequestException('hr.employee.codeNameRequired');
     }
     await this.assertUniqueEmployeeCode(tenantId, code);
-    const organizationId = await this.assertOrganization(
-      tenantId,
-      input.organizationId,
-    );
+    const organizationId = await this.assertOrganization(tenantId, input.organizationId);
     const userId = await this.normalizeUserId(tenantId, input.userId);
     const status = this.parseEmployeeStatus(input.status ?? EmployeeStatus.ACTIVE);
     const hireDate = this.normalizeOptionalDate(input.hireDate, 'hireDate');
-    let terminationDate = this.normalizeOptionalDate(
-      input.terminationDate,
-      'terminationDate',
-    );
+    let terminationDate = this.normalizeOptionalDate(input.terminationDate, 'terminationDate');
     if (status === EmployeeStatus.INACTIVE && !terminationDate) {
       terminationDate = businessTodayIsoDate();
     }
@@ -130,26 +110,11 @@ export class HrEmployeeService {
           input.contributionBase,
           'hr.employee.contributionBaseNonNegative',
         ),
-        siEmployeeRate: this.normalizePercentRate(
-          input.siEmployeeRate,
-          'hr.employee.siRateRange',
-        ),
-        siEmployerRate: this.normalizePercentRate(
-          input.siEmployerRate,
-          'hr.employee.siRateRange',
-        ),
-        hfEmployeeRate: this.normalizePercentRate(
-          input.hfEmployeeRate,
-          'hr.employee.hfRateRange',
-        ),
-        hfEmployerRate: this.normalizePercentRate(
-          input.hfEmployerRate,
-          'hr.employee.hfRateRange',
-        ),
-        defaultShiftId: await this.normalizeDefaultShiftId(
-          tenantId,
-          input.defaultShiftId,
-        ),
+        siEmployeeRate: this.normalizePercentRate(input.siEmployeeRate, 'hr.employee.siRateRange'),
+        siEmployerRate: this.normalizePercentRate(input.siEmployerRate, 'hr.employee.siRateRange'),
+        hfEmployeeRate: this.normalizePercentRate(input.hfEmployeeRate, 'hr.employee.hfRateRange'),
+        hfEmployerRate: this.normalizePercentRate(input.hfEmployerRate, 'hr.employee.hfRateRange'),
+        defaultShiftId: await this.normalizeDefaultShiftId(tenantId, input.defaultShiftId),
       }),
     );
     return this.toEmployeeDto(saved);
@@ -200,10 +165,7 @@ export class HrEmployeeService {
       row.name = name;
     }
     if (input.organizationId !== undefined) {
-      row.organizationId = await this.assertOrganization(
-        tenantId,
-        input.organizationId,
-      );
+      row.organizationId = await this.assertOrganization(tenantId, input.organizationId);
     }
     if (input.userId !== undefined) {
       row.userId = await this.normalizeUserId(tenantId, input.userId, employeeId);
@@ -215,10 +177,7 @@ export class HrEmployeeService {
       row.hireDate = this.normalizeOptionalDate(input.hireDate, 'hireDate');
     }
     if (input.terminationDate !== undefined) {
-      row.terminationDate = this.normalizeOptionalDate(
-        input.terminationDate,
-        'terminationDate',
-      );
+      row.terminationDate = this.normalizeOptionalDate(input.terminationDate, 'terminationDate');
     }
     if (
       input.status !== undefined &&
@@ -228,10 +187,7 @@ export class HrEmployeeService {
     ) {
       row.terminationDate = businessTodayIsoDate();
     }
-    if (
-      input.status === EmployeeStatus.ACTIVE &&
-      input.terminationDate === undefined
-    ) {
+    if (input.status === EmployeeStatus.ACTIVE && input.terminationDate === undefined) {
       row.terminationDate = null;
     }
     this.assertTerminationNotBeforeHire(row.hireDate, row.terminationDate);
@@ -287,10 +243,7 @@ export class HrEmployeeService {
       );
     }
     if (input.defaultShiftId !== undefined) {
-      row.defaultShiftId = await this.normalizeDefaultShiftId(
-        tenantId,
-        input.defaultShiftId,
-      );
+      row.defaultShiftId = await this.normalizeDefaultShiftId(tenantId, input.defaultShiftId);
     }
     return this.toEmployeeDto(await this.employees.save(row));
   }
@@ -304,10 +257,7 @@ export class HrEmployeeService {
     await this.employees.softRemove(row);
   }
 
-  async restoreEmployee(
-    tenantId: string,
-    employeeId: string,
-  ): Promise<EmployeeDto> {
+  async restoreEmployee(tenantId: string, employeeId: string): Promise<EmployeeDto> {
     const row = await this.employees.findOne({
       where: { id: employeeId, tenantId },
       withDeleted: true,
@@ -412,12 +362,7 @@ export class HrEmployeeService {
     await this.requireActiveEmployee(tenantId, row.employeeId);
     if (input.workDate !== undefined) {
       const workDate = requireIsoDate(input.workDate, 'workDate');
-      await this.assertUniqueAttendance(
-        tenantId,
-        row.employeeId,
-        workDate,
-        recordId,
-      );
+      await this.assertUniqueAttendance(tenantId, row.employeeId, workDate, recordId);
       row.workDate = workDate;
     }
     if (input.status !== undefined) {
@@ -443,10 +388,7 @@ export class HrEmployeeService {
     await this.attendanceRecords.remove(row);
   }
 
-  async requireEmployee(
-    tenantId: string,
-    employeeId: string,
-  ): Promise<EmployeeEntity> {
+  async requireEmployee(tenantId: string, employeeId: string): Promise<EmployeeEntity> {
     const row = await this.employees.findOne({
       where: { id: employeeId, tenantId },
     });
@@ -456,10 +398,7 @@ export class HrEmployeeService {
     return row;
   }
 
-  async requireActiveEmployee(
-    tenantId: string,
-    employeeId: string,
-  ): Promise<EmployeeEntity> {
+  async requireActiveEmployee(tenantId: string, employeeId: string): Promise<EmployeeEntity> {
     const row = await this.requireEmployee(tenantId, employeeId);
     if (row.status !== EmployeeStatus.ACTIVE) {
       throw new BadRequestException('hr.employee.notActive');
@@ -518,9 +457,7 @@ export class HrEmployeeService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.employees.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
       withDeleted: true,
     });
     if (existing) {
@@ -549,24 +486,25 @@ export class HrEmployeeService {
 
   private parseEmployeeStatus(value: EmployeeStatus | string): EmployeeStatus {
     if (!Object.values(EmployeeStatus).includes(value as EmployeeStatus)) {
-      throw new BadRequestException({ message: 'hr.employee.invalidStatus', args: { status: value } });
+      throw new BadRequestException({
+        message: 'hr.employee.invalidStatus',
+        args: { status: value },
+      });
     }
     return value as EmployeeStatus;
   }
 
-  private parseAttendanceStatus(
-    value: AttendanceStatus | string,
-  ): AttendanceStatus {
+  private parseAttendanceStatus(value: AttendanceStatus | string): AttendanceStatus {
     if (!Object.values(AttendanceStatus).includes(value as AttendanceStatus)) {
-      throw new BadRequestException({ message: 'hr.attendance.invalidStatus', args: { status: value } });
+      throw new BadRequestException({
+        message: 'hr.attendance.invalidStatus',
+        args: { status: value },
+      });
     }
     return value as AttendanceStatus;
   }
 
-  private normalizeOptionalDate(
-    value: string | null | undefined,
-    field: string,
-  ): string | null {
+  private normalizeOptionalDate(value: string | null | undefined, field: string): string | null {
     if (value == null) {
       return null;
     }
@@ -586,13 +524,8 @@ export class HrEmployeeService {
     }
   }
 
-  private normalizeBaseSalary(
-    value: number | null | undefined,
-  ): string | null {
-    return this.normalizeNonNegativeRate(
-      value,
-      'hr.employee.baseSalaryNonNegative',
-    );
+  private normalizeBaseSalary(value: number | null | undefined): string | null {
+    return this.normalizeNonNegativeRate(value, 'hr.employee.baseSalaryNonNegative');
   }
 
   private normalizeNonNegativeRate(
@@ -610,20 +543,12 @@ export class HrEmployeeService {
   }
 
   /** Commission percent 0–100; null clears. */
-  private normalizeCommissionRate(
-    value: number | null | undefined,
-  ): string | null {
-    return this.normalizePercentRate(
-      value,
-      'hr.employee.commissionRateRange',
-    );
+  private normalizeCommissionRate(value: number | null | undefined): string | null {
+    return this.normalizePercentRate(value, 'hr.employee.commissionRateRange');
   }
 
   /** Percent 0–100; null clears. */
-  private normalizePercentRate(
-    value: number | null | undefined,
-    errorKey: string,
-  ): string | null {
+  private normalizePercentRate(value: number | null | undefined, errorKey: string): string | null {
     if (value == null) {
       return null;
     }
@@ -645,10 +570,7 @@ export class HrEmployeeService {
     return String(Math.round(n * 100) / 100);
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -678,18 +600,12 @@ export class HrEmployeeService {
       notes: row.notes ?? null,
       baseSalary: row.baseSalary == null ? null : Number(row.baseSalary),
       pieceRate: row.pieceRate == null ? null : Number(row.pieceRate),
-      commissionRate:
-        row.commissionRate == null ? null : Number(row.commissionRate),
-      contributionBase:
-        row.contributionBase == null ? null : Number(row.contributionBase),
-      siEmployeeRate:
-        row.siEmployeeRate == null ? null : Number(row.siEmployeeRate),
-      siEmployerRate:
-        row.siEmployerRate == null ? null : Number(row.siEmployerRate),
-      hfEmployeeRate:
-        row.hfEmployeeRate == null ? null : Number(row.hfEmployeeRate),
-      hfEmployerRate:
-        row.hfEmployerRate == null ? null : Number(row.hfEmployerRate),
+      commissionRate: row.commissionRate == null ? null : Number(row.commissionRate),
+      contributionBase: row.contributionBase == null ? null : Number(row.contributionBase),
+      siEmployeeRate: row.siEmployeeRate == null ? null : Number(row.siEmployeeRate),
+      siEmployerRate: row.siEmployerRate == null ? null : Number(row.siEmployerRate),
+      hfEmployeeRate: row.hfEmployeeRate == null ? null : Number(row.hfEmployeeRate),
+      hfEmployerRate: row.hfEmployerRate == null ? null : Number(row.hfEmployerRate),
       defaultShiftId: row.defaultShiftId ?? null,
     };
   }

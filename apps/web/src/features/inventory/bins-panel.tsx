@@ -121,13 +121,8 @@ export function BinsPanel({
                       onClick={() => {
                         void (async () => {
                           try {
-                            await inventoryApi.deleteWarehouseBin(
-                              bin.warehouseId,
-                              bin.id,
-                            );
-                            onMessage(
-                              t('inventory.bins.deleted', { code: bin.code }),
-                            );
+                            await inventoryApi.deleteWarehouseBin(bin.warehouseId, bin.id);
+                            onMessage(t('inventory.bins.deleted', { code: bin.code }));
                             onLoadBins(bin.warehouseId);
                           } catch (err) {
                             onError(formatPanelError(err, t));

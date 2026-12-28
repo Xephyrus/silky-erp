@@ -5,11 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@silky/ui';
 import { useAuth } from '../features/auth/auth-provider';
 import { useT } from '../features/i18n/locale-provider';
-import {
-  canAccessPath,
-  fallbackAllowedHref,
-  firstAllowedChildHref,
-} from './console-nav';
+import { canAccessPath, fallbackAllowedHref, firstAllowedChildHref } from './console-nav';
 import { PageLoading } from './page-loading';
 
 /**
@@ -23,10 +19,7 @@ export function ConsoleAccessGate({ children }: { children: ReactNode }) {
   const t = useT();
 
   const permissions = session?.permissions;
-  const allowed = useMemo(
-    () => canAccessPath(pathname, permissions),
-    [pathname, permissions],
-  );
+  const allowed = useMemo(() => canAccessPath(pathname, permissions), [pathname, permissions]);
 
   const redirectTo = useMemo(() => {
     if (allowed) return null;
@@ -40,12 +33,7 @@ export function ConsoleAccessGate({ children }: { children: ReactNode }) {
   }, [ready, session, allowed, redirectTo, pathname, router]);
 
   if (!ready || !session) {
-    return (
-      <PageLoading
-        className="min-h-[40vh]"
-        label={t('auth.login.restoringSession')}
-      />
-    );
+    return <PageLoading className="min-h-[40vh]" label={t('auth.login.restoringSession')} />;
   }
 
   if (!allowed) {
@@ -57,11 +45,7 @@ export function ConsoleAccessGate({ children }: { children: ReactNode }) {
         <p className="text-muted-foreground m-0 max-w-prose text-sm leading-relaxed">
           {t('shell.accessDenied.description')}
         </p>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => router.replace(redirectTo ?? '/')}
-        >
+        <Button type="button" variant="secondary" onClick={() => router.replace(redirectTo ?? '/')}>
           {t('shell.accessDenied.back')}
         </Button>
       </div>
@@ -85,7 +69,5 @@ export function ConsoleModuleRedirect({ groupHref }: { groupHref: string }) {
     router.replace(target);
   }, [ready, session, groupHref, router]);
 
-  return (
-    <PageLoading className="min-h-[40vh]" label={t('common.loading')} />
-  );
+  return <PageLoading className="min-h-[40vh]" label={t('common.loading')} />;
 }

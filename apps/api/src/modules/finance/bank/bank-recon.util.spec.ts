@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isoDateDayDelta,
-  shiftIsoDate,
-  suggestBankReconMatches,
-} from './bank-recon.util.js';
+import { isoDateDayDelta, shiftIsoDate, suggestBankReconMatches } from './bank-recon.util.js';
 
 describe('isoDateDayDelta / shiftIsoDate', () => {
   it('computes absolute day distance', () => {

@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Post,
-  Put,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   ApiSuccess,
   OrganizationDto,
@@ -17,10 +8,7 @@ import type {
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
-import {
-  CreateOrganizationDto,
-  UpdateOrganizationDto,
-} from './dto/organization.dto.js';
+import { CreateOrganizationDto, UpdateOrganizationDto } from './dto/organization.dto.js';
 import { OrganizationService } from './organization.service.js';
 
 @Controller()
@@ -37,9 +25,7 @@ export class OrganizationController {
 
   @Put('tenants/current')
   @RequirePermissions('organization:update')
-  async updateCurrentTenant(
-    @Body() body: UpdateTenantRequest,
-  ): Promise<ApiSuccess<TenantDto>> {
+  async updateCurrentTenant(@Body() body: UpdateTenantRequest): Promise<ApiSuccess<TenantDto>> {
     return {
       data: await this.organizationService.updateCurrentTenant(
         RequestContext.currentTenantId(),
@@ -92,10 +78,7 @@ export class OrganizationController {
   @Delete('organizations/:id')
   @RequirePermissions('organization:delete')
   async deleteOrganization(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
-    await this.organizationService.deleteOrganization(
-      RequestContext.currentTenantId(),
-      id,
-    );
+    await this.organizationService.deleteOrganization(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 }

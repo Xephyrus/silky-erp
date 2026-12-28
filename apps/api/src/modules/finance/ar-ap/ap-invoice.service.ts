@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -193,10 +189,7 @@ export class ApInvoiceService {
     };
   }
 
-  async getPurchaseInvoice(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseInvoiceDto> {
+  async getPurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
     const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
     if (!row) {
       throw new NotFoundException('purchase.invoice.notFound');
@@ -227,10 +220,7 @@ export class ApInvoiceService {
         where: {
           tenantId,
           purchaseOrderId: order.id,
-          status: In([
-            PurchaseInvoiceStatus.DRAFT,
-            PurchaseInvoiceStatus.PENDING_APPROVAL,
-          ]),
+          status: In([PurchaseInvoiceStatus.DRAFT, PurchaseInvoiceStatus.PENDING_APPROVAL]),
         },
       });
       if (existingOpen) {
@@ -244,20 +234,11 @@ export class ApInvoiceService {
       const poLines = await orderLines.find({
         where: { purchaseOrderId: order.id, tenantId },
       });
-      const alreadyInvoiced = await this.sumConsumedQtyByPoLine(
-        manager,
-        tenantId,
-        order.id,
-      );
+      const alreadyInvoiced = await this.sumConsumedQtyByPoLine(manager, tenantId, order.id);
 
       await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
 
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        input.currency,
-        input.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
 
       const matchLines = this.resolveBilledLines({
         inputLines: input.lines,
@@ -268,9 +249,7 @@ export class ApInvoiceService {
         exchangeRate: fx.exchangeRate,
       });
       if (matchLines.length === 0) {
-        throw new BadRequestException(
-          'purchase.invoice.noUninvoicedAmountToIssue',
-        );
+        throw new BadRequestException('purchase.invoice.noUninvoicedAmountToIssue');
       }
 
       await this.assertMatchAgainstPo(
@@ -286,9 +265,7 @@ export class ApInvoiceService {
 
       const totalAmount = sumInvoiceLineAmounts(matchLines);
       if (totalAmount <= 0) {
-        throw new BadRequestException(
-          'purchase.invoice.noUninvoicedAmountToIssue',
-        );
+        throw new BadRequestException('purchase.invoice.noUninvoicedAmountToIssue');
       }
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
@@ -314,10 +291,7 @@ export class ApInvoiceService {
           exchangeRate: String(fx.exchangeRate),
           notes: normalizeNotes(input.notes),
           issuedAt: null,
-          dueDate: normalizeDueDate(
-            input.dueDate,
-            'purchase.invoice.invalidDueDate',
-          ),
+          dueDate: normalizeDueDate(input.dueDate, 'purchase.invoice.invalidDueDate'),
         }),
       );
       const savedLines = await this.replaceInvoiceLines(
@@ -364,10 +338,7 @@ export class ApInvoiceService {
         row.notes = normalizeNotes(input.notes);
       }
       if (input.dueDate !== undefined) {
-        row.dueDate = normalizeDueDate(
-          input.dueDate,
-          'purchase.invoice.invalidDueDate',
-        );
+        row.dueDate = normalizeDueDate(input.dueDate, 'purchase.invoice.invalidDueDate');
       }
       if (input.currency !== undefined || input.exchangeRate !== undefined) {
         const fx = await resolveDocFxForTenant(
@@ -396,8 +367,7 @@ export class ApInvoiceService {
         Number(row.exchangeRate),
       );
 
-      const currencyChanged =
-        input.currency !== undefined || input.exchangeRate !== undefined;
+      const currencyChanged = input.currency !== undefined || input.exchangeRate !== undefined;
       let matchLines: ApMatchInvoiceLine[];
       if (input.lines !== undefined) {
         matchLines = this.normalizeInputLines(input.lines);
@@ -461,9 +431,7 @@ export class ApInvoiceService {
 
       const totalAmount = sumInvoiceLineAmounts(matchLines);
       if (totalAmount <= 0) {
-        throw new BadRequestException(
-          'purchase.invoice.noUninvoicedAmountToIssue',
-        );
+        throw new BadRequestException('purchase.invoice.noUninvoicedAmountToIssue');
       }
       row.totalAmount = String(totalAmount);
       const tax = await this.glService.resolveTaxSplit(
@@ -509,17 +477,11 @@ export class ApInvoiceService {
   }
 
   /** Kept for API clarity — issue runs on final approval. */
-  async issuePurchaseInvoice(
-    _tenantId: string,
-    _id: string,
-  ): Promise<PurchaseInvoiceDto> {
+  async issuePurchaseInvoice(_tenantId: string, _id: string): Promise<PurchaseInvoiceDto> {
     throw new BadRequestException('purchase.invoice.mustSubmitForApproval');
   }
 
-  async submitPurchaseInvoice(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseInvoiceDto> {
+  async submitPurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
     return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(PurchaseInvoiceEntity);
       const invoiceLines = manager.getRepository(PurchaseInvoiceLineEntity);
@@ -650,12 +612,7 @@ export class ApInvoiceService {
       quantity: Number(line.quantity),
       unitPrice: Number(line.unitPrice),
     }));
-    const alreadyInvoiced = await this.sumConsumedQtyByPoLine(
-      manager,
-      tenantId,
-      order.id,
-      row.id,
-    );
+    const alreadyInvoiced = await this.sumConsumedQtyByPoLine(manager, tenantId, order.id, row.id);
     const fx = await resolveDocFxForTenant(
       manager,
       tenantId,
@@ -675,12 +632,7 @@ export class ApInvoiceService {
 
     const totalAmount = sumInvoiceLineAmounts(matchLines);
     row.totalAmount = String(totalAmount);
-    const tax = await this.glService.resolveTaxSplit(
-      tenantId,
-      totalAmount,
-      row.taxRateId,
-      manager,
-    );
+    const tax = await this.glService.resolveTaxSplit(tenantId, totalAmount, row.taxRateId, manager);
     row.taxRateId = tax.taxRateId;
     row.taxAmount = String(tax.taxAmount);
     row.netAmount = String(tax.netAmount);
@@ -692,10 +644,7 @@ export class ApInvoiceService {
       const vendor = await manager.getRepository(VendorEntity).findOne({
         where: { id: row.vendorId, tenantId },
       });
-      row.dueDate = resolveDueDateFromTerms(
-        toIsoDateOnly(row.issuedAt),
-        vendor?.paymentTermsDays,
-      );
+      row.dueDate = resolveDueDateFromTerms(toIsoDateOnly(row.issuedAt), vendor?.paymentTermsDays);
     }
     const saved = await invoices.save(row);
     await this.glService.postPurchaseInvoiceIssue(
@@ -733,10 +682,7 @@ export class ApInvoiceService {
     await invoices.save(row);
   }
 
-  async voidPurchaseInvoice(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseInvoiceDto> {
+  async voidPurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
     return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(PurchaseInvoiceEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
@@ -752,22 +698,14 @@ export class ApInvoiceService {
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('purchase.invoice.cannotVoidWithPayments');
       }
-      await this.glService.reverseJournalForDocument(
-        tenantId,
-        'purchase_invoice',
-        row.id,
-        manager,
-      );
+      await this.glService.reverseJournalForDocument(tenantId, 'purchase_invoice', row.id, manager);
       row.status = PurchaseInvoiceStatus.CANCELLED;
       row.activeSourceKey = null;
       return await this.toPurchaseInvoiceDto(await invoices.save(row));
     });
   }
 
-  async cancelPurchaseInvoice(
-    tenantId: string,
-    id: string,
-  ): Promise<PurchaseInvoiceDto> {
+  async cancelPurchaseInvoice(tenantId: string, id: string): Promise<PurchaseInvoiceDto> {
     return this.dataSource.transaction(async (manager) => {
       const invoices = manager.getRepository(PurchaseInvoiceEntity);
       const row = await findOneForUpdate(manager, invoices, { id, tenantId });
@@ -785,9 +723,7 @@ export class ApInvoiceService {
         });
       }
       if (Number(row.paidAmount) > 0) {
-        throw new BadRequestException(
-          'purchase.invoice.cannotCancelWithPayments',
-        );
+        throw new BadRequestException('purchase.invoice.cannotCancelWithPayments');
       }
       if (row.status === PurchaseInvoiceStatus.PENDING_APPROVAL) {
         await this.approvalWriter.cancelPendingForDocument(
@@ -797,12 +733,7 @@ export class ApInvoiceService {
           manager,
         );
       }
-      await this.glService.assertCancelAllowed(
-        tenantId,
-        'purchase_invoice',
-        row.id,
-        manager,
-      );
+      await this.glService.assertCancelAllowed(tenantId, 'purchase_invoice', row.id, manager);
       row.status = PurchaseInvoiceStatus.CANCELLED;
       row.activeSourceKey = null;
       return await this.toPurchaseInvoiceDto(await invoices.save(row));
@@ -816,9 +747,7 @@ export class ApInvoiceService {
   ): Promise<PurchaseInvoiceDto> {
     const amount = round4(Number(input.amount));
     if (!Number.isFinite(amount) || amount <= 0) {
-      throw new BadRequestException(
-        'purchase.invoice.paymentAmountMustBePositive',
-      );
+      throw new BadRequestException('purchase.invoice.paymentAmountMustBePositive');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -932,16 +861,12 @@ export class ApInvoiceService {
     });
   }
 
-  private normalizeInputLines(
-    lines: PurchaseInvoiceLineInput[],
-  ): ApMatchInvoiceLine[] {
+  private normalizeInputLines(lines: PurchaseInvoiceLineInput[]): ApMatchInvoiceLine[] {
     if (!Array.isArray(lines)) {
       throw new BadRequestException('purchase.invoice.linesRequired');
     }
     return lines.map((line, index) => {
-      const purchaseOrderLineId = String(
-        line?.purchaseOrderLineId ?? '',
-      ).trim();
+      const purchaseOrderLineId = String(line?.purchaseOrderLineId ?? '').trim();
       if (!purchaseOrderLineId) {
         throw new BadRequestException({
           message: 'common.fieldRequired',
@@ -974,12 +899,7 @@ export class ApInvoiceService {
     const matchPoLines: ApMatchPoLine[] = poLines.map((line) => ({
       purchaseOrderLineId: line.id,
       receivedQuantity: Number(line.receivedQuantity),
-      unitPriceDoc: poUnitPriceToDoc(
-        Number(line.unitPrice),
-        currency,
-        baseCurrency,
-        exchangeRate,
-      ),
+      unitPriceDoc: poUnitPriceToDoc(Number(line.unitPrice), currency, baseCurrency, exchangeRate),
     }));
     assertApThreeWayMatch(matchLines, matchPoLines, alreadyInvoiced, {
       qtyTolerancePct,
@@ -1012,10 +932,7 @@ export class ApInvoiceService {
     });
     for (const line of lines) {
       const prev = map.get(line.purchaseOrderLineId) ?? 0;
-      map.set(
-        line.purchaseOrderLineId,
-        round4(prev + Number(line.quantity)),
-      );
+      map.set(line.purchaseOrderLineId, round4(prev + Number(line.quantity)));
     }
     return map;
   }
@@ -1035,9 +952,7 @@ export class ApInvoiceService {
           purchaseOrderLineId: line.purchaseOrderLineId,
           quantity: String(round4(line.quantity)),
           unitPrice: String(round4(line.unitPrice)),
-          amount: String(
-            moneyProduct(Number(line.quantity), Number(line.unitPrice)),
-          ),
+          amount: String(moneyProduct(Number(line.quantity), Number(line.unitPrice))),
         }),
       ),
     );
@@ -1094,15 +1009,11 @@ export class ApInvoiceService {
       issuedAt: row.issuedAt?.toISOString() ?? null,
       dueDate: row.dueDate ?? null,
       lines: resolvedLines.map((line) => this.toPurchaseInvoiceLineDto(line)),
-      payments: resolvedPayments.map((payment) =>
-        this.toPurchasePaymentDto(payment),
-      ),
+      payments: resolvedPayments.map((payment) => this.toPurchasePaymentDto(payment)),
     };
   }
 
-  private toPurchaseInvoiceLineDto(
-    row: PurchaseInvoiceLineEntity,
-  ): PurchaseInvoiceLineDto {
+  private toPurchaseInvoiceLineDto(row: PurchaseInvoiceLineEntity): PurchaseInvoiceLineDto {
     return {
       id: row.id,
       tenantId: row.tenantId,

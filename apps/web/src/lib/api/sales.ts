@@ -43,13 +43,7 @@ import type {
   SubmitSalesOrderRequest,
   SubmitSalesReturnRequest,
 } from '@silky/contracts';
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  requestPaged,
-} from './client';
+import { apiDelete, apiGet, apiPost, apiPut, requestPaged } from './client';
 
 function masterListQuery(params?: ListMasterQuery): string {
   const q = new URLSearchParams();
@@ -143,8 +137,7 @@ function salesCreditNoteListQuery(params?: ListSalesCreditNotesQuery): string {
 export const salesReturnApi = {
   list: (params?: ListSalesReturnsQuery) =>
     requestPaged<SalesReturnDto>(`/sales-returns${salesReturnListQuery(params)}`),
-  create: (body: CreateSalesReturnRequest) =>
-    apiPost<SalesReturnDto>('/sales-returns', body),
+  create: (body: CreateSalesReturnRequest) => apiPost<SalesReturnDto>('/sales-returns', body),
   submit: (id: string, body: SubmitSalesReturnRequest) =>
     apiPost<SalesReturnDto>(`/sales-returns/${id}/submit`, body),
   confirm: (id: string, body: ConfirmSalesReturnRequest) =>
@@ -158,8 +151,7 @@ export const salesReturnApi = {
 export const salesQuoteApi = {
   list: (params?: ListSalesQuotesQuery) =>
     requestPaged<SalesQuoteDto>(`/sales-quotes${salesQuoteListQuery(params)}`),
-  create: (body: CreateSalesQuoteRequest) =>
-    apiPost<SalesQuoteDto>('/sales-quotes', body),
+  create: (body: CreateSalesQuoteRequest) => apiPost<SalesQuoteDto>('/sales-quotes', body),
   update: (id: string, body: UpdateSalesQuoteRequest) =>
     apiPut<SalesQuoteDto>(`/sales-quotes/${id}`, body),
   delete: (id: string) => apiDelete(`/sales-quotes/${id}`),
@@ -167,21 +159,18 @@ export const salesQuoteApi = {
   accept: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/accept`, {}),
   reject: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/reject`, {}),
   cancel: (id: string) => apiPost<SalesQuoteDto>(`/sales-quotes/${id}/cancel`, {}),
-  convert: (id: string) =>
-    apiPost<ConvertSalesQuoteResult>(`/sales-quotes/${id}/convert`, {}),
+  convert: (id: string) => apiPost<ConvertSalesQuoteResult>(`/sales-quotes/${id}/convert`, {}),
 };
 
 export const salesInvoiceApi = {
   list: (params?: ListSalesInvoicesQuery) =>
     requestPaged<SalesInvoiceDto>(`/sales-invoices${salesInvoiceListQuery(params)}`),
-  create: (body: CreateSalesInvoiceRequest) =>
-    apiPost<SalesInvoiceDto>('/sales-invoices', body),
+  create: (body: CreateSalesInvoiceRequest) => apiPost<SalesInvoiceDto>('/sales-invoices', body),
   update: (id: string, body: UpdateSalesInvoiceRequest) =>
     apiPut<SalesInvoiceDto>(`/sales-invoices/${id}`, body),
   delete: (id: string) => apiDelete(`/sales-invoices/${id}`),
   issue: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/issue`, {}),
-  submit: (id: string) =>
-    apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/submit`, {}),
+  submit: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/submit`, {}),
   cancel: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordSalesPaymentRequest) =>
     apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/payments`, body),
@@ -189,20 +178,15 @@ export const salesInvoiceApi = {
 
 export const salesCreditNoteApi = {
   list: (params?: ListSalesCreditNotesQuery) =>
-    requestPaged<SalesCreditNoteDto>(
-      `/sales-credit-notes${salesCreditNoteListQuery(params)}`,
-    ),
+    requestPaged<SalesCreditNoteDto>(`/sales-credit-notes${salesCreditNoteListQuery(params)}`),
   create: (body: CreateSalesCreditNoteRequest) =>
     apiPost<SalesCreditNoteDto>('/sales-credit-notes', body),
   update: (id: string, body: UpdateSalesCreditNoteRequest) =>
     apiPut<SalesCreditNoteDto>(`/sales-credit-notes/${id}`, body),
   delete: (id: string) => apiDelete(`/sales-credit-notes/${id}`),
-  issue: (id: string) =>
-    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/issue`, {}),
-  submit: (id: string) =>
-    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/submit`, {}),
-  cancel: (id: string) =>
-    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/cancel`, {}),
+  issue: (id: string) => apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/issue`, {}),
+  submit: (id: string) => apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/submit`, {}),
+  cancel: (id: string) => apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/cancel`, {}),
   apply: (id: string, body: ApplySalesCreditNoteRequest) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/apply`, body),
   recordPayment: (id: string, body: RecordSalesCreditNotePaymentRequest) =>
@@ -213,18 +197,15 @@ export const salesApi = {
   listCustomers: (params?: ListMasterQuery) =>
     requestPaged<CustomerDto>(`/customers${masterListQuery(params)}`),
   getCustomer: (id: string) => apiGet<CustomerDto>(`/customers/${id}`),
-  createCustomer: (body: CreateCustomerRequest) =>
-    apiPost<CustomerDto>('/customers', body),
+  createCustomer: (body: CreateCustomerRequest) => apiPost<CustomerDto>('/customers', body),
   updateCustomer: (id: string, body: UpdateCustomerRequest) =>
     apiPut<CustomerDto>(`/customers/${id}`, body),
   deleteCustomer: (id: string) => apiDelete(`/customers/${id}`),
-  restoreCustomer: (id: string) =>
-    apiPost<CustomerDto>(`/customers/${id}/restore`, {}),
+  restoreCustomer: (id: string) => apiPost<CustomerDto>(`/customers/${id}/restore`, {}),
   listPriceLists: (params?: ListPriceListsQuery) =>
     requestPaged<PriceListDto>(`/price-lists${priceListListQuery(params)}`),
   getPriceList: (id: string) => apiGet<PriceListDto>(`/price-lists/${id}`),
-  createPriceList: (body: CreatePriceListRequest) =>
-    apiPost<PriceListDto>('/price-lists', body),
+  createPriceList: (body: CreatePriceListRequest) => apiPost<PriceListDto>('/price-lists', body),
   updatePriceList: (id: string, body: UpdatePriceListRequest) =>
     apiPut<PriceListDto>(`/price-lists/${id}`, body),
   deletePriceList: (id: string) => apiDelete(`/price-lists/${id}`),
@@ -232,8 +213,7 @@ export const salesApi = {
     apiPost<ResolveSalesPriceDto>('/sales-prices/resolve', body),
   listOrders: (params?: ListSalesOrdersQuery) =>
     requestPaged<SalesOrderDto>(`/sales-orders${salesOrderListQuery(params)}`),
-  createOrder: (body: CreateSalesOrderRequest) =>
-    apiPost<SalesOrderDto>('/sales-orders', body),
+  createOrder: (body: CreateSalesOrderRequest) => apiPost<SalesOrderDto>('/sales-orders', body),
   updateOrder: (id: string, body: UpdateSalesOrderRequest) =>
     apiPut<SalesOrderDto>(`/sales-orders/${id}`, body),
   deleteOrder: (id: string) => apiDelete(`/sales-orders/${id}`),

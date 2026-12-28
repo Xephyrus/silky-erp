@@ -1,11 +1,4 @@
-import {
-  Column,
-  Entity,
-  ForeignKey,
-  Index,
-  JoinTable,
-  ManyToMany,
-} from 'typeorm';
+import { Column, Entity, ForeignKey, Index, JoinTable, ManyToMany } from 'typeorm';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { OrganizationEntity } from './organization.entity.js';
 import { RoleEntity } from './role.entity.js';

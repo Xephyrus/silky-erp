@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Card,
@@ -24,10 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import {
-  PurchaseInvoiceStatus,
-  SalesInvoiceStatus,
-} from '@silky/common';
+import { PurchaseInvoiceStatus, SalesInvoiceStatus } from '@silky/common';
 import type {
   BankAccountDto,
   CustomerAdvanceDto,
@@ -60,13 +50,10 @@ function formatMoney(value: number | string | null | undefined): string {
   return String(Math.round((n + Number.EPSILON) * 10000) / 10000);
 }
 
-function openAdvanceAmount(row: {
-  amount: number;
-  appliedAmount: number;
-}): number {
-  return Math.round(
-    (Number(row.amount) - Number(row.appliedAmount) + Number.EPSILON) * 10000,
-  ) / 10000;
+function openAdvanceAmount(row: { amount: number; appliedAmount: number }): number {
+  return (
+    Math.round((Number(row.amount) - Number(row.appliedAmount) + Number.EPSILON) * 10000) / 10000
+  );
 }
 
 export function FinanceAdvanceSection() {
@@ -74,20 +61,14 @@ export function FinanceAdvanceSection() {
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
-  const [customerAdvances, setCustomerAdvances] = useState<CustomerAdvanceDto[]>(
-    [],
-  );
+  const [customerAdvances, setCustomerAdvances] = useState<CustomerAdvanceDto[]>([]);
   const [vendorAdvances, setVendorAdvances] = useState<VendorAdvanceDto[]>([]);
   const [customerMeta, setCustomerMeta] = useState<PageMeta | null>(null);
   const [vendorMeta, setVendorMeta] = useState<PageMeta | null>(null);
   const [customerPage, setCustomerPage] = useState(1);
   const [vendorPage, setVendorPage] = useState(1);
-  const [openSalesInvoices, setOpenSalesInvoices] = useState<SalesInvoiceDto[]>(
-    [],
-  );
-  const [openPurchaseInvoices, setOpenPurchaseInvoices] = useState<
-    PurchaseInvoiceDto[]
-  >([]);
+  const [openSalesInvoices, setOpenSalesInvoices] = useState<SalesInvoiceDto[]>([]);
+  const [openPurchaseInvoices, setOpenPurchaseInvoices] = useState<PurchaseInvoiceDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const initialLoadStarted = useRef(false);
@@ -106,49 +87,32 @@ export function FinanceAdvanceSection() {
   const [vendBankId, setVendBankId] = useState('');
   const [vendNotes, setVendNotes] = useState('');
 
-  const [applyInvoiceByAdvance, setApplyInvoiceByAdvance] = useState<
-    Record<string, string>
-  >({});
-  const [applyAmountByAdvance, setApplyAmountByAdvance] = useState<
-    Record<string, string>
-  >({});
+  const [applyInvoiceByAdvance, setApplyInvoiceByAdvance] = useState<Record<string, string>>({});
+  const [applyAmountByAdvance, setApplyAmountByAdvance] = useState<Record<string, string>>({});
 
-  const customerMap = useMemo(
-    () => new Map(customers.map((row) => [row.id, row])),
-    [customers],
-  );
-  const vendorMap = useMemo(
-    () => new Map(vendors.map((row) => [row.id, row])),
-    [vendors],
-  );
+  const customerMap = useMemo(() => new Map(customers.map((row) => [row.id, row])), [customers]);
+  const vendorMap = useMemo(() => new Map(vendors.map((row) => [row.id, row])), [vendors]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [
-        nextCustomers,
-        nextVendors,
-        nextBanks,
-        nextCustAdv,
-        nextVendAdv,
-        nextSi,
-        nextPi,
-      ] = await Promise.all([
-        salesApi.listCustomers({ pageSize: 100 }),
-        purchaseApi.listVendors({ pageSize: 100 }),
-        bankAccountApi.list({ pageSize: 100 }),
-        customerAdvanceApi.list({ page: customerPage, pageSize: 20 }),
-        vendorAdvanceApi.list({ page: vendorPage, pageSize: 20 }),
-        salesInvoiceApi.list({
-          pageSize: 100,
-          status: SalesInvoiceStatus.ISSUED,
-        }),
-        purchaseInvoiceApi.list({
-          pageSize: 100,
-          status: PurchaseInvoiceStatus.ISSUED,
-        }),
-      ]);
+      const [nextCustomers, nextVendors, nextBanks, nextCustAdv, nextVendAdv, nextSi, nextPi] =
+        await Promise.all([
+          salesApi.listCustomers({ pageSize: 100 }),
+          purchaseApi.listVendors({ pageSize: 100 }),
+          bankAccountApi.list({ pageSize: 100 }),
+          customerAdvanceApi.list({ page: customerPage, pageSize: 20 }),
+          vendorAdvanceApi.list({ page: vendorPage, pageSize: 20 }),
+          salesInvoiceApi.list({
+            pageSize: 100,
+            status: SalesInvoiceStatus.ISSUED,
+          }),
+          purchaseInvoiceApi.list({
+            pageSize: 100,
+            status: PurchaseInvoiceStatus.ISSUED,
+          }),
+        ]);
       const [partialSi, partialPi] = await Promise.all([
         salesInvoiceApi.list({
           pageSize: 100,
@@ -460,21 +424,15 @@ export function FinanceAdvanceSection() {
                     <TableHead>{t('sales.customers.title')}</TableHead>
                     <TableHead>{t('common.status')}</TableHead>
                     <TableHead className="num">{t('finance.advance.amount')}</TableHead>
-                    <TableHead className="num">
-                      {t('finance.advance.colApplied')}
-                    </TableHead>
-                    <TableHead className="num">
-                      {t('finance.advance.colOpen')}
-                    </TableHead>
+                    <TableHead className="num">{t('finance.advance.colApplied')}</TableHead>
+                    <TableHead className="num">{t('finance.advance.colOpen')}</TableHead>
                     <TableHead>{t('finance.advance.apply')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {customerAdvances.map((row) => {
                     const open = openAdvanceAmount(row);
-                    const canApply =
-                      row.status === 'POSTED' ||
-                      row.status === 'PARTIALLY_APPLIED';
+                    const canApply = row.status === 'POSTED' || row.status === 'PARTIALLY_APPLIED';
                     const invoicesForCustomer = openSalesInvoices.filter(
                       (inv) => inv.customerId === row.customerId,
                     );
@@ -482,18 +440,13 @@ export function FinanceAdvanceSection() {
                       <TableRow key={row.id}>
                         <TableCell className="mono">{row.number}</TableCell>
                         <TableCell>
-                          {customerMap.get(row.customerId)?.code ??
-                            row.customerId.slice(0, 8)}
+                          {customerMap.get(row.customerId)?.code ?? row.customerId.slice(0, 8)}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={row.status} />
                         </TableCell>
-                        <TableCell className="num">
-                          {formatMoney(row.amount)}
-                        </TableCell>
-                        <TableCell className="num">
-                          {formatMoney(row.appliedAmount)}
-                        </TableCell>
+                        <TableCell className="num">{formatMoney(row.amount)}</TableCell>
+                        <TableCell className="num">{formatMoney(row.appliedAmount)}</TableCell>
                         <TableCell className="num">{formatMoney(open)}</TableCell>
                         <TableCell>
                           {canApply ? (
@@ -512,10 +465,8 @@ export function FinanceAdvanceSection() {
                                 </NativeSelectOption>
                                 {invoicesForCustomer.map((inv) => (
                                   <NativeSelectOption key={inv.id} value={inv.id}>
-                                    {inv.number} · {formatMoney(
-                                      Number(inv.totalAmount) -
-                                        Number(inv.paidAmount),
-                                    )}
+                                    {inv.number} ·{' '}
+                                    {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
                                   </NativeSelectOption>
                                 ))}
                               </NativeSelect>
@@ -549,9 +500,7 @@ export function FinanceAdvanceSection() {
                                   disabled={busyId === `cancel-cust-${row.id}`}
                                   onClick={() => void onCancelCustomer(row)}
                                 >
-                                  {busyId === `cancel-cust-${row.id}`
-                                    ? '…'
-                                    : t('common.cancel')}
+                                  {busyId === `cancel-cust-${row.id}` ? '…' : t('common.cancel')}
                                 </Button>
                               ) : null}
                             </div>
@@ -641,9 +590,7 @@ export function FinanceAdvanceSection() {
               />
             </label>
             <Button type="submit" disabled={busyId === 'create-vend-adv'}>
-              {busyId === 'create-vend-adv'
-                ? '…'
-                : t('finance.advance.createVendor')}
+              {busyId === 'create-vend-adv' ? '…' : t('finance.advance.createVendor')}
             </Button>
           </form>
 
@@ -658,21 +605,15 @@ export function FinanceAdvanceSection() {
                     <TableHead>{t('purchase.vendors.title')}</TableHead>
                     <TableHead>{t('common.status')}</TableHead>
                     <TableHead className="num">{t('finance.advance.amount')}</TableHead>
-                    <TableHead className="num">
-                      {t('finance.advance.colApplied')}
-                    </TableHead>
-                    <TableHead className="num">
-                      {t('finance.advance.colOpen')}
-                    </TableHead>
+                    <TableHead className="num">{t('finance.advance.colApplied')}</TableHead>
+                    <TableHead className="num">{t('finance.advance.colOpen')}</TableHead>
                     <TableHead>{t('finance.advance.apply')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {vendorAdvances.map((row) => {
                     const open = openAdvanceAmount(row);
-                    const canApply =
-                      row.status === 'POSTED' ||
-                      row.status === 'PARTIALLY_APPLIED';
+                    const canApply = row.status === 'POSTED' || row.status === 'PARTIALLY_APPLIED';
                     const billsForVendor = openPurchaseInvoices.filter(
                       (inv) => inv.vendorId === row.vendorId,
                     );
@@ -680,18 +621,13 @@ export function FinanceAdvanceSection() {
                       <TableRow key={row.id}>
                         <TableCell className="mono">{row.number}</TableCell>
                         <TableCell>
-                          {vendorMap.get(row.vendorId)?.code ??
-                            row.vendorId.slice(0, 8)}
+                          {vendorMap.get(row.vendorId)?.code ?? row.vendorId.slice(0, 8)}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={row.status} />
                         </TableCell>
-                        <TableCell className="num">
-                          {formatMoney(row.amount)}
-                        </TableCell>
-                        <TableCell className="num">
-                          {formatMoney(row.appliedAmount)}
-                        </TableCell>
+                        <TableCell className="num">{formatMoney(row.amount)}</TableCell>
+                        <TableCell className="num">{formatMoney(row.appliedAmount)}</TableCell>
                         <TableCell className="num">{formatMoney(open)}</TableCell>
                         <TableCell>
                           {canApply ? (
@@ -710,10 +646,8 @@ export function FinanceAdvanceSection() {
                                 </NativeSelectOption>
                                 {billsForVendor.map((inv) => (
                                   <NativeSelectOption key={inv.id} value={inv.id}>
-                                    {inv.number} · {formatMoney(
-                                      Number(inv.totalAmount) -
-                                        Number(inv.paidAmount),
-                                    )}
+                                    {inv.number} ·{' '}
+                                    {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
                                   </NativeSelectOption>
                                 ))}
                               </NativeSelect>
@@ -747,9 +681,7 @@ export function FinanceAdvanceSection() {
                                   disabled={busyId === `cancel-vend-${row.id}`}
                                   onClick={() => void onCancelVendor(row)}
                                 >
-                                  {busyId === `cancel-vend-${row.id}`
-                                    ? '…'
-                                    : t('common.cancel')}
+                                  {busyId === `cancel-vend-${row.id}` ? '…' : t('common.cancel')}
                                 </Button>
                               ) : null}
                             </div>

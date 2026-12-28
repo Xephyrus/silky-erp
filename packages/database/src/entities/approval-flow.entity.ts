@@ -1,8 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import type {
-  ApprovalDocumentType,
-  ApprovalStepDecisionMode,
-} from '@silky/common';
+import type { ApprovalDocumentType, ApprovalStepDecisionMode } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'approval_flows' })

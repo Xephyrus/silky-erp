@@ -1,10 +1,7 @@
 import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { WorkOrderStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
-import {
-  SalesOrderEntity,
-  SalesOrderLineEntity,
-} from './sales-order.entity.js';
+import { SalesOrderEntity, SalesOrderLineEntity } from './sales-order.entity.js';
 
 @Entity({ name: 'work_orders' })
 @Index(['tenantId', 'number'], { unique: true })

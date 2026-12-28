@@ -47,26 +47,18 @@ export class FinanceGlController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: TaxRateDto[]; meta: PageMeta }> {
-    const result = await this.glService.listTaxRates(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.glService.listTaxRates(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Post('tax-rates')
   @RequirePermissions('tax_rate:create')
-  async createTaxRate(
-    @Body() body: CreateTaxRateRequest,
-  ): Promise<ApiSuccess<TaxRateDto>> {
+  async createTaxRate(@Body() body: CreateTaxRateRequest): Promise<ApiSuccess<TaxRateDto>> {
     return {
-      data: await this.glService.createTaxRate(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.glService.createTaxRate(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -77,11 +69,7 @@ export class FinanceGlController {
     @Body() body: UpdateTaxRateRequest,
   ): Promise<ApiSuccess<TaxRateDto>> {
     return {
-      data: await this.glService.updateTaxRate(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.glService.updateTaxRate(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -98,26 +86,18 @@ export class FinanceGlController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: GlAccountDto[]; meta: PageMeta }> {
-    const result = await this.glService.listAccounts(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.glService.listAccounts(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Post('gl/accounts')
   @RequirePermissions('gl_account:create')
-  async createGlAccount(
-    @Body() body: CreateGlAccountRequest,
-  ): Promise<ApiSuccess<GlAccountDto>> {
+  async createGlAccount(@Body() body: CreateGlAccountRequest): Promise<ApiSuccess<GlAccountDto>> {
     return {
-      data: await this.glService.createAccount(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.glService.createAccount(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -128,11 +108,7 @@ export class FinanceGlController {
     @Body() body: UpdateGlAccountRequest,
   ): Promise<ApiSuccess<GlAccountDto>> {
     return {
-      data: await this.glService.updateAccount(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.glService.updateAccount(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -150,14 +126,11 @@ export class FinanceGlController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: GlAccountBalanceDto[]; meta: PageMeta }> {
-    const result = await this.glService.getAccountBalances(
-      RequestContext.currentTenantId(),
-      {
-        asOf: asOf || undefined,
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.glService.getAccountBalances(RequestContext.currentTenantId(), {
+      asOf: asOf || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -172,18 +145,15 @@ export class FinanceGlController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: GlJournalDto[]; meta: PageMeta }> {
-    const result = await this.glService.listJournals(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as GlJournalStatus) || undefined,
-        sourceType: sourceType || undefined,
-        sourceId: sourceId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.glService.listJournals(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as GlJournalStatus) || undefined,
+      sourceType: sourceType || undefined,
+      sourceId: sourceId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -197,14 +167,9 @@ export class FinanceGlController {
 
   @Post('gl/journals')
   @RequirePermissions('gl_journal:create')
-  async createGlJournal(
-    @Body() body: CreateGlJournalRequest,
-  ): Promise<ApiSuccess<GlJournalDto>> {
+  async createGlJournal(@Body() body: CreateGlJournalRequest): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.createJournal(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.glService.createJournal(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -215,11 +180,7 @@ export class FinanceGlController {
     @Body() body: UpdateGlJournalRequest,
   ): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.updateJournal(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.glService.updateJournal(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -240,14 +201,9 @@ export class FinanceGlController {
 
   @Post('gl/journals/:id/submit')
   @RequirePermissions('gl_journal:update')
-  async submitGlJournal(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<GlJournalDto>> {
+  async submitGlJournal(@Param('id') id: string): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.submitJournal(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.glService.submitJournal(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -258,37 +214,23 @@ export class FinanceGlController {
     @Body() body: ReverseGlJournalRequest,
   ): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.reverseJournal(
-        RequestContext.currentTenantId(),
-        id,
-        body ?? {},
-      ),
+      data: await this.glService.reverseJournal(RequestContext.currentTenantId(), id, body ?? {}),
     };
   }
 
   @Post('gl/year-end-close')
   @RequirePermissions('gl_journal:create')
-  async yearEndPlClose(
-    @Body() body: YearEndPlCloseRequest,
-  ): Promise<ApiSuccess<GlJournalDto>> {
+  async yearEndPlClose(@Body() body: YearEndPlCloseRequest): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.postYearEndPlClose(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.glService.postYearEndPlClose(RequestContext.currentTenantId(), body),
     };
   }
 
   @Post('gl/month-end-close')
   @RequirePermissions('gl_journal:create')
-  async monthEndPlClose(
-    @Body() body: MonthEndPlCloseRequest,
-  ): Promise<ApiSuccess<GlJournalDto>> {
+  async monthEndPlClose(@Body() body: MonthEndPlCloseRequest): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.postMonthEndPlClose(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.glService.postMonthEndPlClose(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -312,23 +254,15 @@ export class FinanceGlController {
       }
     }
     return {
-      data: await this.glService.getFxExposure(
-        RequestContext.currentTenantId(),
-        { asOf, rates },
-      ),
+      data: await this.glService.getFxExposure(RequestContext.currentTenantId(), { asOf, rates }),
     };
   }
 
   @Post('gl/fx-revaluation')
   @RequirePermissions('gl_journal:create')
-  async postFxRevaluation(
-    @Body() body: FxRevaluationRequest,
-  ): Promise<ApiSuccess<GlJournalDto>> {
+  async postFxRevaluation(@Body() body: FxRevaluationRequest): Promise<ApiSuccess<GlJournalDto>> {
     return {
-      data: await this.glService.postFxRevaluation(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.glService.postFxRevaluation(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -343,10 +277,11 @@ export class FinanceGlController {
       throw new BadRequestException('finance.cashFlow.fromAndToRequired');
     }
     return {
-      data: await this.glService.getCashFlowStatement(
-        RequestContext.currentTenantId(),
-        { from, to, method },
-      ),
+      data: await this.glService.getCashFlowStatement(RequestContext.currentTenantId(), {
+        from,
+        to,
+        method,
+      }),
     };
   }
 
@@ -396,13 +331,8 @@ export class FinanceGlController {
 
   @Delete('gl/cash-flow-mappings/:id')
   @RequirePermissions('gl_journal:delete')
-  async deleteCashFlowMapping(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ id: string }>> {
-    await this.glService.deleteCashFlowAccountMapping(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteCashFlowMapping(@Param('id') id: string): Promise<ApiSuccess<{ id: string }>> {
+    await this.glService.deleteCashFlowAccountMapping(RequestContext.currentTenantId(), id);
     return { data: { id } };
   }
 }

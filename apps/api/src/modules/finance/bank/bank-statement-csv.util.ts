@@ -15,23 +15,11 @@ export class BankStatementCsvError extends Error {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-const DATE_ALIASES = new Set([
-  'txndate',
-  'date',
-  '交易日期',
-  '记账日期',
-  '日期',
-]);
+const DATE_ALIASES = new Set(['txndate', 'date', '交易日期', '记账日期', '日期']);
 const AMOUNT_ALIASES = new Set(['amount', '金额', '发生额']);
 const DEBIT_ALIASES = new Set(['debit', '借方', '借方金额']);
 const CREDIT_ALIASES = new Set(['credit', '贷方', '贷方金额']);
-const MEMO_ALIASES = new Set([
-  'memo',
-  'description',
-  '摘要',
-  '备注',
-  '附言',
-]);
+const MEMO_ALIASES = new Set(['memo', 'description', '摘要', '备注', '附言']);
 
 function round4(n: number): number {
   return Math.round(n * 10000) / 10000;
@@ -85,10 +73,7 @@ export function splitCsvRow(row: string, delimiter = ','): string[] {
   return cells.map((cell) => cell.trim());
 }
 
-function findAliasIndex(
-  header: string[],
-  aliases: Set<string>,
-): number {
+function findAliasIndex(header: string[], aliases: Set<string>): number {
   return header.findIndex((cell) => aliases.has(cell));
 }
 
@@ -156,13 +141,8 @@ function rowLabel(index: number): string {
   return `row ${index + 1}`;
 }
 
-function throwRow(
-  message: string,
-  label: string,
-): never {
-  throw new BankStatementCsvError(
-    JSON.stringify({ message, args: { label } }),
-  );
+function throwRow(message: string, label: string): never {
+  throw new BankStatementCsvError(JSON.stringify({ message, args: { label } }));
 }
 
 type ColumnLayout =
@@ -175,10 +155,7 @@ type ColumnLayout =
       memoIdx: number;
     };
 
-function resolveLayout(
-  header: string[],
-  format: BankStatementImportFormat,
-): ColumnLayout {
+function resolveLayout(header: string[], format: BankStatementImportFormat): ColumnLayout {
   const dateIdx = findAliasIndex(header, DATE_ALIASES);
   const amountIdx = findAliasIndex(header, AMOUNT_ALIASES);
   const debitIdx = findAliasIndex(header, DEBIT_ALIASES);
@@ -229,11 +206,7 @@ export function parseBankStatementImport(
   if (typeof csv !== 'string') {
     throw new BankStatementCsvError('finance.bank.csvMustBeString');
   }
-  if (
-    format !== 'auto' &&
-    format !== 'signed' &&
-    format !== 'debit_credit'
-  ) {
+  if (format !== 'auto' && format !== 'signed' && format !== 'debit_credit') {
     throw new BankStatementCsvError('finance.bank.csvFormatUnsupported');
   }
 
@@ -274,10 +247,8 @@ export function parseBankStatementImport(
     } else {
       const debitRaw = (cells[layout.debitIdx] ?? '').trim();
       const creditRaw = (cells[layout.creditIdx] ?? '').trim();
-      const debit =
-        debitRaw === '' ? 0 : parseBankAmount(debitRaw);
-      const credit =
-        creditRaw === '' ? 0 : parseBankAmount(creditRaw);
+      const debit = debitRaw === '' ? 0 : parseBankAmount(debitRaw);
+      const credit = creditRaw === '' ? 0 : parseBankAmount(creditRaw);
       if (debit == null || credit == null) {
         throwRow('finance.bank.csvRowAmountInvalid', label);
       }

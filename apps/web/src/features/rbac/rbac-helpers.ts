@@ -65,19 +65,10 @@ export const PERMISSION_RESOURCE_GROUP: Record<string, PermissionGroupKey> = {
   approval_request: 'approval',
 };
 
-export const PERMISSION_ACTION_COLUMNS = [
-  'create',
-  'read',
-  'update',
-  'delete',
-  'manage',
-] as const;
+export const PERMISSION_ACTION_COLUMNS = ['create', 'read', 'update', 'delete', 'manage'] as const;
 
 export type PermissionResourceEntry = [string, PermissionDto[]];
-export type PermissionGroupEntry = readonly [
-  PermissionGroupKey,
-  PermissionResourceEntry[],
-];
+export type PermissionGroupEntry = readonly [PermissionGroupKey, PermissionResourceEntry[]];
 
 export function permissionGroupFor(resource: string): PermissionGroupKey {
   return PERMISSION_RESOURCE_GROUP[resource] ?? 'other';
@@ -117,8 +108,7 @@ export function groupPermissionsByResource(
   for (const list of map.values()) {
     list.sort(
       (a, b) =>
-        (PERMISSION_ACTION_ORDER[a.action] ?? 99) -
-        (PERMISSION_ACTION_ORDER[b.action] ?? 99),
+        (PERMISSION_ACTION_ORDER[a.action] ?? 99) - (PERMISSION_ACTION_ORDER[b.action] ?? 99),
     );
   }
   return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));

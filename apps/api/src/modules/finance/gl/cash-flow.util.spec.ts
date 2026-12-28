@@ -14,12 +14,8 @@ import {
 describe('classifyCashFlowSection', () => {
   it('maps operating counterpart codes', () => {
     expect(classifyCashFlowSection('1122', GlAccountType.ASSET)).toBe('operating');
-    expect(classifyCashFlowSection('2202', GlAccountType.LIABILITY)).toBe(
-      'operating',
-    );
-    expect(classifyCashFlowSection('6001', GlAccountType.REVENUE)).toBe(
-      'operating',
-    );
+    expect(classifyCashFlowSection('2202', GlAccountType.LIABILITY)).toBe('operating');
+    expect(classifyCashFlowSection('6001', GlAccountType.REVENUE)).toBe('operating');
   });
 
   it('maps non-AR asset 1xxx to investing', () => {
@@ -27,9 +23,7 @@ describe('classifyCashFlowSection', () => {
   });
 
   it('maps non-operating liability to financing', () => {
-    expect(classifyCashFlowSection('2501', GlAccountType.LIABILITY)).toBe(
-      'financing',
-    );
+    expect(classifyCashFlowSection('2501', GlAccountType.LIABILITY)).toBe('financing');
   });
 
   it('defaults unknown to operating', () => {
@@ -38,15 +32,9 @@ describe('classifyCashFlowSection', () => {
 
   it('prefers section overrides over heuristics', () => {
     const overrides = new Map([['1601', 'operating' as const]]);
+    expect(classifyCashFlowSection('1601', GlAccountType.ASSET, overrides)).toBe('operating');
     expect(
-      classifyCashFlowSection('1601', GlAccountType.ASSET, overrides),
-    ).toBe('operating');
-    expect(
-      classifyCashFlowSection(
-        '1122',
-        GlAccountType.ASSET,
-        new Map([['1122', 'investing']]),
-      ),
+      classifyCashFlowSection('1122', GlAccountType.ASSET, new Map([['1122', 'investing']])),
     ).toBe('investing');
   });
 });
@@ -63,17 +51,23 @@ describe('pickCounterpartLine', () => {
   });
 
   it('excludes every cash/bank account and returns null for transfers', () => {
-    const picked = pickCounterpartLine(['cash-a', 'cash-b'], [
-      { accountId: 'cash-a', debit: 10, credit: 0 },
-      { accountId: 'cash-b', debit: 0, credit: 10 },
-    ]);
+    const picked = pickCounterpartLine(
+      ['cash-a', 'cash-b'],
+      [
+        { accountId: 'cash-a', debit: 10, credit: 0 },
+        { accountId: 'cash-b', debit: 0, credit: 10 },
+      ],
+    );
     expect(picked).toBeNull();
 
-    const withFee = pickCounterpartLine(['cash-a', 'cash-b'], [
-      { accountId: 'cash-a', debit: 10, credit: 0 },
-      { accountId: 'cash-b', debit: 0, credit: 9 },
-      { accountId: 'fee', debit: 0, credit: 1 },
-    ]);
+    const withFee = pickCounterpartLine(
+      ['cash-a', 'cash-b'],
+      [
+        { accountId: 'cash-a', debit: 10, credit: 0 },
+        { accountId: 'cash-b', debit: 0, credit: 9 },
+        { accountId: 'fee', debit: 0, credit: 1 },
+      ],
+    );
     expect(withFee?.accountId).toBe('fee');
   });
 });

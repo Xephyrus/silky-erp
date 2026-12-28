@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, Repository } from 'typeorm';
 import { GlAccountType, GlJournalStatus, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
@@ -28,12 +24,7 @@ import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { createReferenceCache } from '../../../common/ttl-cache.js';
 import { assertValidCurrency } from './fx.util.js';
 import { splitInclusiveTax as computeInclusiveTaxSplit } from './gl-math.util.js';
-import {
-  SYSTEM_ACCOUNTS,
-  type TaxSplit,
-  rethrowUtilError,
-  round6,
-} from './gl-shared.js';
+import { SYSTEM_ACCOUNTS, type TaxSplit, rethrowUtilError, round6 } from './gl-shared.js';
 
 @Injectable()
 export class GlCoaService {
@@ -50,7 +41,10 @@ export class GlCoaService {
   private readonly referenceCache = createReferenceCache();
 
   /** Inclusive totalAmount → tax + net (4dp). No rate → tax 0. */
-  splitInclusiveTax(totalAmount: number, rate: number | null | undefined): {
+  splitInclusiveTax(
+    totalAmount: number,
+    rate: number | null | undefined,
+  ): {
     taxAmount: number;
     netAmount: number;
   } {
@@ -67,9 +61,7 @@ export class GlCoaService {
       const split = this.splitInclusiveTax(totalAmount, 0);
       return { taxRateId: null, ...split };
     }
-    const rates = manager
-      ? manager.getRepository(TaxRateEntity)
-      : this.taxRates;
+    const rates = manager ? manager.getRepository(TaxRateEntity) : this.taxRates;
     const rate = await rates.findOne({ where: { id: taxRateId, tenantId } });
     if (!rate) {
       throw new BadRequestException('finance.tax.notFound');
@@ -81,13 +73,8 @@ export class GlCoaService {
     return { taxRateId: rate.id, ...split };
   }
 
-  async ensureDefaultAccounts(
-    tenantId: string,
-    manager?: EntityManager,
-  ): Promise<void> {
-    const repo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
+  async ensureDefaultAccounts(tenantId: string, manager?: EntityManager): Promise<void> {
+    const repo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
     const existing = await repo.find({ where: { tenantId } });
     const byCode = new Map(existing.map((row) => [row.code, row]));
     const toCreate: GlAccountEntity[] = [];
@@ -127,9 +114,7 @@ export class GlCoaService {
     manager?: EntityManager,
   ): Promise<GlAccountEntity> {
     await this.ensureDefaultAccounts(tenantId, manager);
-    const repo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
+    const repo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
     const row = await repo.findOne({ where: { tenantId, code } });
     if (!row) {
       throw new BadRequestException({ message: 'finance.coa.notFoundByCode', args: { code } });
@@ -143,9 +128,7 @@ export class GlCoaService {
     manager?: EntityManager,
   ): Promise<GlAccountEntity> {
     await this.ensureDefaultAccounts(tenantId, manager);
-    const repo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
+    const repo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
     const row = await repo.findOne({ where: { id, tenantId } });
     if (!row) {
       throw new BadRequestException('finance.coa.notFound');
@@ -184,10 +167,7 @@ export class GlCoaService {
     );
   }
 
-  async createTaxRate(
-    tenantId: string,
-    input: CreateTaxRateRequest,
-  ): Promise<TaxRateDto> {
+  async createTaxRate(tenantId: string, input: CreateTaxRateRequest): Promise<TaxRateDto> {
     const code = this.requireCode(input.code);
     const name = this.requireName(input.name);
     const rate = this.requireRate(input.rate);
@@ -241,7 +221,10 @@ export class GlCoaService {
         const code = this.requireCode(input.code);
         const dup = await repo.findOne({ where: { tenantId, code } });
         if (dup && dup.id !== row.id) {
-          throw new BadRequestException({ message: 'finance.tax.codeExists', args: { code: code } });
+          throw new BadRequestException({
+            message: 'finance.tax.codeExists',
+            args: { code: code },
+          });
         }
         row.code = code;
       }
@@ -309,19 +292,12 @@ export class GlCoaService {
     );
   }
 
-  async createAccount(
-    tenantId: string,
-    input: CreateGlAccountRequest,
-  ): Promise<GlAccountDto> {
+  async createAccount(tenantId: string, input: CreateGlAccountRequest): Promise<GlAccountDto> {
     await this.ensureDefaultAccounts(tenantId);
     const code = this.requireCode(input.code);
     const name = this.requireName(input.name);
     const type = this.requireAccountType(input.type);
-    const currency = await this.resolveAccountCurrency(
-      tenantId,
-      type,
-      input.currency,
-    );
+    const currency = await this.resolveAccountCurrency(tenantId, type, input.currency);
     const dup = await this.accounts.findOne({ where: { tenantId, code } });
     if (dup) {
       throw new BadRequestException({ message: 'finance.coa.codeExists', args: { code: code } });
@@ -384,11 +360,7 @@ export class GlCoaService {
       row.isPostable = Boolean(input.isPostable);
     }
     if (input.currency !== undefined) {
-      const nextCurrency = await this.resolveAccountCurrency(
-        tenantId,
-        row.type,
-        input.currency,
-      );
+      const nextCurrency = await this.resolveAccountCurrency(tenantId, row.type, input.currency);
       if (nextCurrency !== (row.currency ?? null)) {
         await this.assertAccountHasNoPostedLines(tenantId, row.id);
       }
@@ -510,10 +482,7 @@ export class GlCoaService {
     return currency;
   }
 
-  private async assertAccountHasNoPostedLines(
-    tenantId: string,
-    accountId: string,
-  ): Promise<void> {
+  private async assertAccountHasNoPostedLines(tenantId: string, accountId: string): Promise<void> {
     const postedUsage = await this.journalLines
       .createQueryBuilder('line')
       .innerJoin(

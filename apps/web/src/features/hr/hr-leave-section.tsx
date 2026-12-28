@@ -12,12 +12,7 @@ import type {
 } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
-import {
-  employeeApi,
-  leavePolicyApi,
-  leaveRequestApi,
-  overtimeRequestApi,
-} from '../../lib/api';
+import { employeeApi, leavePolicyApi, leaveRequestApi, overtimeRequestApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { LeaveBalancesPanel } from './leave-balances-panel';
@@ -145,11 +140,7 @@ export function HrLeaveSection() {
           {t('common.refresh')}
         </Button>
       </div>
-      <StatusBanner
-        message={message}
-        error={error}
-        loading={loading ? t('hr.loading') : null}
-      />
+      <StatusBanner message={message} error={error} loading={loading ? t('hr.loading') : null} />
 
       <LeaveBalancesPanel
         leavePolicies={leavePolicies}

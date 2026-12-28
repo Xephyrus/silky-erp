@@ -6,7 +6,7 @@
 
 - 全仓 TypeScript **`strict: true`**，禁止隐式 `any`。
 - 包管理仅用 **pnpm**（钉死 `packageManager`）。不要提交 `package-lock.json` / `yarn.lock`。
-- 用 Prettier 格式化（`pnpm exec prettier` / 编辑器保存时格式化）。根目录 [`.prettierrc`](../.prettierrc) 为唯一规范（含 `singleQuote: true`、`semi: true`）；`.vscode/settings.json` 开启 `formatOnSave`，保存即按该配置重写。shadcn 生成的 `@silky/ui` 组件历史上多为双引号/无分号，属存量债务——**改动到的文件按 Prettier 格式化即可**，勿为统一引号全仓扫改。撤销格式化后再保存仍会再次格式化，属预期行为。
+- 用 Prettier 格式化：根目录 [`.prettierrc`](../.prettierrc) 为唯一规范（`singleQuote: true`、`semi: true` 等）；忽略列表见 [`.prettierignore`](../.prettierignore)。本地：`pnpm format` / `pnpm format:check`；编辑器 `.vscode/settings.json` 开启 `formatOnSave`，保存即按该配置重写。撤销格式化后再保存仍会再次格式化，属预期行为。
 - 导出函数与公开类方法优先写明返回类型。
 - API 包使用 NodeNext + `.js` import 说明符；`@silky/ui` 对 Next 打包使用无扩展名 import。
 - API 用 SWC 启动（`pnpm dev:api`）— 不要用 plain `tsx` 跑 Nest/TypeORM（legacy 装饰器）。

@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Approval step ANY/ALL (或签/会签) + multi-role snapshot + vote rows.
  */
-export class ApprovalStepDecisionMode1734010000000
-  implements MigrationInterface
-{
+export class ApprovalStepDecisionMode1734010000000 implements MigrationInterface {
   name = 'ApprovalStepDecisionMode1734010000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

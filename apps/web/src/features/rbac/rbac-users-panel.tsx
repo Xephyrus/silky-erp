@@ -21,12 +21,7 @@ import {
 import { useCallback, useMemo, useState, type SubmitEvent } from 'react';
 import { TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
-import type {
-  OrganizationDto,
-  PageMeta,
-  RoleDto,
-  UserDto,
-} from '@silky/contracts';
+import type { OrganizationDto, PageMeta, RoleDto, UserDto } from '@silky/contracts';
 import { usersApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
@@ -86,19 +81,14 @@ export function RbacUsersPanel({
     [t],
   );
 
-  const roleCodeById = useMemo(
-    () => new Map(liveRoles.map((r) => [r.id, r.code])),
-    [liveRoles],
-  );
+  const roleCodeById = useMemo(() => new Map(liveRoles.map((r) => [r.id, r.code])), [liveRoles]);
   const orgById = useMemo(
     () => new Map(organizations.map((org) => [org.id, org])),
     [organizations],
   );
 
   function startAssignUser(user: UserDto) {
-    const ids = liveRoles
-      .filter((r) => user.roles.includes(r.code))
-      .map((r) => r.id);
+    const ids = liveRoles.filter((r) => user.roles.includes(r.code)).map((r) => r.id);
     setAssigningUserId(user.id);
     setAssignRoleIds(new Set(ids));
     setPasswordUserId(null);
@@ -250,9 +240,7 @@ export function RbacUsersPanel({
                 <TableRow key={user.id}>
                   <TableCell className="mono">{user.email}</TableCell>
                   <TableCell>{user.displayName}</TableCell>
-                  <TableCell>
-                    {user.isActive ? t('rbac.active') : t('rbac.inactive')}
-                  </TableCell>
+                  <TableCell>{user.isActive ? t('rbac.active') : t('rbac.inactive')}</TableCell>
                   <TableCell className="mono">
                     {org
                       ? `${org.code} · ${typeLabel(org.type)}`
@@ -329,11 +317,7 @@ export function RbacUsersPanel({
           </h3>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             {liveRoles.map((role) => (
-              <Field
-                key={role.id}
-                orientation="horizontal"
-                className="w-auto items-center gap-2"
-              >
+              <Field key={role.id} orientation="horizontal" className="w-auto items-center gap-2">
                 <Checkbox
                   id={`assign-role-${role.id}`}
                   name="assignRoleIds-has-role-id"
@@ -352,9 +336,8 @@ export function RbacUsersPanel({
           <p className="status-msg m-0">
             {t('rbac.selectedRoles', {
               list:
-                [...assignRoleIds]
-                  .map((id) => roleCodeById.get(id) ?? id)
-                  .join(', ') || t('common.none'),
+                [...assignRoleIds].map((id) => roleCodeById.get(id) ?? id).join(', ') ||
+                t('common.none'),
             })}
           </p>
           <div className="form-actions">
@@ -491,9 +474,7 @@ export function RbacUsersPanel({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="new-user-password">
-              {t('rbac.initialPassword')}
-            </FieldLabel>
+            <FieldLabel htmlFor="new-user-password">{t('rbac.initialPassword')}</FieldLabel>
             <Input
               id="new-user-password"
               type="password"
@@ -535,19 +516,14 @@ export function RbacUsersPanel({
                   name="createUserRoleIds-has-role-id"
                   checked={createUserRoleIds.has(role.id)}
                   onCheckedChange={(checked) =>
-                    setCreateUserRoleIds(
-                      toggleId(createUserRoleIds, role.id, checked === true),
-                    )
+                    setCreateUserRoleIds(toggleId(createUserRoleIds, role.id, checked === true))
                   }
                 />
                 <FieldLabel
                   htmlFor={`create-user-role-${role.id}`}
                   className="flex-1 cursor-pointer items-center gap-2.5"
                 >
-                  <Badge
-                    variant="outline"
-                    className="w-16 justify-center font-mono"
-                  >
+                  <Badge variant="outline" className="w-16 justify-center font-mono">
                     {role.code}
                   </Badge>
                   <span className="inline-flex h-6 items-center pt-px font-normal leading-none">
@@ -562,10 +538,7 @@ export function RbacUsersPanel({
           <Button
             type="submit"
             disabled={
-              busy ||
-              !newUserEmail.trim() ||
-              !newUserName.trim() ||
-              newUserPassword.length < 8
+              busy || !newUserEmail.trim() || !newUserName.trim() || newUserPassword.length < 8
             }
           >
             {busy ? t('common.creating') : t('rbac.createUser')}

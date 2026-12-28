@@ -11,10 +11,10 @@
 
 ## 双库模式
 
-| `DB_TYPE` | 用途 | 必需变量 |
-| --- | --- | --- |
-| `sqlite`（默认） | sql.js 本地快启（无需 VS C++） | `SQLITE_PATH` |
-| `postgres` | Neon / 团队共享库 | `DATABASE_URL`，可选 `DB_SSL` |
+| `DB_TYPE`        | 用途                           | 必需变量                      |
+| ---------------- | ------------------------------ | ----------------------------- |
+| `sqlite`（默认） | sql.js 本地快启（无需 VS C++） | `SQLITE_PATH`                 |
+| `postgres`       | Neon / 团队共享库              | `DATABASE_URL`，可选 `DB_SSL` |
 
 切换模式只需改环境变量，无需改代码。
 

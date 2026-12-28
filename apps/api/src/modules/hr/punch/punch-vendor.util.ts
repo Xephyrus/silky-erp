@@ -1,8 +1,5 @@
 import { PunchVendorFormat } from '@silky/common';
-import {
-  businessTimeZone,
-  zonedWallClockToUtc,
-} from '../../../common/business-date.js';
+import { businessTimeZone, zonedWallClockToUtc } from '../../../common/business-date.js';
 import {
   parsePunchCsv,
   parsePunchRowInput,
@@ -17,9 +14,7 @@ export type VendorParseResult = {
 
 const VENDOR_FORMATS = new Set<string>(Object.values(PunchVendorFormat));
 
-export function normalizeVendorFormat(
-  raw: string | null | undefined,
-): PunchVendorFormat {
+export function normalizeVendorFormat(raw: string | null | undefined): PunchVendorFormat {
   const value = String(raw ?? PunchVendorFormat.GENERIC)
     .trim()
     .toUpperCase();
@@ -149,9 +144,7 @@ function hikEventToRow(event: HikEventLike, line: number): ParsedPunchRow {
   const employeeCode = String(
     event.employeeNoString ?? event.employeeCode ?? event.EmpNo ?? '',
   ).trim();
-  const punchedRaw = String(
-    event.time ?? event.dateTime ?? event.Time ?? '',
-  ).trim();
+  const punchedRaw = String(event.time ?? event.dateTime ?? event.Time ?? '').trim();
   const serial = event.serialNo ?? event.eventId ?? event.ExternalKey;
   const externalKey =
     serial != null && String(serial).trim()
@@ -199,11 +192,7 @@ export function parseHikJson(payload: unknown): VendorParseResult {
       events = [obj.AccessControllerEvent as HikEventLike];
     } else if (Array.isArray(obj.events)) {
       events = obj.events as HikEventLike[];
-    } else if (
-      obj.employeeNoString != null ||
-      obj.employeeCode != null ||
-      obj.EmpNo != null
-    ) {
+    } else if (obj.employeeNoString != null || obj.employeeCode != null || obj.EmpNo != null) {
       events = [obj as HikEventLike];
     } else {
       errors.push({ line: 1, message: 'hr.punch.hikNoEvents' });
@@ -242,9 +231,7 @@ export function parseGenericVendorPayload(input: {
   const errors: PunchParseError[] = [];
 
   const csvOrText =
-    (typeof input.csv === 'string' && input.csv.trim()
-      ? input.csv
-      : null) ??
+    (typeof input.csv === 'string' && input.csv.trim() ? input.csv : null) ??
     (typeof input.text === 'string' && input.text.trim() ? input.text : null);
 
   if (csvOrText) {

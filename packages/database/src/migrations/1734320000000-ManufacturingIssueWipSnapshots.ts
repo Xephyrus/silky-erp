@@ -7,9 +7,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * quantity but no layers is treated as legacy and keeps the current-price
  * fallback only for that unsnapshotted remainder.
  */
-export class ManufacturingIssueWipSnapshots1734320000000
-  implements MigrationInterface
-{
+export class ManufacturingIssueWipSnapshots1734320000000 implements MigrationInterface {
   name = 'ManufacturingIssueWipSnapshots1734320000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

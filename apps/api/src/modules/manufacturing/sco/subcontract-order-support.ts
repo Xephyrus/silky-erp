@@ -1,14 +1,8 @@
-import {
-  BadRequestException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { BomExplosionMode } from '@silky/common';
-import type {
-  SubcontractOrderDto,
-  SubcontractOrderLineDto,
-} from '@silky/contracts';
+import type { SubcontractOrderDto, SubcontractOrderLineDto } from '@silky/contracts';
 import {
   ItemEntity,
   PurchaseOrderEntity,
@@ -22,10 +16,7 @@ import { moneyProduct, round4 } from '../../finance/gl/gl-math.util.js';
 import { GlService } from '../../finance/gl/gl.service.js';
 import { blendUnitCost, roundUnitCost } from '../../inventory/unit-cost.util.js';
 import { BomService } from '../resources/bom.service.js';
-import {
-  BomExplodeError,
-  explodeBomToLeaves,
-} from '../resources/bom-explode.util.js';
+import { BomExplodeError, explodeBomToLeaves } from '../resources/bom-explode.util.js';
 import {
   addIssuedWipCostLayer,
   allocateWipReversalAmounts,
@@ -42,9 +33,7 @@ import {
 export function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {
     throw new BadRequestException(
-      error.args
-        ? { message: error.message, args: error.args }
-        : error.message,
+      error.args ? { message: error.message, args: error.args } : error.message,
     );
   }
   throw error;
@@ -91,10 +80,7 @@ export class SubcontractOrderSupportService {
       const snapshot = addIssuedWipCostLayer({
         issuedWipLayers: entry.line.issuedWipLayers,
         issuedQuantityBefore: roundWipAmount(
-          Math.max(
-            0,
-            Number(entry.line.issuedQuantity) - Number(entry.quantity),
-          ),
+          Math.max(0, Number(entry.line.issuedQuantity) - Number(entry.quantity)),
         ),
         issuedWipAmountBefore: Number(entry.line.issuedWipAmount ?? 0),
         quantity: entry.quantity,
@@ -118,9 +104,7 @@ export class SubcontractOrderSupportService {
       manager,
     );
     row.glEventSeq = nextSeq;
-    row.wipAmount = String(
-      roundWipAmount(Number(row.wipAmount ?? 0) + amount),
-    );
+    row.wipAmount = String(roundWipAmount(Number(row.wipAmount ?? 0) + amount));
   }
 
   /** Reverse material WIP from LIFO cost layers (legacy fallback only). */
@@ -168,10 +152,7 @@ export class SubcontractOrderSupportService {
     parts.forEach((part, index) => {
       // Consume zero-cost layers too; otherwise a later priced issue could
       // incorrectly reverse against a stale zero batch.
-      const settled = settleIssuedWipReversal(
-        part.plan,
-        appliedAmounts[index] ?? 0,
-      );
+      const settled = settleIssuedWipReversal(part.plan, appliedAmounts[index] ?? 0);
       part.line.issuedWipLayers = settled.layers;
       part.line.issuedWipAmount = String(settled.remainingSnapshotAmount);
     });
@@ -221,9 +202,7 @@ export class SubcontractOrderSupportService {
       manager,
     );
     row.glEventSeq = nextSeq;
-    row.wipAmount = String(
-      roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)),
-    );
+    row.wipAmount = String(roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - release)));
     return release;
   }
 
@@ -243,10 +222,7 @@ export class SubcontractOrderSupportService {
       select: ['quantity'],
     });
     const onHandAfter = roundUnitCost(
-      levels.reduce(
-        (sum, row) => roundUnitCost(sum + Number(row.quantity)),
-        0,
-      ),
+      levels.reduce((sum, row) => roundUnitCost(sum + Number(row.quantity)), 0),
     );
     const priorQty = roundUnitCost(Math.max(0, onHandAfter - completeQty));
     item.unitCost = String(
@@ -265,9 +241,7 @@ export class SubcontractOrderSupportService {
     itemIds: string[],
     manager: EntityManager,
   ): Promise<Map<string, number>> {
-    const unique = [
-      ...new Set(itemIds.map((id) => String(id).trim()).filter(Boolean)),
-    ];
+    const unique = [...new Set(itemIds.map((id) => String(id).trim()).filter(Boolean))];
     if (unique.length === 0) {
       return new Map();
     }
@@ -312,12 +286,7 @@ export class SubcontractOrderSupportService {
     const mode = explosionMode ?? BomExplosionMode.LEAF;
     const graph = await this.bomService.loadActiveBomGraph(tenantId, manager);
     try {
-      const leaves = explodeBomToLeaves(
-        graph,
-        finishedItemId,
-        plannedQuantity,
-        mode,
-      );
+      const leaves = explodeBomToLeaves(graph, finishedItemId, plannedQuantity, mode);
       if (leaves.length === 0) {
         throw new BadRequestException('manufacturing.bom.explodeEmpty');
       }
@@ -377,16 +346,13 @@ export class SubcontractOrderSupportService {
       purchaseOrderId: row.purchaseOrderId ?? null,
       notes: row.notes ?? null,
       dueDate: row.dueDate ?? null,
-      lines: resolved.map(
-        (line): SubcontractOrderLineDto => ({
-          id: line.id,
-          componentItemId: line.componentItemId,
-          requiredQuantity: round4(Number(line.requiredQuantity)),
-          issuedQuantity: round4(Number(line.issuedQuantity)),
-          issuedWipAmount: round4(Number(line.issuedWipAmount ?? 0)),
-        }),
-      ),
+      lines: resolved.map((line): SubcontractOrderLineDto => ({
+        id: line.id,
+        componentItemId: line.componentItemId,
+        requiredQuantity: round4(Number(line.requiredQuantity)),
+        issuedQuantity: round4(Number(line.issuedQuantity)),
+        issuedWipAmount: round4(Number(line.issuedWipAmount ?? 0)),
+      })),
     };
   }
-
 }

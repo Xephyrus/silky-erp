@@ -59,26 +59,13 @@ export function ConsoleNavIcon({
   );
 }
 
-export function PageTitleIcon({
-  href,
-  className,
-}: {
-  href: string;
-  className?: string;
-}) {
+export function PageTitleIcon({ href, className }: { href: string; className?: string }) {
   const Icon = iconForRoute(href);
-  return (
-    <Icon className={cn('text-primary size-5 shrink-0', className)} />
-  );
+  return <Icon className={cn('text-primary size-5 shrink-0', className)} />;
 }
 
 export function LogoutIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <LogoutGlyph
-      {...props}
-      className={cn('size-4 shrink-0', props.className)}
-    />
-  );
+  return <LogoutGlyph {...props} className={cn('size-4 shrink-0', props.className)} />;
 }
 
 export function LoginLockIcon(props: SVGProps<SVGSVGElement>) {
@@ -91,13 +78,7 @@ export function LoginLockIcon(props: SVGProps<SVGSVGElement>) {
 }
 
 /** Page header title row with a restrained module icon tile. */
-export function PageHeaderHeading({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}) {
+export function PageHeaderHeading({ href, children }: { href: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-3">
       <span className="bg-accent ring-primary/10 flex size-10 shrink-0 items-center justify-center rounded-md ring-1">

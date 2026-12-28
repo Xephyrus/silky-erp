@@ -59,8 +59,7 @@ export function SalesMastersSection() {
   const [editCustomerAddress, setEditCustomerAddress] = useState('');
   const [editCustomerPriceListId, setEditCustomerPriceListId] = useState('');
   const [editCustomerCreditLimit, setEditCustomerCreditLimit] = useState('');
-  const [editCustomerPaymentTermsDays, setEditCustomerPaymentTermsDays] =
-    useState('');
+  const [editCustomerPaymentTermsDays, setEditCustomerPaymentTermsDays] = useState('');
 
   const [priceLists, setPriceLists] = useState<PriceListDto[]>([]);
   const [livePriceLists, setLivePriceLists] = useState<PriceListDto[]>([]);
@@ -168,20 +167,18 @@ export function SalesMastersSection() {
     setEditCustomerContactEmail(customer.contactEmail ?? '');
     setEditCustomerAddress(customer.address ?? '');
     setEditCustomerPriceListId(customer.priceListId ?? '');
-    setEditCustomerCreditLimit(
-      customer.creditLimit == null ? '' : String(customer.creditLimit),
-    );
+    setEditCustomerCreditLimit(customer.creditLimit == null ? '' : String(customer.creditLimit));
     setEditCustomerPaymentTermsDays(
-      customer.paymentTermsDays == null
-        ? ''
-        : String(customer.paymentTermsDays),
+      customer.paymentTermsDays == null ? '' : String(customer.paymentTermsDays),
     );
   }
 
   function priceListLabel(priceListId: string | null): string {
     if (!priceListId) return '—';
     const list = priceLists.find((row) => row.id === priceListId);
-    return list ? `${list.code}${list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}` : priceListId.slice(0, 8);
+    return list
+      ? `${list.code}${list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}`
+      : priceListId.slice(0, 8);
   }
 
   async function onCreateCustomer(event: SubmitEvent) {
@@ -384,10 +381,7 @@ export function SalesMastersSection() {
               checked={showDeletedCustomers}
               onCheckedChange={(checked) => setShowDeletedCustomers(checked === true)}
             />
-            <FieldLabel
-              htmlFor="show-deleted-customers"
-              className="h-4 items-center leading-none"
-            >
+            <FieldLabel htmlFor="show-deleted-customers" className="h-4 items-center leading-none">
               {t('common.showDeleted')}
             </FieldLabel>
           </Field>
@@ -413,7 +407,9 @@ export function SalesMastersSection() {
                 <TableCell>{customer.name}</TableCell>
                 <TableCell className="mono">{priceListLabel(customer.priceListId)}</TableCell>
                 <TableCell className="num">
-                  {customer.creditLimit == null ? t('sales.customers.creditUnlimited') : customer.creditLimit}
+                  {customer.creditLimit == null
+                    ? t('sales.customers.creditUnlimited')
+                    : customer.creditLimit}
                 </TableCell>
                 <TableCell className="num">
                   {customer.paymentTermsDays == null || customer.paymentTermsDays === 0
@@ -454,189 +450,211 @@ export function SalesMastersSection() {
         />
         {!showDeletedCustomers ? (
           <>
-        <form className="form-grid mt-4"  onSubmit={onCreateCustomer}>
-          <label>
-            {t('common.encoding')}
-            <Input name="customerCode"
-              value={customerCode}
-              onChange={(e) => setCustomerCode(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            {t('common.name')}
-            <Input name="customerName"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            {t('sales.customers.colPriceList')}
-            <NativeSelect
-              name="customerPriceListId" className="w-full"
-              value={customerPriceListId}
-              onChange={(e) => setCustomerPriceListId(e.target.value)}
-            >
-              <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
-              {livePriceLists
-                .filter((list) => list.isActive)
-                .map((list) => (
-                  <NativeSelectOption key={list.id} value={list.id}>
-                    {list.code} · {list.name}
-                    {list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}
-                  </NativeSelectOption>
-                ))}
-            </NativeSelect>
-          </label>
-          <label>
-            {t('sales.customers.colCreditLimit')}
-            <Input
-              name="customerCreditLimit" className="num"
-              value={customerCreditLimit}
-              onChange={(e) => setCustomerCreditLimit(e.target.value)}
-              placeholder={t('sales.customers.creditLimitPlaceholder')}
-            />
-          </label>
-          <label>
-            {t('sales.customers.colPaymentTerms')}
-            <Input
-              name="customerPaymentTermsDays" className="num"
-              value={customerPaymentTermsDays}
-              onChange={(e) => setCustomerPaymentTermsDays(e.target.value)}
-              placeholder={t('sales.customers.paymentTermsPlaceholder')}
-            />
-          </label>
-          <label>
-            {t('common.contactName')}
-            <Input name="customerContactName"
-              value={customerContactName}
-              onChange={(e) => setCustomerContactName(e.target.value)}
-              placeholder={t('common.optional')}
-            />
-          </label>
-          <label>
-            {t('common.phone')}
-            <Input name="customerContactPhone"
-              value={customerContactPhone}
-              onChange={(e) => setCustomerContactPhone(e.target.value)}
-              placeholder={t('common.optional')}
-            />
-          </label>
-          <label>
-            {t('common.email')}
-            <Input name="customerContactEmail"
-              value={customerContactEmail}
-              onChange={(e) => setCustomerContactEmail(e.target.value)}
-              placeholder={t('common.optional')}
-            />
-          </label>
-          <label>
-            {t('common.address')}
-            <Input name="customerAddress"
-              value={customerAddress}
-              onChange={(e) => setCustomerAddress(e.target.value)}
-              placeholder={t('common.optional')}
-            />
-          </label>
-          <div className="form-actions">
-            <Button type="submit">{t('sales.customers.create')}</Button>
-          </div>
-        </form>
-        {editingCustomerId ? (
-          <form className="form-grid mt-4"  onSubmit={onUpdateCustomer}>
-            <label>
-              {t('common.encoding')}
-              <Input name="editCustomerCode"
-                value={editCustomerCode}
-                onChange={(e) => setEditCustomerCode(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              {t('common.name')}
-              <Input name="editCustomerName"
-                value={editCustomerName}
-                onChange={(e) => setEditCustomerName(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              {t('sales.customers.colPriceList')}
-              <NativeSelect
-                name="editCustomerPriceListId" className="w-full"
-                value={editCustomerPriceListId}
-                onChange={(e) => setEditCustomerPriceListId(e.target.value)}
-              >
-                <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
-                {livePriceLists
-                  .filter((list) => list.isActive)
-                  .map((list) => (
-                    <NativeSelectOption key={list.id} value={list.id}>
-                      {list.code} · {list.name}
-                      {list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}
-                    </NativeSelectOption>
-                  ))}
-              </NativeSelect>
-            </label>
-            <label>
-              {t('sales.customers.colCreditLimit')}
-              <Input
-                name="editCustomerCreditLimit" className="num"
-                value={editCustomerCreditLimit}
-                onChange={(e) => setEditCustomerCreditLimit(e.target.value)}
-                placeholder={t('sales.customers.creditLimitPlaceholder')}
-              />
-            </label>
-            <label>
-              {t('sales.customers.colPaymentTerms')}
-              <Input
-                name="editCustomerPaymentTermsDays" className="num"
-                value={editCustomerPaymentTermsDays}
-                onChange={(e) => setEditCustomerPaymentTermsDays(e.target.value)}
-                placeholder={t('sales.customers.paymentTermsPlaceholder')}
-              />
-            </label>
-            <label>
-              {t('common.contactName')}
-              <Input name="editCustomerContactName"
-                value={editCustomerContactName}
-                onChange={(e) => setEditCustomerContactName(e.target.value)}
-                placeholder={t('common.optional')}
-              />
-            </label>
-            <label>
-              {t('common.phone')}
-              <Input name="editCustomerContactPhone"
-                value={editCustomerContactPhone}
-                onChange={(e) => setEditCustomerContactPhone(e.target.value)}
-                placeholder={t('common.optional')}
-              />
-            </label>
-            <label>
-              {t('common.email')}
-              <Input name="editCustomerContactEmail"
-                value={editCustomerContactEmail}
-                onChange={(e) => setEditCustomerContactEmail(e.target.value)}
-                placeholder={t('common.optional')}
-              />
-            </label>
-            <label>
-              {t('common.address')}
-              <Input name="editCustomerAddress"
-                value={editCustomerAddress}
-                onChange={(e) => setEditCustomerAddress(e.target.value)}
-                placeholder={t('common.optional')}
-              />
-            </label>
-            <div className="form-actions">
-              <Button type="submit">{t('sales.customers.save')}</Button>
-              <Button type="button" variant="secondary" onClick={() => setEditingCustomerId(null)}>
-                {t('common.cancel')}
-              </Button>
-            </div>
-          </form>
-        ) : null}
+            <form className="form-grid mt-4" onSubmit={onCreateCustomer}>
+              <label>
+                {t('common.encoding')}
+                <Input
+                  name="customerCode"
+                  value={customerCode}
+                  onChange={(e) => setCustomerCode(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                {t('common.name')}
+                <Input
+                  name="customerName"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                {t('sales.customers.colPriceList')}
+                <NativeSelect
+                  name="customerPriceListId"
+                  className="w-full"
+                  value={customerPriceListId}
+                  onChange={(e) => setCustomerPriceListId(e.target.value)}
+                >
+                  <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
+                  {livePriceLists
+                    .filter((list) => list.isActive)
+                    .map((list) => (
+                      <NativeSelectOption key={list.id} value={list.id}>
+                        {list.code} · {list.name}
+                        {list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}
+                      </NativeSelectOption>
+                    ))}
+                </NativeSelect>
+              </label>
+              <label>
+                {t('sales.customers.colCreditLimit')}
+                <Input
+                  name="customerCreditLimit"
+                  className="num"
+                  value={customerCreditLimit}
+                  onChange={(e) => setCustomerCreditLimit(e.target.value)}
+                  placeholder={t('sales.customers.creditLimitPlaceholder')}
+                />
+              </label>
+              <label>
+                {t('sales.customers.colPaymentTerms')}
+                <Input
+                  name="customerPaymentTermsDays"
+                  className="num"
+                  value={customerPaymentTermsDays}
+                  onChange={(e) => setCustomerPaymentTermsDays(e.target.value)}
+                  placeholder={t('sales.customers.paymentTermsPlaceholder')}
+                />
+              </label>
+              <label>
+                {t('common.contactName')}
+                <Input
+                  name="customerContactName"
+                  value={customerContactName}
+                  onChange={(e) => setCustomerContactName(e.target.value)}
+                  placeholder={t('common.optional')}
+                />
+              </label>
+              <label>
+                {t('common.phone')}
+                <Input
+                  name="customerContactPhone"
+                  value={customerContactPhone}
+                  onChange={(e) => setCustomerContactPhone(e.target.value)}
+                  placeholder={t('common.optional')}
+                />
+              </label>
+              <label>
+                {t('common.email')}
+                <Input
+                  name="customerContactEmail"
+                  value={customerContactEmail}
+                  onChange={(e) => setCustomerContactEmail(e.target.value)}
+                  placeholder={t('common.optional')}
+                />
+              </label>
+              <label>
+                {t('common.address')}
+                <Input
+                  name="customerAddress"
+                  value={customerAddress}
+                  onChange={(e) => setCustomerAddress(e.target.value)}
+                  placeholder={t('common.optional')}
+                />
+              </label>
+              <div className="form-actions">
+                <Button type="submit">{t('sales.customers.create')}</Button>
+              </div>
+            </form>
+            {editingCustomerId ? (
+              <form className="form-grid mt-4" onSubmit={onUpdateCustomer}>
+                <label>
+                  {t('common.encoding')}
+                  <Input
+                    name="editCustomerCode"
+                    value={editCustomerCode}
+                    onChange={(e) => setEditCustomerCode(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  {t('common.name')}
+                  <Input
+                    name="editCustomerName"
+                    value={editCustomerName}
+                    onChange={(e) => setEditCustomerName(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  {t('sales.customers.colPriceList')}
+                  <NativeSelect
+                    name="editCustomerPriceListId"
+                    className="w-full"
+                    value={editCustomerPriceListId}
+                    onChange={(e) => setEditCustomerPriceListId(e.target.value)}
+                  >
+                    <NativeSelectOption value="">{t('common.none')}</NativeSelectOption>
+                    {livePriceLists
+                      .filter((list) => list.isActive)
+                      .map((list) => (
+                        <NativeSelectOption key={list.id} value={list.id}>
+                          {list.code} · {list.name}
+                          {list.isDefault ? t('sales.customers.priceListDefaultSuffix') : ''}
+                        </NativeSelectOption>
+                      ))}
+                  </NativeSelect>
+                </label>
+                <label>
+                  {t('sales.customers.colCreditLimit')}
+                  <Input
+                    name="editCustomerCreditLimit"
+                    className="num"
+                    value={editCustomerCreditLimit}
+                    onChange={(e) => setEditCustomerCreditLimit(e.target.value)}
+                    placeholder={t('sales.customers.creditLimitPlaceholder')}
+                  />
+                </label>
+                <label>
+                  {t('sales.customers.colPaymentTerms')}
+                  <Input
+                    name="editCustomerPaymentTermsDays"
+                    className="num"
+                    value={editCustomerPaymentTermsDays}
+                    onChange={(e) => setEditCustomerPaymentTermsDays(e.target.value)}
+                    placeholder={t('sales.customers.paymentTermsPlaceholder')}
+                  />
+                </label>
+                <label>
+                  {t('common.contactName')}
+                  <Input
+                    name="editCustomerContactName"
+                    value={editCustomerContactName}
+                    onChange={(e) => setEditCustomerContactName(e.target.value)}
+                    placeholder={t('common.optional')}
+                  />
+                </label>
+                <label>
+                  {t('common.phone')}
+                  <Input
+                    name="editCustomerContactPhone"
+                    value={editCustomerContactPhone}
+                    onChange={(e) => setEditCustomerContactPhone(e.target.value)}
+                    placeholder={t('common.optional')}
+                  />
+                </label>
+                <label>
+                  {t('common.email')}
+                  <Input
+                    name="editCustomerContactEmail"
+                    value={editCustomerContactEmail}
+                    onChange={(e) => setEditCustomerContactEmail(e.target.value)}
+                    placeholder={t('common.optional')}
+                  />
+                </label>
+                <label>
+                  {t('common.address')}
+                  <Input
+                    name="editCustomerAddress"
+                    value={editCustomerAddress}
+                    onChange={(e) => setEditCustomerAddress(e.target.value)}
+                    placeholder={t('common.optional')}
+                  />
+                </label>
+                <div className="form-actions">
+                  <Button type="submit">{t('sales.customers.save')}</Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setEditingCustomerId(null)}
+                  >
+                    {t('common.cancel')}
+                  </Button>
+                </div>
+              </form>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -706,7 +724,8 @@ export function SalesMastersSection() {
           <label>
             {t('inventory.item')}
             <NativeSelect
-              name="plItemId" className="w-full"
+              name="plItemId"
+              className="w-full"
               value={plItemId}
               onChange={(e) => setPlItemId(e.target.value)}
             >
@@ -720,7 +739,8 @@ export function SalesMastersSection() {
           <label>
             {t('common.unitPrice')}
             <Input
-              name="plUnitPrice" className="num"
+              name="plUnitPrice"
+              className="num"
               value={plUnitPrice}
               onChange={(e) => setPlUnitPrice(e.target.value)}
               placeholder={t('sales.priceLists.unitPricePlaceholder')}
@@ -762,7 +782,8 @@ export function SalesMastersSection() {
             <label>
               {t('sales.priceLists.itemUpsert')}
               <NativeSelect
-                name="editPlItemId" className="w-full"
+                name="editPlItemId"
+                className="w-full"
                 value={editPlItemId}
                 onChange={(e) => setEditPlItemId(e.target.value)}
               >
@@ -776,7 +797,8 @@ export function SalesMastersSection() {
             <label>
               {t('common.unitPrice')}
               <Input
-                name="editPlUnitPrice" className="num"
+                name="editPlUnitPrice"
+                className="num"
                 value={editPlUnitPrice}
                 onChange={(e) => setEditPlUnitPrice(e.target.value)}
               />

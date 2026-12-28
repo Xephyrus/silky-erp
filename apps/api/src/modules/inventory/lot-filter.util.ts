@@ -10,9 +10,7 @@ export const BLOCKED_LOT_STATUSES: LotStatus[] = [
 /** True when lot master status blocks stock moves. */
 export function isBlockedLotStatus(status: string | null | undefined): boolean {
   return (
-    status === LotStatus.CLOSED ||
-    status === LotStatus.EXPIRED ||
-    status === LotStatus.QUARANTINE
+    status === LotStatus.CLOSED || status === LotStatus.EXPIRED || status === LotStatus.QUARANTINE
   );
 }
 
@@ -78,15 +76,11 @@ export function sortSlicesFefoThenFifo<
   return [...rows].sort((left, right) =>
     compareFefoThenFifo(
       {
-        expiryDate: left.lotCode
-          ? (expiryByLotCode.get(left.lotCode) ?? null)
-          : null,
+        expiryDate: left.lotCode ? (expiryByLotCode.get(left.lotCode) ?? null) : null,
         createdAt: left.createdAt,
       },
       {
-        expiryDate: right.lotCode
-          ? (expiryByLotCode.get(right.lotCode) ?? null)
-          : null,
+        expiryDate: right.lotCode ? (expiryByLotCode.get(right.lotCode) ?? null) : null,
         createdAt: right.createdAt,
       },
     ),

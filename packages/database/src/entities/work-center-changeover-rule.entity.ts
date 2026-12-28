@@ -6,14 +6,10 @@ import { TenantBaseEntity } from '../base/tenant-base.entity.js';
  * fromItemId / toItemId use literal `*` for any finished good.
  */
 @Entity({ name: 'work_center_changeover_rules' })
-@Index(
-  'UQ_wc_changeover_rules_alive',
-  ['tenantId', 'workCenterId', 'fromItemId', 'toItemId'],
-  {
-    unique: true,
-    where: '"deleted_at" IS NULL',
-  },
-)
+@Index('UQ_wc_changeover_rules_alive', ['tenantId', 'workCenterId', 'fromItemId', 'toItemId'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 @Index(['tenantId', 'workCenterId'])
 export class WorkCenterChangeoverRuleEntity extends TenantBaseEntity {
   @Column({ name: 'work_center_id', type: 'varchar', length: 36 })

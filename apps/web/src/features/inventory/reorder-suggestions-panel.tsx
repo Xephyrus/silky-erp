@@ -14,12 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import type {
-  PageMeta,
-  ReorderSuggestionDto,
-  VendorDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { PageMeta, ReorderSuggestionDto, VendorDto, WarehouseDto } from '@silky/contracts';
 import { Pager } from '../../components/pager';
 import { purchaseApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
@@ -55,18 +50,10 @@ export function ReorderSuggestionsPanel({
   onError,
 }: ReorderSuggestionsPanelProps) {
   const t = useT();
-  const [reorderVendorId, setReorderVendorId] = useState(
-    () => vendors[0]?.id ?? '',
-  );
-  const [selectedReorderIds, setSelectedReorderIds] = useState<
-    Record<string, boolean>
-  >({});
-  const [reorderQtyByItem, setReorderQtyByItem] = useState<
-    Record<string, string>
-  >({});
-  const [reorderPriceByItem, setReorderPriceByItem] = useState<
-    Record<string, string>
-  >({});
+  const [reorderVendorId, setReorderVendorId] = useState(() => vendors[0]?.id ?? '');
+  const [selectedReorderIds, setSelectedReorderIds] = useState<Record<string, boolean>>({});
+  const [reorderQtyByItem, setReorderQtyByItem] = useState<Record<string, string>>({});
+  const [reorderPriceByItem, setReorderPriceByItem] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const fulfillmentWarehouses = useMemo(
@@ -122,10 +109,7 @@ export function ReorderSuggestionsPanel({
     }
     if (
       lines.some(
-        (line) =>
-          !(line.quantity > 0) ||
-          Number.isNaN(line.unitPrice) ||
-          line.unitPrice < 0,
+        (line) => !(line.quantity > 0) || Number.isNaN(line.unitPrice) || line.unitPrice < 0,
       )
     ) {
       onError(t('inventory.reorder.qtyPriceInvalid'));
@@ -160,9 +144,7 @@ export function ReorderSuggestionsPanel({
             value={reorderWarehouseId}
             onChange={(e) => onReorderWarehouseIdChange(e.target.value)}
           >
-            <NativeSelectOption value="">
-              {t('inventory.reorder.allWarehouses')}
-            </NativeSelectOption>
+            <NativeSelectOption value="">{t('inventory.reorder.allWarehouses')}</NativeSelectOption>
             {fulfillmentWarehouses.map((warehouse) => (
               <NativeSelectOption key={warehouse.id} value={warehouse.id}>
                 {warehouse.code} · {warehouse.name}
@@ -178,9 +160,7 @@ export function ReorderSuggestionsPanel({
             value={reorderVendorId}
             onChange={(e) => setReorderVendorId(e.target.value)}
           >
-            <NativeSelectOption value="">
-              {t('common.pleaseSelect')}
-            </NativeSelectOption>
+            <NativeSelectOption value="">{t('common.pleaseSelect')}</NativeSelectOption>
             {vendors.map((vendor) => (
               <NativeSelectOption key={vendor.id} value={vendor.id}>
                 {vendor.code} · {vendor.name}
@@ -202,9 +182,7 @@ export function ReorderSuggestionsPanel({
                     aria-label={t('inventory.reorder.selectAll')}
                     checked={
                       reorderSuggestions.length > 0 &&
-                      reorderSuggestions.every(
-                        (row) => selectedReorderIds[row.itemId],
-                      )
+                      reorderSuggestions.every((row) => selectedReorderIds[row.itemId])
                     }
                     onCheckedChange={(checked) => {
                       const next: Record<string, boolean> = {};
@@ -220,19 +198,11 @@ export function ReorderSuggestionsPanel({
                 <TableHead>{t('inventory.sku')}</TableHead>
                 <TableHead>{t('inventory.item')}</TableHead>
                 <TableHead className="num">{t('inventory.available')}</TableHead>
-                <TableHead className="num">
-                  {t('inventory.reorder.openPo')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('inventory.reorder.projectedAvailable')}
-                </TableHead>
+                <TableHead className="num">{t('inventory.reorder.openPo')}</TableHead>
+                <TableHead className="num">{t('inventory.reorder.projectedAvailable')}</TableHead>
                 <TableHead className="num">{t('inventory.reorderPoint')}</TableHead>
-                <TableHead className="num">
-                  {t('inventory.reorder.suggestedQty')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('inventory.reorder.unitPrice')}
-                </TableHead>
+                <TableHead className="num">{t('inventory.reorder.suggestedQty')}</TableHead>
+                <TableHead className="num">{t('inventory.reorder.unitPrice')}</TableHead>
                 <TableHead>{t('inventory.reorder.hint')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -264,18 +234,13 @@ export function ReorderSuggestionsPanel({
                   </TableCell>
                   <TableCell className="num">{row.availableQuantity}</TableCell>
                   <TableCell className="num">{row.openPurchaseQuantity}</TableCell>
-                  <TableCell className="num">
-                    {row.projectedAvailableQuantity}
-                  </TableCell>
+                  <TableCell className="num">{row.projectedAvailableQuantity}</TableCell>
                   <TableCell className="num">{row.reorderPoint}</TableCell>
                   <TableCell className="num">
                     <Input
                       name="reorderQtyByItem"
                       className="num"
-                      value={
-                        reorderQtyByItem[row.itemId] ??
-                        String(row.suggestedQuantity)
-                      }
+                      value={reorderQtyByItem[row.itemId] ?? String(row.suggestedQuantity)}
                       onChange={(e) =>
                         setReorderQtyByItem((prev) => ({
                           ...prev,

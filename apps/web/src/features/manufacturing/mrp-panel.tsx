@@ -61,26 +61,18 @@ export function MrpPanel({
   const [demandIncludeSo, setDemandIncludeSo] = useState(true);
   const [demandVendorId, setDemandVendorId] = useState('');
   const [demandUnitPrice, setDemandUnitPrice] = useState('1');
-  const [demandLines, setDemandLines] = useState<
-    MrpDemandNetRequirementLineDto[]
-  >([]);
+  const [demandLines, setDemandLines] = useState<MrpDemandNetRequirementLineDto[]>([]);
   const [demandMeta, setDemandMeta] = useState<{
     workOrderCount: number;
     salesOrderCount: number;
   } | null>(null);
 
-  const itemMap = useMemo(
-    () => new Map(items.map((row) => [row.id, row])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((row) => !row.isTransit),
     [warehouses],
   );
-  const mrpNetLines = useMemo(
-    () => mrpLines.filter((line) => line.netQuantity > 1e-9),
-    [mrpLines],
-  );
+  const mrpNetLines = useMemo(() => mrpLines.filter((line) => line.netQuantity > 1e-9), [mrpLines]);
   const mrpBuyLines = useMemo(
     () => mrpNetLines.filter((line) => !line.hasActiveBom),
     [mrpNetLines],
@@ -90,17 +82,11 @@ export function MrpPanel({
     [mrpNetLines],
   );
   const demandBuyLines = useMemo(
-    () =>
-      demandLines.filter(
-        (line) => line.netQuantity > 1e-9 && !line.hasActiveBom,
-      ),
+    () => demandLines.filter((line) => line.netQuantity > 1e-9 && !line.hasActiveBom),
     [demandLines],
   );
   const demandMakeLines = useMemo(
-    () =>
-      demandLines.filter(
-        (line) => line.netQuantity > 1e-9 && line.hasActiveBom,
-      ),
+    () => demandLines.filter((line) => line.netQuantity > 1e-9 && line.hasActiveBom),
     [demandLines],
   );
 
@@ -391,19 +377,11 @@ export function MrpPanel({
               <TableRow>
                 <TableHead>{t('inventory.item')}</TableHead>
                 <TableHead>{t('common.type')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.gross')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.gross')}</TableHead>
                 <TableHead className="num">{t('inventory.available')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.openPo')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.openWo')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.net')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.openPo')}</TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.openWo')}</TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.net')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -413,18 +391,12 @@ export function MrpPanel({
                     {line.sku} · {line.name}
                   </TableCell>
                   <TableCell>
-                    {line.hasActiveBom
-                      ? t('manufacturing.mrp.make')
-                      : t('manufacturing.mrp.buy')}
+                    {line.hasActiveBom ? t('manufacturing.mrp.make') : t('manufacturing.mrp.buy')}
                   </TableCell>
                   <TableCell className="num">{line.grossQuantity}</TableCell>
                   <TableCell className="num">{line.availableQuantity}</TableCell>
-                  <TableCell className="num">
-                    {line.openPurchaseQuantity}
-                  </TableCell>
-                  <TableCell className="num">
-                    {line.openWorkOrderQuantity}
-                  </TableCell>
+                  <TableCell className="num">{line.openPurchaseQuantity}</TableCell>
+                  <TableCell className="num">{line.openWorkOrderQuantity}</TableCell>
                   <TableCell className="num">{line.netQuantity}</TableCell>
                 </TableRow>
               ))}
@@ -484,9 +456,7 @@ export function MrpPanel({
       ) : null}
 
       <div className="mt-2 flex flex-col gap-3 border-t border-border pt-4">
-        <h3 className="m-0 text-sm font-medium">
-          {t('manufacturing.mrp.demandDrivenTitle')}
-        </h3>
+        <h3 className="m-0 text-sm font-medium">{t('manufacturing.mrp.demandDrivenTitle')}</h3>
         <form className="flex flex-col gap-4" onSubmit={onRunDemandMrp}>
           <div className="form-grid">
             <label>
@@ -509,31 +479,21 @@ export function MrpPanel({
             </label>
           </div>
           <div className="flex flex-col gap-2">
-            <Field
-              orientation="horizontal"
-              className="w-auto items-center gap-2"
-            >
+            <Field orientation="horizontal" className="w-auto items-center gap-2">
               <Checkbox
                 id="demand-include-wo"
                 checked={demandIncludeWo}
-                onCheckedChange={(checked) =>
-                  setDemandIncludeWo(checked === true)
-                }
+                onCheckedChange={(checked) => setDemandIncludeWo(checked === true)}
               />
               <FieldLabel htmlFor="demand-include-wo">
                 {t('manufacturing.mrp.includeOpenWo')}
               </FieldLabel>
             </Field>
-            <Field
-              orientation="horizontal"
-              className="w-auto items-center gap-2"
-            >
+            <Field orientation="horizontal" className="w-auto items-center gap-2">
               <Checkbox
                 id="demand-include-so"
                 checked={demandIncludeSo}
-                onCheckedChange={(checked) =>
-                  setDemandIncludeSo(checked === true)
-                }
+                onCheckedChange={(checked) => setDemandIncludeSo(checked === true)}
               />
               <FieldLabel htmlFor="demand-include-so">
                 {t('manufacturing.mrp.includeOpenSo')}
@@ -563,19 +523,11 @@ export function MrpPanel({
               <TableRow>
                 <TableHead>{t('inventory.item')}</TableHead>
                 <TableHead>{t('common.type')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.gross')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.gross')}</TableHead>
                 <TableHead className="num">{t('inventory.available')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.openPo')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.openWo')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.mrp.net')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.openPo')}</TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.openWo')}</TableHead>
+                <TableHead className="num">{t('manufacturing.mrp.net')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -585,18 +537,12 @@ export function MrpPanel({
                     {line.sku} · {line.name}
                   </TableCell>
                   <TableCell>
-                    {line.hasActiveBom
-                      ? t('manufacturing.mrp.make')
-                      : t('manufacturing.mrp.buy')}
+                    {line.hasActiveBom ? t('manufacturing.mrp.make') : t('manufacturing.mrp.buy')}
                   </TableCell>
                   <TableCell className="num">{line.grossQuantity}</TableCell>
                   <TableCell className="num">{line.availableQuantity}</TableCell>
-                  <TableCell className="num">
-                    {line.openPurchaseQuantity}
-                  </TableCell>
-                  <TableCell className="num">
-                    {line.openWorkOrderQuantity}
-                  </TableCell>
+                  <TableCell className="num">{line.openPurchaseQuantity}</TableCell>
+                  <TableCell className="num">{line.openWorkOrderQuantity}</TableCell>
                   <TableCell className="num">{line.netQuantity}</TableCell>
                 </TableRow>
               ))}
@@ -633,9 +579,7 @@ export function MrpPanel({
             <div className="form-actions col-span-full">
               <Button
                 type="button"
-                disabled={
-                  busyId === 'demand-mrp-po' || demandBuyLines.length === 0
-                }
+                disabled={busyId === 'demand-mrp-po' || demandBuyLines.length === 0}
                 onClick={() => void onCreateDemandMrpPo()}
               >
                 {t('manufacturing.mrp.createDemandDraftPo', {
@@ -645,9 +589,7 @@ export function MrpPanel({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={
-                  busyId === 'demand-mrp-wo' || demandMakeLines.length === 0
-                }
+                disabled={busyId === 'demand-mrp-wo' || demandMakeLines.length === 0}
                 onClick={() => void onCreateDemandMrpWo()}
               >
                 {t('manufacturing.mrp.createDemandDraftWo', {

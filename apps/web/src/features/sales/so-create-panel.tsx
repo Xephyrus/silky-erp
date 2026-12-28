@@ -49,16 +49,11 @@ export function SoCreatePanel({
       if (prev.length === 1 && !prev[0].itemId) {
         return [{ ...prev[0], itemId: firstActive.id }];
       }
-      return prev.map((line) =>
-        line.itemId ? line : { ...line, itemId: firstActive.id },
-      );
+      return prev.map((line) => (line.itemId ? line : { ...line, itemId: firstActive.id }));
     });
   }, [activeItems]);
 
-  async function resolveUnitPriceFor(
-    customerId: string,
-    itemId: string,
-  ): Promise<string | null> {
+  async function resolveUnitPriceFor(customerId: string, itemId: string): Promise<string | null> {
     if (!customerId || !itemId) return null;
     try {
       const hit = await salesApi.resolvePrice({ customerId, itemId });
@@ -116,9 +111,7 @@ export function SoCreatePanel({
       return {
         itemId: line.itemId,
         quantity: Number(line.quantity),
-        ...(unitPriceRaw === ''
-          ? {}
-          : { unitPrice: Number(unitPriceRaw) }),
+        ...(unitPriceRaw === '' ? {} : { unitPrice: Number(unitPriceRaw) }),
       };
     });
     if (
@@ -140,8 +133,7 @@ export function SoCreatePanel({
         lines,
       });
       const defaultItemId = activeItems[0]?.id ?? '';
-      const unitPrice =
-        (await resolveUnitPriceFor(soCustomerId, defaultItemId)) ?? '';
+      const unitPrice = (await resolveUnitPriceFor(soCustomerId, defaultItemId)) ?? '';
       setDraftLines([newDraftLine(defaultItemId, unitPrice)]);
       onMessage(t('sales.so.created'));
       await onRefresh();
@@ -156,7 +148,9 @@ export function SoCreatePanel({
       <form onSubmit={(e) => void onCreateOrder(e)}>
         <label>
           {t('sales.so.customer')}
-          <NativeSelect name="soCustomerId" className="w-full"
+          <NativeSelect
+            name="soCustomerId"
+            className="w-full"
             value={soCustomerId}
             onChange={(e) => void onSoCustomerChange(e.target.value)}
             required
@@ -168,7 +162,7 @@ export function SoCreatePanel({
             ))}
           </NativeSelect>
         </label>
-        <Table className="table mt-3" >
+        <Table className="table mt-3">
           <TableHeader>
             <TableRow>
               <TableHead>{t('inventory.item')}</TableHead>
@@ -181,7 +175,9 @@ export function SoCreatePanel({
             {draftLines.map((line) => (
               <TableRow key={line.key}>
                 <TableCell>
-                  <NativeSelect name="line-itemId" className="w-full"
+                  <NativeSelect
+                    name="line-itemId"
+                    className="w-full"
                     value={line.itemId}
                     onChange={(e) => void updateDraftLine(line.key, { itemId: e.target.value })}
                     required
@@ -194,14 +190,16 @@ export function SoCreatePanel({
                   </NativeSelect>
                 </TableCell>
                 <TableCell>
-                  <Input name="line-quantity"
+                  <Input
+                    name="line-quantity"
                     value={line.quantity}
                     onChange={(e) => updateDraftLine(line.key, { quantity: e.target.value })}
                     required
                   />
                 </TableCell>
                 <TableCell>
-                  <Input name="line-unitPrice"
+                  <Input
+                    name="line-unitPrice"
                     value={line.unitPrice}
                     onChange={(e) => updateDraftLine(line.key, { unitPrice: e.target.value })}
                     required

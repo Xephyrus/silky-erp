@@ -20,28 +20,18 @@ export function ManufacturingMrpSection() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const activeBoms = useMemo(
-    () => liveBoms.filter((row) => row.isActive),
-    [liveBoms],
-  );
+  const activeBoms = useMemo(() => liveBoms.filter((row) => row.isActive), [liveBoms]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, liveBomPage, nextVendors] =
-        await Promise.all([
-          inventoryApi
-            .listItems({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
-          inventoryApi
-            .listWarehouses({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
-          bomApi.list({ page: 1, pageSize: 100 }),
-          purchaseApi
-            .listVendors({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
-        ]);
+      const [nextItems, nextWarehouses, liveBomPage, nextVendors] = await Promise.all([
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        bomApi.list({ page: 1, pageSize: 100 }),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+      ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
       setLiveBoms(liveBomPage.items);
@@ -61,11 +51,7 @@ export function ManufacturingMrpSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('manufacturing.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('manufacturing.loading')} />
         <PageContentLoading />
       </>
     );

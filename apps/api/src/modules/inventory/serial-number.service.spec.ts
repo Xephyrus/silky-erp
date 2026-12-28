@@ -61,9 +61,7 @@ describe('SerialNumberService.consumeOutbound', () => {
         }),
       }),
     );
-    expect(
-      rows.every((row) => row.status === SerialNumberStatus.CONSUMED),
-    ).toBe(true);
+    expect(rows.every((row) => row.status === SerialNumberStatus.CONSUMED)).toBe(true);
   });
 });
 
@@ -119,8 +117,6 @@ describe('SerialNumberService.restoreOutbound', () => {
         }),
       }),
     );
-    expect(
-      rows.every((row) => row.status === SerialNumberStatus.AVAILABLE),
-    ).toBe(true);
+    expect(rows.every((row) => row.status === SerialNumberStatus.AVAILABLE)).toBe(true);
   });
 });

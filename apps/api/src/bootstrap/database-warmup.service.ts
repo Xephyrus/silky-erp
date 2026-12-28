@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { loadEnv } from '@silky/config';
@@ -18,9 +13,7 @@ import { loadEnv } from '@silky/config';
  * consumes Neon compute quota), or a positive value to override.
  */
 @Injectable()
-export class DatabaseWarmupService
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class DatabaseWarmupService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseWarmupService.name);
   private keepaliveTimer: NodeJS.Timeout | null = null;
 
@@ -36,14 +29,9 @@ export class DatabaseWarmupService
     this.warnIfNeonNotPooled(env.DATABASE_URL);
 
     const isNeon = this.isNeonHost(env.DATABASE_URL);
-    const minutes =
-      env.DB_KEEPALIVE_MINUTES ??
-      (env.NODE_ENV === 'development' && isNeon ? 4 : 0);
+    const minutes = env.DB_KEEPALIVE_MINUTES ?? (env.NODE_ENV === 'development' && isNeon ? 4 : 0);
     if (minutes > 0) {
-      this.keepaliveTimer = setInterval(
-        () => void this.ping('keepalive'),
-        minutes * 60_000,
-      );
+      this.keepaliveTimer = setInterval(() => void this.ping('keepalive'), minutes * 60_000);
       this.keepaliveTimer.unref();
       this.logger.log(`Database keepalive enabled every ${minutes} minute(s)`);
     }
@@ -60,9 +48,7 @@ export class DatabaseWarmupService
     const startedAt = Date.now();
     try {
       await this.dataSource.query('SELECT 1');
-      this.logger.log(
-        `Database ${reason} ping ok in ${Date.now() - startedAt}ms`,
-      );
+      this.logger.log(`Database ${reason} ping ok in ${Date.now() - startedAt}ms`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Database ${reason} ping failed: ${message}`);

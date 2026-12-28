@@ -60,10 +60,7 @@ export function PurchaseBillingSection() {
     [orders],
   );
   const debitableReturns = useMemo(
-    () =>
-      returns.filter(
-        (doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED',
-      ),
+    () => returns.filter((doc) => doc.status === 'RETURNED' || doc.status === 'PARTIALLY_RETURNED'),
     [returns],
   );
   const orderNumberById = useMemo(

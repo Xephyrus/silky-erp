@@ -48,13 +48,7 @@ export function InlineLoading({ className }: { className?: string }) {
 }
 
 /** Table-shaped pulse block — keeps list panels from collapsing while fetching. */
-export function TableSkeleton({
-  rows = 6,
-  className,
-}: {
-  rows?: number;
-  className?: string;
-}) {
+export function TableSkeleton({ rows = 6, className }: { rows?: number; className?: string }) {
   const t = useT();
   return (
     <div
@@ -65,11 +59,7 @@ export function TableSkeleton({
     >
       <Skeleton className="h-9 w-full" />
       {Array.from({ length: rows }, (_, i) => (
-        <Skeleton
-          key={i}
-          className="h-10 w-full"
-          style={{ opacity: 1 - i * 0.08 }}
-        />
+        <Skeleton key={i} className="h-10 w-full" style={{ opacity: 1 - i * 0.08 }} />
       ))}
       <span className="sr-only">{t('common.loading')}</span>
     </div>
@@ -77,20 +67,11 @@ export function TableSkeleton({
 }
 
 /** Card grid pulse — dashboard / aging summary buckets. */
-export function CardsSkeleton({
-  count = 4,
-  className,
-}: {
-  count?: number;
-  className?: string;
-}) {
+export function CardsSkeleton({ count = 4, className }: { count?: number; className?: string }) {
   const t = useT();
   return (
     <div
-      className={cn(
-        'grid min-h-36 gap-3 sm:grid-cols-2 xl:grid-cols-4',
-        className,
-      )}
+      className={cn('grid min-h-36 gap-3 sm:grid-cols-2 xl:grid-cols-4', className)}
       role="status"
       aria-live="polite"
       aria-busy="true"

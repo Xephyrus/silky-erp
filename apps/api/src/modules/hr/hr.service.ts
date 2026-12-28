@@ -81,19 +81,13 @@ export class HrService {
     private readonly payroll: PayrollService,
   ) {}
 
-  listEmployees(
-    tenantId: string,
-    query: ListEmployeesQuery = {},
-  ): Promise<Paginated<EmployeeDto>> {
+  listEmployees(tenantId: string, query: ListEmployeesQuery = {}): Promise<Paginated<EmployeeDto>> {
     return this.employees.listEmployees(tenantId, query);
   }
   getEmployee(tenantId: string, employeeId: string): Promise<EmployeeDto> {
     return this.employees.getEmployee(tenantId, employeeId);
   }
-  createEmployee(
-    tenantId: string,
-    input: CreateEmployeeRequest,
-  ): Promise<EmployeeDto> {
+  createEmployee(tenantId: string, input: CreateEmployeeRequest): Promise<EmployeeDto> {
     return this.employees.createEmployee(tenantId, input);
   }
   updateEmployee(
@@ -147,17 +141,11 @@ export class HrService {
     return this.punches.importPunchEvents(tenantId, input);
   }
 
-  deviceIngestPunchEvents(
-    plainToken: string,
-    body: unknown,
-  ): Promise<ImportPunchEventsResult> {
+  deviceIngestPunchEvents(plainToken: string, body: unknown): Promise<ImportPunchEventsResult> {
     return this.punches.deviceIngest(plainToken, body);
   }
 
-  listPunchDevices(
-    tenantId: string,
-    query?: Parameters<PunchDeviceService['list']>[1],
-  ) {
+  listPunchDevices(tenantId: string, query?: Parameters<PunchDeviceService['list']>[1]) {
     return this.punchDevices.list(tenantId, query);
   }
   createPunchDevice(
@@ -176,23 +164,14 @@ export class HrService {
   deletePunchDevice(tenantId: string, id: string): Promise<void> {
     return this.punchDevices.delete(tenantId, id);
   }
-  rotatePunchDeviceToken(
-    tenantId: string,
-    id: string,
-  ): Promise<PunchDeviceWithTokenDto> {
+  rotatePunchDeviceToken(tenantId: string, id: string): Promise<PunchDeviceWithTokenDto> {
     return this.punchDevices.rotateToken(tenantId, id);
   }
 
-  listWorkShifts(
-    tenantId: string,
-    query?: Parameters<WorkShiftService['list']>[1],
-  ) {
+  listWorkShifts(tenantId: string, query?: Parameters<WorkShiftService['list']>[1]) {
     return this.workShifts.list(tenantId, query);
   }
-  createWorkShift(
-    tenantId: string,
-    input: CreateWorkShiftRequest,
-  ): Promise<WorkShiftDto> {
+  createWorkShift(tenantId: string, input: CreateWorkShiftRequest): Promise<WorkShiftDto> {
     return this.workShifts.create(tenantId, input);
   }
   updateWorkShift(
@@ -212,10 +191,7 @@ export class HrService {
     return this.workShifts.shiftReport(tenantId, query);
   }
 
-  listShiftRoster(
-    tenantId: string,
-    query: ListShiftRosterQuery,
-  ): Promise<ShiftRosterEntryDto[]> {
+  listShiftRoster(tenantId: string, query: ListShiftRosterQuery): Promise<ShiftRosterEntryDto[]> {
     return this.shiftRoster.list(tenantId, query);
   }
   upsertShiftRoster(
@@ -224,10 +200,7 @@ export class HrService {
   ): Promise<ShiftRosterEntryDto[]> {
     return this.shiftRoster.upsert(tenantId, input);
   }
-  clearShiftRoster(
-    tenantId: string,
-    input: ClearShiftRosterRequest,
-  ): Promise<{ deleted: number }> {
+  clearShiftRoster(tenantId: string, input: ClearShiftRosterRequest): Promise<{ deleted: number }> {
     return this.shiftRoster.clear(tenantId, input);
   }
 
@@ -240,10 +213,7 @@ export class HrService {
   getLeaveRequest(tenantId: string, id: string): Promise<LeaveRequestDto> {
     return this.leaveRequests.get(tenantId, id);
   }
-  createLeaveRequest(
-    tenantId: string,
-    input: CreateLeaveRequestRequest,
-  ): Promise<LeaveRequestDto> {
+  createLeaveRequest(tenantId: string, input: CreateLeaveRequestRequest): Promise<LeaveRequestDto> {
     return this.leaveRequests.create(tenantId, input);
   }
   updateLeaveRequest(
@@ -268,31 +238,17 @@ export class HrService {
   cancelLeaveRequest(tenantId: string, id: string): Promise<LeaveRequestDto> {
     return this.leaveRequests.cancel(tenantId, id);
   }
-  applyApprovedLeaveRequest(
-    tenantId: string,
-    id: string,
-    manager: EntityManager,
-  ): Promise<void> {
+  applyApprovedLeaveRequest(tenantId: string, id: string, manager: EntityManager): Promise<void> {
     return this.leaveRequests.applyApprovedLeaveRequest(tenantId, id, manager);
   }
-  revertLeaveRequestApproval(
-    tenantId: string,
-    id: string,
-    manager: EntityManager,
-  ): Promise<void> {
+  revertLeaveRequestApproval(tenantId: string, id: string, manager: EntityManager): Promise<void> {
     return this.leaveRequests.revertLeaveRequestApproval(tenantId, id, manager);
   }
 
-  listLeavePolicies(
-    tenantId: string,
-    query?: Parameters<LeaveBalanceService['listPolicies']>[1],
-  ) {
+  listLeavePolicies(tenantId: string, query?: Parameters<LeaveBalanceService['listPolicies']>[1]) {
     return this.leaveBalances.listPolicies(tenantId, query);
   }
-  createLeavePolicy(
-    tenantId: string,
-    input: CreateLeavePolicyRequest,
-  ): Promise<LeavePolicyDto> {
+  createLeavePolicy(tenantId: string, input: CreateLeavePolicyRequest): Promise<LeavePolicyDto> {
     return this.leaveBalances.createPolicy(tenantId, input);
   }
   updateLeavePolicy(
@@ -366,28 +322,16 @@ export class HrService {
   deleteOvertimeRequest(tenantId: string, id: string): Promise<void> {
     return this.overtimeRequests.delete(tenantId, id);
   }
-  submitOvertimeRequest(
-    tenantId: string,
-    id: string,
-  ): Promise<OvertimeRequestDto> {
+  submitOvertimeRequest(tenantId: string, id: string): Promise<OvertimeRequestDto> {
     return this.overtimeRequests.submit(tenantId, id);
   }
-  approveOvertimeRequest(
-    tenantId: string,
-    id: string,
-  ): Promise<OvertimeRequestDto> {
+  approveOvertimeRequest(tenantId: string, id: string): Promise<OvertimeRequestDto> {
     return this.overtimeRequests.approve(tenantId, id);
   }
-  rejectOvertimeRequest(
-    tenantId: string,
-    id: string,
-  ): Promise<OvertimeRequestDto> {
+  rejectOvertimeRequest(tenantId: string, id: string): Promise<OvertimeRequestDto> {
     return this.overtimeRequests.reject(tenantId, id);
   }
-  cancelOvertimeRequest(
-    tenantId: string,
-    id: string,
-  ): Promise<OvertimeRequestDto> {
+  cancelOvertimeRequest(tenantId: string, id: string): Promise<OvertimeRequestDto> {
     return this.overtimeRequests.cancel(tenantId, id);
   }
   applyApprovedOvertimeRequest(
@@ -395,22 +339,14 @@ export class HrService {
     id: string,
     manager: EntityManager,
   ): Promise<void> {
-    return this.overtimeRequests.applyApprovedOvertimeRequest(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.overtimeRequests.applyApprovedOvertimeRequest(tenantId, id, manager);
   }
   revertOvertimeRequestApproval(
     tenantId: string,
     id: string,
     manager: EntityManager,
   ): Promise<void> {
-    return this.overtimeRequests.revertOvertimeRequestApproval(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.overtimeRequests.revertOvertimeRequestApproval(tenantId, id, manager);
   }
 
   getPayrollGlMapping(tenantId: string): Promise<PayrollGlMappingDto> {
@@ -432,10 +368,7 @@ export class HrService {
   getPayrollRun(tenantId: string, id: string): Promise<PayrollRunDto> {
     return this.payroll.get(tenantId, id);
   }
-  createPayrollRun(
-    tenantId: string,
-    input: CreatePayrollRunRequest,
-  ): Promise<PayrollRunDto> {
+  createPayrollRun(tenantId: string, input: CreatePayrollRunRequest): Promise<PayrollRunDto> {
     return this.payroll.create(tenantId, input);
   }
   recalculatePayrollRun(tenantId: string, id: string): Promise<PayrollRunDto> {

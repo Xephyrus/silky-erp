@@ -40,10 +40,7 @@ export function applySoFgCoverage(input: {
   if (covered > 1e-9) {
     const applied = Math.min(open, covered);
     open = roundBomQty(open - applied);
-    input.unpeggedCoverByItem.set(
-      input.itemId,
-      roundBomQty(covered - applied),
-    );
+    input.unpeggedCoverByItem.set(input.itemId, roundBomQty(covered - applied));
   }
   return open > 1e-9 ? roundBomQty(open) : 0;
 }

@@ -12,15 +12,15 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 - Graphic language: fluid geometry, abstract **S** (see `apps/web/public/silky-logo.png`)
 - Visual contract: root [`DESIGN.md`](../DESIGN.md) (SAP-inspired); read before UI changes
 
-| Item | Spec |
-| --- | --- |
-| Page (light) | White `#ffffff` |
-| Chrome / sidebar | `#f5f6f7` |
-| Primary CTA | SAP blue `#0057d2` (dark theme `#3b82f6` + white label) |
-| Hover / deep | `#0040b0` |
-| Borders | Practical hairline (light `#d0d5da`; dark `#2c3a49`) |
-| Radius | Controls `8px`; **no** pills on buttons/nav |
-| Type | UI: prefer **PingFang SC** (system CJK); Latin fallback Source Sans 3; SKU / numbers: **IBM Plex Mono** |
+| Item             | Spec                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| Page (light)     | White `#ffffff`                                                                                         |
+| Chrome / sidebar | `#f5f6f7`                                                                                               |
+| Primary CTA      | SAP blue `#0057d2` (dark theme `#3b82f6` + white label)                                                 |
+| Hover / deep     | `#0040b0`                                                                                               |
+| Borders          | Practical hairline (light `#d0d5da`; dark `#2c3a49`)                                                    |
+| Radius           | Controls `8px`; **no** pills on buttons/nav                                                             |
+| Type             | UI: prefer **PingFang SC** (system CJK); Latin fallback Source Sans 3; SKU / numbers: **IBM Plex Mono** |
 
 ## Visual system
 
@@ -80,10 +80,10 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 
 Source of truth: `@silky/ui` → `DIALOG_MASK` (EasyPost-aligned). `Dialog` accepts `mask="form" | "view"`, mapped to Base UI `disablePointerDismissal`.
 
-| Kind | Usage | Behavior |
-|------|------|------|
-| Form / editable | `<Dialog mask="form">` / `DIALOG_MASK.form` | **Do not** close on overlay click — use close / cancel only |
-| View / preview | `<Dialog mask="view">` (default) / `DIALOG_MASK.view` | Overlay click **may** close |
+| Kind            | Usage                                                 | Behavior                                                    |
+| --------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
+| Form / editable | `<Dialog mask="form">` / `DIALOG_MASK.form`           | **Do not** close on overlay click — use close / cancel only |
+| View / preview  | `<Dialog mask="view">` (default) / `DIALOG_MASK.view` | Overlay click **may** close                                 |
 
 - Mixed dialogs (detail + form): switch by mode, or treat the whole dialog as form.
 - Esc / header close / footer cancel still work; only overlay mis-clicks are blocked.

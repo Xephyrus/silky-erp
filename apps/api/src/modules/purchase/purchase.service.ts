@@ -68,10 +68,7 @@ export class PurchaseService {
   ): ReturnType<VendorService['listVendors']> {
     return this.vendors.listVendors(tenantId, query);
   }
-  getVendor(
-    tenantId: string,
-    vendorId: string,
-  ): ReturnType<VendorService['getVendor']> {
+  getVendor(tenantId: string, vendorId: string): ReturnType<VendorService['getVendor']> {
     return this.vendors.getVendor(tenantId, vendorId);
   }
   createVendor(
@@ -87,16 +84,10 @@ export class PurchaseService {
   ): ReturnType<VendorService['updateVendor']> {
     return this.vendors.updateVendor(tenantId, vendorId, input);
   }
-  deleteVendor(
-    tenantId: string,
-    vendorId: string,
-  ): ReturnType<VendorService['deleteVendor']> {
+  deleteVendor(tenantId: string, vendorId: string): ReturnType<VendorService['deleteVendor']> {
     return this.vendors.deleteVendor(tenantId, vendorId);
   }
-  restoreVendor(
-    tenantId: string,
-    vendorId: string,
-  ): ReturnType<VendorService['restoreVendor']> {
+  restoreVendor(tenantId: string, vendorId: string): ReturnType<VendorService['restoreVendor']> {
     return this.vendors.restoreVendor(tenantId, vendorId);
   }
 
@@ -137,11 +128,7 @@ export class PurchaseService {
     purchaseOrderId: string,
     manager: EntityManager,
   ): ReturnType<PurchaseOrderService['cancelLinkedSubcontractPo']> {
-    return this.orders.cancelLinkedSubcontractPo(
-      tenantId,
-      purchaseOrderId,
-      manager,
-    );
+    return this.orders.cancelLinkedSubcontractPo(tenantId, purchaseOrderId, manager);
   }
   markReceivedFromSubcontract(
     tenantId: string,
@@ -211,10 +198,7 @@ export class PurchaseService {
     tenantId: string,
     salesOrderIds: string[],
   ): ReturnType<PurchaseOrderService['listLinkedPurchaseOrderIdsBySalesOrders']> {
-    return this.orders.listLinkedPurchaseOrderIdsBySalesOrders(
-      tenantId,
-      salesOrderIds,
-    );
+    return this.orders.listLinkedPurchaseOrderIdsBySalesOrders(tenantId, salesOrderIds);
   }
   hasActiveLinkedPurchaseOrders(
     tenantId: string,

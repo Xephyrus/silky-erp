@@ -8,13 +8,13 @@
 
 反向代理镜像固定为官方 **`nginx:1.30.9-alpine-slim`**（见 `deploy/nginx/Dockerfile`）。
 
-| 项 | 说明 |
-| --- | --- |
-| 镜像 | `nginx:1.30.9-alpine-slim`（stable alpine slim） |
+| 项   | 说明                                                                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 镜像 | `nginx:1.30.9-alpine-slim`（stable alpine slim）                                                                                                                    |
 | 原因 | 含 CVE-2026-137663 / CVE-2026-141128 / CVE-2026-141132 / CVE-2026-141133 / CVE-2026-141135 / CVE-2026-141138 等 1.30.9 修复（并覆盖此前 1.30.8 的 CVE-2026-132779） |
-| 禁止 | `nginx:latest`、`nginx:alpine`、`nginx:stable` 等浮动 tag |
-| 公告 | https://nginx.org/en/security_advisories.html |
-| 校验 | `docker run --rm <image> nginx -v` 应显示 `nginx/1.30.9` |
+| 禁止 | `nginx:latest`、`nginx:alpine`、`nginx:stable` 等浮动 tag                                                                                                           |
+| 公告 | https://nginx.org/en/security_advisories.html                                                                                                                       |
+| 校验 | `docker run --rm <image> nginx -v` 应显示 `nginx/1.30.9`                                                                                                            |
 
 升级 nginx 时：查官方安全公告 → 换到**已打补丁的精确版本** → 同步改 Dockerfile 注释、本文件与 CI 校验。
 
@@ -46,11 +46,11 @@ docker compose --env-file .env.docker up --build
 
 ## 混合托管拓扑（Netlify 前端 + 阿里云后端）
 
-| 层 | 托管 | 说明 |
-| --- | --- | --- |
-| Web | **Netlify** | Next.js（`apps/web`）；`netlify.toml` 将同源 `/api/*` 代理到阿里云 Nginx 80 |
-| API | **阿里云轻量 / 容器** | Nest（`deploy/api`）；只暴露 Nginx 80；环境变量指向 Aiven；入口已跑 `migration:run` |
-| DB | **Aiven PostgreSQL** | `DB_TYPE=postgres` + `DB_SSL=true` + `DATABASE_URL`；在 Aiven 控制台放行阿里云出口 IP |
+| 层  | 托管                  | 说明                                                                                  |
+| --- | --------------------- | ------------------------------------------------------------------------------------- |
+| Web | **Netlify**           | Next.js（`apps/web`）；`netlify.toml` 将同源 `/api/*` 代理到阿里云 Nginx 80           |
+| API | **阿里云轻量 / 容器** | Nest（`deploy/api`）；只暴露 Nginx 80；环境变量指向 Aiven；入口已跑 `migration:run`   |
+| DB  | **Aiven PostgreSQL**  | `DB_TYPE=postgres` + `DB_SSL=true` + `DATABASE_URL`；在 Aiven 控制台放行阿里云出口 IP |
 
 要点：
 
@@ -75,10 +75,10 @@ docker compose --env-file .env.docker up --build
 
 ## 镜像路径
 
-| 服务 | Dockerfile |
-| --- | --- |
-| API | `deploy/api/Dockerfile` |
-| Web | `deploy/web/Dockerfile` |
+| 服务  | Dockerfile                                         |
+| ----- | -------------------------------------------------- |
+| API   | `deploy/api/Dockerfile`                            |
+| Web   | `deploy/web/Dockerfile`                            |
 | Nginx | `deploy/nginx/Dockerfile` ← **1.30.9-alpine-slim** |
 
 编排：`docker-compose.yml`。

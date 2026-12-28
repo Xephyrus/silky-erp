@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Headers,
-  Param,
-  Post,
-  Put,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   LeaveRequestStatus,
   LeaveType,
@@ -76,14 +66,11 @@ export class HrController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: EmployeeDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listEmployees(
-      RequestContext.currentTenantId(),
-      {
-        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.hrService.listEmployees(RequestContext.currentTenantId(), {
+      deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -97,14 +84,9 @@ export class HrController {
 
   @Post('employees')
   @RequirePermissions('employee:create')
-  async createEmployee(
-    @Body() body: CreateEmployeeRequest,
-  ): Promise<ApiSuccess<EmployeeDto>> {
+  async createEmployee(@Body() body: CreateEmployeeRequest): Promise<ApiSuccess<EmployeeDto>> {
     return {
-      data: await this.hrService.createEmployee(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createEmployee(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -115,11 +97,7 @@ export class HrController {
     @Body() body: UpdateEmployeeRequest,
   ): Promise<ApiSuccess<EmployeeDto>> {
     return {
-      data: await this.hrService.updateEmployee(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updateEmployee(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -134,10 +112,7 @@ export class HrController {
   @RequirePermissions('employee:update')
   async restoreEmployee(@Param('id') id: string): Promise<ApiSuccess<EmployeeDto>> {
     return {
-      data: await this.hrService.restoreEmployee(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.restoreEmployee(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -150,16 +125,13 @@ export class HrController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: AttendanceRecordDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listAttendanceRecords(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        employeeId: employeeId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.hrService.listAttendanceRecords(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      employeeId: employeeId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -169,10 +141,7 @@ export class HrController {
     @Body() body: CreateAttendanceRecordRequest,
   ): Promise<ApiSuccess<AttendanceRecordDto>> {
     return {
-      data: await this.hrService.createAttendanceRecord(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createAttendanceRecord(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -183,23 +152,14 @@ export class HrController {
     @Body() body: UpdateAttendanceRecordRequest,
   ): Promise<ApiSuccess<AttendanceRecordDto>> {
     return {
-      data: await this.hrService.updateAttendanceRecord(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updateAttendanceRecord(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('attendance-records/:id')
   @RequirePermissions('attendance_record:delete')
-  async deleteAttendanceRecord(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.hrService.deleteAttendanceRecord(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteAttendanceRecord(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteAttendanceRecord(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -212,16 +172,13 @@ export class HrController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: PunchEventDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listPunchEvents(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        employeeId: employeeId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.hrService.listPunchEvents(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      employeeId: employeeId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -231,10 +188,7 @@ export class HrController {
     @Body() body: ImportPunchEventsRequest,
   ): Promise<ApiSuccess<ImportPunchEventsResult>> {
     return {
-      data: await this.hrService.importPunchEvents(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.importPunchEvents(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -245,10 +199,7 @@ export class HrController {
     @Body() body: unknown,
   ): Promise<ApiSuccess<ImportPunchEventsResult>> {
     return {
-      data: await this.hrService.deviceIngestPunchEvents(
-        deviceToken ?? '',
-        body,
-      ),
+      data: await this.hrService.deviceIngestPunchEvents(deviceToken ?? '', body),
     };
   }
 
@@ -258,13 +209,10 @@ export class HrController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: PunchDeviceDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listPunchDevices(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.hrService.listPunchDevices(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -274,10 +222,7 @@ export class HrController {
     @Body() body: CreatePunchDeviceRequest,
   ): Promise<ApiSuccess<PunchDeviceWithTokenDto>> {
     return {
-      data: await this.hrService.createPunchDevice(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createPunchDevice(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -288,23 +233,14 @@ export class HrController {
     @Body() body: UpdatePunchDeviceRequest,
   ): Promise<ApiSuccess<PunchDeviceDto>> {
     return {
-      data: await this.hrService.updatePunchDevice(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updatePunchDevice(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('punch-devices/:id')
   @RequirePermissions('attendance_record:delete')
-  async deletePunchDevice(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.hrService.deletePunchDevice(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deletePunchDevice(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deletePunchDevice(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -314,10 +250,7 @@ export class HrController {
     @Param('id') id: string,
   ): Promise<ApiSuccess<PunchDeviceWithTokenDto>> {
     return {
-      data: await this.hrService.rotatePunchDeviceToken(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.rotatePunchDeviceToken(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -327,26 +260,18 @@ export class HrController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: WorkShiftDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listWorkShifts(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.hrService.listWorkShifts(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Post('work-shifts')
   @RequirePermissions('attendance_record:create')
-  async createWorkShift(
-    @Body() body: CreateWorkShiftRequest,
-  ): Promise<ApiSuccess<WorkShiftDto>> {
+  async createWorkShift(@Body() body: CreateWorkShiftRequest): Promise<ApiSuccess<WorkShiftDto>> {
     return {
-      data: await this.hrService.createWorkShift(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createWorkShift(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -357,23 +282,14 @@ export class HrController {
     @Body() body: UpdateWorkShiftRequest,
   ): Promise<ApiSuccess<WorkShiftDto>> {
     return {
-      data: await this.hrService.updateWorkShift(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updateWorkShift(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('work-shifts/:id')
   @RequirePermissions('attendance_record:delete')
-  async deleteWorkShift(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.hrService.deleteWorkShift(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteWorkShift(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteWorkShift(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -385,14 +301,11 @@ export class HrController {
     @Query('employeeId') employeeId?: string,
   ): Promise<ApiSuccess<ShiftAttendanceReportRowDto[]>> {
     return {
-      data: await this.hrService.shiftAttendanceReport(
-        RequestContext.currentTenantId(),
-        {
-          from: from ?? '',
-          to: to ?? '',
-          employeeId: employeeId || undefined,
-        },
-      ),
+      data: await this.hrService.shiftAttendanceReport(RequestContext.currentTenantId(), {
+        from: from ?? '',
+        to: to ?? '',
+        employeeId: employeeId || undefined,
+      }),
     };
   }
 
@@ -404,14 +317,11 @@ export class HrController {
     @Query('employeeId') employeeId?: string,
   ): Promise<ApiSuccess<ShiftRosterEntryDto[]>> {
     return {
-      data: await this.hrService.listShiftRoster(
-        RequestContext.currentTenantId(),
-        {
-          from: from ?? '',
-          to: to ?? '',
-          employeeId: employeeId || undefined,
-        },
-      ),
+      data: await this.hrService.listShiftRoster(RequestContext.currentTenantId(), {
+        from: from ?? '',
+        to: to ?? '',
+        employeeId: employeeId || undefined,
+      }),
     };
   }
 
@@ -421,10 +331,7 @@ export class HrController {
     @Body() body: UpsertShiftRosterRequest,
   ): Promise<ApiSuccess<ShiftRosterEntryDto[]>> {
     return {
-      data: await this.hrService.upsertShiftRoster(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.upsertShiftRoster(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -434,10 +341,7 @@ export class HrController {
     @Body() body: ClearShiftRosterRequest,
   ): Promise<ApiSuccess<{ deleted: number }>> {
     return {
-      data: await this.hrService.clearShiftRoster(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.clearShiftRoster(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -451,17 +355,14 @@ export class HrController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: LeaveRequestDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listLeaveRequests(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        employeeId: employeeId || undefined,
-        status: (status as LeaveRequestStatus | undefined) || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.hrService.listLeaveRequests(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      employeeId: employeeId || undefined,
+      status: (status as LeaveRequestStatus | undefined) || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -469,10 +370,7 @@ export class HrController {
   @RequirePermissions('leave_request:read')
   async getLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.getLeaveRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.getLeaveRequest(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -482,10 +380,7 @@ export class HrController {
     @Body() body: CreateLeaveRequestRequest,
   ): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.createLeaveRequest(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createLeaveRequest(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -496,72 +391,46 @@ export class HrController {
     @Body() body: UpdateLeaveRequestRequest,
   ): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.updateLeaveRequest(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updateLeaveRequest(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('leave-requests/:id')
   @RequirePermissions('leave_request:delete')
-  async deleteLeaveRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
+  async deleteLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
     await this.hrService.deleteLeaveRequest(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('leave-requests/:id/submit')
   @RequirePermissions('leave_request:update')
-  async submitLeaveRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<LeaveRequestDto>> {
+  async submitLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.submitLeaveRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.submitLeaveRequest(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('leave-requests/:id/approve')
   @RequirePermissions('leave_request:update')
-  async approveLeaveRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<LeaveRequestDto>> {
+  async approveLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.approveLeaveRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.approveLeaveRequest(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('leave-requests/:id/reject')
   @RequirePermissions('leave_request:update')
-  async rejectLeaveRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<LeaveRequestDto>> {
+  async rejectLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.rejectLeaveRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.rejectLeaveRequest(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('leave-requests/:id/cancel')
   @RequirePermissions('leave_request:update')
-  async cancelLeaveRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<LeaveRequestDto>> {
+  async cancelLeaveRequest(@Param('id') id: string): Promise<ApiSuccess<LeaveRequestDto>> {
     return {
-      data: await this.hrService.cancelLeaveRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.cancelLeaveRequest(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -571,13 +440,10 @@ export class HrController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: LeavePolicyDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listLeavePolicies(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.hrService.listLeavePolicies(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -587,10 +453,7 @@ export class HrController {
     @Body() body: CreateLeavePolicyRequest,
   ): Promise<ApiSuccess<LeavePolicyDto>> {
     return {
-      data: await this.hrService.createLeavePolicy(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createLeavePolicy(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -601,23 +464,14 @@ export class HrController {
     @Body() body: UpdateLeavePolicyRequest,
   ): Promise<ApiSuccess<LeavePolicyDto>> {
     return {
-      data: await this.hrService.updateLeavePolicy(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updateLeavePolicy(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('leave-policies/:id')
   @RequirePermissions('leave_policy:delete')
-  async deleteLeavePolicy(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.hrService.deleteLeavePolicy(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteLeavePolicy(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteLeavePolicy(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -628,13 +482,10 @@ export class HrController {
     @Query('leaveType') leaveType?: string,
   ): Promise<ApiSuccess<LeaveEntitlementDto[]>> {
     return {
-      data: await this.hrService.listLeaveEntitlements(
-        RequestContext.currentTenantId(),
-        {
-          employeeId: employeeId || undefined,
-          leaveType: (leaveType as LeaveType | undefined) || undefined,
-        },
-      ),
+      data: await this.hrService.listLeaveEntitlements(RequestContext.currentTenantId(), {
+        employeeId: employeeId || undefined,
+        leaveType: (leaveType as LeaveType | undefined) || undefined,
+      }),
     };
   }
 
@@ -644,22 +495,14 @@ export class HrController {
     @Body() body: UpsertLeaveEntitlementRequest,
   ): Promise<ApiSuccess<LeaveEntitlementDto>> {
     return {
-      data: await this.hrService.upsertLeaveEntitlement(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.upsertLeaveEntitlement(RequestContext.currentTenantId(), body),
     };
   }
 
   @Delete('leave-entitlements/:id')
   @RequirePermissions('leave_policy:delete')
-  async deleteLeaveEntitlement(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.hrService.deleteLeaveEntitlement(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteLeaveEntitlement(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteLeaveEntitlement(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
@@ -672,16 +515,13 @@ export class HrController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: LeaveBalanceDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listLeaveBalances(
-      RequestContext.currentTenantId(),
-      {
-        employeeId: employeeId || undefined,
-        year: year ? Number(year) : undefined,
-        leaveType: (leaveType as LeaveType | undefined) || undefined,
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.hrService.listLeaveBalances(RequestContext.currentTenantId(), {
+      employeeId: employeeId || undefined,
+      year: year ? Number(year) : undefined,
+      leaveType: (leaveType as LeaveType | undefined) || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -691,10 +531,7 @@ export class HrController {
     @Body() body: AccrueLeaveBalancesRequest,
   ): Promise<ApiSuccess<AccrueLeaveBalancesResult>> {
     return {
-      data: await this.hrService.accrueLeaveBalances(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.accrueLeaveBalances(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -704,10 +541,7 @@ export class HrController {
     @Body() body: CarryoverLeaveBalancesRequest,
   ): Promise<ApiSuccess<CarryoverLeaveBalancesResult>> {
     return {
-      data: await this.hrService.carryoverLeaveBalances(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.carryoverLeaveBalances(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -721,30 +555,22 @@ export class HrController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: OvertimeRequestDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listOvertimeRequests(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        employeeId: employeeId || undefined,
-        status: (status as OvertimeRequestStatus | undefined) || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.hrService.listOvertimeRequests(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      employeeId: employeeId || undefined,
+      status: (status as OvertimeRequestStatus | undefined) || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Get('overtime-requests/:id')
   @RequirePermissions('overtime_request:read')
-  async getOvertimeRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+  async getOvertimeRequest(@Param('id') id: string): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.getOvertimeRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.getOvertimeRequest(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -754,10 +580,7 @@ export class HrController {
     @Body() body: CreateOvertimeRequestRequest,
   ): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.createOvertimeRequest(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createOvertimeRequest(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -768,75 +591,46 @@ export class HrController {
     @Body() body: UpdateOvertimeRequestRequest,
   ): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.updateOvertimeRequest(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.hrService.updateOvertimeRequest(RequestContext.currentTenantId(), id, body),
     };
   }
 
   @Delete('overtime-requests/:id')
   @RequirePermissions('overtime_request:delete')
-  async deleteOvertimeRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.hrService.deleteOvertimeRequest(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteOvertimeRequest(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteOvertimeRequest(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('overtime-requests/:id/submit')
   @RequirePermissions('overtime_request:update')
-  async submitOvertimeRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+  async submitOvertimeRequest(@Param('id') id: string): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.submitOvertimeRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.submitOvertimeRequest(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('overtime-requests/:id/approve')
   @RequirePermissions('overtime_request:update')
-  async approveOvertimeRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+  async approveOvertimeRequest(@Param('id') id: string): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.approveOvertimeRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.approveOvertimeRequest(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('overtime-requests/:id/reject')
   @RequirePermissions('overtime_request:update')
-  async rejectOvertimeRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+  async rejectOvertimeRequest(@Param('id') id: string): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.rejectOvertimeRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.rejectOvertimeRequest(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('overtime-requests/:id/cancel')
   @RequirePermissions('overtime_request:update')
-  async cancelOvertimeRequest(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<OvertimeRequestDto>> {
+  async cancelOvertimeRequest(@Param('id') id: string): Promise<ApiSuccess<OvertimeRequestDto>> {
     return {
-      data: await this.hrService.cancelOvertimeRequest(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.cancelOvertimeRequest(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -844,9 +638,7 @@ export class HrController {
   @RequirePermissions('payroll_run:read')
   async getPayrollGlMapping(): Promise<ApiSuccess<PayrollGlMappingDto>> {
     return {
-      data: await this.hrService.getPayrollGlMapping(
-        RequestContext.currentTenantId(),
-      ),
+      data: await this.hrService.getPayrollGlMapping(RequestContext.currentTenantId()),
     };
   }
 
@@ -856,10 +648,7 @@ export class HrController {
     @Body() body: UpdatePayrollGlMappingRequest,
   ): Promise<ApiSuccess<PayrollGlMappingDto>> {
     return {
-      data: await this.hrService.updatePayrollGlMapping(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.updatePayrollGlMapping(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -872,16 +661,13 @@ export class HrController {
     @Query('month') month?: string,
     @Query('status') status?: string,
   ): Promise<{ data: PayrollRunDto[]; meta: PageMeta }> {
-    const result = await this.hrService.listPayrollRuns(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        year: year ? Number(year) : undefined,
-        month: month ? Number(month) : undefined,
-        status: (status as PayrollRunStatus | undefined) || undefined,
-      },
-    );
+    const result = await this.hrService.listPayrollRuns(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      year: year ? Number(year) : undefined,
+      month: month ? Number(month) : undefined,
+      status: (status as PayrollRunStatus | undefined) || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -889,10 +675,7 @@ export class HrController {
   @RequirePermissions('payroll_run:read')
   async getPayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
     return {
-      data: await this.hrService.getPayrollRun(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.getPayrollRun(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -902,36 +685,23 @@ export class HrController {
     @Body() body: CreatePayrollRunRequest,
   ): Promise<ApiSuccess<PayrollRunDto>> {
     return {
-      data: await this.hrService.createPayrollRun(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.hrService.createPayrollRun(RequestContext.currentTenantId(), body),
     };
   }
 
   @Post('payroll-runs/:id/recalculate')
   @RequirePermissions('payroll_run:update')
-  async recalculatePayrollRun(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PayrollRunDto>> {
+  async recalculatePayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
     return {
-      data: await this.hrService.recalculatePayrollRun(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.recalculatePayrollRun(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('payroll-runs/:id/post')
   @RequirePermissions('payroll_run:update')
-  async postPayrollRun(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PayrollRunDto>> {
+  async postPayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
     return {
-      data: await this.hrService.postPayrollRun(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.postPayrollRun(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -942,24 +712,15 @@ export class HrController {
     @Body() body: PayoutPayrollRunRequest,
   ): Promise<ApiSuccess<PayrollRunDto>> {
     return {
-      data: await this.hrService.payoutPayrollRun(
-        RequestContext.currentTenantId(),
-        id,
-        body ?? {},
-      ),
+      data: await this.hrService.payoutPayrollRun(RequestContext.currentTenantId(), id, body ?? {}),
     };
   }
 
   @Post('payroll-runs/:id/cancel')
   @RequirePermissions('payroll_run:update')
-  async cancelPayrollRun(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PayrollRunDto>> {
+  async cancelPayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
     return {
-      data: await this.hrService.cancelPayrollRun(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.hrService.cancelPayrollRun(RequestContext.currentTenantId(), id),
     };
   }
 }

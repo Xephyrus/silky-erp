@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
@@ -16,16 +12,9 @@ import type {
   WorkCenterChangeoverRuleDto,
   WorkCenterDto,
 } from '@silky/contracts';
-import {
-  ItemEntity,
-  WorkCenterChangeoverRuleEntity,
-  WorkCenterEntity,
-} from '@silky/database';
+import { ItemEntity, WorkCenterChangeoverRuleEntity, WorkCenterEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
-import {
-  CHANGEOVER_ITEM_ANY,
-  normalizeChangeoverItemKey,
-} from './changeover.util.js';
+import { CHANGEOVER_ITEM_ANY, normalizeChangeoverItemKey } from './changeover.util.js';
 
 function requireTrimmed(value: unknown, field: string): string {
   if (typeof value !== 'string') {
@@ -109,26 +98,16 @@ export class WorkCenterService {
     return this.toDto(row);
   }
 
-  async createWorkCenter(
-    tenantId: string,
-    input: CreateWorkCenterRequest,
-  ): Promise<WorkCenterDto> {
+  async createWorkCenter(tenantId: string, input: CreateWorkCenterRequest): Promise<WorkCenterDto> {
     const code = requireTrimmed(input.code, 'code');
     const name = requireTrimmed(input.name, 'name');
-    const isActive =
-      input.isActive === undefined ? true : Boolean(input.isActive);
-    const laborRatePerHour = requireNonNegativeRate(
-      input.laborRatePerHour,
-      'laborRatePerHour',
-    );
+    const isActive = input.isActive === undefined ? true : Boolean(input.isActive);
+    const laborRatePerHour = requireNonNegativeRate(input.laborRatePerHour, 'laborRatePerHour');
     const capacityMinutesPerDay = requireNonNegativeCapacity(
       input.capacityMinutesPerDay,
       'capacityMinutesPerDay',
     );
-    const changeoverMinutes = requireNonNegativeRate(
-      input.changeoverMinutes,
-      'changeoverMinutes',
-    );
+    const changeoverMinutes = requireNonNegativeRate(input.changeoverMinutes, 'changeoverMinutes');
     try {
       const saved = await this.workCenters.save(
         this.workCenters.create({
@@ -182,10 +161,7 @@ export class WorkCenterService {
     }
     if (input.capacityMinutesPerDay !== undefined) {
       row.capacityMinutesPerDay = String(
-        requireNonNegativeRate(
-          input.capacityMinutesPerDay,
-          'capacityMinutesPerDay',
-        ),
+        requireNonNegativeRate(input.capacityMinutesPerDay, 'capacityMinutesPerDay'),
       );
     }
     if (input.changeoverMinutes !== undefined) {
@@ -238,18 +214,9 @@ export class WorkCenterService {
       input.fromItemId,
       'fromItemId',
     );
-    const toItemId = await this.requireChangeoverItemKey(
-      tenantId,
-      input.toItemId,
-      'toItemId',
-    );
+    const toItemId = await this.requireChangeoverItemKey(tenantId, input.toItemId, 'toItemId');
     const minutes = requireNonNegativeRate(input.minutes, 'minutes');
-    await this.assertUniqueChangeoverRule(
-      tenantId,
-      workCenterId,
-      fromItemId,
-      toItemId,
-    );
+    await this.assertUniqueChangeoverRule(tenantId, workCenterId, fromItemId, toItemId);
     try {
       const saved = await this.changeoverRules.save(
         this.changeoverRules.create({
@@ -263,9 +230,7 @@ export class WorkCenterService {
       return this.toRuleDto(saved);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new BadRequestException(
-          'manufacturing.workCenter.changeoverRuleTaken',
-        );
+        throw new BadRequestException('manufacturing.workCenter.changeoverRuleTaken');
       }
       throw error;
     }
@@ -285,11 +250,7 @@ export class WorkCenterService {
       throw new BadRequestException('common.atLeastOneField');
     }
     await this.requireWorkCenter(tenantId, workCenterId);
-    const row = await this.requireChangeoverRule(
-      tenantId,
-      workCenterId,
-      ruleId,
-    );
+    const row = await this.requireChangeoverRule(tenantId, workCenterId, ruleId);
     if (input.fromItemId !== undefined) {
       row.fromItemId = await this.requireChangeoverItemKey(
         tenantId,
@@ -298,11 +259,7 @@ export class WorkCenterService {
       );
     }
     if (input.toItemId !== undefined) {
-      row.toItemId = await this.requireChangeoverItemKey(
-        tenantId,
-        input.toItemId,
-        'toItemId',
-      );
+      row.toItemId = await this.requireChangeoverItemKey(tenantId, input.toItemId, 'toItemId');
     }
     if (input.minutes !== undefined) {
       row.minutes = String(requireNonNegativeRate(input.minutes, 'minutes'));
@@ -319,9 +276,7 @@ export class WorkCenterService {
       return this.toRuleDto(saved);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new BadRequestException(
-          'manufacturing.workCenter.changeoverRuleTaken',
-        );
+        throw new BadRequestException('manufacturing.workCenter.changeoverRuleTaken');
       }
       throw error;
     }
@@ -333,18 +288,11 @@ export class WorkCenterService {
     ruleId: string,
   ): Promise<void> {
     await this.requireWorkCenter(tenantId, workCenterId);
-    const row = await this.requireChangeoverRule(
-      tenantId,
-      workCenterId,
-      ruleId,
-    );
+    const row = await this.requireChangeoverRule(tenantId, workCenterId, ruleId);
     await this.changeoverRules.softRemove(row);
   }
 
-  async requireWorkCenter(
-    tenantId: string,
-    id: string,
-  ): Promise<WorkCenterEntity> {
+  async requireWorkCenter(tenantId: string, id: string): Promise<WorkCenterEntity> {
     const row = await this.workCenters.findOne({ where: { id, tenantId } });
     if (!row) {
       throw new NotFoundException('manufacturing.workCenter.notFound');
@@ -361,9 +309,7 @@ export class WorkCenterService {
       where: { id: ruleId, tenantId, workCenterId },
     });
     if (!row) {
-      throw new NotFoundException(
-        'manufacturing.workCenter.changeoverRuleNotFound',
-      );
+      throw new NotFoundException('manufacturing.workCenter.changeoverRuleNotFound');
     }
     return row;
   }
@@ -373,9 +319,7 @@ export class WorkCenterService {
     value: unknown,
     field: string,
   ): Promise<string> {
-    const key = normalizeChangeoverItemKey(
-      typeof value === 'string' ? value : String(value ?? ''),
-    );
+    const key = normalizeChangeoverItemKey(typeof value === 'string' ? value : String(value ?? ''));
     if (key === CHANGEOVER_ITEM_ANY) {
       return CHANGEOVER_ITEM_ANY;
     }
@@ -407,9 +351,7 @@ export class WorkCenterService {
       },
     });
     if (existing) {
-      throw new BadRequestException(
-        'manufacturing.workCenter.changeoverRuleTaken',
-      );
+      throw new BadRequestException('manufacturing.workCenter.changeoverRuleTaken');
     }
   }
 
@@ -421,16 +363,12 @@ export class WorkCenterService {
       name: row.name,
       isActive: row.isActive,
       laborRatePerHour: Number(row.laborRatePerHour ?? 0),
-      capacityMinutesPerDay: Number(
-        row.capacityMinutesPerDay ?? DEFAULT_CAPACITY_MINUTES_PER_DAY,
-      ),
+      capacityMinutesPerDay: Number(row.capacityMinutesPerDay ?? DEFAULT_CAPACITY_MINUTES_PER_DAY),
       changeoverMinutes: Number(row.changeoverMinutes ?? 0),
     };
   }
 
-  private toRuleDto(
-    row: WorkCenterChangeoverRuleEntity,
-  ): WorkCenterChangeoverRuleDto {
+  private toRuleDto(row: WorkCenterChangeoverRuleEntity): WorkCenterChangeoverRuleDto {
     return {
       id: row.id,
       tenantId: row.tenantId,

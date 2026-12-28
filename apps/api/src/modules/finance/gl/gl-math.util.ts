@@ -37,10 +37,7 @@ export function openAmountInBase(
 ): number {
   const rate = Number(exchangeRate);
   const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
-  return moneyProduct(
-    round4(Number(totalAmount) - Number(paidAmount)),
-    safeRate,
-  );
+  return moneyProduct(round4(Number(totalAmount) - Number(paidAmount)), safeRate);
 }
 
 /** Inclusive totalAmount → tax + net (4dp). No/invalid rate → tax 0. */
@@ -67,21 +64,29 @@ export function normalizeMemo(value: string | null | undefined): string | null {
   return trimmed;
 }
 
-export function normalizeJournalLines(
-  lines: JournalLineDraft[],
-): NormalizedJournalLine[] {
+export function normalizeJournalLines(lines: JournalLineDraft[]): NormalizedJournalLine[] {
   if (!Array.isArray(lines) || lines.length < 2) {
     throw new Error('finance.journal.requiresAtLeastTwoLines');
   }
   return lines.map((line, index) => {
     const accountId = String(line.accountId || '').trim();
     if (!accountId) {
-      throw new Error(JSON.stringify({ message: 'finance.journal.lineAccountIdRequired', args: { line: index + 1 } }));
+      throw new Error(
+        JSON.stringify({
+          message: 'finance.journal.lineAccountIdRequired',
+          args: { line: index + 1 },
+        }),
+      );
     }
     const debit = round4(Number(line.debit) || 0);
     const credit = round4(Number(line.credit) || 0);
     if (debit < 0 || credit < 0) {
-      throw new Error(JSON.stringify({ message: 'finance.journal.lineAmountsNonNegative', args: { line: index + 1 } }));
+      throw new Error(
+        JSON.stringify({
+          message: 'finance.journal.lineAmountsNonNegative',
+          args: { line: index + 1 },
+        }),
+      );
     }
     if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0)) {
       throw new Error(
@@ -100,15 +105,9 @@ export function normalizeJournalLines(
   });
 }
 
-export function assertJournalBalanced(
-  lines: Array<{ debit: number; credit: number }>,
-): void {
-  const debit = round4(
-    lines.reduce((sum, line) => round4(sum + line.debit), 0),
-  );
-  const credit = round4(
-    lines.reduce((sum, line) => round4(sum + line.credit), 0),
-  );
+export function assertJournalBalanced(lines: Array<{ debit: number; credit: number }>): void {
+  const debit = round4(lines.reduce((sum, line) => round4(sum + line.debit), 0));
+  const credit = round4(lines.reduce((sum, line) => round4(sum + line.credit), 0));
   if (Math.abs(debit - credit) > 1e-9) {
     throw new Error(
       JSON.stringify({

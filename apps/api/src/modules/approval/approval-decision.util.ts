@@ -6,13 +6,7 @@ export function parseIdListJson(raw: string | null | undefined): string[] {
   try {
     const parsed = JSON.parse(String(raw)) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return [
-      ...new Set(
-        parsed
-          .map((id) => String(id ?? '').trim())
-          .filter((id) => id.length > 0),
-      ),
-    ];
+    return [...new Set(parsed.map((id) => String(id ?? '').trim()).filter((id) => id.length > 0))];
   } catch {
     return [];
   }
@@ -24,9 +18,7 @@ export function parseRoleIdsJson(raw: string | null | undefined): string[] {
 }
 
 export function serializeIdList(ids: string[]): string | null {
-  const unique = [
-    ...new Set(ids.map((id) => String(id).trim()).filter(Boolean)),
-  ];
+  const unique = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))];
   return unique.length === 0 ? null : JSON.stringify(unique);
 }
 
@@ -46,9 +38,7 @@ export function resolveStepRoleIds(input: {
   return single ? [single] : [];
 }
 
-export function resolveStepUserIds(input: {
-  approverUserIdsJson?: string | null;
-}): string[] {
+export function resolveStepUserIds(input: { approverUserIdsJson?: string | null }): string[] {
   return parseIdListJson(input.approverUserIdsJson);
 }
 
@@ -110,26 +100,18 @@ export function isStepComplete(input: {
   }
   // ALL: every required role AND every required user (empty side is vacuously true).
   const rolesDone =
-    requiredRoles.length === 0 ||
-    requiredRoles.every((id) => input.satisfiedRoleIds.includes(id));
+    requiredRoles.length === 0 || requiredRoles.every((id) => input.satisfiedRoleIds.includes(id));
   const usersDone =
-    requiredUsers.length === 0 ||
-    requiredUsers.every((id) => satisfiedUsers.includes(id));
+    requiredUsers.length === 0 || requiredUsers.every((id) => satisfiedUsers.includes(id));
   return rolesDone && usersDone;
 }
 
-export function pendingRoleIds(
-  requiredRoleIds: string[],
-  satisfiedRoleIds: string[],
-): string[] {
+export function pendingRoleIds(requiredRoleIds: string[], satisfiedRoleIds: string[]): string[] {
   const satisfied = new Set(satisfiedRoleIds);
   return requiredRoleIds.filter((id) => !satisfied.has(id));
 }
 
-export function pendingUserIds(
-  requiredUserIds: string[],
-  satisfiedUserIds: string[],
-): string[] {
+export function pendingUserIds(requiredUserIds: string[], satisfiedUserIds: string[]): string[] {
   const satisfied = new Set(satisfiedUserIds);
   return requiredUserIds.filter((id) => !satisfied.has(id));
 }

@@ -9,11 +9,7 @@ export function isUniqueViolation(err: unknown): boolean {
     message?: string;
   };
   const code = anyErr.code ?? anyErr.driverError?.code;
-  if (
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE'
-  ) {
+  if (code === '23505' || code === 'SQLITE_CONSTRAINT' || code === 'SQLITE_CONSTRAINT_UNIQUE') {
     return true;
   }
   const msg = String(anyErr.message ?? anyErr.driverError?.message ?? '');

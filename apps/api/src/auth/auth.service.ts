@@ -1,9 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import {
-  BadRequestException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -235,17 +231,11 @@ export class AuthService {
         passwordHash: first.passwordHash,
         isActive: Boolean(first.isActive),
       },
-      roles: [
-        ...new Set(
-          rows.flatMap((row) => (row.roleCode ? [row.roleCode] : [])),
-        ),
-      ].sort(),
+      roles: [...new Set(rows.flatMap((row) => (row.roleCode ? [row.roleCode] : [])))].sort(),
       permissions: [
         ...new Set(
           rows.flatMap((row) =>
-            row.resource && row.action
-              ? [`${row.resource}:${row.action}`]
-              : [],
+            row.resource && row.action ? [`${row.resource}:${row.action}`] : [],
           ),
         ),
       ].sort(),
@@ -267,10 +257,7 @@ export class AuthService {
     const env = loadEnv();
     const authUser = this.toAuthUser(record);
     const accessToken = await this.issueAccessToken(authUser);
-    const refreshToken = await this.createRefreshToken(
-      record.user.tenantId,
-      record.user.id,
-    );
+    const refreshToken = await this.createRefreshToken(record.user.tenantId, record.user.id);
 
     return {
       accessToken,
@@ -294,10 +281,7 @@ export class AuthService {
     return this.jwtService.signAsync(payload);
   }
 
-  private async createRefreshToken(
-    tenantId: string,
-    userId: string,
-  ): Promise<string> {
+  private async createRefreshToken(tenantId: string, userId: string): Promise<string> {
     const env = loadEnv();
     const raw = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + parseDurationToMs(env.JWT_REFRESH_EXPIRES_IN));
@@ -317,10 +301,7 @@ export class AuthService {
     await this.revokeAllUserRefreshTokens(tenantId, userId);
   }
 
-  private async revokeAllUserRefreshTokens(
-    tenantId: string,
-    userId: string,
-  ): Promise<void> {
+  private async revokeAllUserRefreshTokens(tenantId: string, userId: string): Promise<void> {
     const active = await this.refreshTokens.find({
       where: { tenantId, userId, revokedAt: IsNull() },
     });

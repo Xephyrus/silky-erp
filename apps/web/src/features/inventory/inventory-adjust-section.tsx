@@ -1,25 +1,8 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
-import {
-  Button,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-  Textarea,
-} from '@silky/ui';
-import type {
-  ItemDto,
-  LotDto,
-  WarehouseBinDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { Button, Input, NativeSelect, NativeSelectOption, Textarea } from '@silky/ui';
+import type { ItemDto, LotDto, WarehouseBinDto, WarehouseDto } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { inventoryApi } from '../../lib/api';
@@ -32,9 +15,7 @@ export function InventoryAdjustSection() {
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [lots, setLots] = useState<LotDto[]>([]);
-  const [binsByWarehouse, setBinsByWarehouse] = useState<
-    Record<string, WarehouseBinDto[]>
-  >({});
+  const [binsByWarehouse, setBinsByWarehouse] = useState<Record<string, WarehouseBinDto[]>>({});
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,18 +29,12 @@ export function InventoryAdjustSection() {
   const [adjustSerials, setAdjustSerials] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
 
-  const activeItems = useMemo(
-    () => items.filter((item) => item.isActive),
-    [items],
-  );
+  const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((warehouse) => !warehouse.isTransit),
     [warehouses],
   );
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const adjustBins = binsByWarehouse[adjustWarehouseId] ?? [];
   const adjustLotSuggestions = useMemo(
     () => lots.filter((lot) => lot.itemId === adjustItemId),
@@ -93,19 +68,14 @@ export function InventoryAdjustSection() {
     setError(null);
     try {
       const [nextItems, nextWarehouses, lotsPage] = await Promise.all([
-        inventoryApi
-          .listItems({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
-        inventoryApi
-          .listWarehouses({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         inventoryApi.listLots({ page: 1, pageSize: 100 }),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setLots(lotsPage.items);
-      const firstActive =
-        nextItems.find((item) => item.isActive) ?? nextItems[0];
+      const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       const operable = nextWarehouses.filter((warehouse) => !warehouse.isTransit);
       setAdjustItemId((value) => value || firstActive?.id || '');
       setAdjustWarehouseId((value) => value || operable[0]?.id || '');
@@ -182,11 +152,7 @@ export function InventoryAdjustSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );
@@ -248,14 +214,11 @@ export function InventoryAdjustSection() {
               value={adjustBinId}
               onChange={(e) => setAdjustBinId(e.target.value)}
             >
-              <NativeSelectOption value="">
-                {t('inventory.adjust.defaultBin')}
-              </NativeSelectOption>
+              <NativeSelectOption value="">{t('inventory.adjust.defaultBin')}</NativeSelectOption>
               {adjustBins.map((bin) => (
                 <NativeSelectOption key={bin.id} value={bin.id}>
                   {bin.code}
-                  {bin.isDefault ? t('inventory.bins.defaultSuffix') : ''} ·{' '}
-                  {bin.name}
+                  {bin.isDefault ? t('inventory.bins.defaultSuffix') : ''} · {bin.name}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

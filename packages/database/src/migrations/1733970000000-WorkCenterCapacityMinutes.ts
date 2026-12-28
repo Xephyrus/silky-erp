@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Daily capacity minutes on work centers for Phase-lite load reporting.
  */
-export class WorkCenterCapacityMinutes1733970000000
-  implements MigrationInterface
-{
+export class WorkCenterCapacityMinutes1733970000000 implements MigrationInterface {
   name = 'WorkCenterCapacityMinutes1733970000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

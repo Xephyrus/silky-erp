@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Capacity schedule calendar: PENDING WO ops may carry a planned scheduled_date.
  */
-export class WorkOrderOpScheduledDate1733990000000
-  implements MigrationInterface
-{
+export class WorkOrderOpScheduledDate1733990000000 implements MigrationInterface {
   name = 'WorkOrderOpScheduledDate1733990000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

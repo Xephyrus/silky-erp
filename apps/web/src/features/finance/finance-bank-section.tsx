@@ -1,19 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  BankAccountDto,
-  BankStatementDto,
-  GlAccountDto,
-  PageMeta,
-} from '@silky/contracts';
+import type { BankAccountDto, BankStatementDto, GlAccountDto, PageMeta } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
-import {
-  bankAccountApi,
-  bankStatementApi,
-  glAccountApi,
-} from '../../lib/api';
+import { bankAccountApi, bankStatementApi, glAccountApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { BankReconPanel } from './bank-recon-panel';
@@ -35,14 +26,11 @@ export function FinanceBankSection() {
     setLoading(true);
     setError(null);
     try {
-      const [liveAccountPage, nextBankAccounts, pagedStatements] =
-        await Promise.all([
-          glAccountApi.list({ page: 1, pageSize: 100 }),
-          bankAccountApi
-            .list({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
-          bankStatementApi.list({ page: 1, pageSize: 20 }),
-        ]);
+      const [liveAccountPage, nextBankAccounts, pagedStatements] = await Promise.all([
+        glAccountApi.list({ page: 1, pageSize: 100 }),
+        bankAccountApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        bankStatementApi.list({ page: 1, pageSize: 20 }),
+      ]);
       setLiveAccounts(liveAccountPage.items);
       setBankAccounts(nextBankAccounts);
       setStatements(pagedStatements.items);
@@ -78,11 +66,7 @@ export function FinanceBankSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('finance.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('finance.loading')} />
         <PageContentLoading />
       </>
     );

@@ -6,9 +6,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * databases upgraded with migration:run would otherwise fail every payroll
  * query that selects this column.
  */
-export class PayrollActivePeriodKey1734130000000
-  implements MigrationInterface
-{
+export class PayrollActivePeriodKey1734130000000 implements MigrationInterface {
   name = 'PayrollActivePeriodKey1734130000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

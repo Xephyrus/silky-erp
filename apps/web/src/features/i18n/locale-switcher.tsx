@@ -9,8 +9,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
   const { locale, setLocale, t } = useLocale();
   const next: Locale = locale === 'zh-CN' ? 'en' : 'zh-CN';
   const label = t('common.language');
-  const nextLabel =
-    next === 'zh-CN' ? t('common.lang.zhCN') : t('common.lang.en');
+  const nextLabel = next === 'zh-CN' ? t('common.lang.zhCN') : t('common.lang.en');
 
   return (
     <Button

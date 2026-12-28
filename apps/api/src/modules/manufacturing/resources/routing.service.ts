@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
@@ -103,9 +99,7 @@ export class RoutingService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toDto(row, undefined, opsByRoutingId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toDto(row, undefined, opsByRoutingId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -131,9 +125,7 @@ export class RoutingService {
     itemId: string,
     manager?: EntityManager,
   ): Promise<RoutingEntity | null> {
-    const repo = manager
-      ? manager.getRepository(RoutingEntity)
-      : this.routings;
+    const repo = manager ? manager.getRepository(RoutingEntity) : this.routings;
     return repo.findOne({
       where: { tenantId, itemId, isActive: true },
     });
@@ -144,24 +136,18 @@ export class RoutingService {
     routingId: string,
     manager?: EntityManager,
   ): Promise<RoutingOperationEntity[]> {
-    const repo = manager
-      ? manager.getRepository(RoutingOperationEntity)
-      : this.routingOps;
+    const repo = manager ? manager.getRepository(RoutingOperationEntity) : this.routingOps;
     return repo.find({
       where: { tenantId, routingId },
       order: { sequence: 'ASC' },
     });
   }
 
-  async createRouting(
-    tenantId: string,
-    input: CreateRoutingRequest,
-  ): Promise<RoutingDto> {
+  async createRouting(tenantId: string, input: CreateRoutingRequest): Promise<RoutingDto> {
     const code = requireTrimmed(input.code, 'code');
     const name = requireTrimmed(input.name, 'name');
     const itemId = requireTrimmed(input.itemId, 'itemId');
-    const isActive =
-      input.isActive === undefined ? true : Boolean(input.isActive);
+    const isActive = input.isActive === undefined ? true : Boolean(input.isActive);
     const operations = this.normalizeOperations(input.operations);
     await this.inventoryService.assertItem(tenantId, itemId);
 
@@ -243,12 +229,7 @@ export class RoutingService {
       }
       const nextActive = row.isActive;
       if (nextActive) {
-        await this.deactivateOtherActive(
-          tenantId,
-          row.itemId,
-          row.id,
-          manager,
-        );
+        await this.deactivateOtherActive(tenantId, row.itemId, row.id, manager);
       }
       let saved: RoutingEntity;
       try {
@@ -355,10 +336,7 @@ export class RoutingService {
         sequence,
         workCenterId: requireTrimmed(op.workCenterId, `${label}.workCenterId`),
         name: requireTrimmed(op.name, `${label}.name`),
-        setupMinutes: requireNonNegativeMinutes(
-          op.setupMinutes,
-          `${label}.setupMinutes`,
-        ),
+        setupMinutes: requireNonNegativeMinutes(op.setupMinutes, `${label}.setupMinutes`),
         runMinutesPerUnit: requireNonNegativeMinutes(
           op.runMinutesPerUnit,
           `${label}.runMinutesPerUnit`,

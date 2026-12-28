@@ -12,17 +12,13 @@ describe('punch-vendor.util', () => {
   it('normalizes vendor formats and device source', () => {
     expect(normalizeVendorFormat('attlog')).toBe(PunchVendorFormat.ATTLOG);
     expect(normalizeVendorFormat(undefined)).toBe(PunchVendorFormat.GENERIC);
-    expect(() => normalizeVendorFormat('FOO')).toThrow(
-      'hr.punch.invalidVendorFormat',
-    );
+    expect(() => normalizeVendorFormat('FOO')).toThrow('hr.punch.invalidVendorFormat');
     expect(devicePunchSource('gate-a')).toBe('DEVICE:GATE-A');
   });
 
   it('parses ATTLOG date+time lines as business-TZ wall clock', () => {
     const { rows, errors } = parseAttlogText(
-      ['E001 2026-12-03 09:30:00 1 0 0 0', 'E001 2026-12-03 18:00:00 1 0 0 0'].join(
-        '\n',
-      ),
+      ['E001 2026-12-03 09:30:00 1 0 0 0', 'E001 2026-12-03 18:00:00 1 0 0 0'].join('\n'),
     );
     expect(errors).toEqual([]);
     expect(rows).toHaveLength(2);

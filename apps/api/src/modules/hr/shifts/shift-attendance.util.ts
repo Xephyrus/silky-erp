@@ -1,8 +1,5 @@
 import type { ShiftAttendanceKind } from '@silky/contracts';
-import {
-  businessTimeZone,
-  zonedWallClockToUtc,
-} from '../../../common/business-date.js';
+import { businessTimeZone, zonedWallClockToUtc } from '../../../common/business-date.js';
 
 export type ShiftWindow = {
   startTime: string;
@@ -92,11 +89,7 @@ export function isWorkday(workWeekdays: number, isoDate: string): boolean {
 }
 
 /** Span from start→end in minutes, overnight-aware, minus break. */
-export function expectedMinutes(
-  startTime: string,
-  endTime: string,
-  breakMinutes = 0,
-): number {
+export function expectedMinutes(startTime: string, endTime: string, breakMinutes = 0): number {
   const start = parseHhMm(startTime);
   const end = parseHhMm(endTime);
   if (start == null || end == null) return 0;
@@ -193,10 +186,7 @@ export function evaluateShiftDay(input: {
     expectedMinutes: expected,
   };
 
-  if (
-    !input.ignoreWeekdayMask &&
-    !isWorkday(input.shift.workWeekdays, input.workDate)
-  ) {
+  if (!input.ignoreWeekdayMask && !isWorkday(input.shift.workWeekdays, input.workDate)) {
     return { ...empty, kind: 'OFF', expectedMinutes: 0 };
   }
 
@@ -210,10 +200,7 @@ export function evaluateShiftDay(input: {
 
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
-  const workedMinutes = Math.max(
-    0,
-    Math.round((last.getTime() - first.getTime()) / 60000),
-  );
+  const workedMinutes = Math.max(0, Math.round((last.getTime() - first.getTime()) / 60000));
 
   if (sorted.length === 1) {
     return {
@@ -238,10 +225,7 @@ export function evaluateShiftDay(input: {
   }
 
   const graceLate = Math.max(0, Math.floor(input.shift.lateGraceMinutes || 0));
-  const graceEarly = Math.max(
-    0,
-    Math.floor(input.shift.earlyLeaveGraceMinutes || 0),
-  );
+  const graceEarly = Math.max(0, Math.floor(input.shift.earlyLeaveGraceMinutes || 0));
 
   const lateThreshold = bounds.start.getTime() + graceLate * 60000;
   const earlyThreshold = bounds.end.getTime() - graceEarly * 60000;

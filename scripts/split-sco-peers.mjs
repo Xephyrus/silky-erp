@@ -43,7 +43,10 @@ function publicize(src) {
     .replaceAll('  private async postUnissueWipGl(', '  async postUnissueWipGl(')
     .replaceAll('  private async postCompleteWipGl(', '  async postCompleteWipGl(')
     .replaceAll('  private async applyManufactureUnitCost(', '  async applyManufactureUnitCost(')
-    .replaceAll('  private async resolveLastPurchaseUnitPrices(', '  async resolveLastPurchaseUnitPrices(')
+    .replaceAll(
+      '  private async resolveLastPurchaseUnitPrices(',
+      '  async resolveLastPurchaseUnitPrices(',
+    )
     .replaceAll('  private async explodeLeafRequirements(', '  async explodeLeafRequirements(')
     .replaceAll('  private normalizeNotes(', '  normalizeNotes(')
     .replaceAll('  private normalizeDueDate(', '  normalizeDueDate(')
@@ -60,7 +63,10 @@ function toSupportCalls(src) {
     .replaceAll('this.postUnissueWipGl(', 'this.support.postUnissueWipGl(')
     .replaceAll('this.postCompleteWipGl(', 'this.support.postCompleteWipGl(')
     .replaceAll('this.applyManufactureUnitCost(', 'this.support.applyManufactureUnitCost(')
-    .replaceAll('this.resolveLastPurchaseUnitPrices(', 'this.support.resolveLastPurchaseUnitPrices(');
+    .replaceAll(
+      'this.resolveLastPurchaseUnitPrices(',
+      'this.support.resolveLastPurchaseUnitPrices(',
+    );
 }
 
 // Support

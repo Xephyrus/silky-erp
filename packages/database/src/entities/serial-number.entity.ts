@@ -1,17 +1,10 @@
 import { Column, Entity, Index } from 'typeorm';
-import {
-  SerialNumberSourceType,
-  SerialNumberStatus,
-} from '@silky/common';
+import { SerialNumberSourceType, SerialNumberStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'serial_numbers' })
 @Index('UQ_serial_numbers_tenant_code', ['tenantId', 'code'], { unique: true })
-@Index('IDX_serial_numbers_tenant_item_status', [
-  'tenantId',
-  'itemId',
-  'status',
-])
+@Index('IDX_serial_numbers_tenant_item_status', ['tenantId', 'itemId', 'status'])
 @Index('IDX_serial_numbers_tenant_warehouse', ['tenantId', 'warehouseId'])
 export class SerialNumberEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 128 })

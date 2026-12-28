@@ -35,9 +35,7 @@ describe('approval-decision.util', () => {
   });
 
   it('resolveStepUserIds reads JSON list', () => {
-    expect(
-      resolveStepUserIds({ approverUserIdsJson: '["u1","u2"]' }),
-    ).toEqual(['u1', 'u2']);
+    expect(resolveStepUserIds({ approverUserIdsJson: '["u1","u2"]' })).toEqual(['u1', 'u2']);
     expect(resolveStepUserIds({ approverUserIdsJson: null })).toEqual([]);
   });
 

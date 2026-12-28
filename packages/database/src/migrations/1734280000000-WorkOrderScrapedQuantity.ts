@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Phase-lite WO scrap: track scraped FG qty against planned (with completed).
  */
-export class WorkOrderScrapedQuantity1734280000000
-  implements MigrationInterface
-{
+export class WorkOrderScrapedQuantity1734280000000 implements MigrationInterface {
   name = 'WorkOrderScrapedQuantity1734280000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

@@ -1,19 +1,9 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { GlAccountType } from '@silky/common';
-import type {
-  PayrollGlMappingDto,
-  UpdatePayrollGlMappingRequest,
-} from '@silky/contracts';
-import {
-  GlAccountEntity,
-  PayrollGlMappingEntity,
-} from '@silky/database';
+import type { PayrollGlMappingDto, UpdatePayrollGlMappingRequest } from '@silky/contracts';
+import { GlAccountEntity, PayrollGlMappingEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import { GlService } from '../../finance/gl/gl.service.js';
 
@@ -65,9 +55,7 @@ export class PayrollGlMappingService {
       row.expenseAccountId = expense.id;
       row.wagesPayableAccountId = wages.id;
       row.socialPayableAccountId = social.id;
-      const saved = await manager
-        .getRepository(PayrollGlMappingEntity)
-        .save(row);
+      const saved = await manager.getRepository(PayrollGlMappingEntity).save(row);
       return this.toDto(tenantId, saved, manager);
     });
   }
@@ -75,10 +63,7 @@ export class PayrollGlMappingService {
   /**
    * Resolve mapping inside an open transaction (payroll post/payout).
    */
-  async requireMapping(
-    tenantId: string,
-    manager: EntityManager,
-  ): Promise<PayrollGlMappingEntity> {
+  async requireMapping(tenantId: string, manager: EntityManager): Promise<PayrollGlMappingEntity> {
     return this.ensureMapping(tenantId, manager);
   }
 
@@ -87,9 +72,7 @@ export class PayrollGlMappingService {
     manager?: EntityManager,
   ): Promise<PayrollGlMappingEntity> {
     await this.glService.ensureDefaultAccounts(tenantId, manager);
-    const repo = manager
-      ? manager.getRepository(PayrollGlMappingEntity)
-      : this.mappings;
+    const repo = manager ? manager.getRepository(PayrollGlMappingEntity) : this.mappings;
     const existing = await repo.findOne({ where: { tenantId } });
     if (existing) return existing;
 
@@ -98,11 +81,7 @@ export class PayrollGlMappingService {
       DEFAULT_EXPENSE_CODE,
       manager,
     );
-    const wages = await this.glService.requireAccountByCode(
-      tenantId,
-      DEFAULT_WAGES_CODE,
-      manager,
-    );
+    const wages = await this.glService.requireAccountByCode(tenantId, DEFAULT_WAGES_CODE, manager);
     const social = await this.glService.requireAccountByCode(
       tenantId,
       DEFAULT_SOCIAL_CODE,
@@ -138,11 +117,7 @@ export class PayrollGlMappingService {
         args: { field },
       });
     }
-    const account = await this.glService.requireAccountById(
-      tenantId,
-      accountId.trim(),
-      manager,
-    );
+    const account = await this.glService.requireAccountById(tenantId, accountId.trim(), manager);
     if (account.type !== expectedType) {
       throw new BadRequestException({
         message: 'hr.payroll.mapping.wrongType',
@@ -166,11 +141,7 @@ export class PayrollGlMappingService {
     const repo = manager
       ? manager.getRepository(GlAccountEntity)
       : this.dataSource.getRepository(GlAccountEntity);
-    const ids = [
-      row.expenseAccountId,
-      row.wagesPayableAccountId,
-      row.socialPayableAccountId,
-    ];
+    const ids = [row.expenseAccountId, row.wagesPayableAccountId, row.socialPayableAccountId];
     const accounts = await repo
       .createQueryBuilder('a')
       .where('a.tenantId = :tenantId', { tenantId })

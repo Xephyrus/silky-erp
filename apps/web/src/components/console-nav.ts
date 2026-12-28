@@ -315,9 +315,7 @@ export function filterConsoleNav(
       if (entryAllowed(item.anyOf, permissions)) out.push(item);
       continue;
     }
-    const children = item.children.filter((child) =>
-      entryAllowed(child.anyOf, permissions),
-    );
+    const children = item.children.filter((child) => entryAllowed(child.anyOf, permissions));
     if (children.length > 0) {
       out.push({ ...item, children });
     }
@@ -331,9 +329,7 @@ type NavRequirement = {
   groupHref?: string;
 };
 
-function collectRequirements(
-  items: readonly ConsoleNavItem[] = CONSOLE_NAV,
-): NavRequirement[] {
+function collectRequirements(items: readonly ConsoleNavItem[] = CONSOLE_NAV): NavRequirement[] {
   const rows: NavRequirement[] = [];
   for (const item of items) {
     if (item.kind === 'leaf') {
@@ -354,9 +350,7 @@ function collectRequirements(
 const NAV_REQUIREMENTS = collectRequirements();
 
 /** Longest matching console route for `pathname` (exact or under). */
-export function matchConsoleRoute(
-  pathname: string,
-): NavRequirement | null {
+export function matchConsoleRoute(pathname: string): NavRequirement | null {
   let best: NavRequirement | null = null;
   for (const row of NAV_REQUIREMENTS) {
     if (row.href === '/') {
@@ -381,9 +375,7 @@ export function canAccessPath(
   const groupChild = firstAllowedChildHref(pathname, permissions);
   if (groupChild) return true;
 
-  const isKnownGroup = CONSOLE_NAV.some(
-    (item) => item.kind === 'group' && item.href === pathname,
-  );
+  const isKnownGroup = CONSOLE_NAV.some((item) => item.kind === 'group' && item.href === pathname);
   if (isKnownGroup) return false;
 
   // Unknown console path: do not block (API still enforces).
@@ -396,8 +388,7 @@ export function firstAllowedChildHref(
   permissions: readonly string[] | null | undefined,
 ): string | null {
   const group = CONSOLE_NAV.find(
-    (item): item is ConsoleNavGroup =>
-      item.kind === 'group' && item.href === groupHref,
+    (item): item is ConsoleNavGroup => item.kind === 'group' && item.href === groupHref,
   );
   if (!group) return null;
   const child = group.children.find((c) => entryAllowed(c.anyOf, permissions));

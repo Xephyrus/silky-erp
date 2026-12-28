@@ -108,11 +108,7 @@ export function WarehousesPanel({
   }
 
   async function onDeleteWarehouse(warehouse: WarehouseDto) {
-    if (
-      !window.confirm(
-        t('inventory.warehouses.confirmDelete', { code: warehouse.code }),
-      )
-    ) {
+    if (!window.confirm(t('inventory.warehouses.confirmDelete', { code: warehouse.code }))) {
       return;
     }
     onMessage(null);
@@ -140,10 +136,7 @@ export function WarehousesPanel({
               onShowDeletedChange(checked === true);
             }}
           />
-          <FieldLabel
-            htmlFor="show-deleted-warehouses"
-            className="h-4 items-center leading-none"
-          >
+          <FieldLabel htmlFor="show-deleted-warehouses" className="h-4 items-center leading-none">
             {t('common.showDeleted')}
           </FieldLabel>
         </Field>
@@ -170,28 +163,17 @@ export function WarehousesPanel({
               <TableCell>
                 <div className="flex flex-wrap gap-2">
                   {warehouse.isTransit ? (
-                    <span className="status-msg">
-                      {t('inventory.warehouse.system')}
-                    </span>
+                    <span className="status-msg">{t('inventory.warehouse.system')}</span>
                   ) : showDeletedWarehouses ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => void onRestoreWarehouse(warehouse)}
-                    >
+                    <Button variant="secondary" onClick={() => void onRestoreWarehouse(warehouse)}>
                       {t('common.restore')}
                     </Button>
                   ) : (
                     <>
-                      <Button
-                        variant="secondary"
-                        onClick={() => startEditWarehouse(warehouse)}
-                      >
+                      <Button variant="secondary" onClick={() => startEditWarehouse(warehouse)}>
                         {t('common.edit')}
                       </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => void onDeleteWarehouse(warehouse)}
-                      >
+                      <Button variant="secondary" onClick={() => void onDeleteWarehouse(warehouse)}>
                         {t('common.delete')}
                       </Button>
                     </>
@@ -249,11 +231,7 @@ export function WarehousesPanel({
               </label>
               <div className="form-actions">
                 <Button type="submit">{t('inventory.warehouses.save')}</Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setEditingWhId(null)}
-                >
+                <Button type="button" variant="secondary" onClick={() => setEditingWhId(null)}>
                   {t('common.cancel')}
                 </Button>
               </div>

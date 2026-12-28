@@ -1,11 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import type { AccountingPeriodStatus } from '@silky/common';
 import type {
   AccountingPeriodDto,
@@ -40,36 +33,23 @@ export class FinancePeriodsController {
     @Body() body: EnsureAccountingPeriodsYearRequest,
   ): Promise<ApiSuccess<AccountingPeriodDto[]>> {
     return {
-      data: await this.accountingPeriods.ensureYear(
-        RequestContext.currentTenantId(),
-        body.year,
-      ),
+      data: await this.accountingPeriods.ensureYear(RequestContext.currentTenantId(), body.year),
     };
   }
 
   @Post('accounting-periods/:id/close')
   @RequirePermissions('accounting_period:update')
-  async closeAccountingPeriod(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<AccountingPeriodDto>> {
+  async closeAccountingPeriod(@Param('id') id: string): Promise<ApiSuccess<AccountingPeriodDto>> {
     return {
-      data: await this.accountingPeriods.close(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.accountingPeriods.close(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('accounting-periods/:id/reopen')
   @RequirePermissions('accounting_period:update')
-  async reopenAccountingPeriod(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<AccountingPeriodDto>> {
+  async reopenAccountingPeriod(@Param('id') id: string): Promise<ApiSuccess<AccountingPeriodDto>> {
     return {
-      data: await this.accountingPeriods.reopen(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.accountingPeriods.reopen(RequestContext.currentTenantId(), id),
     };
   }
 }

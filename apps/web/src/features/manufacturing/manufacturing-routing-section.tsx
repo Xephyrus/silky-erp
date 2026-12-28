@@ -1,12 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  ItemDto,
-  PageMeta,
-  RoutingDto,
-  WorkCenterDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, RoutingDto, WorkCenterDto } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { inventoryApi, routingApi, workCenterApi } from '../../lib/api';
@@ -32,9 +27,7 @@ export function ManufacturingRoutingSection() {
     setError(null);
     try {
       const [nextItems, liveWorkCenterPage, pagedRoutings] = await Promise.all([
-        inventoryApi
-          .listItems({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         workCenterApi.list({ page: 1, pageSize: 100 }),
         routingApi.list({ page: 1, pageSize: 20 }),
       ]);
@@ -73,11 +66,7 @@ export function ManufacturingRoutingSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('manufacturing.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('manufacturing.loading')} />
         <PageContentLoading />
       </>
     );

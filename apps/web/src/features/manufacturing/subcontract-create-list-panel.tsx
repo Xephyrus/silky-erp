@@ -50,10 +50,7 @@ type SubcontractCreateListPanelProps = {
   onError: (error: string | null) => void;
   onLoadPage: (page: number) => void;
   onManage: (id: string) => void;
-  onRequestConfirm: (pending: {
-    id: string;
-    action: SubcontractConfirmAction;
-  }) => void;
+  onRequestConfirm: (pending: { id: string; action: SubcontractConfirmAction }) => void;
   onSubmit: (id: string) => void;
 };
 
@@ -114,9 +111,7 @@ export function SubcontractCreateListPanel({
         notes: notes.trim() || undefined,
         dueDate: dueDate.trim() || undefined,
       });
-      onMessage(
-        t('manufacturing.subcontract.created', { number: created.number }),
-      );
+      onMessage(t('manufacturing.subcontract.created', { number: created.number }));
       setBomId('');
       setPlannedQty('1');
       setProcessingPrice('0');
@@ -164,9 +159,7 @@ export function SubcontractCreateListPanel({
             onChange={(e) => setVendorId(e.target.value)}
             required
           >
-            <NativeSelectOption value="">
-              {t('manufacturing.mrp.selectVendor')}
-            </NativeSelectOption>
+            <NativeSelectOption value="">{t('manufacturing.mrp.selectVendor')}</NativeSelectOption>
             {vendors.map((vendor) => (
               <NativeSelectOption key={vendor.id} value={vendor.id}>
                 {vendor.code} · {vendor.name}
@@ -204,9 +197,7 @@ export function SubcontractCreateListPanel({
           />
         </Field>
         <Field>
-          <FieldLabel>
-            {t('manufacturing.subcontract.processingPrice')}
-          </FieldLabel>
+          <FieldLabel>{t('manufacturing.subcontract.processingPrice')}</FieldLabel>
           <Input
             type="number"
             min="0"
@@ -218,19 +209,11 @@ export function SubcontractCreateListPanel({
         </Field>
         <Field>
           <FieldLabel>{t('manufacturing.workOrder.dueDate')}</FieldLabel>
-          <Input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-          />
+          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </Field>
         <Field>
           <FieldLabel>{t('common.notes')}</FieldLabel>
-          <Input
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            maxLength={200}
-          />
+          <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
         </Field>
         <div className="form-actions">
           <Button type="submit" disabled={createBusy}>
@@ -250,18 +233,12 @@ export function SubcontractCreateListPanel({
               <TableHead>{t('manufacturing.subcontract.colNumber')}</TableHead>
               <TableHead>{t('purchase.vendors.title')}</TableHead>
               <TableHead>{t('manufacturing.finished')}</TableHead>
-              <TableHead className="num">
-                {t('manufacturing.subcontract.plannedQty')}
-              </TableHead>
-              <TableHead className="num">
-                {t('manufacturing.subcontract.completedQty')}
-              </TableHead>
+              <TableHead className="num">{t('manufacturing.subcontract.plannedQty')}</TableHead>
+              <TableHead className="num">{t('manufacturing.subcontract.completedQty')}</TableHead>
               <TableHead className="num">
                 {t('manufacturing.subcontract.processingPrice')}
               </TableHead>
-              <TableHead className="num">
-                {t('manufacturing.subcontract.wip')}
-              </TableHead>
+              <TableHead className="num">{t('manufacturing.subcontract.wip')}</TableHead>
               <TableHead>{t('common.status')}</TableHead>
               <TableHead>{t('manufacturing.subcontract.linkedPo')}</TableHead>
               <TableHead>{t('common.actions')}</TableHead>
@@ -284,25 +261,20 @@ export function SubcontractCreateListPanel({
                 <TableRow key={row.id}>
                   <TableCell className="mono">{row.number}</TableCell>
                   <TableCell>
-                    {vendorMap.get(row.vendorId)?.code ??
-                      row.vendorId.slice(0, 8)}
+                    {vendorMap.get(row.vendorId)?.code ?? row.vendorId.slice(0, 8)}
                   </TableCell>
                   <TableCell className="mono">
                     {itemMap.get(row.itemId)?.sku ?? row.itemId.slice(0, 8)}
                   </TableCell>
                   <TableCell className="num">{row.plannedQuantity}</TableCell>
                   <TableCell className="num">{row.completedQuantity}</TableCell>
-                  <TableCell className="num">
-                    {row.processingUnitPrice}
-                  </TableCell>
+                  <TableCell className="num">{row.processingUnitPrice}</TableCell>
                   <TableCell className="num">{row.wipAmount}</TableCell>
                   <TableCell>
                     <StatusBadge status={row.status} />
                   </TableCell>
                   <TableCell className="mono">
-                    {row.purchaseOrderId
-                      ? row.purchaseOrderId.slice(0, 8)
-                      : '—'}
+                    {row.purchaseOrderId ? row.purchaseOrderId.slice(0, 8) : '—'}
                   </TableCell>
                   <TableCell>
                     <div className="form-actions flex-wrap">

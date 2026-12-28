@@ -72,27 +72,15 @@ export class CapacityService {
     private readonly inventoryService: InventoryService,
   ) {}
 
-  async loadCapacity(
-    tenantId: string,
-    query: CapacityLoadQuery = {},
-  ): Promise<CapacityLoadDto> {
+  async loadCapacity(tenantId: string, query: CapacityLoadQuery = {}): Promise<CapacityLoadDto> {
     const horizonDays = normalizeHorizonDays(query.horizonDays);
-    const warehouseId = await this.resolveWarehouseId(
-      tenantId,
-      query.warehouseId,
-    );
-    const { centers, firmOps } = await this.loadFirmPendingOps(
-      tenantId,
-      warehouseId,
-    );
+    const warehouseId = await this.resolveWarehouseId(tenantId, query.warehouseId);
+    const { centers, firmOps } = await this.loadFirmPendingOps(tenantId, warehouseId);
 
     const opsByCenter = this.groupOpsByCenter(firmOps);
     const rows: CapacityLoadRowDto[] = centers.map((center) => {
       const capacityMinutesPerDay = this.centerCapacityMinutes(center);
-      const capacityMinutes = capacityMinutesForHorizon(
-        capacityMinutesPerDay,
-        horizonDays,
-      );
+      const capacityMinutes = capacityMinutesForHorizon(capacityMinutesPerDay, horizonDays);
       const centerOps = opsByCenter.get(center.id) ?? [];
       const operations = centerOps.map((row) => this.toLoadOp(row));
       const loadMinutes = roundMinutes(
@@ -138,26 +126,14 @@ export class CapacityService {
     }
     const optimizeBest = input.optimizeBest === true;
     const allowSplit = input.allowSplit !== false;
-    const warehouseId = await this.resolveWarehouseId(
-      tenantId,
-      input.warehouseId,
-    );
-    const { centers, firmOps } = await this.loadFirmPendingOps(
-      tenantId,
-      warehouseId,
-    );
+    const warehouseId = await this.resolveWarehouseId(tenantId, input.warehouseId);
+    const { centers, firmOps } = await this.loadFirmPendingOps(tenantId, warehouseId);
     const centerById = new Map(centers.map((row) => [row.id, row]));
     const capacityByCenter = new Map(
-      centers.map((center) => [
-        center.id,
-        this.centerCapacityMinutes(center),
-      ]),
+      centers.map((center) => [center.id, this.centerCapacityMinutes(center)]),
     );
     const changeoverByCenter = new Map(
-      centers.map((center) => [
-        center.id,
-        this.centerChangeoverMinutes(center),
-      ]),
+      centers.map((center) => [center.id, this.centerChangeoverMinutes(center)]),
     );
     const changeoverRulesByCenter = await this.loadChangeoverRulesByCenter(
       tenantId,
@@ -166,9 +142,7 @@ export class CapacityService {
 
     // Exclude ops whose work center is missing (soft-deleted) so they do not
     // ghost-consume capacity inside the packer before results are cleared.
-    const packableOps = firmOps.filter((row) =>
-      centerById.has(row.op.workCenterId),
-    );
+    const packableOps = firmOps.filter((row) => centerById.has(row.op.workCenterId));
     const scheduleOps = packableOps.map((row) => ({
       id: row.op.id,
       plannedMinutes: row.plannedMinutes,
@@ -305,14 +279,8 @@ export class CapacityService {
   ): Promise<CapacityCalendarDto> {
     const startDate = this.resolveStartDate(query.startDate);
     const horizonDays = normalizeHorizonDays(query.horizonDays);
-    const warehouseId = await this.resolveWarehouseId(
-      tenantId,
-      query.warehouseId,
-    );
-    const { centers, firmOps } = await this.loadFirmPendingOps(
-      tenantId,
-      warehouseId,
-    );
+    const warehouseId = await this.resolveWarehouseId(tenantId, query.warehouseId);
+    const { centers, firmOps } = await this.loadFirmPendingOps(tenantId, warehouseId);
     const dates = isoDateRange(startDate, horizonDays);
     const dateSet = new Set(dates);
     const opsByCenter = this.groupOpsByCenter(firmOps);
@@ -338,10 +306,7 @@ export class CapacityService {
           workCenterName: center.name,
           capacityMinutesPerDay,
           loadMinutes,
-          utilization: capacityUtilization(
-            loadMinutes,
-            capacityMinutesPerDay,
-          ),
+          utilization: capacityUtilization(loadMinutes, capacityMinutesPerDay),
           operations,
         };
       }),
@@ -353,8 +318,7 @@ export class CapacityService {
     })[] = [];
     for (const row of firmOps) {
       const segments = this.segmentsFor(row.op, row.plannedMinutes);
-      const touchesWindow =
-        segments != null && segments.some((seg) => dateSet.has(seg.date));
+      const touchesWindow = segments != null && segments.some((seg) => dateSet.has(seg.date));
       if (touchesWindow) continue;
       unscheduled.push({
         ...this.toCalendarOp(row, segments, 0),
@@ -372,10 +336,7 @@ export class CapacityService {
     };
   }
 
-  private segmentsFor(
-    op: WorkOrderOperationEntity,
-    plannedMinutes = 0,
-  ): ScheduleSegment[] | null {
+  private segmentsFor(op: WorkOrderOperationEntity, plannedMinutes = 0): ScheduleSegment[] | null {
     const parsed = parseScheduledSegments(op.scheduledSegments);
     if (parsed) return parsed;
     if (op.scheduledDate) {
@@ -394,9 +355,7 @@ export class CapacityService {
       name: row.op.name,
       plannedMinutes: row.plannedMinutes,
       scheduledDate: row.op.scheduledDate ?? null,
-      scheduledEndDate: segments?.length
-        ? segments[segments.length - 1]!.date
-        : null,
+      scheduledEndDate: segments?.length ? segments[segments.length - 1]!.date : null,
       scheduledSegments: segments as CapacityScheduleSegmentDto[] | null,
     };
   }
@@ -420,9 +379,7 @@ export class CapacityService {
       scheduledDate,
       scheduledEndDate,
       scheduledSegments: segments,
-      changeoverMinutesApplied: roundMinutes(
-        Math.max(0, Number(changeoverMinutesApplied) || 0),
-      ),
+      changeoverMinutesApplied: roundMinutes(Math.max(0, Number(changeoverMinutesApplied) || 0)),
     };
   }
 
@@ -440,9 +397,7 @@ export class CapacityService {
       plannedMinutes: row.plannedMinutes,
       minutesOnDay,
       scheduledDate: row.op.scheduledDate ?? null,
-      scheduledEndDate: segments?.length
-        ? segments[segments.length - 1]!.date
-        : null,
+      scheduledEndDate: segments?.length ? segments[segments.length - 1]!.date : null,
       scheduledSegments: segments,
     };
   }
@@ -536,14 +491,7 @@ export class CapacityService {
         status: In(FIRM_WORK_ORDER_STATUSES),
         ...(warehouseId ? { warehouseId } : {}),
       },
-      select: [
-        'id',
-        'number',
-        'plannedQuantity',
-        'warehouseId',
-        'dueDate',
-        'itemId',
-      ],
+      select: ['id', 'number', 'plannedQuantity', 'warehouseId', 'dueDate', 'itemId'],
       order: { number: 'ASC' },
     });
     const orderById = new Map(firmOrders.map((row) => [row.id, row]));
@@ -583,9 +531,7 @@ export class CapacityService {
     return { centers, firmOps };
   }
 
-  private groupOpsByCenter(
-    firmOps: FirmOpContext[],
-  ): Map<string, FirmOpContext[]> {
+  private groupOpsByCenter(firmOps: FirmOpContext[]): Map<string, FirmOpContext[]> {
     const opsByCenter = new Map<string, FirmOpContext[]>();
     for (const row of firmOps) {
       const list = opsByCenter.get(row.op.workCenterId) ?? [];

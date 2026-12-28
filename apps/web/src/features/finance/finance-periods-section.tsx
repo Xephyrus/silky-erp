@@ -39,17 +39,13 @@ export function FinancePeriodsSection() {
   const [periodYear, setPeriodYear] = useState(currentYear);
   const [periodYearDraft, setPeriodYearDraft] = useState(String(currentYear));
   const [monthEndYear, setMonthEndYear] = useState(new Date().getUTCFullYear());
-  const [monthEndMonth, setMonthEndMonth] = useState(
-    new Date().getUTCMonth() + 1,
-  );
+  const [monthEndMonth, setMonthEndMonth] = useState(new Date().getUTCMonth() + 1);
   const [yearEndYear, setYearEndYear] = useState(new Date().getUTCFullYear());
   const [fxRevalYear, setFxRevalYear] = useState(new Date().getUTCFullYear());
   const [fxRevalMonth, setFxRevalMonth] = useState(new Date().getUTCMonth() + 1);
   const [fxRateCurrency, setFxRateCurrency] = useState('USD');
   const [fxRateValue, setFxRateValue] = useState('7');
-  const [fxRates, setFxRates] = useState<Array<{ currency: string; rate: number }>>(
-    [],
-  );
+  const [fxRates, setFxRates] = useState<Array<{ currency: string; rate: number }>>([]);
   const [fxExposure, setFxExposure] = useState<FxExposureDto | null>(null);
 
   const refresh = useCallback(async () => {
@@ -443,11 +439,7 @@ export function FinancePeriodsSection() {
             />
           </label>
           <div className="form-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => onAddFxRate()}
-            >
+            <Button type="button" variant="secondary" onClick={() => onAddFxRate()}>
               {t('finance.fxReval.addRate')}
             </Button>
             <Button type="submit" disabled={busyId === 'fx-exposure'}>
@@ -465,9 +457,7 @@ export function FinancePeriodsSection() {
         {fxRates.length > 0 ? (
           <p className="status-msg m-0">
             {t('finance.fxReval.ratesList', {
-              rates: fxRates
-                .map((row) => `${row.currency}=${row.rate}`)
-                .join(', '),
+              rates: fxRates.map((row) => `${row.currency}=${row.rate}`).join(', '),
             })}
           </p>
         ) : null}
@@ -494,15 +484,9 @@ export function FinancePeriodsSection() {
                 <TableRow>
                   <TableHead>{t('finance.fxReval.colSide')}</TableHead>
                   <TableHead>{t('finance.fx.currency')}</TableHead>
-                  <TableHead className="num">
-                    {t('finance.fxReval.colOpenDoc')}
-                  </TableHead>
-                  <TableHead className="num">
-                    {t('finance.fxReval.colAtInvoice')}
-                  </TableHead>
-                  <TableHead className="num">
-                    {t('finance.fxReval.colAtClosing')}
-                  </TableHead>
+                  <TableHead className="num">{t('finance.fxReval.colOpenDoc')}</TableHead>
+                  <TableHead className="num">{t('finance.fxReval.colAtInvoice')}</TableHead>
+                  <TableHead className="num">{t('finance.fxReval.colAtClosing')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -513,9 +497,7 @@ export function FinancePeriodsSection() {
                     <TableCell className="num">{formatMoney(row.openDocAmount)}</TableCell>
                     <TableCell className="num">{formatMoney(row.atInvoiceRateBase)}</TableCell>
                     <TableCell className="num">
-                      {row.atClosingRateBase == null
-                        ? '—'
-                        : formatMoney(row.atClosingRateBase)}
+                      {row.atClosingRateBase == null ? '—' : formatMoney(row.atClosingRateBase)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -526,9 +508,7 @@ export function FinancePeriodsSection() {
                     <TableCell className="num">{formatMoney(row.openDocAmount)}</TableCell>
                     <TableCell className="num">{formatMoney(row.atInvoiceRateBase)}</TableCell>
                     <TableCell className="num">
-                      {row.atClosingRateBase == null
-                        ? '—'
-                        : formatMoney(row.atClosingRateBase)}
+                      {row.atClosingRateBase == null ? '—' : formatMoney(row.atClosingRateBase)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -536,27 +516,17 @@ export function FinancePeriodsSection() {
             </Table>
             {(fxExposure.cash?.lines?.length ?? 0) > 0 ? (
               <>
-                <h3 className="m-0 text-sm font-medium">
-                  {t('finance.fxReval.cashTitle')}
-                </h3>
+                <h3 className="m-0 text-sm font-medium">{t('finance.fxReval.cashTitle')}</h3>
                 <Table className="table">
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('finance.fxReval.colSide')}</TableHead>
                       <TableHead>{t('finance.journals.account')}</TableHead>
                       <TableHead>{t('finance.fx.currency')}</TableHead>
-                      <TableHead className="num">
-                        {t('finance.fxReval.colForeignBal')}
-                      </TableHead>
-                      <TableHead className="num">
-                        {t('finance.fxReval.colBaseBal')}
-                      </TableHead>
-                      <TableHead className="num">
-                        {t('finance.fxReval.colAtClosing')}
-                      </TableHead>
-                      <TableHead className="num">
-                        {t('finance.fxReval.colDelta')}
-                      </TableHead>
+                      <TableHead className="num">{t('finance.fxReval.colForeignBal')}</TableHead>
+                      <TableHead className="num">{t('finance.fxReval.colBaseBal')}</TableHead>
+                      <TableHead className="num">{t('finance.fxReval.colAtClosing')}</TableHead>
+                      <TableHead className="num">{t('finance.fxReval.colDelta')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -568,9 +538,7 @@ export function FinancePeriodsSection() {
                         <TableCell className="num">{formatMoney(row.foreignBalance)}</TableCell>
                         <TableCell className="num">{formatMoney(row.baseBalance)}</TableCell>
                         <TableCell className="num">
-                          {row.atClosingRateBase == null
-                            ? '—'
-                            : formatMoney(row.atClosingRateBase)}
+                          {row.atClosingRateBase == null ? '—' : formatMoney(row.atClosingRateBase)}
                         </TableCell>
                         <TableCell className="num">
                           {row.delta == null ? '—' : formatMoney(row.delta)}

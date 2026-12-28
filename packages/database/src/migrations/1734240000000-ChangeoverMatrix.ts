@@ -34,14 +34,8 @@ export class ChangeoverMatrix1734240000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_wc_changeover_rules_tenant_wc"`,
-    );
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "UQ_wc_changeover_rules_alive"`,
-    );
-    await queryRunner.query(
-      `DROP TABLE IF EXISTS "work_center_changeover_rules"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_wc_changeover_rules_tenant_wc"`);
+    await queryRunner.query(`DROP INDEX IF EXISTS "UQ_wc_changeover_rules_alive"`);
+    await queryRunner.query(`DROP TABLE IF EXISTS "work_center_changeover_rules"`);
   }
 }

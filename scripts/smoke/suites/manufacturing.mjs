@@ -13,7 +13,8 @@ export async function runManufacturingSuite({
   submitAndApprovePurchaseInvoice,
   completeAllWorkOrderOperations,
   sumStockQty,
-}) {  const stamp = Date.now().toString(36);
+}) {
+  const stamp = Date.now().toString(36);
   const fgItem = await req('/items', {
     method: 'POST',
     token,
@@ -49,20 +50,13 @@ export async function runManufacturingSuite({
     body: {
       vendorId: vendor.id,
       warehouseId: warehouse.id,
-      lines: [
-        { itemId: componentItem.id, quantity: 1, unitPrice: 2.5 },
-      ],
+      lines: [{ itemId: componentItem.id, quantity: 1, unitPrice: 2.5 }],
     },
   });
-  const wipPricePo = await submitAndApprovePurchaseOrder(
-    token,
-    wipPricePoDraft.id,
-  );
+  const wipPricePo = await submitAndApprovePurchaseOrder(token, wipPricePoDraft.id);
   results.push({
     step: 'work-order-wip-price-po',
-    ok:
-      wipPricePo.status === 'SUBMITTED' &&
-      Number(wipPricePo.lines?.[0]?.unitPrice) === 2.5,
+    ok: wipPricePo.status === 'SUBMITTED' && Number(wipPricePo.lines?.[0]?.unitPrice) === 2.5,
     status: wipPricePo?.status,
     unitPrice: wipPricePo?.lines?.[0]?.unitPrice,
   });
@@ -202,9 +196,7 @@ export async function runManufacturingSuite({
     `/capacity/load?horizonDays=7&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const capacityRow = (capacityLoad.rows ?? []).find(
-    (row) => row.workCenterId === workCenter.id,
-  );
+  const capacityRow = (capacityLoad.rows ?? []).find((row) => row.workCenterId === workCenter.id);
   results.push({
     step: 'capacity-load-after-release',
     ok:
@@ -230,8 +222,7 @@ export async function runManufacturingSuite({
   });
   const scheduledOps = capacitySchedule.operations ?? [];
   const allScheduledOnStart =
-    scheduledOps.length === 2 &&
-    scheduledOps.every((op) => op.scheduledDate === '2026-12-11');
+    scheduledOps.length === 2 && scheduledOps.every((op) => op.scheduledDate === '2026-12-11');
   results.push({
     step: 'capacity-schedule-after-release',
     ok:
@@ -307,9 +298,7 @@ export async function runManufacturingSuite({
       allowSplit: true,
     },
   });
-  const apsOps = (apsSchedule.operations ?? []).filter(
-    (op) => op.workOrderId === apsReleased.id,
-  );
+  const apsOps = (apsSchedule.operations ?? []).filter((op) => op.workOrderId === apsReleased.id);
   const apsOp10 = apsOps.find((op) => op.sequence === 10);
   const apsOp20 = apsOps.find((op) => op.sequence === 20);
   const apsCalendar = await req(
@@ -332,8 +321,7 @@ export async function runManufacturingSuite({
       apsReleased.dueDate === '2026-12-14' &&
       apsSchedule.mode === 'BACKWARD' &&
       apsSchedule.allowSplit === true &&
-      (apsSchedule.objective == null ||
-        apsSchedule.objective === 'SEQUENCE') &&
+      (apsSchedule.objective == null || apsSchedule.objective === 'SEQUENCE') &&
       Number(apsSchedule.metrics?.score) >= 0 &&
       Number(apsSchedule.scheduledCount) >= 2 &&
       (apsOp10?.scheduledSegments?.length ?? 0) >= 2 &&
@@ -364,9 +352,7 @@ export async function runManufacturingSuite({
     step: 'capacity-aps-optimize-best',
     ok:
       apsOptSchedule.optimizeBest === true &&
-      ['SEQUENCE', 'DUE_DATE', 'MIN_CHANGEOVER'].includes(
-        apsOptSchedule.objective,
-      ) &&
+      ['SEQUENCE', 'DUE_DATE', 'MIN_CHANGEOVER'].includes(apsOptSchedule.objective) &&
       Number(apsOptSchedule.metrics?.unscheduledCount) ===
         Number(apsOptSchedule.unscheduledCount) &&
       Number(apsOptSchedule.metrics?.score) >= 0 &&
@@ -377,10 +363,7 @@ export async function runManufacturingSuite({
   });
 
   // Kit readiness + WC changeover lite.
-  const kitStatusReady = await req(
-    `/work-orders/${workOrder.id}/kit-status`,
-    { token },
-  );
+  const kitStatusReady = await req(`/work-orders/${workOrder.id}/kit-status`, { token });
   results.push({
     step: 'work-order-kit-status-ready',
     ok:
@@ -401,14 +384,8 @@ export async function runManufacturingSuite({
       notes: 'smoke kit short',
     },
   });
-  const kitShortReleased = await submitAndApproveWorkOrder(
-    token,
-    kitShortWo.id,
-  );
-  const kitStatusShort = await req(
-    `/work-orders/${kitShortReleased.id}/kit-status`,
-    { token },
-  );
+  const kitShortReleased = await submitAndApproveWorkOrder(token, kitShortWo.id);
+  const kitStatusShort = await req(`/work-orders/${kitShortReleased.id}/kit-status`, { token });
   let kitIssueBlocked = false;
   try {
     await req(`/work-orders/${kitShortReleased.id}/issue`, {
@@ -419,10 +396,7 @@ export async function runManufacturingSuite({
         lines: (kitShortReleased.lines ?? [])
           .map((line) => ({
             workOrderLineId: line.id,
-            quantity: Math.max(
-              0,
-              Number(line.requiredQuantity) - Number(line.issuedQuantity),
-            ),
+            quantity: Math.max(0, Number(line.requiredQuantity) - Number(line.issuedQuantity)),
           }))
           .filter((line) => line.quantity > 0),
       },
@@ -449,9 +423,7 @@ export async function runManufacturingSuite({
     });
   } catch (error) {
     kitLockShortBlocked =
-      error.status === 409 ||
-      error.status === 400 ||
-      error.code === 'INSUFFICIENT_STOCK';
+      error.status === 409 || error.status === 400 || error.code === 'INSUFFICIENT_STOCK';
   }
   const kitLockWo = await req('/work-orders', {
     method: 'POST',
@@ -469,10 +441,7 @@ export async function runManufacturingSuite({
     token,
     body: {},
   });
-  const kitLockedStatus = await req(
-    `/work-orders/${kitLockReleased.id}/kit-status`,
-    { token },
-  );
+  const kitLockedStatus = await req(`/work-orders/${kitLockReleased.id}/kit-status`, { token });
   const kitLockedLine = (kitLocked.lines ?? [])[0];
   const levelsAfterKitLock = await req(
     `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&itemId=${encodeURIComponent(componentItem.id)}`,
@@ -489,19 +458,13 @@ export async function runManufacturingSuite({
       lines: (kitLocked.lines ?? [])
         .map((line) => ({
           workOrderLineId: line.id,
-          quantity: Math.max(
-            0,
-            Number(line.requiredQuantity) - Number(line.issuedQuantity),
-          ),
+          quantity: Math.max(0, Number(line.requiredQuantity) - Number(line.issuedQuantity)),
         }))
         .filter((line) => line.quantity > 0),
     },
   });
   const kitIssuedLine = (kitIssued.lines ?? [])[0];
-  const kitIssuedStatus = await req(
-    `/work-orders/${kitLockReleased.id}/kit-status`,
-    { token },
-  );
+  const kitIssuedStatus = await req(`/work-orders/${kitLockReleased.id}/kit-status`, { token });
   const kitUnissued = await req(`/work-orders/${kitLockReleased.id}/unissue`, {
     method: 'POST',
     token,
@@ -515,10 +478,7 @@ export async function runManufacturingSuite({
     },
   });
   const kitUnissuedLine = (kitUnissued.lines ?? [])[0];
-  const kitUnissuedStatus = await req(
-    `/work-orders/${kitLockReleased.id}/kit-status`,
-    { token },
-  );
+  const kitUnissuedStatus = await req(`/work-orders/${kitLockReleased.id}/kit-status`, { token });
   results.push({
     step: 'work-order-kit-lock',
     ok:
@@ -529,8 +489,7 @@ export async function runManufacturingSuite({
         Number(kitLockedLine?.requiredQuantity ?? 0) &&
       reservedAfterLock >= Number(kitLockedLine?.requiredQuantity ?? 0) &&
       Number(kitIssuedLine?.reservedQuantity ?? 0) === 0 &&
-      Number(kitIssuedLine?.issuedQuantity ?? 0) ===
-        Number(kitIssuedLine?.requiredQuantity ?? 0) &&
+      Number(kitIssuedLine?.issuedQuantity ?? 0) === Number(kitIssuedLine?.requiredQuantity ?? 0) &&
       kitIssued.kitLocked === true &&
       kitIssuedStatus.locked === true &&
       Number(kitUnissuedLine?.issuedQuantity ?? 0) === 0 &&
@@ -613,12 +572,9 @@ export async function runManufacturingSuite({
     },
   });
   const coOps = (coSchedule.operations ?? []).filter(
-    (op) =>
-      op.workOrderId === coReleasedA.id || op.workOrderId === coReleasedB.id,
+    (op) => op.workOrderId === coReleasedA.id || op.workOrderId === coReleasedB.id,
   );
-  const coApplied = coOps.some(
-    (op) => Number(op.changeoverMinutesApplied ?? 0) === 30,
-  );
+  const coApplied = coOps.some((op) => Number(op.changeoverMinutesApplied ?? 0) === 30);
   results.push({
     step: 'capacity-changeover-minutes',
     ok:
@@ -656,12 +612,9 @@ export async function runManufacturingSuite({
     },
   });
   const coMatrixOps = (coMatrixSchedule.operations ?? []).filter(
-    (op) =>
-      op.workOrderId === coReleasedA.id || op.workOrderId === coReleasedB.id,
+    (op) => op.workOrderId === coReleasedA.id || op.workOrderId === coReleasedB.id,
   );
-  const coMatrixApplied = coMatrixOps.some(
-    (op) => Number(op.changeoverMinutesApplied ?? 0) === 45,
-  );
+  const coMatrixApplied = coMatrixOps.some((op) => Number(op.changeoverMinutesApplied ?? 0) === 45);
   results.push({
     step: 'capacity-changeover-matrix',
     ok:
@@ -680,12 +633,8 @@ export async function runManufacturingSuite({
     `/capacity/calendar?startDate=2026-12-11&horizonDays=7&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const day0 = (capacityCalendar.days ?? []).find(
-    (day) => day.date === '2026-12-11',
-  );
-  const day0Center = (day0?.centers ?? []).find(
-    (row) => row.workCenterId === workCenter.id,
-  );
+  const day0 = (capacityCalendar.days ?? []).find((day) => day.date === '2026-12-11');
+  const day0Center = (day0?.centers ?? []).find((row) => row.workCenterId === workCenter.id);
   results.push({
     step: 'capacity-calendar-after-schedule',
     ok:
@@ -706,9 +655,7 @@ export async function runManufacturingSuite({
     `/work-orders/${workOrder.id}/operations/${releasedOp.id}/complete`,
     { method: 'POST', token },
   );
-  const doneOp = (afterOpComplete.operations ?? []).find(
-    (op) => op.id === releasedOp.id,
-  );
+  const doneOp = (afterOpComplete.operations ?? []).find((op) => op.id === releasedOp.id);
   results.push({
     step: 'work-order-operation-complete',
     ok:
@@ -716,8 +663,7 @@ export async function runManufacturingSuite({
       doneOp?.status === 'DONE' &&
       Number(doneOp?.plannedMinutes) === 15 &&
       Math.abs(Number(doneOp?.laborAmount) - expectedLaborAmount) < 0.0001 &&
-      Math.abs(Number(afterOpComplete.wipAmount) - expectedLaborAmount) <
-        0.0001,
+      Math.abs(Number(afterOpComplete.wipAmount) - expectedLaborAmount) < 0.0001,
     status: afterOpComplete?.status,
     opStatus: doneOp?.status,
     wipAmount: afterOpComplete?.wipAmount,
@@ -729,16 +675,15 @@ export async function runManufacturingSuite({
     { token },
   );
   const laborJournal = laborJournals.items.find(
-    (row) =>
-      row.sourceType === 'work_order_labor' && row.sourceId === laborSourceId,
+    (row) => row.sourceType === 'work_order_labor' && row.sourceId === laborSourceId,
   );
   const laborAccounts = await req('/gl/accounts?pageSize=100', { token });
-  const laborWipAccount = (
-    Array.isArray(laborAccounts) ? laborAccounts : []
-  ).find((row) => row.code === '1403');
-  const laborExpenseAccount = (
-    Array.isArray(laborAccounts) ? laborAccounts : []
-  ).find((row) => row.code === '6602');
+  const laborWipAccount = (Array.isArray(laborAccounts) ? laborAccounts : []).find(
+    (row) => row.code === '1403',
+  );
+  const laborExpenseAccount = (Array.isArray(laborAccounts) ? laborAccounts : []).find(
+    (row) => row.code === '6602',
+  );
   const hasLaborWipDebit = (laborJournal?.lines ?? []).some(
     (line) =>
       line.accountId === laborWipAccount?.id &&
@@ -826,11 +771,7 @@ export async function runManufacturingSuite({
     `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const componentAfterBackflush = sumStockQty(
-    levelsAfterBackflush,
-    componentItem.id,
-    warehouse.id,
-  );
+  const componentAfterBackflush = sumStockQty(levelsAfterBackflush, componentItem.id, warehouse.id);
   results.push({
     step: 'work-order-complete-backflush',
     ok:
@@ -872,9 +813,9 @@ export async function runManufacturingSuite({
   const wipAccount = (Array.isArray(wipAccounts) ? wipAccounts : []).find(
     (row) => row.code === '1403',
   );
-  const purchaseExpenseAccount = (
-    Array.isArray(wipAccounts) ? wipAccounts : []
-  ).find((row) => row.code === '6401');
+  const purchaseExpenseAccount = (Array.isArray(wipAccounts) ? wipAccounts : []).find(
+    (row) => row.code === '6401',
+  );
   const fgAccount = (Array.isArray(wipAccounts) ? wipAccounts : []).find(
     (row) => row.code === '1405',
   );
@@ -884,8 +825,7 @@ export async function runManufacturingSuite({
     { token },
   );
   const issueJournal = issueJournals.items.find(
-    (row) =>
-      row.sourceType === 'work_order_issue' && row.sourceId === issueSourceId,
+    (row) => row.sourceType === 'work_order_issue' && row.sourceId === issueSourceId,
   );
   const hasWipDebit = (issueJournal?.lines ?? []).some(
     (line) =>
@@ -938,52 +878,43 @@ export async function runManufacturingSuite({
       })),
     },
   });
-  const cancelIssueRetry = await req(
-    `/work-orders/${cancelTestWo.id}/issue`,
-    {
-      method: 'POST',
-      token,
-      headers: { 'idempotency-key': cancelIssueKey },
-      body: {
-        lines: cancelTestLines.map((line) => ({
-          workOrderLineId: line.id,
-          quantity: Number(line.requiredQuantity),
-        })),
-      },
+  const cancelIssueRetry = await req(`/work-orders/${cancelTestWo.id}/issue`, {
+    method: 'POST',
+    token,
+    headers: { 'idempotency-key': cancelIssueKey },
+    body: {
+      lines: cancelTestLines.map((line) => ({
+        workOrderLineId: line.id,
+        quantity: Number(line.requiredQuantity),
+      })),
     },
-  );
+  });
   results.push({
     step: 'issue-work-order-idempotent',
     ok:
       cancelIssueRetry.lines?.every(
         (line) =>
           Number(line.issuedQuantity) ===
-          Number(
-            cancelIssued.lines?.find((row) => row.id === line.id)
-              ?.issuedQuantity,
-          ),
+          Number(cancelIssued.lines?.find((row) => row.id === line.id)?.issuedQuantity),
       ) === true,
     issuedQuantity: cancelIssued.lines?.[0]?.issuedQuantity,
   });
-  const cancelledIssuedWo = await req(
-    `/work-orders/${cancelTestWo.id}/cancel`,
-    { method: 'POST', token },
-  );
+  const cancelledIssuedWo = await req(`/work-orders/${cancelTestWo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
   results.push({
     step: 'cancel-issued-work-order-reverses-wip',
     ok:
       cancelledIssuedWo.status === 'CANCELLED' &&
       Math.abs(Number(cancelledIssuedWo.wipAmount)) < 0.0001 &&
-      (cancelledIssuedWo.lines ?? []).every(
-        (line) => Number(line.issuedQuantity) === 0,
-      ),
+      (cancelledIssuedWo.lines ?? []).every((line) => Number(line.issuedQuantity) === 0),
     status: cancelledIssuedWo?.status,
     wipAmount: cancelledIssuedWo?.wipAmount,
   });
-  const cancelJournals = await reqPaged(
-    '/gl/journals?sourceType=work_order_cancel&pageSize=50',
-    { token },
-  );
+  const cancelJournals = await reqPaged('/gl/journals?sourceType=work_order_cancel&pageSize=50', {
+    token,
+  });
   const cancelJournal = (cancelJournals.items ?? []).find(
     (row) =>
       row.sourceType === 'work_order_cancel' &&
@@ -1020,18 +951,14 @@ export async function runManufacturingSuite({
   // Op20: setup 0 + run 3×5 = 15 min × 60/hour = 15
   const expectedLaborOp20 = 15;
   const afterAllOps = await completeAllWorkOrderOperations(token, workOrder.id);
-  const expectedWipBeforeComplete =
-    expectedWipAfterIssue + expectedLaborOp20;
+  const expectedWipBeforeComplete = expectedWipAfterIssue + expectedLaborOp20;
   results.push({
     step: 'work-order-all-operations-done',
     ok:
       (afterAllOps.operations ?? []).every((op) => op.status === 'DONE') &&
-      Math.abs(Number(afterAllOps.wipAmount) - expectedWipBeforeComplete) <
-        0.0001,
+      Math.abs(Number(afterAllOps.wipAmount) - expectedWipBeforeComplete) < 0.0001,
     wipAmount: afterAllOps?.wipAmount,
-    pendingOps: (afterAllOps.operations ?? []).filter(
-      (op) => op.status === 'PENDING',
-    ).length,
+    pendingOps: (afterAllOps.operations ?? []).filter((op) => op.status === 'PENDING').length,
   });
 
   const completeRequestKey = `smoke-complete-${workOrder.id}`;
@@ -1041,15 +968,12 @@ export async function runManufacturingSuite({
     headers: { 'idempotency-key': completeRequestKey },
     body: { quantity: 5 },
   });
-  const completedWoRetry = await req(
-    `/work-orders/${workOrder.id}/complete`,
-    {
-      method: 'POST',
-      token,
-      headers: { 'idempotency-key': completeRequestKey },
-      body: { quantity: 5 },
-    },
-  );
+  const completedWoRetry = await req(`/work-orders/${workOrder.id}/complete`, {
+    method: 'POST',
+    token,
+    headers: { 'idempotency-key': completeRequestKey },
+    body: { quantity: 5 },
+  });
   results.push({
     step: 'complete-work-order',
     ok:
@@ -1069,9 +993,7 @@ export async function runManufacturingSuite({
     { token },
   );
   const completeJournal = completeJournals.items.find(
-    (row) =>
-      row.sourceType === 'work_order_complete' &&
-      row.sourceId === completeSourceId,
+    (row) => row.sourceType === 'work_order_complete' && row.sourceId === completeSourceId,
   );
   const hasFgDebit = (completeJournal?.lines ?? []).some(
     (line) =>
@@ -1120,8 +1042,7 @@ export async function runManufacturingSuite({
   const fgItemAfterMfg = await req(`/items/${fgItem.id}`, { token });
   results.push({
     step: 'fg-unit-cost-after-wo-complete',
-    ok:
-      Math.abs(Number(fgItemAfterMfg.unitCost) - expectedFgUnitCost) < 0.0001,
+    ok: Math.abs(Number(fgItemAfterMfg.unitCost) - expectedFgUnitCost) < 0.0001,
     unitCost: fgItemAfterMfg?.unitCost,
     expected: expectedFgUnitCost,
   });
@@ -1196,9 +1117,7 @@ export async function runManufacturingSuite({
     { token },
   );
   const scrapJournal = scrapJournals.items.find(
-    (row) =>
-      row.sourceType === 'work_order_scrap' &&
-      row.sourceId === scrapSourceId,
+    (row) => row.sourceType === 'work_order_scrap' && row.sourceId === scrapSourceId,
   );
   const scrapGlAccounts = await req('/gl/accounts?pageSize=100', { token });
   const scrap6401 = (Array.isArray(scrapGlAccounts) ? scrapGlAccounts : []).find(
@@ -1243,9 +1162,7 @@ export async function runManufacturingSuite({
     body: {
       customerId: customer.id,
       warehouseId: warehouse.id,
-      lines: [
-        { itemId: fgItem.id, quantity: cogsShipQty, unitPrice: 20 },
-      ],
+      lines: [{ itemId: fgItem.id, quantity: cogsShipQty, unitPrice: 20 }],
     },
   });
   await submitAndApproveSalesOrder(token, cogsSo.id, warehouse.id);
@@ -1266,14 +1183,12 @@ export async function runManufacturingSuite({
     { token },
   );
   const shipCogsJournal = shipCogsJournals.items.find(
-    (row) =>
-      row.sourceType === 'sales_order_ship' &&
-      row.sourceId === shipCogsSourceId,
+    (row) => row.sourceType === 'sales_order_ship' && row.sourceId === shipCogsSourceId,
   );
   const cogsAccounts = await req('/gl/accounts?pageSize=100', { token });
-  const cogsExpenseAccount = (
-    Array.isArray(cogsAccounts) ? cogsAccounts : []
-  ).find((row) => row.code === '6402');
+  const cogsExpenseAccount = (Array.isArray(cogsAccounts) ? cogsAccounts : []).find(
+    (row) => row.code === '6402',
+  );
   const cogsFgAccount = (Array.isArray(cogsAccounts) ? cogsAccounts : []).find(
     (row) => row.code === '1405',
   );
@@ -1310,9 +1225,7 @@ export async function runManufacturingSuite({
     { token },
   );
   const unshipCogsJournal = unshipCogsJournals.items.find(
-    (row) =>
-      row.sourceType === 'sales_order_unship' &&
-      row.sourceId === unshipCogsSourceId,
+    (row) => row.sourceType === 'sales_order_unship' && row.sourceId === unshipCogsSourceId,
   );
   const hasUnshipFgDebit = (unshipCogsJournal?.lines ?? []).some(
     (line) =>
@@ -1479,9 +1392,7 @@ export async function runManufacturingSuite({
       plannedQuantity: 2,
     },
   });
-  const multiWoLeafLine = (multiWo.lines ?? []).find(
-    (line) => line.componentItemId === leafRaw.id,
-  );
+  const multiWoLeafLine = (multiWo.lines ?? []).find((line) => line.componentItemId === leafRaw.id);
   results.push({
     step: 'multi-level-wo-flattens-to-leaf',
     ok:
@@ -1503,9 +1414,7 @@ export async function runManufacturingSuite({
       warehouseId: warehouse.id,
     },
   });
-  const mrpLeaf = (mrpPreview.lines ?? []).find(
-    (line) => line.itemId === leafRaw.id,
-  );
+  const mrpLeaf = (mrpPreview.lines ?? []).find((line) => line.itemId === leafRaw.id);
   results.push({
     step: 'mrp-net-requirements-leaf',
     ok:
@@ -1542,8 +1451,7 @@ export async function runManufacturingSuite({
       mrpPo.warehouseId === warehouse.id &&
       Array.isArray(mrpPo.lines) &&
       mrpPo.lines.some(
-        (line) =>
-          line.itemId === leafRaw.id && Number(line.quantity) === mrpDraftQty,
+        (line) => line.itemId === leafRaw.id && Number(line.quantity) === mrpDraftQty,
       ) &&
       Array.isArray(mrpPoResult.skippedMakePartItemIds) &&
       mrpPoResult.skippedMakePartItemIds.length === 0,
@@ -1561,9 +1469,7 @@ export async function runManufacturingSuite({
       warehouseId: warehouse.id,
     },
   });
-  const mrpLeafAfterDraft = (mrpAfterDraft.lines ?? []).find(
-    (line) => line.itemId === leafRaw.id,
-  );
+  const mrpLeafAfterDraft = (mrpAfterDraft.lines ?? []).find((line) => line.itemId === leafRaw.id);
   results.push({
     step: 'mrp-net-counts-draft-po-supply',
     ok:
@@ -1603,17 +1509,11 @@ export async function runManufacturingSuite({
       warehouseId: warehouse.id,
     },
   });
-  const mrpLevelNetLeaf = (mrpLevelNet.lines ?? []).find(
-    (line) => line.itemId === leafRaw.id,
-  );
-  const mrpLevelNetSub = (mrpLevelNet.lines ?? []).find(
-    (line) => line.itemId === subAsm.id,
-  );
+  const mrpLevelNetLeaf = (mrpLevelNet.lines ?? []).find((line) => line.itemId === leafRaw.id);
+  const mrpLevelNetSub = (mrpLevelNet.lines ?? []).find((line) => line.itemId === subAsm.id);
   results.push({
     step: 'mrp-leaf-level-nets-intermediate-stock',
-    ok:
-      Number(mrpLevelNetLeaf?.grossQuantity) === 9 &&
-      mrpLevelNetSub === undefined,
+    ok: Number(mrpLevelNetLeaf?.grossQuantity) === 9 && mrpLevelNetSub === undefined,
     grossQuantity: mrpLevelNetLeaf?.grossQuantity,
     subInLines: Boolean(mrpLevelNetSub),
   });
@@ -1650,9 +1550,7 @@ export async function runManufacturingSuite({
       notes: 'smoke child subassembly',
     },
   });
-  const childLeafLine = (childWo.lines ?? []).find(
-    (line) => line.componentItemId === leafRaw.id,
-  );
+  const childLeafLine = (childWo.lines ?? []).find((line) => line.componentItemId === leafRaw.id);
   results.push({
     step: 'stop-at-make-child-wo-lines',
     ok:
@@ -1700,9 +1598,7 @@ export async function runManufacturingSuite({
       notes: 'smoke parent STOP_AT_MAKE',
     },
   });
-  const parentSubLine = (parentWo.lines ?? []).find(
-    (line) => line.componentItemId === subAsm.id,
-  );
+  const parentSubLine = (parentWo.lines ?? []).find((line) => line.componentItemId === subAsm.id);
   results.push({
     step: 'stop-at-make-parent-wo-stops-on-sub',
     ok:
@@ -1732,11 +1628,7 @@ export async function runManufacturingSuite({
     `/stock-levels?itemId=${encodeURIComponent(subAsm.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const subOnHandAfterParent = sumStockQty(
-    subStockAfterParent,
-    subAsm.id,
-    warehouse.id,
-  );
+  const subOnHandAfterParent = sumStockQty(subStockAfterParent, subAsm.id, warehouse.id);
   const fgStockAfterParent = await req(
     `/stock-levels?itemId=${encodeURIComponent(multiFg.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
@@ -1763,9 +1655,7 @@ export async function runManufacturingSuite({
       warehouseId: warehouse.id,
     },
   });
-  const mrpSub = (mrpStopPreview.lines ?? []).find(
-    (line) => line.itemId === subAsm.id,
-  );
+  const mrpSub = (mrpStopPreview.lines ?? []).find((line) => line.itemId === subAsm.id);
   results.push({
     step: 'mrp-stop-at-make-nets-subassembly',
     ok:
@@ -1798,9 +1688,7 @@ export async function runManufacturingSuite({
       notes: 'smoke demand-mrp open WO',
     },
   });
-  const demandWoLeaf = (demandWo.lines ?? []).find(
-    (line) => line.componentItemId === leafRaw.id,
-  );
+  const demandWoLeaf = (demandWo.lines ?? []).find((line) => line.componentItemId === leafRaw.id);
   await submitAndApproveWorkOrder(token, demandWo.id);
   await req(`/work-orders/${demandWo.id}/issue`, {
     method: 'POST',
@@ -1818,9 +1706,7 @@ export async function runManufacturingSuite({
       includeSalesOrders: false,
     },
   });
-  const demandWoLeafLine = (demandWoPreview.lines ?? []).find(
-    (line) => line.itemId === leafRaw.id,
-  );
+  const demandWoLeafLine = (demandWoPreview.lines ?? []).find((line) => line.itemId === leafRaw.id);
   results.push({
     step: 'mrp-demand-open-wo-remaining',
     ok:
@@ -1855,8 +1741,7 @@ export async function runManufacturingSuite({
       ],
     },
   });
-  const demandDraftPo =
-    demandDraftPoResult.purchaseOrder ?? demandDraftPoResult;
+  const demandDraftPo = demandDraftPoResult.purchaseOrder ?? demandDraftPoResult;
   const demandAfterDraft = await req('/mrp/demand-net-requirements', {
     method: 'POST',
     token,
@@ -1873,10 +1758,8 @@ export async function runManufacturingSuite({
     step: 'mrp-demand-draft-po-ignored-in-open',
     ok:
       demandDraftPo.status === 'DRAFT' &&
-      Number(demandAfterDraftLeaf?.grossQuantity) ===
-        Number(demandWoLeafLine?.grossQuantity) &&
-      Number(demandAfterDraftLeaf?.netQuantity) ===
-        Number(demandWoLeafLine?.netQuantity),
+      Number(demandAfterDraftLeaf?.grossQuantity) === Number(demandWoLeafLine?.grossQuantity) &&
+      Number(demandAfterDraftLeaf?.netQuantity) === Number(demandWoLeafLine?.netQuantity),
     beforeNet: demandWoLeafLine?.netQuantity,
     afterNet: demandAfterDraftLeaf?.netQuantity,
   });
@@ -1903,9 +1786,7 @@ export async function runManufacturingSuite({
       includeSalesOrders: true,
     },
   });
-  const demandSoSub = (demandSoPreview.lines ?? []).find(
-    (line) => line.itemId === subAsm.id,
-  );
+  const demandSoSub = (demandSoPreview.lines ?? []).find((line) => line.itemId === subAsm.id);
   results.push({
     step: 'mrp-demand-open-so-stop-at-make',
     ok:
@@ -1927,9 +1808,7 @@ export async function runManufacturingSuite({
   });
 
   const mrpDraftQuantity =
-    Number(demandSoSub?.netQuantity ?? 0) > 0
-      ? Number(demandSoSub?.netQuantity)
-      : 2;
+    Number(demandSoSub?.netQuantity ?? 0) > 0 ? Number(demandSoSub?.netQuantity) : 2;
   const mrpWoResult = await req('/mrp/work-orders', {
     method: 'POST',
     token,
@@ -1953,8 +1832,7 @@ export async function runManufacturingSuite({
       mrpDraftWo?.status === 'DRAFT' &&
       mrpDraftWo?.itemId === subAsm.id &&
       mrpDraftWo?.warehouseId === warehouse.id &&
-      Number(mrpDraftWo?.plannedQuantity) ===
-        mrpDraftQuantity &&
+      Number(mrpDraftWo?.plannedQuantity) === mrpDraftQuantity &&
       Array.isArray(mrpWoResult.skippedBuyPartItemIds) &&
       mrpWoResult.skippedBuyPartItemIds.length === 0,
     number: mrpDraftWo?.number,
@@ -2022,14 +1900,10 @@ export async function runManufacturingSuite({
       includeSalesOrders: true,
     },
   });
-  const pegCoveredSub = (pegCovered.lines ?? []).find(
-    (line) => line.itemId === subAsm.id,
-  );
+  const pegCoveredSub = (pegCovered.lines ?? []).find((line) => line.itemId === subAsm.id);
   results.push({
     step: 'mrp-demand-pegged-wo-covers-so',
-    ok:
-      Number(pegCoveredSub?.grossQuantity) === 2 &&
-      Number(demandSoSub?.grossQuantity) === 2,
+    ok: Number(pegCoveredSub?.grossQuantity) === 2 && Number(demandSoSub?.grossQuantity) === 2,
     pegBothGross: pegCoveredSub?.grossQuantity,
     soOnlyGross: demandSoSub?.grossQuantity,
   });
@@ -2076,9 +1950,7 @@ export async function runManufacturingSuite({
       includeSalesOrders: true,
     },
   });
-  const coveredSub = (demandBothCovered.lines ?? []).find(
-    (line) => line.itemId === subAsm.id,
-  );
+  const coveredSub = (demandBothCovered.lines ?? []).find((line) => line.itemId === subAsm.id);
   const coverWoOnly = await req('/mrp/demand-net-requirements', {
     method: 'POST',
     token,
@@ -2088,9 +1960,7 @@ export async function runManufacturingSuite({
       includeSalesOrders: false,
     },
   });
-  const coverWoOnlySub = (coverWoOnly.lines ?? []).find(
-    (line) => line.itemId === subAsm.id,
-  );
+  const coverWoOnlySub = (coverWoOnly.lines ?? []).find((line) => line.itemId === subAsm.id);
   results.push({
     step: 'mrp-demand-so-wo-fg-cover-no-double-count',
     ok:
@@ -2123,21 +1993,12 @@ export async function runManufacturingSuite({
   });
 
   await req(`/sales-orders/${demandSo.id}/cancel`, { method: 'POST', token });
-  await req(`/work-orders/${demandWo.id}/cancel`, { method: 'POST', token }).catch(
-    () => null,
-  );
+  await req(`/work-orders/${demandWo.id}/cancel`, { method: 'POST', token }).catch(() => null);
   // Issued WO cannot cancel; complete remaining coverage then leave COMPLETED.
   const demandWoOpen = await req(`/work-orders/${demandWo.id}`, { token });
-  if (
-    demandWoOpen.status === 'IN_PROGRESS' ||
-    demandWoOpen.status === 'RELEASED'
-  ) {
-    const remLine = (demandWoOpen.lines ?? []).find(
-      (line) => line.componentItemId === leafRaw.id,
-    );
-    const rem =
-      Number(remLine?.requiredQuantity ?? 0) -
-      Number(remLine?.issuedQuantity ?? 0);
+  if (demandWoOpen.status === 'IN_PROGRESS' || demandWoOpen.status === 'RELEASED') {
+    const remLine = (demandWoOpen.lines ?? []).find((line) => line.componentItemId === leafRaw.id);
+    const rem = Number(remLine?.requiredQuantity ?? 0) - Number(remLine?.issuedQuantity ?? 0);
     if (rem > 1e-9) {
       await req(`/work-orders/${demandWo.id}/issue`, {
         method: 'POST',
@@ -2148,8 +2009,7 @@ export async function runManufacturingSuite({
       });
     }
     const remComplete =
-      Number(demandWoOpen.plannedQuantity) -
-      Number(demandWoOpen.completedQuantity);
+      Number(demandWoOpen.plannedQuantity) - Number(demandWoOpen.completedQuantity);
     if (remComplete > 1e-9) {
       await req(`/work-orders/${demandWo.id}/complete`, {
         method: 'POST',
@@ -2248,10 +2108,7 @@ export async function runManufacturingSuite({
     purchaseOrderId: scReleased?.purchaseOrderId,
   });
 
-  const scLinkedPo = await req(
-    `/purchase-orders/${scReleased.purchaseOrderId}`,
-    { token },
-  );
+  const scLinkedPo = await req(`/purchase-orders/${scReleased.purchaseOrderId}`, { token });
   results.push({
     step: 'subcontract-linked-po',
     ok:
@@ -2311,9 +2168,7 @@ export async function runManufacturingSuite({
     { token },
   );
   const scIssueJournal = scIssueJournals.items.find(
-    (row) =>
-      row.sourceType === 'subcontract_issue' &&
-      row.sourceId === scIssueSourceId,
+    (row) => row.sourceType === 'subcontract_issue' && row.sourceId === scIssueSourceId,
   );
   results.push({
     step: 'gl-journal-after-subcontract-issue',
@@ -2345,30 +2200,24 @@ export async function runManufacturingSuite({
       notes: 'smoke sco cancel after issue',
     },
   });
-  const scCancelReleased = await submitAndApproveSubcontractOrder(
+  const scCancelReleased = await submitAndApproveSubcontractOrder(token, scCancelOrder.id);
+  const scCancelIssued = await req(`/subcontract-orders/${scCancelOrder.id}/issue`, {
+    method: 'POST',
     token,
-    scCancelOrder.id,
-  );
-  const scCancelIssued = await req(
-    `/subcontract-orders/${scCancelOrder.id}/issue`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        lines: [
-          {
-            subcontractOrderLineId: scCancelReleased.lines[0].id,
-            quantity: 2,
-          },
-        ],
-      },
+    body: {
+      lines: [
+        {
+          subcontractOrderLineId: scCancelReleased.lines[0].id,
+          quantity: 2,
+        },
+      ],
     },
-  );
+  });
   const scCancelLinkedPoId = scCancelReleased.purchaseOrderId;
-  const scCancelled = await req(
-    `/subcontract-orders/${scCancelOrder.id}/cancel`,
-    { method: 'POST', token },
-  );
+  const scCancelled = await req(`/subcontract-orders/${scCancelOrder.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
   const scCancelLinkedPo = scCancelLinkedPoId
     ? await req(`/purchase-orders/${scCancelLinkedPoId}`, { token })
     : null;
@@ -2387,9 +2236,7 @@ export async function runManufacturingSuite({
       scCancelIssued.status === 'IN_PROGRESS' &&
       scCancelled.status === 'CANCELLED' &&
       Math.abs(Number(scCancelled.wipAmount)) < 0.0001 &&
-      (scCancelled.lines ?? []).every(
-        (line) => Number(line.issuedQuantity) === 0,
-      ) &&
+      (scCancelled.lines ?? []).every((line) => Number(line.issuedQuantity) === 0) &&
       Boolean(scCancelJournal) &&
       scCancelJournal.status === 'POSTED' &&
       (!scCancelLinkedPoId || scCancelLinkedPo?.status === 'CANCELLED'),
@@ -2424,17 +2271,14 @@ export async function runManufacturingSuite({
     { token },
   );
   const scFeeJournal = scFeeJournals.items.find(
-    (row) =>
-      row.sourceType === 'subcontract_fee' && row.sourceId === scFeeSourceId,
+    (row) => row.sourceType === 'subcontract_fee' && row.sourceId === scFeeSourceId,
   );
   const scCompleteJournals = await reqPaged(
     `/gl/journals?sourceType=subcontract_complete&sourceId=${encodeURIComponent(scCompleteSourceId)}`,
     { token },
   );
   const scCompleteJournal = scCompleteJournals.items.find(
-    (row) =>
-      row.sourceType === 'subcontract_complete' &&
-      row.sourceId === scCompleteSourceId,
+    (row) => row.sourceType === 'subcontract_complete' && row.sourceId === scCompleteSourceId,
   );
   results.push({
     step: 'gl-journal-after-subcontract-receive',
@@ -2455,10 +2299,9 @@ export async function runManufacturingSuite({
     completeJournalId: scCompleteJournal?.id,
   });
 
-  const scLevelsAfter = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
-    { token },
-  );
+  const scLevelsAfter = await req(`/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`, {
+    token,
+  });
   const scCmpAfter = sumStockQty(scLevelsAfter, scCmp.id, warehouse.id);
   const scFgAfter = sumStockQty(scLevelsAfter, scFg.id, warehouse.id);
   const scFgItem = await req(`/items/${scFg.id}`, { token });
@@ -2473,10 +2316,7 @@ export async function runManufacturingSuite({
     unitCost: scFgItem?.unitCost,
   });
 
-  const scPoAfterReceive = await req(
-    `/purchase-orders/${scReleased.purchaseOrderId}`,
-    { token },
-  );
+  const scPoAfterReceive = await req(`/purchase-orders/${scReleased.purchaseOrderId}`, { token });
   results.push({
     step: 'subcontract-po-received-qty',
     ok:
@@ -2487,10 +2327,7 @@ export async function runManufacturingSuite({
   });
 
   // Normal stock receive on linked PO stays blocked after it is firm.
-  const scPoFirm = await submitAndApprovePurchaseOrder(
-    token,
-    scPoAfterReceive.id,
-  );
+  const scPoFirm = await submitAndApprovePurchaseOrder(token, scPoAfterReceive.id);
   results.push({
     step: 'subcontract-po-approve-after-receive',
     ok: scPoFirm.status === 'RECEIVED',
@@ -2520,10 +2357,7 @@ export async function runManufacturingSuite({
       token,
       body: { purchaseOrderId: scPoFirm.id, notes: 'smoke subcontract AP' },
     });
-    const issuedScInvoice = await submitAndApprovePurchaseInvoice(
-      token,
-      scInvoice.id,
-    );
+    const issuedScInvoice = await submitAndApprovePurchaseInvoice(token, scInvoice.id);
     scInvoiceTotal = issuedScInvoice.totalAmount;
     scInvoiceOk =
       issuedScInvoice.status === 'ISSUED' &&
@@ -2550,24 +2384,18 @@ export async function runManufacturingSuite({
       notes: 'smoke subcontract backflush',
     },
   });
-  const scBfReleased = await submitAndApproveSubcontractOrder(
-    token,
-    scBfOrder.id,
-  );
+  const scBfReleased = await submitAndApproveSubcontractOrder(token, scBfOrder.id);
   const scBfLevelsBefore = await req(
     `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
   const scBfCmpBefore = sumStockQty(scBfLevelsBefore, scCmp.id, warehouse.id);
   const scBfFgBefore = sumStockQty(scBfLevelsBefore, scFg.id, warehouse.id);
-  const scBfReceived = await req(
-    `/subcontract-orders/${scBfOrder.id}/receive`,
-    {
-      method: 'POST',
-      token,
-      body: { quantity: 2, backflush: true },
-    },
-  );
+  const scBfReceived = await req(`/subcontract-orders/${scBfOrder.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2, backflush: true },
+  });
   const expectedScBfIssueWip = 12; // 4 × 3
   const expectedScBfFee = 10; // 2 × 5
   const expectedScBfComplete = expectedScBfIssueWip + expectedScBfFee; // 22
@@ -2592,27 +2420,21 @@ export async function runManufacturingSuite({
     { token },
   );
   const scBfIssueJournal = scBfIssueJournals.items.find(
-    (row) =>
-      row.sourceType === 'subcontract_issue' &&
-      row.sourceId === scBfIssueSourceId,
+    (row) => row.sourceType === 'subcontract_issue' && row.sourceId === scBfIssueSourceId,
   );
   const scBfFeeJournals = await reqPaged(
     `/gl/journals?sourceType=subcontract_fee&sourceId=${encodeURIComponent(scBfFeeSourceId)}`,
     { token },
   );
   const scBfFeeJournal = scBfFeeJournals.items.find(
-    (row) =>
-      row.sourceType === 'subcontract_fee' &&
-      row.sourceId === scBfFeeSourceId,
+    (row) => row.sourceType === 'subcontract_fee' && row.sourceId === scBfFeeSourceId,
   );
   const scBfCompleteJournals = await reqPaged(
     `/gl/journals?sourceType=subcontract_complete&sourceId=${encodeURIComponent(scBfCompleteSourceId)}`,
     { token },
   );
   const scBfCompleteJournal = scBfCompleteJournals.items.find(
-    (row) =>
-      row.sourceType === 'subcontract_complete' &&
-      row.sourceId === scBfCompleteSourceId,
+    (row) => row.sourceType === 'subcontract_complete' && row.sourceId === scBfCompleteSourceId,
   );
   results.push({
     step: 'gl-journal-after-subcontract-backflush',

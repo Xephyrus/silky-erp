@@ -117,11 +117,7 @@ export function suggestBankReconMatches(
         if (a.entryDate !== b.entryDate) {
           return a.entryDate < b.entryDate ? -1 : 1;
         }
-        return a.journalLineId < b.journalLineId
-          ? -1
-          : a.journalLineId > b.journalLineId
-            ? 1
-            : 0;
+        return a.journalLineId < b.journalLineId ? -1 : a.journalLineId > b.journalLineId ? 1 : 0;
       });
 
     if (eligible.length === 0) continue;

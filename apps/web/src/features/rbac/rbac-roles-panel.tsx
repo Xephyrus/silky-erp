@@ -60,8 +60,7 @@ function PermissionCheckboxes({
       {permissionGroups.map(([group, resources]) => {
         const groupIds = resources.flatMap(([, list]) => list.map((p) => p.id));
         const selectedInGroup = groupIds.filter((id) => selected.has(id)).length;
-        const allSelected =
-          groupIds.length > 0 && selectedInGroup === groupIds.length;
+        const allSelected = groupIds.length > 0 && selectedInGroup === groupIds.length;
 
         return (
           <div
@@ -69,18 +68,14 @@ function PermissionCheckboxes({
             className="flex flex-col gap-3 rounded-md border border-border p-3 sm:p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h5 className="m-0 text-sm font-medium">
-                {t(`rbac.permission.group.${group}`)}
-              </h5>
+              <h5 className="m-0 text-sm font-medium">{t(`rbac.permission.group.${group}`)}</h5>
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   disabled={allSelected || groupIds.length === 0}
-                  onClick={() =>
-                    onChange(setGroupPermissions(selected, resources, true))
-                  }
+                  onClick={() => onChange(setGroupPermissions(selected, resources, true))}
                 >
                   {t('rbac.selectGroupAll')}
                 </Button>
@@ -89,9 +84,7 @@ function PermissionCheckboxes({
                   variant="secondary"
                   size="sm"
                   disabled={selectedInGroup === 0}
-                  onClick={() =>
-                    onChange(setGroupPermissions(selected, resources, false))
-                  }
+                  onClick={() => onChange(setGroupPermissions(selected, resources, false))}
                 >
                   {t('rbac.clearGroup')}
                 </Button>
@@ -110,15 +103,11 @@ function PermissionCheckboxes({
               </TableHeader>
               <TableBody>
                 {resources.map(([resource, list]) => {
-                  const byAction = new Map(
-                    list.map((p) => [String(p.action), p] as const),
-                  );
+                  const byAction = new Map(list.map((p) => [String(p.action), p] as const));
                   return (
                     <TableRow key={resource}>
                       <TableCell>
-                        <div className="font-medium">
-                          {permissionResourceLabel(t, resource)}
-                        </div>
+                        <div className="font-medium">{permissionResourceLabel(t, resource)}</div>
                       </TableCell>
                       {PERMISSION_ACTION_COLUMNS.map((action) => {
                         const perm = byAction.get(action);
@@ -130,9 +119,7 @@ function PermissionCheckboxes({
                                   id={`${idPrefix}-${perm.id}`}
                                   checked={selected.has(perm.id)}
                                   onCheckedChange={(checked) =>
-                                    onChange(
-                                      toggleId(selected, perm.id, checked === true),
-                                    )
+                                    onChange(toggleId(selected, perm.id, checked === true))
                                   }
                                   aria-label={`${permissionResourceLabel(t, resource)} · ${permissionActionLabel(t, action)}`}
                                 />
@@ -190,9 +177,7 @@ export function RbacRolesPanel({
 
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
-  const [createPermissionIds, setCreatePermissionIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const [createPermissionIds, setCreatePermissionIds] = useState<Set<string>>(new Set());
 
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [editPermissionIds, setEditPermissionIds] = useState<Set<string>>(new Set());
@@ -304,11 +289,7 @@ export function RbacRolesPanel({
 
   async function onDeleteRole(role: RoleDto) {
     if (PROTECTED_ROLE_CODES.has(role.code)) return;
-    if (
-      !window.confirm(
-        t('rbac.confirmDeleteRole', { name: role.name, code: role.code }),
-      )
-    ) {
+    if (!window.confirm(t('rbac.confirmDeleteRole', { name: role.name, code: role.code }))) {
       return;
     }
     onBusy(true);
@@ -437,10 +418,7 @@ export function RbacRolesPanel({
             </Field>
           </div>
           <div className="form-actions">
-            <Button
-              type="submit"
-              disabled={busy || !editMetaCode.trim() || !editMetaName.trim()}
-            >
+            <Button type="submit" disabled={busy || !editMetaCode.trim() || !editMetaName.trim()}>
               {busy ? t('common.saving') : t('rbac.saveMeta')}
             </Button>
             <Button

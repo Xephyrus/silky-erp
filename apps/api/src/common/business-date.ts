@@ -51,10 +51,7 @@ function zonedParts(value: Date, timeZone: string): ZonedParts {
  * Date-only strings are returned unchanged by callers; this helper is for
  * timestamps such as issuedAt/paidAt/new Date().
  */
-export function businessIsoDate(
-  value: Date,
-  timeZone = businessTimeZone(),
-): string {
+export function businessIsoDate(value: Date, timeZone = businessTimeZone()): string {
   if (Number.isNaN(value.getTime())) {
     throw new Error('Invalid date');
   }
@@ -78,9 +75,7 @@ export function zonedWallClockToUtc(
   timeZone = businessTimeZone(),
 ): Date | null {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate ?? '').trim());
-  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(
-    String(hhmm ?? '').trim(),
-  );
+  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(String(hhmm ?? '').trim());
   if (!dateMatch || !timeMatch) return null;
   if (!isValidTimeZone(timeZone)) return null;
 

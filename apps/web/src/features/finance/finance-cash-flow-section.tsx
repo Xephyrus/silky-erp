@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Input,
@@ -28,11 +23,7 @@ import type {
   GlAccountDto,
   PageMeta,
 } from '@silky/contracts';
-import {
-  cashFlowMappingApi,
-  glAccountApi,
-  glJournalApi,
-} from '../../lib/api';
+import { cashFlowMappingApi, glAccountApi, glJournalApi } from '../../lib/api';
 import { Pager } from '../../components/pager';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
@@ -61,23 +52,14 @@ export function FinanceCashFlowSection() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pageBusy, setPageBusy] = useState<string | null>(null);
 
-  const [cashFlowFrom, setCashFlowFrom] = useState(
-    () => `${new Date().getFullYear()}-01-01`,
-  );
+  const [cashFlowFrom, setCashFlowFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [cashFlowTo, setCashFlowTo] = useState(todayIsoDate());
-  const [cashFlowMethod, setCashFlowMethod] = useState<'direct' | 'indirect'>(
-    'direct',
-  );
+  const [cashFlowMethod, setCashFlowMethod] = useState<'direct' | 'indirect'>('direct');
   const [cashFlow, setCashFlow] = useState<CashFlowStatementDto | null>(null);
-  const [cashFlowMappings, setCashFlowMappings] = useState<
-    CashFlowAccountMappingDto[]
-  >([]);
-  const [liveCashFlowMappings, setLiveCashFlowMappings] = useState<
-    CashFlowAccountMappingDto[]
-  >([]);
+  const [cashFlowMappings, setCashFlowMappings] = useState<CashFlowAccountMappingDto[]>([]);
+  const [liveCashFlowMappings, setLiveCashFlowMappings] = useState<CashFlowAccountMappingDto[]>([]);
   const [cashFlowMappingPage, setCashFlowMappingPage] = useState(1);
-  const [cashFlowMappingMeta, setCashFlowMappingMeta] =
-    useState<PageMeta | null>(null);
+  const [cashFlowMappingMeta, setCashFlowMappingMeta] = useState<PageMeta | null>(null);
   const [cfmAccountId, setCfmAccountId] = useState('');
   const [cfmSection, setCfmSection] = useState<CashFlowSection>('operating');
   const [cfmWcRole, setCfmWcRole] = useState<CashFlowWcRole>('none');
@@ -86,12 +68,11 @@ export function FinanceCashFlowSection() {
     setLoading(true);
     setError(null);
     try {
-      const [liveAccountPage, pagedCashFlowMappings, liveCashFlowMappingPage] =
-        await Promise.all([
-          glAccountApi.list({ page: 1, pageSize: 100 }),
-          cashFlowMappingApi.list({ page: 1, pageSize: 20 }),
-          cashFlowMappingApi.list({ page: 1, pageSize: 100 }),
-        ]);
+      const [liveAccountPage, pagedCashFlowMappings, liveCashFlowMappingPage] = await Promise.all([
+        glAccountApi.list({ page: 1, pageSize: 100 }),
+        cashFlowMappingApi.list({ page: 1, pageSize: 20 }),
+        cashFlowMappingApi.list({ page: 1, pageSize: 100 }),
+      ]);
       setLiveAccounts(liveAccountPage.items);
       setCashFlowMappings(pagedCashFlowMappings.items);
       setCashFlowMappingPage(1);
@@ -194,12 +175,8 @@ export function FinanceCashFlowSection() {
     setMessage(null);
     try {
       const updated = await cashFlowMappingApi.update(row.id, patch);
-      setMessage(
-        t('finance.cashFlow.mapping.updated', { code: updated.accountCode }),
-      );
-      setCashFlowMappings((prev) =>
-        prev.map((m) => (m.id === updated.id ? updated : m)),
-      );
+      setMessage(t('finance.cashFlow.mapping.updated', { code: updated.accountCode }));
+      setCashFlowMappings((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
     } catch (err) {
       setError(formatPanelError(err, t));
     } finally {
@@ -213,9 +190,7 @@ export function FinanceCashFlowSection() {
     setMessage(null);
     try {
       await cashFlowMappingApi.delete(row.id);
-      setMessage(
-        t('finance.cashFlow.mapping.deleted', { code: row.accountCode }),
-      );
+      setMessage(t('finance.cashFlow.mapping.deleted', { code: row.accountCode }));
       setCashFlowMappings((prev) => prev.filter((m) => m.id !== row.id));
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -227,11 +202,7 @@ export function FinanceCashFlowSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('finance.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('finance.loading')} />
         <PageContentLoading />
       </>
     );
@@ -264,20 +235,14 @@ export function FinanceCashFlowSection() {
           </label>
           <label>
             {t('common.to')}
-            <Input
-              type="date"
-              value={cashFlowTo}
-              onChange={(e) => setCashFlowTo(e.target.value)}
-            />
+            <Input type="date" value={cashFlowTo} onChange={(e) => setCashFlowTo(e.target.value)} />
           </label>
           <label>
             {t('finance.cashFlow.method')}
             <NativeSelect
               value={cashFlowMethod}
               onChange={(e) =>
-                setCashFlowMethod(
-                  e.target.value === 'indirect' ? 'indirect' : 'direct',
-                )
+                setCashFlowMethod(e.target.value === 'indirect' ? 'indirect' : 'direct')
               }
             >
               <NativeSelectOption value="direct">
@@ -307,15 +272,12 @@ export function FinanceCashFlowSection() {
                     : t('finance.cashFlow.method.direct'),
               })}
             </p>
-            {cashFlow.method === 'indirect' &&
-            (cashFlow.operatingAdjustments?.length ?? 0) > 0 ? (
+            {cashFlow.method === 'indirect' && (cashFlow.operatingAdjustments?.length ?? 0) > 0 ? (
               <Table className="table">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('finance.cashFlow.colAdjustment')}</TableHead>
-                    <TableHead className="num">
-                      {t('finance.cashFlow.colNet')}
-                    </TableHead>
+                    <TableHead className="num">{t('finance.cashFlow.colNet')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -370,18 +332,14 @@ export function FinanceCashFlowSection() {
         <form className="form-grid mb-4" onSubmit={onCreateCashFlowMapping}>
           <label>
             {t('finance.cashFlow.mapping.account')}
-            <NativeSelect
-              value={cfmAccountId}
-              onChange={(e) => setCfmAccountId(e.target.value)}
-            >
+            <NativeSelect value={cfmAccountId} onChange={(e) => setCfmAccountId(e.target.value)}>
               <NativeSelectOption value="">
                 {t('finance.cashFlow.mapping.selectAccount')}
               </NativeSelectOption>
               {liveAccounts
                 .filter(
                   (a) =>
-                    a.code !== '1001' &&
-                    !liveCashFlowMappings.some((m) => m.accountId === a.id),
+                    a.code !== '1001' && !liveCashFlowMappings.some((m) => m.accountId === a.id),
                 )
                 .map((a) => (
                   <NativeSelectOption key={a.id} value={a.id}>
@@ -394,9 +352,7 @@ export function FinanceCashFlowSection() {
             {t('finance.cashFlow.mapping.section')}
             <NativeSelect
               value={cfmSection}
-              onChange={(e) =>
-                setCfmSection(e.target.value as CashFlowSection)
-              }
+              onChange={(e) => setCfmSection(e.target.value as CashFlowSection)}
             >
               <NativeSelectOption value="operating">
                 {t('finance.cashFlow.section.operating')}
@@ -413,9 +369,7 @@ export function FinanceCashFlowSection() {
             {t('finance.cashFlow.mapping.wcRole')}
             <NativeSelect
               value={cfmWcRole}
-              onChange={(e) =>
-                setCfmWcRole(e.target.value as CashFlowWcRole)
-              }
+              onChange={(e) => setCfmWcRole(e.target.value as CashFlowWcRole)}
             >
               <NativeSelectOption value="none">
                 {t('finance.cashFlow.mapping.wcRole.none')}
@@ -495,16 +449,12 @@ export function FinanceCashFlowSection() {
                       </NativeSelectOption>
                     </NativeSelect>
                   </TableCell>
-                  <TableCell>
-                    {row.isSystem ? t('common.yes') : t('common.no')}
-                  </TableCell>
+                  <TableCell>{row.isSystem ? t('common.yes') : t('common.no')}</TableCell>
                   <TableCell>
                     <Button
                       type="button"
                       variant="secondary"
-                      disabled={
-                        row.isSystem || busyId === `cfm-del-${row.id}`
-                      }
+                      disabled={row.isSystem || busyId === `cfm-del-${row.id}`}
                       onClick={() => void onDeleteCashFlowMapping(row)}
                     >
                       {t('common.delete')}

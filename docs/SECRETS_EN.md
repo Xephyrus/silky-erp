@@ -11,10 +11,10 @@
 
 ## Dual database modes
 
-| `DB_TYPE` | Purpose | Required vars |
-| --- | --- | --- |
-| `sqlite` (default) | Fast local boot via sql.js (no VS C++ required) | `SQLITE_PATH` |
-| `postgres` | Neon / shared team DB | `DATABASE_URL`, optional `DB_SSL` |
+| `DB_TYPE`          | Purpose                                         | Required vars                     |
+| ------------------ | ----------------------------------------------- | --------------------------------- |
+| `sqlite` (default) | Fast local boot via sql.js (no VS C++ required) | `SQLITE_PATH`                     |
+| `postgres`         | Neon / shared team DB                           | `DATABASE_URL`, optional `DB_SSL` |
 
 Switching modes does not require code changes — only env.
 

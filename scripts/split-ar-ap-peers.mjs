@@ -15,7 +15,7 @@ function write(name, content) {
 function stripFromMarker(src, marker) {
   const idx = src.indexOf(marker);
   if (idx < 0) return src;
-  // Keep closing `}\n` of class — find last `}\n` 
+  // Keep closing `}\n` of class — find last `}\n`
   const end = src.lastIndexOf('\n}');
   if (end < 0) return src.slice(0, idx) + '\n}\n';
   return src.slice(0, idx) + '\n}\n';
@@ -282,16 +282,10 @@ function stripSharedTailAndDead(src) {
       'CustomerEntity',
     ]);
     if (!h.includes('SalesInvoiceEntity')) {
-      h = h.replace(
-        'SalesCreditNoteEntity,',
-        'SalesInvoiceEntity,\n  SalesCreditNoteEntity,',
-      );
+      h = h.replace('SalesCreditNoteEntity,', 'SalesInvoiceEntity,\n  SalesCreditNoteEntity,');
     }
     if (!h.includes('SalesInvoiceStatus')) {
-      h = h.replace(
-        'SalesCreditNoteStatus,',
-        'SalesCreditNoteStatus,\n  SalesInvoiceStatus,',
-      );
+      h = h.replace('SalesCreditNoteStatus,', 'SalesCreditNoteStatus,\n  SalesInvoiceStatus,');
     }
     write('ar-credit-note.service.ts', h + body);
   }

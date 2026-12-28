@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -82,7 +78,10 @@ export class ArInvoiceService {
 
     if (query.status) {
       if (!Object.values(SalesInvoiceStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'finance.journal.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('inv.status = :status', { status: query.status });
     }
@@ -103,14 +102,20 @@ export class ArInvoiceService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('inv.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('inv.createdAt <= :to', { to });
     }
@@ -138,9 +143,7 @@ export class ArInvoiceService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toSalesInvoiceDto(row, paymentsByInvoiceId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toSalesInvoiceDto(row, paymentsByInvoiceId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -185,10 +188,7 @@ export class ArInvoiceService {
         where: {
           tenantId,
           salesOrderId: order.id,
-          status: In([
-            SalesInvoiceStatus.DRAFT,
-            SalesInvoiceStatus.PENDING_APPROVAL,
-          ]),
+          status: In([SalesInvoiceStatus.DRAFT, SalesInvoiceStatus.PENDING_APPROVAL]),
         },
       });
       if (existingOpen) {
@@ -203,16 +203,10 @@ export class ArInvoiceService {
         where: { salesOrderId: order.id, tenantId },
       });
       const shippedAmount = this.sumSalesShippedAmount(lines);
-      const invoicedAmount = await this.sumIssuedSalesInvoiceAmount(
-        manager,
-        tenantId,
-        order.id,
-      );
+      const invoicedAmount = await this.sumIssuedSalesInvoiceAmount(manager, tenantId, order.id);
       const totalBase = computeUninvoicedAmount(shippedAmount, invoicedAmount);
       if (totalBase <= 0) {
-        throw new BadRequestException(
-          'sales.invoice.noUninvoicedAmount',
-        );
+        throw new BadRequestException('sales.invoice.noUninvoicedAmount');
       }
 
       // Keep the unique active_source_key index as the one-draft-at-a-time
@@ -220,16 +214,9 @@ export class ArInvoiceService {
       // their amounts stay in open AR.
       await this.releaseOrderInvoiceSourceKey(manager, tenantId, order.id);
 
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        input.currency,
-        input.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
       const totalAmount =
-        fx.currency === fx.baseCurrency
-          ? totalBase
-          : round4(totalBase / fx.exchangeRate);
+        fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.invoice.noUninvoicedAmount');
       }
@@ -285,7 +272,10 @@ export class ArInvoiceService {
         throw new NotFoundException('sales.invoice.notFound');
       }
       if (row.status !== SalesInvoiceStatus.DRAFT) {
-        throw new BadRequestException({ message: 'sales.invoice.cannotUpdateStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotUpdateStatus',
+          args: { status: row.status },
+        });
       }
       if (input.notes !== undefined) {
         row.notes = normalizeNotes(input.notes);
@@ -327,7 +317,10 @@ export class ArInvoiceService {
         throw new NotFoundException('sales.invoice.notFound');
       }
       if (row.status !== SalesInvoiceStatus.DRAFT) {
-        throw new BadRequestException({ message: 'sales.invoice.cannotDeleteStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotDeleteStatus',
+          args: { status: row.status },
+        });
       }
       await payments.delete({ salesInvoiceId: row.id, tenantId });
       await invoices.remove(row);
@@ -377,21 +370,12 @@ export class ArInvoiceService {
       );
       const totalBase = computeUninvoicedAmount(shippedAmount, invoicedAmount);
       if (totalBase <= 0) {
-        throw new BadRequestException(
-          'sales.invoice.noUninvoicedAmountToIssue',
-        );
+        throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
       }
 
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        row.currency,
-        row.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, row.currency, row.exchangeRate);
       const totalAmount =
-        fx.currency === fx.baseCurrency
-          ? totalBase
-          : round4(totalBase / fx.exchangeRate);
+        fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
       }
@@ -465,27 +449,15 @@ export class ArInvoiceService {
       throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
     }
 
-    const fx = await resolveDocFxForTenant(
-      manager,
-      tenantId,
-      row.currency,
-      row.exchangeRate,
-    );
+    const fx = await resolveDocFxForTenant(manager, tenantId, row.currency, row.exchangeRate);
     const totalAmount =
-      fx.currency === fx.baseCurrency
-        ? totalBase
-        : round4(totalBase / fx.exchangeRate);
+      fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
     if (totalAmount <= 0) {
       throw new BadRequestException('sales.invoice.noUninvoicedAmountToIssue');
     }
 
     row.totalAmount = String(totalAmount);
-    const tax = await this.glService.resolveTaxSplit(
-      tenantId,
-      totalAmount,
-      row.taxRateId,
-      manager,
-    );
+    const tax = await this.glService.resolveTaxSplit(tenantId, totalAmount, row.taxRateId, manager);
     row.taxRateId = tax.taxRateId;
     row.taxAmount = String(tax.taxAmount);
     row.netAmount = String(tax.netAmount);
@@ -558,12 +530,7 @@ export class ArInvoiceService {
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('sales.invoice.cannotVoidWithPayments');
       }
-      await this.glService.reverseJournalForDocument(
-        tenantId,
-        'sales_invoice',
-        row.id,
-        manager,
-      );
+      await this.glService.reverseJournalForDocument(tenantId, 'sales_invoice', row.id, manager);
       row.status = SalesInvoiceStatus.CANCELLED;
       row.activeSourceKey = null;
       return this.toSalesInvoiceDto(await invoices.save(row));
@@ -598,12 +565,7 @@ export class ArInvoiceService {
           manager,
         );
       }
-      await this.glService.assertCancelAllowed(
-        tenantId,
-        'sales_invoice',
-        row.id,
-        manager,
-      );
+      await this.glService.assertCancelAllowed(tenantId, 'sales_invoice', row.id, manager);
       row.status = SalesInvoiceStatus.CANCELLED;
       row.activeSourceKey = null;
       return this.toSalesInvoiceDto(await invoices.save(row));
@@ -632,14 +594,20 @@ export class ArInvoiceService {
         row.status !== SalesInvoiceStatus.ISSUED &&
         row.status !== SalesInvoiceStatus.PARTIALLY_PAID
       ) {
-        throw new BadRequestException({ message: 'sales.invoice.cannotRecordPaymentStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotRecordPaymentStatus',
+          args: { status: row.status },
+        });
       }
 
       const total = round4(Number(row.totalAmount));
       const paid = round4(Number(row.paidAmount));
       const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'sales.invoice.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
+        throw new BadRequestException({
+          message: 'sales.invoice.paymentExceedsOpenBalance',
+          args: { amount, openBalance: round4(total - paid) },
+        });
       }
 
       const bank = await resolvePaymentBankAccount(
@@ -663,7 +631,11 @@ export class ArInvoiceService {
       );
 
       row.paidAmount = String(nextPaid);
-      applyIssuedDocPaidStatus(row, { paid: SalesInvoiceStatus.PAID, partiallyPaid: SalesInvoiceStatus.PARTIALLY_PAID, issued: SalesInvoiceStatus.ISSUED });
+      applyIssuedDocPaidStatus(row, {
+        paid: SalesInvoiceStatus.PAID,
+        partiallyPaid: SalesInvoiceStatus.PARTIALLY_PAID,
+        issued: SalesInvoiceStatus.ISSUED,
+      });
       const saved = await invoices.save(row);
       await this.glService.postArReceipt(
         tenantId,
@@ -691,7 +663,10 @@ export class ArInvoiceService {
       order.status !== SalesOrderStatus.PARTIALLY_SHIPPED &&
       order.status !== SalesOrderStatus.SHIPPED
     ) {
-      throw new BadRequestException({ message: 'sales.invoice.orderMustBeShipped', args: { status: order.status } });
+      throw new BadRequestException({
+        message: 'sales.invoice.orderMustBeShipped',
+        args: { status: order.status },
+      });
     }
   }
 
@@ -699,13 +674,7 @@ export class ArInvoiceService {
     return round4(
       lines.reduce(
         (sum, line) =>
-          round4(
-            sum +
-              moneyProduct(
-                Number(line.shippedQuantity),
-                Number(line.unitPrice),
-              ),
-          ),
+          round4(sum + moneyProduct(Number(line.shippedQuantity), Number(line.unitPrice))),
         0,
       ),
     );
@@ -733,13 +702,7 @@ export class ArInvoiceService {
     return round4(
       rows.reduce(
         (sum, row) =>
-          round4(
-            sum +
-              moneyProduct(
-                Number(row.totalAmount),
-                Number(row.exchangeRate ?? 1),
-              ),
-          ),
+          round4(sum + moneyProduct(Number(row.totalAmount), Number(row.exchangeRate ?? 1))),
         0,
       ),
     );
@@ -811,5 +774,4 @@ export class ArInvoiceService {
       bankAccountId: row.bankAccountId ?? null,
     };
   }
-
 }

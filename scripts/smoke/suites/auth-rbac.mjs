@@ -1,10 +1,4 @@
-export async function runAuthRbacSuite({
-  api,
-  timeoutMs,
-  req,
-  results,
-  apiErrorMessage,
-}) {
+export async function runAuthRbacSuite({ api, timeoutMs, req, results, apiErrorMessage }) {
   const unauth = await fetch(`${api}/items`, {
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -384,7 +378,9 @@ export async function runAuthRbacSuite({
     ok: !orgsAfterDeptDelete.some((org) => org.id === dept.id),
   });
 
-  const viewerRole = (await req('/roles?pageSize=100', { token })).find((role) => role.code === 'viewer');
+  const viewerRole = (await req('/roles?pageSize=100', { token })).find(
+    (role) => role.code === 'viewer',
+  );
   const provisionEmail = `smoke-user-${Date.now()}@silky.local`;
   const provisionPassword = 'smoke123456';
   const provisioned = await req('/users', {
@@ -399,7 +395,10 @@ export async function runAuthRbacSuite({
   });
   results.push({
     step: 'create-user',
-    ok: Boolean(provisioned?.id) && provisioned.email === provisionEmail && provisioned.isActive === true,
+    ok:
+      Boolean(provisioned?.id) &&
+      provisioned.email === provisionEmail &&
+      provisioned.isActive === true,
     id: provisioned?.id,
   });
 

@@ -88,11 +88,7 @@ export class ManufacturingService {
   createWorkCenter(tenantId: string, input: CreateWorkCenterRequest) {
     return this.workCenters.createWorkCenter(tenantId, input);
   }
-  updateWorkCenter(
-    tenantId: string,
-    id: string,
-    input: UpdateWorkCenterRequest,
-  ) {
+  updateWorkCenter(tenantId: string, id: string, input: UpdateWorkCenterRequest) {
     return this.workCenters.updateWorkCenter(tenantId, id, input);
   }
   deleteWorkCenter(tenantId: string, id: string) {
@@ -106,11 +102,7 @@ export class ManufacturingService {
     workCenterId: string,
     input: CreateWorkCenterChangeoverRuleRequest,
   ) {
-    return this.workCenters.createChangeoverRule(
-      tenantId,
-      workCenterId,
-      input,
-    );
+    return this.workCenters.createChangeoverRule(tenantId, workCenterId, input);
   }
   updateChangeoverRule(
     tenantId: string,
@@ -118,23 +110,10 @@ export class ManufacturingService {
     ruleId: string,
     input: UpdateWorkCenterChangeoverRuleRequest,
   ) {
-    return this.workCenters.updateChangeoverRule(
-      tenantId,
-      workCenterId,
-      ruleId,
-      input,
-    );
+    return this.workCenters.updateChangeoverRule(tenantId, workCenterId, ruleId, input);
   }
-  deleteChangeoverRule(
-    tenantId: string,
-    workCenterId: string,
-    ruleId: string,
-  ) {
-    return this.workCenters.deleteChangeoverRule(
-      tenantId,
-      workCenterId,
-      ruleId,
-    );
+  deleteChangeoverRule(tenantId: string, workCenterId: string, ruleId: string) {
+    return this.workCenters.deleteChangeoverRule(tenantId, workCenterId, ruleId);
   }
 
   loadCapacity(tenantId: string, query: CapacityLoadQuery = {}) {
@@ -172,11 +151,7 @@ export class ManufacturingService {
   createWorkOrder(tenantId: string, input: CreateWorkOrderRequest) {
     return this.workOrders.createWorkOrder(tenantId, input);
   }
-  updateWorkOrder(
-    tenantId: string,
-    workOrderId: string,
-    input: UpdateWorkOrderRequest,
-  ) {
+  updateWorkOrder(tenantId: string, workOrderId: string, input: UpdateWorkOrderRequest) {
     return this.workOrders.updateWorkOrder(tenantId, workOrderId, input);
   }
   deleteWorkOrder(tenantId: string, workOrderId: string) {
@@ -188,24 +163,13 @@ export class ManufacturingService {
   releaseWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrders.releaseWorkOrder(tenantId, workOrderId);
   }
-  applyApprovedWorkOrder(
-    tenantId: string,
-    workOrderId: string,
-    manager: EntityManager,
-  ) {
+  applyApprovedWorkOrder(tenantId: string, workOrderId: string, manager: EntityManager) {
     return this.workOrders.applyApprovedWorkOrder(tenantId, workOrderId, manager);
   }
-  revertWorkOrderApproval(
-    tenantId: string,
-    workOrderId: string,
-    manager: EntityManager,
-  ) {
+  revertWorkOrderApproval(tenantId: string, workOrderId: string, manager: EntityManager) {
     return this.workOrders.revertWorkOrderApproval(tenantId, workOrderId, manager);
   }
-  getWorkOrderKitStatus(
-    tenantId: string,
-    workOrderId: string,
-  ): Promise<WorkOrderKitStatusDto> {
+  getWorkOrderKitStatus(tenantId: string, workOrderId: string): Promise<WorkOrderKitStatusDto> {
     return this.workOrderIssue.getKitStatus(tenantId, workOrderId);
   }
   lockKit(tenantId: string, workOrderId: string) {
@@ -220,18 +184,9 @@ export class ManufacturingService {
     input: IssueWorkOrderRequest,
     idempotencyKey?: string,
   ) {
-    return this.workOrderIssue.issueWorkOrder(
-      tenantId,
-      workOrderId,
-      input,
-      idempotencyKey,
-    );
+    return this.workOrderIssue.issueWorkOrder(tenantId, workOrderId, input, idempotencyKey);
   }
-  unissueWorkOrder(
-    tenantId: string,
-    workOrderId: string,
-    input: UnissueWorkOrderRequest,
-  ) {
+  unissueWorkOrder(tenantId: string, workOrderId: string, input: UnissueWorkOrderRequest) {
     return this.workOrderIssue.unissueWorkOrder(tenantId, workOrderId, input);
   }
   completeWorkOrder(
@@ -253,12 +208,7 @@ export class ManufacturingService {
     input: ScrapWorkOrderRequest,
     idempotencyKey?: string,
   ) {
-    return this.workOrderFulfillment.scrapWorkOrder(
-      tenantId,
-      workOrderId,
-      input,
-      idempotencyKey,
-    );
+    return this.workOrderFulfillment.scrapWorkOrder(tenantId, workOrderId, input, idempotencyKey);
   }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrderFulfillment.cancelWorkOrder(tenantId, workOrderId);
@@ -276,11 +226,7 @@ export class ManufacturingService {
       input,
     );
   }
-  uncompleteWorkOrderOperation(
-    tenantId: string,
-    workOrderId: string,
-    operationId: string,
-  ) {
+  uncompleteWorkOrderOperation(tenantId: string, workOrderId: string, operationId: string) {
     return this.workOrderFulfillment.uncompleteWorkOrderOperation(
       tenantId,
       workOrderId,
@@ -291,10 +237,7 @@ export class ManufacturingService {
   mrpNetRequirements(tenantId: string, input: MrpNetRequirementsRequest) {
     return this.mrp.netRequirements(tenantId, input);
   }
-  mrpDemandNetRequirements(
-    tenantId: string,
-    input: MrpDemandNetRequirementsRequest,
-  ) {
+  mrpDemandNetRequirements(tenantId: string, input: MrpDemandNetRequirementsRequest) {
     return this.mrp.demandNetRequirements(tenantId, input);
   }
   createMrpPurchaseOrder(tenantId: string, input: CreateMrpPurchaseOrderRequest) {
@@ -313,11 +256,7 @@ export class ManufacturingService {
   createSubcontractOrder(tenantId: string, input: CreateSubcontractOrderRequest) {
     return this.subcontractOrders.createSubcontractOrder(tenantId, input);
   }
-  updateSubcontractOrder(
-    tenantId: string,
-    id: string,
-    input: UpdateSubcontractOrderRequest,
-  ) {
+  updateSubcontractOrder(tenantId: string, id: string, input: UpdateSubcontractOrderRequest) {
     return this.subcontractOrders.updateSubcontractOrder(tenantId, id, input);
   }
   deleteSubcontractOrder(tenantId: string, id: string) {
@@ -326,65 +265,22 @@ export class ManufacturingService {
   submitSubcontractOrder(tenantId: string, id: string) {
     return this.subcontractOrders.submitSubcontractOrder(tenantId, id);
   }
-  applyApprovedSubcontractOrder(
-    tenantId: string,
-    id: string,
-    manager: EntityManager,
-  ) {
-    return this.subcontractOrders.applyApprovedSubcontractOrder(
-      tenantId,
-      id,
-      manager,
-    );
+  applyApprovedSubcontractOrder(tenantId: string, id: string, manager: EntityManager) {
+    return this.subcontractOrders.applyApprovedSubcontractOrder(tenantId, id, manager);
   }
-  revertSubcontractOrderApproval(
-    tenantId: string,
-    id: string,
-    manager: EntityManager,
-  ) {
-    return this.subcontractOrders.revertSubcontractOrderApproval(
-      tenantId,
-      id,
-      manager,
-    );
+  revertSubcontractOrderApproval(tenantId: string, id: string, manager: EntityManager) {
+    return this.subcontractOrders.revertSubcontractOrderApproval(tenantId, id, manager);
   }
-  issueSubcontractOrder(
-    tenantId: string,
-    id: string,
-    input: IssueSubcontractOrderRequest,
-  ) {
-    return this.subcontractOrderIssue.issueSubcontractOrder(
-      tenantId,
-      id,
-      input,
-    );
+  issueSubcontractOrder(tenantId: string, id: string, input: IssueSubcontractOrderRequest) {
+    return this.subcontractOrderIssue.issueSubcontractOrder(tenantId, id, input);
   }
-  unissueSubcontractOrder(
-    tenantId: string,
-    id: string,
-    input: UnissueSubcontractOrderRequest,
-  ) {
-    return this.subcontractOrderIssue.unissueSubcontractOrder(
-      tenantId,
-      id,
-      input,
-    );
+  unissueSubcontractOrder(tenantId: string, id: string, input: UnissueSubcontractOrderRequest) {
+    return this.subcontractOrderIssue.unissueSubcontractOrder(tenantId, id, input);
   }
-  receiveSubcontractOrder(
-    tenantId: string,
-    id: string,
-    input: ReceiveSubcontractOrderRequest,
-  ) {
-    return this.subcontractOrderFulfillment.receiveSubcontractOrder(
-      tenantId,
-      id,
-      input,
-    );
+  receiveSubcontractOrder(tenantId: string, id: string, input: ReceiveSubcontractOrderRequest) {
+    return this.subcontractOrderFulfillment.receiveSubcontractOrder(tenantId, id, input);
   }
   cancelSubcontractOrder(tenantId: string, id: string) {
-    return this.subcontractOrderFulfillment.cancelSubcontractOrder(
-      tenantId,
-      id,
-    );
+    return this.subcontractOrderFulfillment.cancelSubcontractOrder(tenantId, id);
   }
 }

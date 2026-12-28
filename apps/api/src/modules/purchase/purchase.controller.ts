@@ -1,9 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type {
-  PurchaseOrderStatus,
-  PurchaseReturnStatus,
-  PurchaseRfqStatus,
-} from '@silky/common';
+import type { PurchaseOrderStatus, PurchaseReturnStatus, PurchaseRfqStatus } from '@silky/common';
 import type {
   ApiSuccess,
   ConvertPurchaseRfqResult,
@@ -39,14 +35,11 @@ export class PurchaseController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: VendorDto[]; meta: PageMeta }> {
-    const result = await this.purchaseService.listVendors(
-      RequestContext.currentTenantId(),
-      {
-        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.purchaseService.listVendors(RequestContext.currentTenantId(), {
+      deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -73,11 +66,7 @@ export class PurchaseController {
     @Body() body: UpdateVendorRequest,
   ): Promise<ApiSuccess<VendorDto>> {
     return {
-      data: await this.purchaseService.updateVendor(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.purchaseService.updateVendor(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -92,10 +81,7 @@ export class PurchaseController {
   @RequirePermissions('vendor:update')
   async restoreVendor(@Param('id') id: string): Promise<ApiSuccess<VendorDto>> {
     return {
-      data: await this.purchaseService.restoreVendor(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.restoreVendor(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -111,19 +97,16 @@ export class PurchaseController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: PurchaseOrderDto[]; meta: PageMeta }> {
-    const result = await this.purchaseService.listPurchaseOrders(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as PurchaseOrderStatus) || undefined,
-        number: number || undefined,
-        vendorId: vendorId || undefined,
-        salesOrderId: salesOrderId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.purchaseService.listPurchaseOrders(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as PurchaseOrderStatus) || undefined,
+      number: number || undefined,
+      vendorId: vendorId || undefined,
+      salesOrderId: salesOrderId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -131,10 +114,7 @@ export class PurchaseController {
   @RequirePermissions('purchase_order:read')
   async getPurchaseOrder(@Param('id') id: string): Promise<ApiSuccess<PurchaseOrderDto>> {
     return {
-      data: await this.purchaseService.getPurchaseOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.getPurchaseOrder(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -144,10 +124,7 @@ export class PurchaseController {
     @Body() body: CreatePurchaseOrderRequest,
   ): Promise<ApiSuccess<PurchaseOrderDto>> {
     return {
-      data: await this.purchaseService.createPurchaseOrder(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.purchaseService.createPurchaseOrder(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -168,39 +145,24 @@ export class PurchaseController {
 
   @Delete('purchase-orders/:id')
   @RequirePermissions('purchase_order:delete')
-  async deletePurchaseOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.purchaseService.deletePurchaseOrder(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deletePurchaseOrder(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.purchaseService.deletePurchaseOrder(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('purchase-orders/:id/submit')
   @RequirePermissions('purchase_order:update')
-  async submitPurchaseOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PurchaseOrderDto>> {
+  async submitPurchaseOrder(@Param('id') id: string): Promise<ApiSuccess<PurchaseOrderDto>> {
     return {
-      data: await this.purchaseService.submitPurchaseOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.submitPurchaseOrder(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('purchase-orders/:id/cancel')
   @RequirePermissions('purchase_order:update')
-  async cancelPurchaseOrder(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PurchaseOrderDto>> {
+  async cancelPurchaseOrder(@Param('id') id: string): Promise<ApiSuccess<PurchaseOrderDto>> {
     return {
-      data: await this.purchaseService.cancelPurchaseOrder(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.cancelPurchaseOrder(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -245,18 +207,15 @@ export class PurchaseController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: PurchaseRfqDto[]; meta: PageMeta }> {
-    const result = await this.purchaseService.listPurchaseRfqs(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as PurchaseRfqStatus) || undefined,
-        number: number || undefined,
-        vendorId: vendorId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.purchaseService.listPurchaseRfqs(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as PurchaseRfqStatus) || undefined,
+      number: number || undefined,
+      vendorId: vendorId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -264,10 +223,7 @@ export class PurchaseController {
   @RequirePermissions('purchase_rfq:read')
   async getPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
     return {
-      data: await this.purchaseService.getPurchaseRfq(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.getPurchaseRfq(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -277,10 +233,7 @@ export class PurchaseController {
     @Body() body: CreatePurchaseRfqRequest,
   ): Promise<ApiSuccess<PurchaseRfqDto>> {
     return {
-      data: await this.purchaseService.createPurchaseRfq(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.purchaseService.createPurchaseRfq(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -310,10 +263,7 @@ export class PurchaseController {
   @RequirePermissions('purchase_rfq:update')
   async sendPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
     return {
-      data: await this.purchaseService.sendPurchaseRfq(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.sendPurchaseRfq(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -321,10 +271,7 @@ export class PurchaseController {
   @RequirePermissions('purchase_rfq:update')
   async acceptPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
     return {
-      data: await this.purchaseService.acceptPurchaseRfq(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.acceptPurchaseRfq(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -332,10 +279,7 @@ export class PurchaseController {
   @RequirePermissions('purchase_rfq:update')
   async rejectPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
     return {
-      data: await this.purchaseService.rejectPurchaseRfq(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.rejectPurchaseRfq(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -343,23 +287,15 @@ export class PurchaseController {
   @RequirePermissions('purchase_rfq:update')
   async cancelPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<PurchaseRfqDto>> {
     return {
-      data: await this.purchaseService.cancelPurchaseRfq(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.cancelPurchaseRfq(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('purchase-rfqs/:id/convert')
   @RequirePermissions('purchase_rfq:update')
-  async convertPurchaseRfq(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<ConvertPurchaseRfqResult>> {
+  async convertPurchaseRfq(@Param('id') id: string): Promise<ApiSuccess<ConvertPurchaseRfqResult>> {
     return {
-      data: await this.purchaseService.convertPurchaseRfq(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.convertPurchaseRfq(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -395,10 +331,7 @@ export class PurchaseController {
   @RequirePermissions('purchase_return:read')
   async getPurchaseReturn(@Param('id') id: string): Promise<ApiSuccess<PurchaseReturnDto>> {
     return {
-      data: await this.purchaseService.getPurchaseReturn(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.getPurchaseReturn(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -408,10 +341,7 @@ export class PurchaseController {
     @Body() body: CreatePurchaseReturnRequest,
   ): Promise<ApiSuccess<PurchaseReturnDto>> {
     return {
-      data: await this.purchaseService.createPurchaseReturn(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.purchaseService.createPurchaseReturn(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -432,39 +362,24 @@ export class PurchaseController {
 
   @Delete('purchase-returns/:id')
   @RequirePermissions('purchase_return:delete')
-  async deletePurchaseReturn(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.purchaseService.deletePurchaseReturn(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deletePurchaseReturn(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.purchaseService.deletePurchaseReturn(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('purchase-returns/:id/submit')
   @RequirePermissions('purchase_return:update')
-  async submitPurchaseReturn(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+  async submitPurchaseReturn(@Param('id') id: string): Promise<ApiSuccess<PurchaseReturnDto>> {
     return {
-      data: await this.purchaseService.submitPurchaseReturn(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.submitPurchaseReturn(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('purchase-returns/:id/cancel')
   @RequirePermissions('purchase_return:update')
-  async cancelPurchaseReturn(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+  async cancelPurchaseReturn(@Param('id') id: string): Promise<ApiSuccess<PurchaseReturnDto>> {
     return {
-      data: await this.purchaseService.cancelPurchaseReturn(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.purchaseService.cancelPurchaseReturn(RequestContext.currentTenantId(), id),
     };
   }
 

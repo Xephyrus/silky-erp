@@ -1,15 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  PurchaseOrderStatus,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PurchaseOrderStatus } from '@silky/common';
 import type {
   CreateVendorRequest,
   ListMasterQuery,
@@ -31,10 +23,7 @@ export class VendorService {
 
   private readonly referenceCache = createReferenceCache();
 
-  async listVendors(
-    tenantId: string,
-    query: ListMasterQuery = {},
-  ): Promise<Paginated<VendorDto>> {
+  async listVendors(tenantId: string, query: ListMasterQuery = {}): Promise<Paginated<VendorDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -45,9 +34,7 @@ export class VendorService {
       `vendors:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
         const [rows, total] = await this.vendors.findAndCount({
-          where: deletedOnly
-            ? { tenantId, deletedAt: Not(IsNull()) }
-            : { tenantId },
+          where: deletedOnly ? { tenantId, deletedAt: Not(IsNull()) } : { tenantId },
           withDeleted: deletedOnly,
           order: { code: 'ASC' },
           skip: (page - 1) * pageSize,
@@ -78,9 +65,7 @@ export class VendorService {
     const code = input.code.trim();
     await this.assertUniqueVendorCode(tenantId, code);
     const contact = this.normalizePartnerContact(input);
-    const paymentTermsDays = this.normalizePaymentTermsDays(
-      input.paymentTermsDays,
-    );
+    const paymentTermsDays = this.normalizePaymentTermsDays(input.paymentTermsDays);
     const saved = await this.vendors.save(
       this.vendors.create({
         tenantId,
@@ -135,9 +120,7 @@ export class VendorService {
       row.address = this.normalizeOptionalText(input.address, 500);
     }
     if (input.paymentTermsDays !== undefined) {
-      row.paymentTermsDays = this.normalizePaymentTermsDays(
-        input.paymentTermsDays,
-      );
+      row.paymentTermsDays = this.normalizePaymentTermsDays(input.paymentTermsDays);
     }
     const saved = await this.vendors.save(row);
     this.referenceCache.deletePrefix(`vendors:${tenantId}:`);
@@ -191,9 +174,7 @@ export class VendorService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.vendors.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
       withDeleted: true,
     });
     if (existing) {
@@ -201,10 +182,7 @@ export class VendorService {
     }
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -247,14 +225,11 @@ export class VendorService {
       contactPhone: row.contactPhone ?? null,
       contactEmail: row.contactEmail ?? null,
       address: row.address ?? null,
-      paymentTermsDays:
-        row.paymentTermsDays == null ? null : Number(row.paymentTermsDays),
+      paymentTermsDays: row.paymentTermsDays == null ? null : Number(row.paymentTermsDays),
     };
   }
 
-  private normalizePaymentTermsDays(
-    value: number | null | undefined,
-  ): number | null {
+  private normalizePaymentTermsDays(value: number | null | undefined): number | null {
     if (value === undefined || value === null) {
       return null;
     }

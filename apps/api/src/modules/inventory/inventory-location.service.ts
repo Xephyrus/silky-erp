@@ -1,14 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Not, Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
@@ -19,11 +12,7 @@ import type {
   WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
-import {
-  StockLevelEntity,
-  WarehouseBinEntity,
-  WarehouseEntity,
-} from '@silky/database';
+import { StockLevelEntity, WarehouseBinEntity, WarehouseEntity } from '@silky/database';
 import { createReferenceCache } from '../../common/ttl-cache.js';
 
 const DEFAULT_BIN_CODE = 'DEFAULT';
@@ -57,9 +46,7 @@ export class InventoryLocationService {
       `warehouses:${tenantId}:${deletedOnly ? 'deleted' : 'active'}:p${page}:s${pageSize}`,
       async () => {
         const [rows, total] = await this.warehouses.findAndCount({
-          where: deletedOnly
-            ? { tenantId, deletedAt: Not(IsNull()) }
-            : { tenantId },
+          where: deletedOnly ? { tenantId, deletedAt: Not(IsNull()) } : { tenantId },
           withDeleted: deletedOnly,
           order: { code: 'ASC' },
           skip: (page - 1) * pageSize,
@@ -86,10 +73,7 @@ export class InventoryLocationService {
     return this.toWarehouseDto(row);
   }
 
-  async createWarehouse(
-    tenantId: string,
-    input: CreateWarehouseRequest,
-  ): Promise<WarehouseDto> {
+  async createWarehouse(tenantId: string, input: CreateWarehouseRequest): Promise<WarehouseDto> {
     const code = input.code.trim();
     if (code.toUpperCase() === TRANSIT_WAREHOUSE_CODE) {
       throw new BadRequestException('inventory.warehouse.reservedTransitCode');
@@ -187,10 +171,7 @@ export class InventoryLocationService {
     return this.toWarehouseDto(row);
   }
 
-  async listWarehouseBins(
-    tenantId: string,
-    warehouseId: string,
-  ): Promise<WarehouseBinDto[]> {
+  async listWarehouseBins(tenantId: string, warehouseId: string): Promise<WarehouseBinDto[]> {
     await this.assertWarehouse(tenantId, warehouseId);
     await this.getDefaultBin(tenantId, warehouseId);
     const rows = await this.warehouseBins.find({
@@ -253,11 +234,7 @@ export class InventoryLocationService {
     return this.toWarehouseBinDto(await this.warehouseBins.save(row));
   }
 
-  async deleteWarehouseBin(
-    tenantId: string,
-    warehouseId: string,
-    binId: string,
-  ): Promise<void> {
+  async deleteWarehouseBin(tenantId: string, warehouseId: string, binId: string): Promise<void> {
     const row = await this.warehouseBins.findOne({
       where: { id: binId, warehouseId, tenantId },
     });
@@ -301,12 +278,8 @@ export class InventoryLocationService {
     tenantId: string,
     manager?: EntityManager,
   ): Promise<WarehouseEntity> {
-    const warehouses = manager
-      ? manager.getRepository(WarehouseEntity)
-      : this.warehouses;
-    const bins = manager
-      ? manager.getRepository(WarehouseBinEntity)
-      : this.warehouseBins;
+    const warehouses = manager ? manager.getRepository(WarehouseEntity) : this.warehouses;
+    const bins = manager ? manager.getRepository(WarehouseBinEntity) : this.warehouseBins;
 
     let row = await warehouses.findOne({
       where: { tenantId, isTransit: true },
@@ -379,9 +352,7 @@ export class InventoryLocationService {
     warehouseId: string,
     manager?: EntityManager,
   ): Promise<WarehouseBinEntity> {
-    const bins = manager
-      ? manager.getRepository(WarehouseBinEntity)
-      : this.warehouseBins;
+    const bins = manager ? manager.getRepository(WarehouseBinEntity) : this.warehouseBins;
     let bin = await bins.findOne({
       where: { tenantId, warehouseId, isDefault: true },
     });
@@ -425,9 +396,7 @@ export class InventoryLocationService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.warehouses.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
     });
     if (existing) {
       throw new BadRequestException({

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, type EntityManager, Repository } from 'typeorm';
 import {
@@ -20,11 +16,7 @@ import type {
   ReverseGlJournalRequest,
   UpdateGlJournalRequest,
 } from '@silky/contracts';
-import {
-  GlAccountEntity,
-  GlJournalEntity,
-  GlJournalLineEntity,
-} from '@silky/database';
+import { GlAccountEntity, GlJournalEntity, GlJournalLineEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
@@ -70,9 +62,7 @@ export class GlJournalService {
     sourceId: string,
     manager?: EntityManager,
   ): Promise<boolean> {
-    const repo = manager
-      ? manager.getRepository(GlJournalEntity)
-      : this.journals;
+    const repo = manager ? manager.getRepository(GlJournalEntity) : this.journals;
     const row = await repo.findOne({
       where: {
         tenantId,
@@ -91,9 +81,7 @@ export class GlJournalService {
     manager?: EntityManager,
   ): Promise<void> {
     if (await this.hasPostedJournal(tenantId, sourceType, sourceId, manager)) {
-      throw new BadRequestException(
-        'finance.journal.cannotCancelDocumentWithPosted',
-      );
+      throw new BadRequestException('finance.journal.cannotCancelDocumentWithPosted');
     }
   }
 
@@ -262,12 +250,13 @@ export class GlJournalService {
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    const qb = this.journals
-      .createQueryBuilder('j')
-      .where('j.tenantId = :tenantId', { tenantId });
+    const qb = this.journals.createQueryBuilder('j').where('j.tenantId = :tenantId', { tenantId });
     if (query.status) {
       if (!Object.values(GlJournalStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'finance.journal.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('j.status = :status', { status: query.status });
     }
@@ -311,9 +300,7 @@ export class GlJournalService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toJournalDto(row, linesByJournalId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toJournalDto(row, linesByJournalId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -334,16 +321,10 @@ export class GlJournalService {
     return this.toJournalDto(row);
   }
 
-  async createJournal(
-    tenantId: string,
-    input: CreateGlJournalRequest,
-  ): Promise<GlJournalDto> {
+  async createJournal(tenantId: string, input: CreateGlJournalRequest): Promise<GlJournalDto> {
     await this.coa.ensureDefaultAccounts(tenantId);
     const entryDate = requireIsoDate(input.entryDate, 'entryDate');
-    const resolved = await this.resolveManualJournalLines(
-      tenantId,
-      input.lines ?? [],
-    );
+    const resolved = await this.resolveManualJournalLines(tenantId, input.lines ?? []);
     this.assertBalanced(resolved);
     await this.assertPostableAccounts(tenantId, resolved);
 
@@ -371,20 +352,20 @@ export class GlJournalService {
             accountId: line.accountId,
             debit: String(line.debit),
             credit: String(line.credit),
-            foreignDebit:
-              line.foreignDebit == null ? null : String(line.foreignDebit),
-            foreignCredit:
-              line.foreignCredit == null ? null : String(line.foreignCredit),
-            exchangeRate:
-              line.exchangeRate == null ? null : String(line.exchangeRate),
+            foreignDebit: line.foreignDebit == null ? null : String(line.foreignDebit),
+            foreignCredit: line.foreignCredit == null ? null : String(line.foreignCredit),
+            exchangeRate: line.exchangeRate == null ? null : String(line.exchangeRate),
             memo: line.memo,
           }),
         ),
       );
-      return this.toJournalDto(journal, await linesRepo.find({
-        where: { journalId: journal.id, tenantId },
-        order: { createdAt: 'ASC' },
-      }));
+      return this.toJournalDto(
+        journal,
+        await linesRepo.find({
+          where: { journalId: journal.id, tenantId },
+          order: { createdAt: 'ASC' },
+        }),
+      );
     });
   }
 
@@ -393,11 +374,7 @@ export class GlJournalService {
     id: string,
     input: UpdateGlJournalRequest,
   ): Promise<GlJournalDto> {
-    if (
-      input.memo === undefined &&
-      input.lines === undefined &&
-      input.entryDate === undefined
-    ) {
+    if (input.memo === undefined && input.lines === undefined && input.entryDate === undefined) {
       throw new BadRequestException('common.atLeastOneField');
     }
     return this.dataSource.transaction(async (manager) => {
@@ -417,11 +394,7 @@ export class GlJournalService {
         row.memo = this.normalizeMemo(input.memo);
       }
       if (input.lines !== undefined) {
-        const resolved = await this.resolveManualJournalLines(
-          tenantId,
-          input.lines,
-          manager,
-        );
+        const resolved = await this.resolveManualJournalLines(tenantId, input.lines, manager);
         this.assertBalanced(resolved);
         await this.assertPostableAccounts(tenantId, resolved, manager);
         await linesRepo.delete({ journalId: row.id, tenantId });
@@ -433,12 +406,9 @@ export class GlJournalService {
               accountId: line.accountId,
               debit: String(line.debit),
               credit: String(line.credit),
-              foreignDebit:
-                line.foreignDebit == null ? null : String(line.foreignDebit),
-              foreignCredit:
-                line.foreignCredit == null ? null : String(line.foreignCredit),
-              exchangeRate:
-                line.exchangeRate == null ? null : String(line.exchangeRate),
+              foreignDebit: line.foreignDebit == null ? null : String(line.foreignDebit),
+              foreignCredit: line.foreignCredit == null ? null : String(line.foreignCredit),
+              exchangeRate: line.exchangeRate == null ? null : String(line.exchangeRate),
               memo: line.memo,
             }),
           ),
@@ -501,14 +471,8 @@ export class GlJournalService {
       }));
       this.assertBalanced(normalized);
       await this.assertPostableAccounts(tenantId, normalized, manager);
-      await this.accountingPeriods.assertOpenForDate(
-        tenantId,
-        row.entryDate,
-        manager,
-      );
-      const documentAmount = round4(
-        normalized.reduce((sum, line) => round4(sum + line.debit), 0),
-      );
+      await this.accountingPeriods.assertOpenForDate(tenantId, row.entryDate, manager);
+      const documentAmount = round4(normalized.reduce((sum, line) => round4(sum + line.debit), 0));
       row.status = GlJournalStatus.PENDING_APPROVAL;
       await journals.save(row);
       await this.approvalWriter.createPending(
@@ -552,11 +516,7 @@ export class GlJournalService {
     }));
     this.assertBalanced(normalized);
     await this.assertPostableAccounts(tenantId, normalized, manager);
-    await this.accountingPeriods.assertOpenForDate(
-      tenantId,
-      row.entryDate,
-      manager,
-    );
+    await this.accountingPeriods.assertOpenForDate(tenantId, row.entryDate, manager);
     row.status = GlJournalStatus.POSTED;
     row.postedAt = new Date();
     await journals.save(row);
@@ -600,13 +560,8 @@ export class GlJournalService {
       if (row.reversesJournalId) {
         throw new BadRequestException('finance.journal.cannotReverseReversing');
       }
-      if (
-        row.sourceType != null &&
-        GL_BUSINESS_JOURNAL_SOURCES.has(row.sourceType)
-      ) {
-        throw new BadRequestException(
-          'finance.journal.cannotReverseBusinessJournal',
-        );
+      if (row.sourceType != null && GL_BUSINESS_JOURNAL_SOURCES.has(row.sourceType)) {
+        throw new BadRequestException('finance.journal.cannotReverseBusinessJournal');
       }
       const already = await journals.findOne({
         where: { tenantId, reversesJournalId: row.id },
@@ -660,9 +615,7 @@ export class GlJournalService {
     });
   }
 
-  normalizeLines(
-    lines: JournalLineInput[],
-  ): Array<{
+  normalizeLines(lines: JournalLineInput[]): Array<{
     accountId: string;
     debit: number;
     credit: number;
@@ -675,9 +628,7 @@ export class GlJournalService {
     }
   }
 
-  assertBalanced(
-    lines: Array<{ debit: number; credit: number }>,
-  ): void {
+  assertBalanced(lines: Array<{ debit: number; credit: number }>): void {
     try {
       assertJournalBalanced(lines);
     } catch (err) {
@@ -690,18 +641,22 @@ export class GlJournalService {
     lines: Array<{ accountId: string }>,
     manager?: EntityManager,
   ): Promise<void> {
-    const repo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
+    const repo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
     for (const line of lines) {
       const account = await repo.findOne({
         where: { id: line.accountId, tenantId },
       });
       if (!account) {
-        throw new BadRequestException({ message: 'finance.coa.notFoundById', args: { accountId: line.accountId } });
+        throw new BadRequestException({
+          message: 'finance.coa.notFoundById',
+          args: { accountId: line.accountId },
+        });
       }
       if (!account.isPostable) {
-        throw new BadRequestException({ message: 'finance.coa.notPostable', args: { code: account.code } });
+        throw new BadRequestException({
+          message: 'finance.coa.notPostable',
+          args: { code: account.code },
+        });
       }
     }
   }
@@ -723,9 +678,7 @@ export class GlJournalService {
       throw new BadRequestException('finance.journal.requiresAtLeastTwoLines');
     }
     const base = await this.coa.requireBaseCurrency(tenantId);
-    const accountsRepo = manager
-      ? manager.getRepository(GlAccountEntity)
-      : this.accounts;
+    const accountsRepo = manager ? manager.getRepository(GlAccountEntity) : this.accounts;
     const resolved: ResolvedJournalLine[] = [];
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i]!;
@@ -746,12 +699,9 @@ export class GlJournalService {
         });
       }
       const accountCurrency = account.currency ?? null;
-      const isForeign =
-        accountCurrency != null && accountCurrency !== base;
+      const isForeign = accountCurrency != null && accountCurrency !== base;
       const hasForeignInput =
-        line.foreignDebit != null ||
-        line.foreignCredit != null ||
-        line.exchangeRate != null;
+        line.foreignDebit != null || line.foreignCredit != null || line.exchangeRate != null;
 
       if (isForeign) {
         if (line.exchangeRate == null) {
@@ -815,10 +765,7 @@ export class GlJournalService {
     return resolved;
   }
 
-  async toJournalDto(
-    row: GlJournalEntity,
-    lines?: GlJournalLineEntity[],
-  ): Promise<GlJournalDto> {
+  async toJournalDto(row: GlJournalEntity, lines?: GlJournalLineEntity[]): Promise<GlJournalDto> {
     const resolved =
       lines ??
       (await this.journalLines.find({
@@ -846,12 +793,9 @@ export class GlJournalService {
       accountId: row.accountId,
       debit: Number(row.debit),
       credit: Number(row.credit),
-      foreignDebit:
-        row.foreignDebit == null ? null : Number(row.foreignDebit),
-      foreignCredit:
-        row.foreignCredit == null ? null : Number(row.foreignCredit),
-      exchangeRate:
-        row.exchangeRate == null ? null : Number(row.exchangeRate),
+      foreignDebit: row.foreignDebit == null ? null : Number(row.foreignDebit),
+      foreignCredit: row.foreignCredit == null ? null : Number(row.foreignCredit),
+      exchangeRate: row.exchangeRate == null ? null : Number(row.exchangeRate),
       memo: row.memo,
     };
   }

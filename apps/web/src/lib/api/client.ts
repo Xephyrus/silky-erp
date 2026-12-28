@@ -1,11 +1,7 @@
 import { t as translate } from '@silky/i18n';
 import { getClientLocale } from '../../features/i18n/locale-store';
 import { permissionsFromAccessToken } from '../permissions';
-import type {
-  LoginResponse,
-  PageMeta,
-  RefreshResponse,
-} from '@silky/contracts';
+import type { LoginResponse, PageMeta, RefreshResponse } from '@silky/contracts';
 
 /**
  * Resolve the API base for browser clients.
@@ -205,10 +201,7 @@ function acceptLanguageHeaders(init?: HeadersInit): Headers {
 export async function waitForApiReady(): Promise<void> {
   for (let attempt = 0; attempt < API_READY_MAX_ATTEMPTS; attempt += 1) {
     const controller = new AbortController();
-    const requestTimeout = setTimeout(
-      () => controller.abort(),
-      API_READY_REQUEST_TIMEOUT_MS,
-    );
+    const requestTimeout = setTimeout(() => controller.abort(), API_READY_REQUEST_TIMEOUT_MS);
 
     try {
       const response = await fetch(`${API_BASE}/health/ready`, {
@@ -232,10 +225,7 @@ export async function waitForApiReady(): Promise<void> {
     }
   }
 
-  throw new ApiError(
-    503,
-    translate(getClientLocale(), 'errors.apiNotReady'),
-  );
+  throw new ApiError(503, translate(getClientLocale(), 'errors.apiNotReady'));
 }
 
 export function sessionFromAuthResponse(data: LoginResponse | RefreshResponse): AuthSession {
@@ -268,21 +258,14 @@ async function parseError(path: string, response: Response): Promise<ApiError> {
   return new ApiError(response.status, message);
 }
 
-export async function rawRequest<T>(
-  path: string,
-  init: RequestInit = {},
-  auth = true,
-): Promise<T> {
+export async function rawRequest<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
   const headers = acceptLanguageHeaders(init.headers);
   headers.set('Content-Type', 'application/json');
 
   if (auth) {
     const token = memorySession?.accessToken;
     if (!token) {
-      throw new ApiError(
-        401,
-        translate(getClientLocale(), 'errors.notLoggedIn'),
-      );
+      throw new ApiError(401, translate(getClientLocale(), 'errors.notLoggedIn'));
     }
     headers.set('Authorization', `Bearer ${token}`);
   }
@@ -359,11 +342,8 @@ export async function refreshAccessToken(): Promise<AuthSession | null> {
       }
     };
 
-    const locks =
-      typeof navigator !== 'undefined' ? navigator.locks : undefined;
-    return locks
-      ? locks.request('silky-auth-refresh', performRefresh)
-      : performRefresh();
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    return locks ? locks.request('silky-auth-refresh', performRefresh) : performRefresh();
   })().finally(() => {
     refreshInFlight = null;
   });
@@ -371,19 +351,12 @@ export async function refreshAccessToken(): Promise<AuthSession | null> {
   return refreshInFlight;
 }
 
-export async function request<T>(
-  path: string,
-  init: RequestInit = {},
-  auth = true,
-): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
   try {
     return await rawRequest<T>(path, init, auth);
   } catch (err) {
     const skipRefresh =
-      !auth ||
-      path === '/auth/login' ||
-      path === '/auth/refresh' ||
-      path === '/auth/logout';
+      !auth || path === '/auth/login' || path === '/auth/refresh' || path === '/auth/logout';
     if (skipRefresh || !(err instanceof ApiError) || err.status !== 401) {
       throw err;
     }
@@ -426,10 +399,7 @@ async function requestPagedUncached<T>(path: string): Promise<PagedResult<T>> {
   const doFetch = async (): Promise<PagedResult<T>> => {
     const token = memorySession?.accessToken;
     if (!token) {
-      throw new ApiError(
-        401,
-        translate(getClientLocale(), 'errors.notLoggedIn'),
-      );
+      throw new ApiError(401, translate(getClientLocale(), 'errors.notLoggedIn'));
     }
     const headers = acceptLanguageHeaders();
     headers.set('Content-Type', 'application/json');

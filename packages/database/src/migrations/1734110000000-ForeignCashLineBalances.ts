@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Foreign cash: GL account currency, journal-line foreign amounts, bank currency.
  */
-export class ForeignCashLineBalances1734110000000
-  implements MigrationInterface
-{
+export class ForeignCashLineBalances1734110000000 implements MigrationInterface {
   name = 'ForeignCashLineBalances1734110000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

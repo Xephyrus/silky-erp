@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { DEFAULT_PAGE_SIZE, EmployeeStatus, MAX_PAGE_SIZE } from '@silky/common';
@@ -15,11 +11,7 @@ import type {
   UpdateWorkShiftRequest,
   WorkShiftDto,
 } from '@silky/contracts';
-import {
-  EmployeeEntity,
-  PunchEventEntity,
-  WorkShiftEntity,
-} from '@silky/database';
+import { EmployeeEntity, PunchEventEntity, WorkShiftEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import {
   assertHhMm,
@@ -43,10 +35,7 @@ export class WorkShiftService {
     private readonly roster: ShiftRosterService,
   ) {}
 
-  async list(
-    tenantId: string,
-    query: ListWorkShiftsQuery = {},
-  ): Promise<Paginated<WorkShiftDto>> {
+  async list(tenantId: string, query: ListWorkShiftsQuery = {}): Promise<Paginated<WorkShiftDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -69,10 +58,7 @@ export class WorkShiftService {
     };
   }
 
-  async create(
-    tenantId: string,
-    input: CreateWorkShiftRequest,
-  ): Promise<WorkShiftDto> {
+  async create(tenantId: string, input: CreateWorkShiftRequest): Promise<WorkShiftDto> {
     const code = this.requireCode(input.code);
     const name = this.requireName(input.name);
     const startTime = this.requireTime(input.startTime, 'startTime');
@@ -86,10 +72,7 @@ export class WorkShiftService {
           startTime,
           endTime,
           breakMinutes: this.requireNonNegInt(input.breakMinutes, 'breakMinutes'),
-          lateGraceMinutes: this.requireNonNegInt(
-            input.lateGraceMinutes,
-            'lateGraceMinutes',
-          ),
+          lateGraceMinutes: this.requireNonNegInt(input.lateGraceMinutes, 'lateGraceMinutes'),
           earlyLeaveGraceMinutes: this.requireNonNegInt(
             input.earlyLeaveGraceMinutes,
             'earlyLeaveGraceMinutes',
@@ -110,11 +93,7 @@ export class WorkShiftService {
     }
   }
 
-  async update(
-    tenantId: string,
-    id: string,
-    input: UpdateWorkShiftRequest,
-  ): Promise<WorkShiftDto> {
+  async update(tenantId: string, id: string, input: UpdateWorkShiftRequest): Promise<WorkShiftDto> {
     const row = await this.requireShift(tenantId, id);
     if (
       input.code === undefined &&
@@ -138,16 +117,10 @@ export class WorkShiftService {
       row.endTime = this.requireTime(input.endTime, 'endTime');
     }
     if (input.breakMinutes !== undefined) {
-      row.breakMinutes = this.requireNonNegInt(
-        input.breakMinutes,
-        'breakMinutes',
-      );
+      row.breakMinutes = this.requireNonNegInt(input.breakMinutes, 'breakMinutes');
     }
     if (input.lateGraceMinutes !== undefined) {
-      row.lateGraceMinutes = this.requireNonNegInt(
-        input.lateGraceMinutes,
-        'lateGraceMinutes',
-      );
+      row.lateGraceMinutes = this.requireNonNegInt(input.lateGraceMinutes, 'lateGraceMinutes');
     }
     if (input.earlyLeaveGraceMinutes !== undefined) {
       row.earlyLeaveGraceMinutes = this.requireNonNegInt(
@@ -221,22 +194,16 @@ export class WorkShiftService {
     if (employees.length === 0) return [];
 
     const employeeIds = employees.map((e) => e.id);
-    const rosterRows = await this.roster.listInRange(
-      tenantId,
-      employeeIds,
-      from,
-      to,
-    );
+    const rosterRows = await this.roster.listInRange(tenantId, employeeIds, from, to);
     const rosterByEmpDate = new Map(
       rosterRows.map((r) => [`${r.employeeId}:${r.workDate}`, r] as const),
     );
 
     const shiftIds = [
       ...new Set(
-        [
-          ...employees.map((e) => e.defaultShiftId),
-          ...rosterRows.map((r) => r.shiftId),
-        ].filter((id): id is string => Boolean(id)),
+        [...employees.map((e) => e.defaultShiftId), ...rosterRows.map((r) => r.shiftId)].filter(
+          (id): id is string => Boolean(id),
+        ),
       ),
     ];
     const shifts =
@@ -298,9 +265,7 @@ export class WorkShiftService {
           continue;
         }
 
-        const shift = resolved.shiftId
-          ? shiftById.get(resolved.shiftId) ?? null
-          : null;
+        const shift = resolved.shiftId ? (shiftById.get(resolved.shiftId) ?? null) : null;
         if (!shift || !shift.isActive) {
           rows.push({
             employeeId: emp.id,
@@ -350,12 +315,8 @@ export class WorkShiftService {
           shiftCode: shift.code,
           source: resolved.source,
           kind: evalResult.kind,
-          firstPunchAt: evalResult.firstPunchAt
-            ? evalResult.firstPunchAt.toISOString()
-            : null,
-          lastPunchAt: evalResult.lastPunchAt
-            ? evalResult.lastPunchAt.toISOString()
-            : null,
+          firstPunchAt: evalResult.firstPunchAt ? evalResult.firstPunchAt.toISOString() : null,
+          lastPunchAt: evalResult.lastPunchAt ? evalResult.lastPunchAt.toISOString() : null,
           lateMinutes: evalResult.lateMinutes,
           earlyLeaveMinutes: evalResult.earlyLeaveMinutes,
           workedMinutes: evalResult.workedMinutes,
@@ -366,10 +327,7 @@ export class WorkShiftService {
     return rows;
   }
 
-  private async requireShift(
-    tenantId: string,
-    id: string,
-  ): Promise<WorkShiftEntity> {
+  private async requireShift(tenantId: string, id: string): Promise<WorkShiftEntity> {
     const row = await this.shifts.findOne({ where: { id, tenantId } });
     if (!row) throw new NotFoundException('hr.shift.notFound');
     return row;
@@ -404,10 +362,7 @@ export class WorkShiftService {
     }
   }
 
-  private requireNonNegInt(
-    value: number | undefined,
-    field: string,
-  ): number {
+  private requireNonNegInt(value: number | undefined, field: string): number {
     if (value === undefined || value === null) return 0;
     const n = Number(value);
     if (!Number.isInteger(n) || n < 0) {

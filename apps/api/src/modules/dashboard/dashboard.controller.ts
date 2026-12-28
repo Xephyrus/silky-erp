@@ -9,12 +9,7 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('dashboard/summary')
-  @RequirePermissions(
-    'purchase_order:read',
-    'sales_order:read',
-    'stock:read',
-    'sales_invoice:read',
-  )
+  @RequirePermissions('purchase_order:read', 'sales_order:read', 'stock:read', 'sales_invoice:read')
   async getSummary(): Promise<ApiSuccess<DashboardSummaryDto>> {
     return {
       data: await this.dashboardService.getSummary(RequestContext.currentTenantId()),

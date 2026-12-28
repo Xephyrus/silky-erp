@@ -59,10 +59,7 @@ export function StockLevelsPanel({
 }: StockLevelsPanelProps) {
   const t = useT();
 
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(
     () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
     [warehouses],
@@ -136,25 +133,17 @@ export function StockLevelsPanel({
               const warehouse = warehouseMap.get(level.warehouseId);
               const bin = binMap.get(level.binId);
               const belowReorder =
-                item?.reorderPoint != null &&
-                level.availableQuantity < item.reorderPoint;
+                item?.reorderPoint != null && level.availableQuantity < item.reorderPoint;
               return (
-                <TableRow
-                  key={level.id}
-                  className={belowReorder ? 'text-destructive' : undefined}
-                >
-                  <TableCell className="mono">
-                    {item?.sku ?? level.itemId.slice(0, 8)}
-                  </TableCell>
+                <TableRow key={level.id} className={belowReorder ? 'text-destructive' : undefined}>
+                  <TableCell className="mono">{item?.sku ?? level.itemId.slice(0, 8)}</TableCell>
                   <TableCell>{item?.name ?? '—'}</TableCell>
                   <TableCell>
                     {warehouse
                       ? `${warehouse.code} · ${warehouse.name}${warehouse.isTransit ? t('inventory.warehouse.transitSuffix') : ''}`
                       : level.warehouseId.slice(0, 8)}
                   </TableCell>
-                  <TableCell className="mono">
-                    {bin ? bin.code : shortId(level.binId)}
-                  </TableCell>
+                  <TableCell className="mono">{bin ? bin.code : shortId(level.binId)}</TableCell>
                   <TableCell className="mono">{level.lotCode || '—'}</TableCell>
                   <TableCell className="num">{level.quantity}</TableCell>
                   <TableCell className="num">{level.reservedQuantity}</TableCell>

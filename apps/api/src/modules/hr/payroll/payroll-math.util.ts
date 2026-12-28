@@ -17,10 +17,7 @@ export function overtimePay(baseSalary: number, overtimeHours: number): number {
 }
 
 /** Regular-rate pay for WO production hours (no OT multiplier). */
-export function productionPay(
-  baseSalary: number,
-  productionHours: number,
-): number {
+export function productionPay(baseSalary: number, productionHours: number): number {
   return round4(productionHours * hourlyRate(baseSalary));
 }
 
@@ -35,10 +32,7 @@ export function piecePay(pieceRate: number, pieceQuantity: number): number {
  * Production commission = productionPay × ratePercent / 100.
  * ratePercent is 0–100 (e.g. 10 = 10%).
  */
-export function commissionPay(
-  productionPayAmount: number,
-  ratePercent: number,
-): number {
+export function commissionPay(productionPayAmount: number, ratePercent: number): number {
   const prod = Math.max(0, Number(productionPayAmount) || 0);
   const rate = Math.max(0, Number(ratePercent) || 0);
   return round4((prod * rate) / 100);
@@ -87,32 +81,21 @@ export function resolveContributionBase(
   contributionBase: number | null | undefined,
   baseSalary: number,
 ): number {
-  if (
-    contributionBase != null &&
-    Number.isFinite(contributionBase) &&
-    contributionBase > 0
-  ) {
+  if (contributionBase != null && Number.isFinite(contributionBase) && contributionBase > 0) {
     return round4(contributionBase);
   }
   return round4(Math.max(0, Number(baseSalary) || 0));
 }
 
 /** amount = base × ratePercent / 100. */
-export function contributionAmount(
-  base: number,
-  ratePercent: number,
-): number {
+export function contributionAmount(base: number, ratePercent: number): number {
   const b = Math.max(0, Number(base) || 0);
   const rate = Math.max(0, Number(ratePercent) || 0);
   return round4((b * rate) / 100);
 }
 
 /** Take-home pay after employee SI/HF withholdings. */
-export function netPay(
-  grossPayAmount: number,
-  employeeSi: number,
-  employeeHf: number,
-): number {
+export function netPay(grossPayAmount: number, employeeSi: number, employeeHf: number): number {
   const gross = Number(grossPayAmount) || 0;
   const si = Number(employeeSi) || 0;
   const hf = Number(employeeHf) || 0;
@@ -151,10 +134,7 @@ export function daysInCalendarMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-export function inclusiveCalendarDays(
-  startIso: string,
-  endIso: string,
-): number {
+export function inclusiveCalendarDays(startIso: string, endIso: string): number {
   const start = Date.parse(`${startIso}T00:00:00.000Z`);
   const end = Date.parse(`${endIso}T00:00:00.000Z`);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
@@ -231,12 +211,9 @@ export function prorateBaseSalaryForMonth(input: {
   ) {
     return 0;
   }
-  const serviceStart =
-    hireDate != null && hireDate > monthStart ? hireDate : monthStart;
+  const serviceStart = hireDate != null && hireDate > monthStart ? hireDate : monthStart;
   const serviceEnd =
-    terminationDate != null && terminationDate < monthEnd
-      ? terminationDate
-      : monthEnd;
+    terminationDate != null && terminationDate < monthEnd ? terminationDate : monthEnd;
   const days = inclusiveCalendarDays(serviceStart, serviceEnd);
   if (days <= 0) {
     return 0;

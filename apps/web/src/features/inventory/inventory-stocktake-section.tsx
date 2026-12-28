@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Input,
@@ -45,9 +39,7 @@ export function InventoryStocktakeSection() {
   const t = useT();
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
-  const [binsByWarehouse, setBinsByWarehouse] = useState<
-    Record<string, WarehouseBinDto[]>
-  >({});
+  const [binsByWarehouse, setBinsByWarehouse] = useState<Record<string, WarehouseBinDto[]>>({});
   const [stocktakes, setStocktakes] = useState<StocktakeDto[]>([]);
   const [stocktakesPage, setStocktakesPage] = useState(1);
   const [stocktakesMeta, setStocktakesMeta] = useState<PageMeta | null>(null);
@@ -65,24 +57,16 @@ export function InventoryStocktakeSection() {
   const [stkSerials, setStkSerials] = useState('');
   const [stkReason, setStkReason] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [editingStocktakeId, setEditingStocktakeId] = useState<string | null>(
-    null,
-  );
+  const [editingStocktakeId, setEditingStocktakeId] = useState<string | null>(null);
   const [editCounted, setEditCounted] = useState<Record<string, string>>({});
   const [editSerials, setEditSerials] = useState<Record<string, string>>({});
 
-  const activeItems = useMemo(
-    () => items.filter((item) => item.isActive),
-    [items],
-  );
+  const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((warehouse) => !warehouse.isTransit),
     [warehouses],
   );
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(
     () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
     [warehouses],
@@ -113,17 +97,12 @@ export function InventoryStocktakeSection() {
     setError(null);
     try {
       const [nextItems, nextWarehouses] = await Promise.all([
-        inventoryApi
-          .listItems({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
-        inventoryApi
-          .listWarehouses({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
-      const firstActive =
-        nextItems.find((item) => item.isActive) ?? nextItems[0];
+      const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       const operable = nextWarehouses.filter((warehouse) => !warehouse.isTransit);
       setStkWarehouseId((value) => value || operable[0]?.id || '');
       setStkItemId((value) => value || firstActive?.id || '');
@@ -247,11 +226,7 @@ export function InventoryStocktakeSection() {
     setError(null);
     try {
       if (action === 'delete') {
-        if (
-          !window.confirm(
-            t('inventory.confirmDeleteDraft', { number: doc.number }),
-          )
-        ) {
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) {
           return;
         }
         await stocktakeApi.delete(doc.id);
@@ -282,8 +257,7 @@ export function InventoryStocktakeSection() {
     const qtys: Record<string, string> = {};
     const serials: Record<string, string> = {};
     for (const line of doc.lines) {
-      qtys[line.id] =
-        line.countedQuantity == null ? '' : String(line.countedQuantity);
+      qtys[line.id] = line.countedQuantity == null ? '' : String(line.countedQuantity);
       serials[line.id] = (line.serialNumbers ?? []).join('\n');
     }
     setEditingStocktakeId(doc.id);
@@ -313,9 +287,7 @@ export function InventoryStocktakeSection() {
         const item = itemMap.get(line.itemId);
         let serialNumbers: string[] | undefined;
         if (item?.serialTracked && countedQuantity !== undefined) {
-          const absVariance = Math.abs(
-            Math.round(countedQuantity - Number(line.systemQuantity)),
-          );
+          const absVariance = Math.abs(Math.round(countedQuantity - Number(line.systemQuantity)));
           serialNumbers = parseSerialCodesInput(editSerials[line.id]);
           if (absVariance > 0 && serialNumbers.length !== absVariance) {
             throw new Error(t('inventory.serial.codesRequired'));
@@ -345,11 +317,7 @@ export function InventoryStocktakeSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );
@@ -455,9 +423,7 @@ export function InventoryStocktakeSection() {
                   .map((line) => {
                     const item = itemMap.get(line.itemId);
                     const counted =
-                      line.countedQuantity == null
-                        ? '—'
-                        : String(line.countedQuantity);
+                      line.countedQuantity == null ? '—' : String(line.countedQuantity);
                     return t('inventory.stocktake.lineSummary', {
                       sku: item?.sku ?? 'item',
                       sys: line.systemQuantity,
@@ -469,9 +435,7 @@ export function InventoryStocktakeSection() {
                 return (
                   <TableRow key={doc.id}>
                     <TableCell className="mono">{doc.number}</TableCell>
-                    <TableCell>
-                      {warehouse ? warehouse.code : shortId(doc.warehouseId)}
-                    </TableCell>
+                    <TableCell>{warehouse ? warehouse.code : shortId(doc.warehouseId)}</TableCell>
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
@@ -490,27 +454,21 @@ export function InventoryStocktakeSection() {
                             <Button
                               variant="ghost"
                               disabled={busyId === doc.id}
-                              onClick={() =>
-                                void runStocktakeAction(doc, 'refresh')
-                              }
+                              onClick={() => void runStocktakeAction(doc, 'refresh')}
                             >
                               {t('inventory.stocktake.refreshSystem')}
                             </Button>
                             <Button
                               variant="secondary"
                               disabled={busyId === doc.id}
-                              onClick={() =>
-                                void runStocktakeAction(doc, 'submit')
-                              }
+                              onClick={() => void runStocktakeAction(doc, 'submit')}
                             >
                               {t('common.submit')}
                             </Button>
                             <Button
                               variant="secondary"
                               disabled={busyId === doc.id}
-                              onClick={() =>
-                                void runStocktakeAction(doc, 'delete')
-                              }
+                              onClick={() => void runStocktakeAction(doc, 'delete')}
                             >
                               {t('common.delete')}
                             </Button>
@@ -528,9 +486,7 @@ export function InventoryStocktakeSection() {
                           <Button
                             variant="secondary"
                             disabled={busyId === doc.id}
-                            onClick={() =>
-                              void runStocktakeAction(doc, 'cancel')
-                            }
+                            onClick={() => void runStocktakeAction(doc, 'cancel')}
                           >
                             {t('common.cancel')}
                           </Button>
@@ -545,13 +501,8 @@ export function InventoryStocktakeSection() {
         )}
         {editingStocktakeId ? (
           <form className="form-grid mt-4" onSubmit={onSaveStocktakeCounts}>
-            <p className="status-msg m-0">
-              {t('inventory.stocktake.editCounts')}
-            </p>
-            {(
-              stocktakes.find((row) => row.id === editingStocktakeId)?.lines ??
-              []
-            ).map((line) => {
+            <p className="status-msg m-0">{t('inventory.stocktake.editCounts')}</p>
+            {(stocktakes.find((row) => row.id === editingStocktakeId)?.lines ?? []).map((line) => {
               const item = itemMap.get(line.itemId);
               const serialTracked = Boolean(item?.serialTracked);
               return (
@@ -562,8 +513,7 @@ export function InventoryStocktakeSection() {
                       qty: line.systemQuantity,
                     })}
                     {' · '}
-                    {t('inventory.bin')}{' '}
-                    {binMap.get(line.binId)?.code ?? shortId(line.binId)}
+                    {t('inventory.bin')} {binMap.get(line.binId)?.code ?? shortId(line.binId)}
                     {' · '}
                     {t('inventory.lot')} {line.lotCode || '—'}
                     <Input

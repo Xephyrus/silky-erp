@@ -73,11 +73,6 @@ describe('lot-filter.util', () => {
       ],
       expiry,
     );
-    expect(sorted.map((row) => row.id)).toEqual([
-      'early',
-      'late',
-      'blank',
-      'none',
-    ]);
+    expect(sorted.map((row) => row.id)).toEqual(['early', 'late', 'blank', 'none']);
   });
 });

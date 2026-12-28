@@ -53,7 +53,9 @@ try {
   process.exit(1);
 }
 
-const client = new Client(buildPgClientOptions(url, { ssl: dbSsl, connectionTimeoutMillis: 15_000 }));
+const client = new Client(
+  buildPgClientOptions(url, { ssl: dbSsl, connectionTimeoutMillis: 15_000 }),
+);
 
 const started = Date.now();
 try {

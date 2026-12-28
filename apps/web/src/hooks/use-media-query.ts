@@ -2,11 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-export {
-  CONSOLE_BREAKPOINTS,
-  DENSITY_MEDIA_QUERY,
-  SHELL_MEDIA_QUERY,
-} from '../lib/breakpoints';
+export { CONSOLE_BREAKPOINTS, DENSITY_MEDIA_QUERY, SHELL_MEDIA_QUERY } from '../lib/breakpoints';
 
 /**
  * Subscribe to a CSS media query. Defaults to `false` until mounted

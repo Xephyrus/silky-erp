@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import {
@@ -19,11 +15,7 @@ import type {
   StocktakeDto,
   UpdateStocktakeRequest,
 } from '@silky/contracts';
-import {
-  StockLevelEntity,
-  StocktakeEntity,
-  StocktakeLineEntity,
-} from '@silky/database';
+import { StockLevelEntity, StocktakeEntity, StocktakeLineEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { InventoryItemService } from './inventory-item.service.js';
 import { InventoryLocationService } from './inventory-location.service.js';
@@ -62,7 +54,10 @@ export class StocktakeService {
 
     if (query.status) {
       if (!Object.values(StocktakeStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'inventory.stocktake.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'inventory.stocktake.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('st.status = :status', { status: query.status });
     }
@@ -81,7 +76,10 @@ export class StocktakeService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('st.createdAt >= :from', { from });
     }
@@ -89,7 +87,10 @@ export class StocktakeService {
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('st.createdAt <= :to', { to });
     }
@@ -116,9 +117,7 @@ export class StocktakeService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toStocktakeDto(row, linesByStocktakeId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toStocktakeDto(row, linesByStocktakeId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -139,10 +138,7 @@ export class StocktakeService {
     return this.toStocktakeDto(row);
   }
 
-  async createStocktake(
-    tenantId: string,
-    input: CreateStocktakeRequest,
-  ): Promise<StocktakeDto> {
+  async createStocktake(tenantId: string, input: CreateStocktakeRequest): Promise<StocktakeDto> {
     await this.locations.assertWarehouse(tenantId, input.warehouseId);
 
     const reason = input.reason?.trim() || null;
@@ -285,7 +281,10 @@ export class StocktakeService {
         throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.DRAFT) {
-        throw new BadRequestException({ message: 'inventory.stocktake.cannotUpdateStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.stocktake.cannotUpdateStatus',
+          args: { status: doc.status },
+        });
       }
 
       if (input.reason !== undefined) {
@@ -363,9 +362,7 @@ export class StocktakeService {
               lotCode: slice.lotCode,
               systemQuantity: String(systemQuantity),
               countedQuantity:
-                slice.countedQuantity === undefined
-                  ? null
-                  : String(slice.countedQuantity),
+                slice.countedQuantity === undefined ? null : String(slice.countedQuantity),
               serialNumbersJson,
             }),
           );
@@ -389,7 +386,10 @@ export class StocktakeService {
         throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.DRAFT) {
-        throw new BadRequestException({ message: 'inventory.stocktake.cannotDeleteStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.stocktake.cannotDeleteStatus',
+          args: { status: doc.status },
+        });
       }
       await linesRepo.delete({ stocktakeId: doc.id, tenantId });
       await headers.remove(doc);
@@ -402,7 +402,10 @@ export class StocktakeService {
       throw new NotFoundException('inventory.stocktake.notFound');
     }
     if (doc.status !== StocktakeStatus.DRAFT) {
-      throw new BadRequestException({ message: 'inventory.stocktake.cannotSubmitStatus', args: { status: doc.status } });
+      throw new BadRequestException({
+        message: 'inventory.stocktake.cannotSubmitStatus',
+        args: { status: doc.status },
+      });
     }
 
     const lines = await this.stocktakeLines.find({
@@ -427,11 +430,11 @@ export class StocktakeService {
     if (!doc) {
       throw new NotFoundException('inventory.stocktake.notFound');
     }
-    if (
-      doc.status !== StocktakeStatus.DRAFT &&
-      doc.status !== StocktakeStatus.COUNTED
-    ) {
-      throw new BadRequestException({ message: 'inventory.stocktake.cannotCancelStatus', args: { status: doc.status } });
+    if (doc.status !== StocktakeStatus.DRAFT && doc.status !== StocktakeStatus.COUNTED) {
+      throw new BadRequestException({
+        message: 'inventory.stocktake.cannotCancelStatus',
+        args: { status: doc.status },
+      });
     }
 
     doc.status = StocktakeStatus.CANCELLED;
@@ -439,10 +442,7 @@ export class StocktakeService {
     return this.toStocktakeDto(doc);
   }
 
-  async refreshStocktakeSystem(
-    tenantId: string,
-    stocktakeId: string,
-  ): Promise<StocktakeDto> {
+  async refreshStocktakeSystem(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
     return this.dataSource.transaction(async (manager) => {
       const headers = manager.getRepository(StocktakeEntity);
       const linesRepo = manager.getRepository(StocktakeLineEntity);
@@ -487,13 +487,14 @@ export class StocktakeService {
         throw new NotFoundException('inventory.stocktake.notFound');
       }
       if (doc.status !== StocktakeStatus.COUNTED) {
-        throw new BadRequestException({ message: 'inventory.stocktake.cannotPostStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.stocktake.cannotPostStatus',
+          args: { status: doc.status },
+        });
       }
 
       const lines = await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } });
-      const reason =
-        doc.reason?.trim() ||
-        `Stocktake ${doc.number}`.slice(0, 200);
+      const reason = doc.reason?.trim() || `Stocktake ${doc.number}`.slice(0, 200);
 
       // Non-serial lines: refresh system qty from current on-hand before posting.
       // Serial-tracked lines keep the COUNTED snapshot so stored variance codes stay valid.
@@ -537,10 +538,7 @@ export class StocktakeService {
         }
 
         if (item.serialTracked) {
-          if (
-            !Number.isFinite(variance) ||
-            Math.abs(variance - Math.round(variance)) > 1e-9
-          ) {
+          if (!Number.isFinite(variance) || Math.abs(variance - Math.round(variance)) > 1e-9) {
             throw new BadRequestException('inventory.serial.qtyMustBeInteger');
           }
           const absQty = Math.abs(Math.round(variance));
@@ -609,9 +607,7 @@ export class StocktakeService {
     countedQuantity: number | undefined,
     serialNumbers?: string[],
   ): string | null {
-    const codes = (serialNumbers ?? [])
-      .map((code) => String(code ?? '').trim())
-      .filter(Boolean);
+    const codes = (serialNumbers ?? []).map((code) => String(code ?? '').trim()).filter(Boolean);
     if (!serialTracked) {
       if (codes.length > 0) {
         throw new BadRequestException('inventory.serial.notTracked');
@@ -691,8 +687,7 @@ export class StocktakeService {
       postedAt: row.postedAt?.toISOString() ?? null,
       lines: resolvedLines.map((line) => {
         const systemQuantity = Number(line.systemQuantity);
-        const countedQuantity =
-          line.countedQuantity == null ? null : Number(line.countedQuantity);
+        const countedQuantity = line.countedQuantity == null ? null : Number(line.countedQuantity);
         return {
           id: line.id,
           itemId: line.itemId,
@@ -700,8 +695,7 @@ export class StocktakeService {
           lotCode: line.lotCode ?? '',
           systemQuantity,
           countedQuantity,
-          variance:
-            countedQuantity == null ? 0 : countedQuantity - systemQuantity,
+          variance: countedQuantity == null ? 0 : countedQuantity - systemQuantity,
           serialNumbers: this.parseSerialNumbersJson(line.serialNumbersJson),
         };
       }),

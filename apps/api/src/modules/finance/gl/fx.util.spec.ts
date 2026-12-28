@@ -41,26 +41,26 @@ describe('toBase', () => {
 
 describe('resolveDocFx', () => {
   it('forces rate 1 for base currency', () => {
-    expect(
-      resolveDocFx({ baseCurrency: 'CNY', currency: 'CNY', exchangeRate: 9 }),
-    ).toEqual({ currency: 'CNY', exchangeRate: 1 });
+    expect(resolveDocFx({ baseCurrency: 'CNY', currency: 'CNY', exchangeRate: 9 })).toEqual({
+      currency: 'CNY',
+      exchangeRate: 1,
+    });
   });
 
   it('requires rate for foreign currency', () => {
-    expect(() =>
-      resolveDocFx({ baseCurrency: 'CNY', currency: 'USD' }),
-    ).toThrow('finance.fx.rateRequiredForForeign');
-    expect(
-      resolveDocFx({ baseCurrency: 'CNY', currency: 'USD', exchangeRate: 7.2 }),
-    ).toEqual({ currency: 'USD', exchangeRate: 7.2 });
+    expect(() => resolveDocFx({ baseCurrency: 'CNY', currency: 'USD' })).toThrow(
+      'finance.fx.rateRequiredForForeign',
+    );
+    expect(resolveDocFx({ baseCurrency: 'CNY', currency: 'USD', exchangeRate: 7.2 })).toEqual({
+      currency: 'USD',
+      exchangeRate: 7.2,
+    });
   });
 });
 
 describe('buildForeignCashLine', () => {
   it('converts foreign debit to base', () => {
-    expect(
-      buildForeignCashLine({ foreignDebit: 10, exchangeRate: 7 }),
-    ).toEqual({
+    expect(buildForeignCashLine({ foreignDebit: 10, exchangeRate: 7 })).toEqual({
       debit: 70,
       credit: 0,
       foreignDebit: 10,

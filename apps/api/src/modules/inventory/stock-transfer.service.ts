@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -74,10 +70,7 @@ export class StockTransferService {
     return rows.map((row) => this.engine.toStockLevelDto(row));
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -86,15 +79,15 @@ export class StockTransferService {
       return null;
     }
     if (trimmed.length > maxLen) {
-      throw new BadRequestException({ message: 'inventory.validation.textTooLong', args: { maxLen } });
+      throw new BadRequestException({
+        message: 'inventory.validation.textTooLong',
+        args: { maxLen },
+      });
     }
     return trimmed;
   }
 
-  async transferStock(
-    tenantId: string,
-    input: TransferStockRequest,
-  ): Promise<TransferStockResult> {
+  async transferStock(tenantId: string, input: TransferStockRequest): Promise<TransferStockResult> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
       throw new BadRequestException('inventory.transfer.quantityMustBePositive');
     }
@@ -117,12 +110,7 @@ export class StockTransferService {
       );
       // Instant transfer bypasses approval: create, issue and receive are one
       // atomic operation so a failure cannot leave an orphan DRAFT/IN_TRANSIT.
-      await this.executeIssue(
-        tenantId,
-        created.id,
-        manager,
-        StockTransferStatus.DRAFT,
-      );
+      await this.executeIssue(tenantId, created.id, manager, StockTransferStatus.DRAFT);
       await this.receiveStockTransfer(tenantId, created.id, {}, manager);
       return created;
     });
@@ -138,18 +126,8 @@ export class StockTransferService {
       }),
     ]);
     return {
-      from: this.aggregateLevelsDto(
-        tenantId,
-        input.itemId,
-        input.fromWarehouseId,
-        fromLevels,
-      ),
-      to: this.aggregateLevelsDto(
-        tenantId,
-        input.itemId,
-        input.toWarehouseId,
-        toLevels,
-      ),
+      from: this.aggregateLevelsDto(tenantId, input.itemId, input.fromWarehouseId, fromLevels),
+      to: this.aggregateLevelsDto(tenantId, input.itemId, input.toWarehouseId, toLevels),
     };
   }
 
@@ -169,7 +147,10 @@ export class StockTransferService {
 
     if (query.status) {
       if (!Object.values(StockTransferStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'inventory.transfer.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'inventory.transfer.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('tr.status = :status', { status: query.status });
     }
@@ -192,14 +173,20 @@ export class StockTransferService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('tr.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('tr.createdAt <= :to', { to });
     }
@@ -226,9 +213,7 @@ export class StockTransferService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toStockTransferDto(row, linesByTransferId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toStockTransferDto(row, linesByTransferId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -344,7 +329,10 @@ export class StockTransferService {
         throw new NotFoundException('inventory.transfer.notFound');
       }
       if (doc.status !== StockTransferStatus.DRAFT) {
-        throw new BadRequestException({ message: 'inventory.transfer.cannotUpdateStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotUpdateStatus',
+          args: { status: doc.status },
+        });
       }
 
       if (input.fromWarehouseId !== undefined) {
@@ -374,11 +362,7 @@ export class StockTransferService {
           await this.items.assertItem(tenantId, line.itemId, { requireActive: true });
           const item = await this.items.getItem(tenantId, line.itemId);
           lineSerialJson.push(
-            this.encodeLineSerialNumbers(
-              item.serialTracked,
-              line.quantity,
-              line.serialNumbers,
-            ),
+            this.encodeLineSerialNumbers(item.serialTracked, line.quantity, line.serialNumbers),
           );
         }
         await linesRepo.delete({ stockTransferId: doc.id, tenantId });
@@ -413,17 +397,17 @@ export class StockTransferService {
         throw new NotFoundException('inventory.transfer.notFound');
       }
       if (doc.status !== StockTransferStatus.DRAFT) {
-        throw new BadRequestException({ message: 'inventory.transfer.cannotDeleteStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotDeleteStatus',
+          args: { status: doc.status },
+        });
       }
       await linesRepo.delete({ stockTransferId: doc.id, tenantId });
       await headers.remove(doc);
     });
   }
 
-  async submitStockTransfer(
-    tenantId: string,
-    transferId: string,
-  ): Promise<StockTransferDto> {
+  async submitStockTransfer(tenantId: string, transferId: string): Promise<StockTransferDto> {
     return this.dataSource.transaction(async (manager) => {
       const headers = manager.getRepository(StockTransferEntity);
       const linesRepo = manager.getRepository(StockTransferLineEntity);
@@ -432,7 +416,10 @@ export class StockTransferService {
         throw new NotFoundException('inventory.transfer.notFound');
       }
       if (doc.status !== StockTransferStatus.DRAFT) {
-        throw new BadRequestException({ message: 'inventory.transfer.cannotSubmitStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotSubmitStatus',
+          args: { status: doc.status },
+        });
       }
       const lines = await linesRepo.find({
         where: { stockTransferId: doc.id, tenantId },
@@ -467,7 +454,10 @@ export class StockTransferService {
         doc.status !== StockTransferStatus.DRAFT &&
         doc.status !== StockTransferStatus.PENDING_APPROVAL
       ) {
-        throw new BadRequestException({ message: 'inventory.transfer.cannotCancelStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotCancelStatus',
+          args: { status: doc.status },
+        });
       }
       if (doc.status === StockTransferStatus.PENDING_APPROVAL) {
         await this.approvalWriter.cancelPendingForDocument(
@@ -487,10 +477,7 @@ export class StockTransferService {
   }
 
   /** Direct issue is disabled; use submit + approval. */
-  async issueStockTransfer(
-    _tenantId: string,
-    _transferId: string,
-  ): Promise<StockTransferDto> {
+  async issueStockTransfer(_tenantId: string, _transferId: string): Promise<StockTransferDto> {
     throw new BadRequestException('inventory.transfer.mustSubmitForApproval');
   }
 
@@ -499,12 +486,7 @@ export class StockTransferService {
     transferId: string,
     manager: EntityManager,
   ): Promise<void> {
-    await this.executeIssue(
-      tenantId,
-      transferId,
-      manager,
-      StockTransferStatus.PENDING_APPROVAL,
-    );
+    await this.executeIssue(tenantId, transferId, manager, StockTransferStatus.PENDING_APPROVAL);
   }
 
   /** Issue outbound→transit from DRAFT (instant) or PENDING_APPROVAL (approve). */
@@ -623,7 +605,10 @@ export class StockTransferService {
         doc.status !== StockTransferStatus.ISSUED &&
         doc.status !== StockTransferStatus.PARTIALLY_RECEIVED
       ) {
-        throw new BadRequestException({ message: 'inventory.transfer.cannotReceiveStatus', args: { status: doc.status } });
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotReceiveStatus',
+          args: { status: doc.status },
+        });
       }
 
       const lines = await linesRepo.find({
@@ -655,10 +640,7 @@ export class StockTransferService {
       const transitBin = await this.locations.getDefaultBin(tenantId, transit.id, manager);
       const defaultBin = await this.locations.getDefaultBin(tenantId, doc.toWarehouseId, manager);
       // Remaining in-transit lots = INBOUND to transit − OUTBOUND from transit for this doc.
-      const remainingByItem = new Map<
-        string,
-        Array<{ lotCode: string; quantity: number }>
-      >();
+      const remainingByItem = new Map<string, Array<{ lotCode: string; quantity: number }>>();
       const itemIds = [...new Set(lines.map((line) => line.itemId))];
       const moveRepo = manager.getRepository(StockMovementEntity);
       for (const itemId of itemIds) {
@@ -709,7 +691,10 @@ export class StockTransferService {
         }
         const line = lineById.get(plan.lineId);
         if (!line) {
-          throw new BadRequestException({ message: 'inventory.transfer.lineNotFound', args: { lineId: plan.lineId } });
+          throw new BadRequestException({
+            message: 'inventory.transfer.lineNotFound',
+            args: { lineId: plan.lineId },
+          });
         }
         const shipped = Number(line.shippedQuantity);
         const received = Number(line.receivedQuantity);
@@ -832,10 +817,7 @@ export class StockTransferService {
     levels: StockLevelDto[],
   ): StockLevelDto {
     const quantity = levels.reduce((sum, row) => sum + row.quantity, 0);
-    const reservedQuantity = levels.reduce(
-      (sum, row) => sum + row.reservedQuantity,
-      0,
-    );
+    const reservedQuantity = levels.reduce((sum, row) => sum + row.reservedQuantity, 0);
     return {
       id: levels[0]?.id ?? `${warehouseId}:${itemId}`,
       tenantId,
@@ -880,9 +862,7 @@ export class StockTransferService {
     };
   }
 
-  private assertTransferLines(
-    lines: Array<{ itemId: string; quantity: number }>,
-  ): void {
+  private assertTransferLines(lines: Array<{ itemId: string; quantity: number }>): void {
     if (!lines.length) {
       throw new BadRequestException('inventory.transfer.requiresAtLeastOneLine');
     }
@@ -902,9 +882,7 @@ export class StockTransferService {
     quantity: number,
     serialNumbers?: string[],
   ): string | null {
-    const codes = (serialNumbers ?? [])
-      .map((code) => String(code ?? '').trim())
-      .filter(Boolean);
+    const codes = (serialNumbers ?? []).map((code) => String(code ?? '').trim()).filter(Boolean);
     if (!serialTracked) {
       if (codes.length > 0) {
         throw new BadRequestException('inventory.serial.notTracked');
@@ -968,11 +946,7 @@ export class StockTransferService {
     manager: EntityManager,
   ): Promise<string[]> {
     const qty = Math.round(input.quantity);
-    if (
-      !Number.isFinite(input.quantity) ||
-      Math.abs(input.quantity - qty) > 1e-9 ||
-      qty <= 0
-    ) {
+    if (!Number.isFinite(input.quantity) || Math.abs(input.quantity - qty) > 1e-9 || qty <= 0) {
       throw new BadRequestException('inventory.serial.qtyMustBeInteger');
     }
 

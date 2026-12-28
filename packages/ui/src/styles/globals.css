@@ -1,6 +1,6 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
 
 @source "../**/*.{ts,tsx}";
 
@@ -69,9 +69,10 @@
   --silky-radius-md: 8px;
   --silky-radius-lg: 12px;
   /* System CJK first (sharp ClearType); Segoe for Win Latin; Source Sans last resort. */
-  --silky-font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
-    "Segoe UI", var(--font-silky-sans), "Source Sans 3", system-ui, sans-serif;
-  --silky-font-mono: var(--font-silky-mono), "IBM Plex Mono", ui-monospace, monospace;
+  --silky-font-sans:
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI',
+    var(--font-silky-sans), 'Source Sans 3', system-ui, sans-serif;
+  --silky-font-mono: var(--font-silky-mono), 'IBM Plex Mono', ui-monospace, monospace;
 
   /* shadcn semantic tokens */
   --radius: 0.5rem;

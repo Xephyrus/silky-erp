@@ -8,12 +8,8 @@ import {
 
 describe('workDateFromPunchedAt', () => {
   it('uses the business timezone calendar date', () => {
-    expect(workDateFromPunchedAt(new Date('2026-06-15T08:30:00.000Z'))).toBe(
-      '2026-06-15',
-    );
-    expect(workDateFromPunchedAt(new Date('2026-06-14T23:30:00.000Z'))).toBe(
-      '2026-06-15',
-    );
+    expect(workDateFromPunchedAt(new Date('2026-06-15T08:30:00.000Z'))).toBe('2026-06-15');
+    expect(workDateFromPunchedAt(new Date('2026-06-14T23:30:00.000Z'))).toBe('2026-06-15');
   });
 });
 
@@ -37,9 +33,9 @@ describe('parsePunchRowInput', () => {
     expect(() =>
       parsePunchRowInput({ employeeCode: '', punchedAt: '2026-01-01T00:00:00Z' }, 1),
     ).toThrow('hr.punch.employeeCodeRequired');
-    expect(() =>
-      parsePunchRowInput({ employeeCode: 'E1', punchedAt: 'not-a-date' }, 2),
-    ).toThrow('hr.punch.invalidPunchedAt');
+    expect(() => parsePunchRowInput({ employeeCode: 'E1', punchedAt: 'not-a-date' }, 2)).toThrow(
+      'hr.punch.invalidPunchedAt',
+    );
   });
 });
 

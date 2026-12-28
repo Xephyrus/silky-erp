@@ -8,13 +8,13 @@ Container stack: `api` (Nest) + `web` (Next standalone) + **nginx reverse proxy*
 
 The reverse-proxy image is fixed to official **`nginx:1.30.9-alpine-slim`** (see `deploy/nginx/Dockerfile`).
 
-| Item | Note |
-| --- | --- |
-| Image | `nginx:1.30.9-alpine-slim` (stable alpine) |
-| Why | Includes CVE-2026-137663 / CVE-2026-141128 / CVE-2026-141132 / CVE-2026-141133 / CVE-2026-141135 / CVE-2026-141138 (and prior 1.30.8 CVE-2026-132779) |
-| Forbidden | Floating tags such as `nginx:latest`, `nginx:alpine`, `nginx:stable` |
-| Advisories | https://nginx.org/en/security_advisories.html |
-| Check | `docker run --rm <image> nginx -v` should show `nginx/1.30.9` |
+| Item       | Note                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image      | `nginx:1.30.9-alpine-slim` (stable alpine)                                                                                                            |
+| Why        | Includes CVE-2026-137663 / CVE-2026-141128 / CVE-2026-141132 / CVE-2026-141133 / CVE-2026-141135 / CVE-2026-141138 (and prior 1.30.8 CVE-2026-132779) |
+| Forbidden  | Floating tags such as `nginx:latest`, `nginx:alpine`, `nginx:stable`                                                                                  |
+| Advisories | https://nginx.org/en/security_advisories.html                                                                                                         |
+| Check      | `docker run --rm <image> nginx -v` should show `nginx/1.30.9`                                                                                         |
 
 When upgrading nginx: read official advisories → move to a **patched exact version** → update Dockerfile comments, this doc, and CI asserts.
 
@@ -50,11 +50,11 @@ Prefer `DB_TYPE=postgres` + Neon (or other managed Postgres) inside containers. 
 
 ## Image paths
 
-| Service | Dockerfile |
-| --- | --- |
-| API | `deploy/api/Dockerfile` |
-| Web | `deploy/web/Dockerfile` |
-| Nginx | `deploy/nginx/Dockerfile` ← **1.30.9-alpine-slim** |
+| Service | Dockerfile                                         |
+| ------- | -------------------------------------------------- |
+| API     | `deploy/api/Dockerfile`                            |
+| Web     | `deploy/web/Dockerfile`                            |
+| Nginx   | `deploy/nginx/Dockerfile` ← **1.30.9-alpine-slim** |
 
 Compose file: `docker-compose.yml`.
 

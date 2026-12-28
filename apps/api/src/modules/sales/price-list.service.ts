@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@silky/common';
@@ -94,11 +90,7 @@ export class PriceListService {
         }
         const items = await Promise.all(
           rows.map((row) =>
-            this.toPriceListDto(
-              row,
-              this.priceListLines,
-              linesByListId.get(row.id) ?? [],
-            ),
+            this.toPriceListDto(row, this.priceListLines, linesByListId.get(row.id) ?? []),
           ),
         );
         return {
@@ -122,10 +114,7 @@ export class PriceListService {
     return this.toPriceListDto(row);
   }
 
-  async createPriceList(
-    tenantId: string,
-    input: CreatePriceListRequest,
-  ): Promise<PriceListDto> {
+  async createPriceList(tenantId: string, input: CreatePriceListRequest): Promise<PriceListDto> {
     const code = requireTrimmed(input.code, 'code');
     const name = requireTrimmed(input.name, 'name');
     if (input.lines) {
@@ -151,13 +140,9 @@ export class PriceListService {
         }),
       );
       if (input.lines) {
-        await this.replacePriceListLines(
-          tenantId,
-          saved.id,
-          input.lines,
-          manager,
-          { skipAssert: true },
-        );
+        await this.replacePriceListLines(tenantId, saved.id, input.lines, manager, {
+          skipAssert: true,
+        });
       }
       return this.toPriceListDto(saved, priceListLines);
     });
@@ -214,13 +199,9 @@ export class PriceListService {
       }
       await priceLists.save(row);
       if (input.lines !== undefined) {
-        await this.replacePriceListLines(
-          tenantId,
-          row.id,
-          input.lines,
-          manager,
-          { skipAssert: true },
-        );
+        await this.replacePriceListLines(tenantId, row.id, input.lines, manager, {
+          skipAssert: true,
+        });
       }
       return this.toPriceListDto(row, priceListLines);
     });
@@ -306,8 +287,7 @@ export class PriceListService {
     if (!lines?.length) {
       throw new BadRequestException(`sales.${docKind}.requiresAtLeastOneLine`);
     }
-    const resolved: Array<{ itemId: string; quantity: number; unitPrice: number }> =
-      [];
+    const resolved: Array<{ itemId: string; quantity: number; unitPrice: number }> = [];
     for (const line of lines) {
       if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
         throw new BadRequestException(`sales.${docKind}.lineQtyMustBePositive`);
@@ -350,9 +330,7 @@ export class PriceListService {
     exceptId?: string,
     manager?: EntityManager,
   ): Promise<void> {
-    const priceLists = manager
-      ? manager.getRepository(PriceListEntity)
-      : this.priceLists;
+    const priceLists = manager ? manager.getRepository(PriceListEntity) : this.priceLists;
     const defaults = await priceLists.find({
       where: { tenantId, isDefault: true },
     });
@@ -376,13 +354,9 @@ export class PriceListService {
     excludeId?: string,
     manager?: EntityManager,
   ): Promise<void> {
-    const priceLists = manager
-      ? manager.getRepository(PriceListEntity)
-      : this.priceLists;
+    const priceLists = manager ? manager.getRepository(PriceListEntity) : this.priceLists;
     const existing = await priceLists.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
       withDeleted: true,
     });
     if (existing) {

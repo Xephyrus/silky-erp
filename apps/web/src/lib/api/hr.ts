@@ -54,13 +54,7 @@ import type {
   WorkShiftDto,
   ListEmployeesQuery,
 } from '@silky/contracts';
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  requestPaged,
-} from './client';
+import { apiDelete, apiGet, apiPost, apiPut, requestPaged } from './client';
 
 function attendanceListQuery(params?: ListAttendanceRecordsQuery): string {
   if (!params) return '';
@@ -202,8 +196,7 @@ export const employeeApi = {
   list: (params?: ListEmployeesQuery) =>
     requestPaged<EmployeeDto>(`/employees${employeeListQuery(params)}`),
   get: (id: string) => apiGet<EmployeeDto>(`/employees/${id}`),
-  create: (body: CreateEmployeeRequest) =>
-    apiPost<EmployeeDto>('/employees', body),
+  create: (body: CreateEmployeeRequest) => apiPost<EmployeeDto>('/employees', body),
   update: (id: string, body: UpdateEmployeeRequest) =>
     apiPut<EmployeeDto>(`/employees/${id}`, body),
   delete: (id: string) => apiDelete(`/employees/${id}`),
@@ -212,9 +205,7 @@ export const employeeApi = {
 
 export const attendanceApi = {
   list: (params?: ListAttendanceRecordsQuery) =>
-    requestPaged<AttendanceRecordDto>(
-      `/attendance-records${attendanceListQuery(params)}`,
-    ),
+    requestPaged<AttendanceRecordDto>(`/attendance-records${attendanceListQuery(params)}`),
   create: (body: CreateAttendanceRecordRequest) =>
     apiPost<AttendanceRecordDto>('/attendance-records', body),
   update: (id: string, body: UpdateAttendanceRecordRequest) =>
@@ -231,9 +222,7 @@ export const punchApi = {
 
 export const punchDeviceApi = {
   list: (params?: ListPunchDevicesQuery) =>
-    requestPaged<PunchDeviceDto>(
-      `/punch-devices${punchDeviceListQuery(params)}`,
-    ),
+    requestPaged<PunchDeviceDto>(`/punch-devices${punchDeviceListQuery(params)}`),
   create: (body: CreatePunchDeviceRequest) =>
     apiPost<PunchDeviceWithTokenDto>('/punch-devices', body),
   update: (id: string, body: UpdatePunchDeviceRequest) =>
@@ -246,22 +235,18 @@ export const punchDeviceApi = {
 export const workShiftApi = {
   list: (params?: ListWorkShiftsQuery) =>
     requestPaged<WorkShiftDto>(`/work-shifts${workShiftListQuery(params)}`),
-  create: (body: CreateWorkShiftRequest) =>
-    apiPost<WorkShiftDto>('/work-shifts', body),
+  create: (body: CreateWorkShiftRequest) => apiPost<WorkShiftDto>('/work-shifts', body),
   update: (id: string, body: UpdateWorkShiftRequest) =>
     apiPut<WorkShiftDto>(`/work-shifts/${id}`, body),
   delete: (id: string) => apiDelete(`/work-shifts/${id}`),
   report: (params: ListShiftAttendanceReportQuery) =>
-    apiGet<ShiftAttendanceReportRowDto[]>(
-      `/attendance/shift-report${shiftReportQuery(params)}`,
-    ),
+    apiGet<ShiftAttendanceReportRowDto[]>(`/attendance/shift-report${shiftReportQuery(params)}`),
 };
 
 export const shiftRosterApi = {
   list: (params: ListShiftRosterQuery) =>
     apiGet<ShiftRosterEntryDto[]>(`/shift-roster${shiftRosterQuery(params)}`),
-  upsert: (body: UpsertShiftRosterRequest) =>
-    apiPut<ShiftRosterEntryDto[]>('/shift-roster', body),
+  upsert: (body: UpsertShiftRosterRequest) => apiPut<ShiftRosterEntryDto[]>('/shift-roster', body),
   clear: (body: ClearShiftRosterRequest) =>
     apiPost<{ deleted: number }>('/shift-roster/clear', body),
 };
@@ -270,28 +255,20 @@ export const leaveRequestApi = {
   list: (params?: ListLeaveRequestsQuery) =>
     requestPaged<LeaveRequestDto>(`/leave-requests${leaveListQuery(params)}`),
   get: (id: string) => apiGet<LeaveRequestDto>(`/leave-requests/${id}`),
-  create: (body: CreateLeaveRequestRequest) =>
-    apiPost<LeaveRequestDto>('/leave-requests', body),
+  create: (body: CreateLeaveRequestRequest) => apiPost<LeaveRequestDto>('/leave-requests', body),
   update: (id: string, body: UpdateLeaveRequestRequest) =>
     apiPut<LeaveRequestDto>(`/leave-requests/${id}`, body),
   delete: (id: string) => apiDelete(`/leave-requests/${id}`),
-  submit: (id: string) =>
-    apiPost<LeaveRequestDto>(`/leave-requests/${id}/submit`, {}),
-  approve: (id: string) =>
-    apiPost<LeaveRequestDto>(`/leave-requests/${id}/approve`, {}),
-  reject: (id: string) =>
-    apiPost<LeaveRequestDto>(`/leave-requests/${id}/reject`, {}),
-  cancel: (id: string) =>
-    apiPost<LeaveRequestDto>(`/leave-requests/${id}/cancel`, {}),
+  submit: (id: string) => apiPost<LeaveRequestDto>(`/leave-requests/${id}/submit`, {}),
+  approve: (id: string) => apiPost<LeaveRequestDto>(`/leave-requests/${id}/approve`, {}),
+  reject: (id: string) => apiPost<LeaveRequestDto>(`/leave-requests/${id}/reject`, {}),
+  cancel: (id: string) => apiPost<LeaveRequestDto>(`/leave-requests/${id}/cancel`, {}),
 };
 
 export const leavePolicyApi = {
   list: (params?: ListLeavePoliciesQuery) =>
-    requestPaged<LeavePolicyDto>(
-      `/leave-policies${leavePolicyListQuery(params)}`,
-    ),
-  create: (body: CreateLeavePolicyRequest) =>
-    apiPost<LeavePolicyDto>('/leave-policies', body),
+    requestPaged<LeavePolicyDto>(`/leave-policies${leavePolicyListQuery(params)}`),
+  create: (body: CreateLeavePolicyRequest) => apiPost<LeavePolicyDto>('/leave-policies', body),
   update: (id: string, body: UpdateLeavePolicyRequest) =>
     apiPut<LeavePolicyDto>(`/leave-policies/${id}`, body),
   delete: (id: string) => apiDelete(`/leave-policies/${id}`),
@@ -299,9 +276,7 @@ export const leavePolicyApi = {
 
 export const leaveEntitlementApi = {
   list: (params?: ListLeaveEntitlementsQuery) =>
-    apiGet<LeaveEntitlementDto[]>(
-      `/leave-entitlements${leaveEntitlementQuery(params)}`,
-    ),
+    apiGet<LeaveEntitlementDto[]>(`/leave-entitlements${leaveEntitlementQuery(params)}`),
   upsert: (body: UpsertLeaveEntitlementRequest) =>
     apiPut<LeaveEntitlementDto>('/leave-entitlements', body),
   delete: (id: string) => apiDelete(`/leave-entitlements/${id}`),
@@ -309,9 +284,7 @@ export const leaveEntitlementApi = {
 
 export const leaveBalanceApi = {
   list: (params?: ListLeaveBalancesQuery) =>
-    requestPaged<LeaveBalanceDto>(
-      `/leave-balances${leaveBalanceQuery(params)}`,
-    ),
+    requestPaged<LeaveBalanceDto>(`/leave-balances${leaveBalanceQuery(params)}`),
   accrue: (body: AccrueLeaveBalancesRequest) =>
     apiPost<AccrueLeaveBalancesResult>('/leave-balances/accrue', body),
   carryover: (body: CarryoverLeaveBalancesRequest) =>
@@ -320,38 +293,29 @@ export const leaveBalanceApi = {
 
 export const overtimeRequestApi = {
   list: (params?: ListOvertimeRequestsQuery) =>
-    requestPaged<OvertimeRequestDto>(
-      `/overtime-requests${overtimeListQuery(params)}`,
-    ),
+    requestPaged<OvertimeRequestDto>(`/overtime-requests${overtimeListQuery(params)}`),
   get: (id: string) => apiGet<OvertimeRequestDto>(`/overtime-requests/${id}`),
   create: (body: CreateOvertimeRequestRequest) =>
     apiPost<OvertimeRequestDto>('/overtime-requests', body),
   update: (id: string, body: UpdateOvertimeRequestRequest) =>
     apiPut<OvertimeRequestDto>(`/overtime-requests/${id}`, body),
   delete: (id: string) => apiDelete(`/overtime-requests/${id}`),
-  submit: (id: string) =>
-    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/submit`, {}),
-  approve: (id: string) =>
-    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/approve`, {}),
-  reject: (id: string) =>
-    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/reject`, {}),
-  cancel: (id: string) =>
-    apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/cancel`, {}),
+  submit: (id: string) => apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/submit`, {}),
+  approve: (id: string) => apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/approve`, {}),
+  reject: (id: string) => apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/reject`, {}),
+  cancel: (id: string) => apiPost<OvertimeRequestDto>(`/overtime-requests/${id}/cancel`, {}),
 };
 
 export const payrollRunApi = {
   list: (params?: ListPayrollRunsQuery) =>
     requestPaged<PayrollRunDto>(`/payroll-runs${payrollListQuery(params)}`),
   get: (id: string) => apiGet<PayrollRunDto>(`/payroll-runs/${id}`),
-  create: (body: CreatePayrollRunRequest) =>
-    apiPost<PayrollRunDto>('/payroll-runs', body),
-  recalculate: (id: string) =>
-    apiPost<PayrollRunDto>(`/payroll-runs/${id}/recalculate`, {}),
+  create: (body: CreatePayrollRunRequest) => apiPost<PayrollRunDto>('/payroll-runs', body),
+  recalculate: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/recalculate`, {}),
   post: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/post`, {}),
   payout: (id: string, body: PayoutPayrollRunRequest = {}) =>
     apiPost<PayrollRunDto>(`/payroll-runs/${id}/payout`, body),
-  cancel: (id: string) =>
-    apiPost<PayrollRunDto>(`/payroll-runs/${id}/cancel`, {}),
+  cancel: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/cancel`, {}),
 };
 
 export const payrollGlMappingApi = {

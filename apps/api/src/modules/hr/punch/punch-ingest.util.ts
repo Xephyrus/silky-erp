@@ -81,11 +81,7 @@ export function parsePunchCsv(csv: string): {
     const raw = lines[i].trim();
     if (!raw) continue;
     const parts = raw.split(',').map((p) => p.trim());
-    if (
-      i === 0 &&
-      parts[0] &&
-      /^employeeCode$/i.test(parts[0].replace(/^\uFEFF/, ''))
-    ) {
+    if (i === 0 && parts[0] && /^employeeCode$/i.test(parts[0].replace(/^\uFEFF/, ''))) {
       continue;
     }
     try {

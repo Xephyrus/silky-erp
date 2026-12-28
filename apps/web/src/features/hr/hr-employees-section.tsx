@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { EmployeeStatus } from '@silky/common';
 import {
   Button,
@@ -36,12 +30,7 @@ import type {
   WorkShiftDto,
 } from '@silky/contracts';
 import type { MessageKey } from '@silky/i18n';
-import {
-  employeeApi,
-  organizationApi,
-  usersApi,
-  workShiftApi,
-} from '../../lib/api';
+import { employeeApi, organizationApi, usersApi, workShiftApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { EMPLOYEE_STATUSES, EMPLOYEE_STATUS_KEYS } from './hr-constants';
@@ -103,12 +92,10 @@ export function HrEmployeesSection() {
           pageSize: 20,
           deletedOnly: showDeletedEmployees || undefined,
         }),
-        workShiftApi
-          .list({ page: 1, pageSize: 100 })
-          .catch(() => ({
-            items: [] as WorkShiftDto[],
-            meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
-          })),
+        workShiftApi.list({ page: 1, pageSize: 100 }).catch(() => ({
+          items: [] as WorkShiftDto[],
+          meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 },
+        })),
       ]);
       setOrgs(nextOrgs);
       setUsers(nextUsers);
@@ -360,10 +347,7 @@ export function HrEmployeesSection() {
               checked={showDeletedEmployees}
               onCheckedChange={(checked) => setShowDeletedEmployees(checked === true)}
             />
-            <FieldLabel
-              htmlFor="show-deleted-employees"
-              className="h-4 items-center leading-none"
-            >
+            <FieldLabel htmlFor="show-deleted-employees" className="h-4 items-center leading-none">
               {t('hr.showDeleted')}
             </FieldLabel>
           </Field>
@@ -373,23 +357,16 @@ export function HrEmployeesSection() {
           <form className="form-grid mb-4" onSubmit={onSubmitEmployee}>
             <label>
               {t('common.code')}
-              <Input
-                value={empCode}
-                onChange={(e) => setEmpCode(e.target.value)}
-                required
-              />
+              <Input value={empCode} onChange={(e) => setEmpCode(e.target.value)} required />
             </label>
             <label>
               {t('common.name')}
-              <Input
-                value={empName}
-                onChange={(e) => setEmpName(e.target.value)}
-                required
-              />
+              <Input value={empName} onChange={(e) => setEmpName(e.target.value)} required />
             </label>
             <label>
               {t('rbac.organization')}
-              <NativeSelect className="w-full"
+              <NativeSelect
+                className="w-full"
                 value={empOrgId}
                 onChange={(e) => setEmpOrgId(e.target.value)}
                 required
@@ -405,7 +382,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.linkedUser')}
-              <NativeSelect className="w-full"
+              <NativeSelect
+                className="w-full"
                 value={empUserId}
                 onChange={(e) => setEmpUserId(e.target.value)}
               >
@@ -420,7 +398,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('common.status')}
-              <NativeSelect className="w-full"
+              <NativeSelect
+                className="w-full"
                 value={empStatus}
                 onChange={(e) => setEmpStatus(e.target.value as EmployeeStatus)}
               >
@@ -449,7 +428,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.baseSalary')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 step="any"
@@ -460,7 +440,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.pieceRate')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 step="any"
@@ -471,7 +452,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.commissionRate')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 max="100"
@@ -483,7 +465,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.contributionBase')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 step="any"
@@ -494,7 +477,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.siEmployeeRate')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 max="100"
@@ -505,7 +489,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.siEmployerRate')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 max="100"
@@ -516,7 +501,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.hfEmployeeRate')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 max="100"
@@ -527,7 +513,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.hfEmployerRate')}
-              <Input className="num"
+              <Input
+                className="num"
                 type="number"
                 min="0"
                 max="100"
@@ -538,7 +525,8 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('hr.shift.defaultShift')}
-              <NativeSelect className="w-full"
+              <NativeSelect
+                className="w-full"
                 value={empDefaultShiftId}
                 onChange={(e) => setEmpDefaultShiftId(e.target.value)}
               >
@@ -553,25 +541,15 @@ export function HrEmployeesSection() {
             </label>
             <label>
               {t('common.phone')}
-              <Input
-                value={empPhone}
-                onChange={(e) => setEmpPhone(e.target.value)}
-              />
+              <Input value={empPhone} onChange={(e) => setEmpPhone(e.target.value)} />
             </label>
             <label>
               {t('common.email')}
-              <Input
-                type="email"
-                value={empEmail}
-                onChange={(e) => setEmpEmail(e.target.value)}
-              />
+              <Input type="email" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} />
             </label>
             <label className="col-span-full">
               {t('common.notes')}
-              <Input
-                value={empNotes}
-                onChange={(e) => setEmpNotes(e.target.value)}
-              />
+              <Input value={empNotes} onChange={(e) => setEmpNotes(e.target.value)} />
             </label>
             <div className="form-actions col-span-full">
               <Button

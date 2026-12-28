@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
@@ -35,84 +31,76 @@ export class IdentityService {
 
   private readonly referenceCache = createReferenceCache();
 
-  async listUsers(
-    tenantId: string,
-    query: ListUsersQuery = {},
-  ): Promise<Paginated<UserDto>> {
+  async listUsers(tenantId: string, query: ListUsersQuery = {}): Promise<Paginated<UserDto>> {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
-    return this.referenceCache.getOrLoad(
-      `users:${tenantId}:p${page}:s${pageSize}`,
-      async () => {
-        const [pageUsers, total] = await this.users.findAndCount({
-          where: { tenantId },
-          order: { email: 'ASC' },
-          skip: (page - 1) * pageSize,
-          take: pageSize,
-        });
-        const meta = {
-          page,
-          pageSize,
-          total,
-          totalPages: Math.max(1, Math.ceil(total / pageSize)),
-        };
-        if (pageUsers.length === 0) {
-          return { items: [], meta };
-        }
-        const ids = pageUsers.map((row) => row.id);
-        const rows = await this.users
-          .createQueryBuilder('user')
-          .leftJoin('user.roles', 'role')
-          .select('user.id', 'id')
-          .addSelect('user.tenantId', 'tenantId')
-          .addSelect('user.email', 'email')
-          .addSelect('user.displayName', 'displayName')
-          .addSelect('user.isActive', 'isActive')
-          .addSelect('user.organizationId', 'organizationId')
-          .addSelect('role.code', 'roleCode')
-          .where('user.id IN (:...ids)', { ids })
-          .orderBy('user.email', 'ASC')
-          .getRawMany<{
-            id: string;
-            tenantId: string;
-            email: string;
-            displayName: string;
-            isActive: boolean | number;
-            organizationId: string | null;
-            roleCode: string | null;
-          }>();
+    return this.referenceCache.getOrLoad(`users:${tenantId}:p${page}:s${pageSize}`, async () => {
+      const [pageUsers, total] = await this.users.findAndCount({
+        where: { tenantId },
+        order: { email: 'ASC' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      });
+      const meta = {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      };
+      if (pageUsers.length === 0) {
+        return { items: [], meta };
+      }
+      const ids = pageUsers.map((row) => row.id);
+      const rows = await this.users
+        .createQueryBuilder('user')
+        .leftJoin('user.roles', 'role')
+        .select('user.id', 'id')
+        .addSelect('user.tenantId', 'tenantId')
+        .addSelect('user.email', 'email')
+        .addSelect('user.displayName', 'displayName')
+        .addSelect('user.isActive', 'isActive')
+        .addSelect('user.organizationId', 'organizationId')
+        .addSelect('role.code', 'roleCode')
+        .where('user.id IN (:...ids)', { ids })
+        .orderBy('user.email', 'ASC')
+        .getRawMany<{
+          id: string;
+          tenantId: string;
+          email: string;
+          displayName: string;
+          isActive: boolean | number;
+          organizationId: string | null;
+          roleCode: string | null;
+        }>();
 
-        const byUser = new Map<string, UserDto>();
-        for (const row of rows) {
-          let user = byUser.get(row.id);
-          if (!user) {
-            user = {
-              id: row.id,
-              tenantId: row.tenantId,
-              email: row.email,
-              displayName: row.displayName,
-              isActive: Boolean(row.isActive),
-              organizationId: row.organizationId,
-              roles: [],
-            };
-            byUser.set(row.id, user);
-          }
-          if (row.roleCode && !user.roles.includes(row.roleCode)) {
-            user.roles.push(row.roleCode);
-          }
+      const byUser = new Map<string, UserDto>();
+      for (const row of rows) {
+        let user = byUser.get(row.id);
+        if (!user) {
+          user = {
+            id: row.id,
+            tenantId: row.tenantId,
+            email: row.email,
+            displayName: row.displayName,
+            isActive: Boolean(row.isActive),
+            organizationId: row.organizationId,
+            roles: [],
+          };
+          byUser.set(row.id, user);
         }
-        for (const user of byUser.values()) {
-          user.roles.sort();
+        if (row.roleCode && !user.roles.includes(row.roleCode)) {
+          user.roles.push(row.roleCode);
         }
-        const items = ids
-          .map((id) => byUser.get(id))
-          .filter((user): user is UserDto => user != null);
-        return { items, meta };
-      },
-    );
+      }
+      for (const user of byUser.values()) {
+        user.roles.sort();
+      }
+      const items = ids.map((id) => byUser.get(id)).filter((user): user is UserDto => user != null);
+      return { items, meta };
+    });
   }
 
   async createUser(tenantId: string, input: CreateUserRequest): Promise<UserDto> {
@@ -133,10 +121,7 @@ export class IdentityService {
       });
     }
 
-    const organizationId = await this.resolveOrganizationId(
-      tenantId,
-      input.organizationId,
-    );
+    const organizationId = await this.resolveOrganizationId(tenantId, input.organizationId);
     const roleIds = input.roleIds ?? [];
     if (roleIds.length > 0) {
       await this.rbacService.assertCanAssignRoleIds(tenantId, roleIds);
@@ -171,11 +156,7 @@ export class IdentityService {
     return this.rbacService.toUserDto(withRoles ?? saved);
   }
 
-  async updateUser(
-    tenantId: string,
-    userId: string,
-    input: UpdateUserRequest,
-  ): Promise<UserDto> {
+  async updateUser(tenantId: string, userId: string, input: UpdateUserRequest): Promise<UserDto> {
     const user = await this.users.findOne({
       where: { id: userId, tenantId },
       relations: ['roles'],
@@ -193,10 +174,7 @@ export class IdentityService {
     }
 
     if (input.organizationId !== undefined) {
-      user.organizationId = await this.resolveOrganizationId(
-        tenantId,
-        input.organizationId,
-      );
+      user.organizationId = await this.resolveOrganizationId(tenantId, input.organizationId);
     }
 
     if (input.isActive !== undefined && input.isActive !== user.isActive) {

@@ -1,10 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
-import {
-  CapacityScheduleMode,
-  CapacityScheduleObjective,
-} from '@silky/common';
+import { CapacityScheduleMode, CapacityScheduleObjective } from '@silky/common';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,9 +65,7 @@ export function WorkCenterCapacityPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [coMatrixWcId, setCoMatrixWcId] = useState('');
-  const [coMatrixRules, setCoMatrixRules] = useState<
-    WorkCenterChangeoverRuleDto[]
-  >([]);
+  const [coMatrixRules, setCoMatrixRules] = useState<WorkCenterChangeoverRuleDto[]>([]);
   const [coFromItemId, setCoFromItemId] = useState('*');
   const [coToItemId, setCoToItemId] = useState('*');
   const [coMinutes, setCoMinutes] = useState('0');
@@ -86,18 +81,15 @@ export function WorkCenterCapacityPanel({
   const [capacityMode, setCapacityMode] = useState<CapacityScheduleMode>(
     CapacityScheduleMode.FORWARD,
   );
-  const [capacityObjective, setCapacityObjective] =
-    useState<CapacityScheduleObjective>(CapacityScheduleObjective.SEQUENCE);
+  const [capacityObjective, setCapacityObjective] = useState<CapacityScheduleObjective>(
+    CapacityScheduleObjective.SEQUENCE,
+  );
   const [capacityOptimizeBest, setCapacityOptimizeBest] = useState(false);
   const [capacityAllowSplit, setCapacityAllowSplit] = useState(true);
   const [capacityLoad, setCapacityLoad] = useState<CapacityLoadDto | null>(null);
-  const [capacityCalendar, setCapacityCalendar] =
-    useState<CapacityCalendarDto | null>(null);
+  const [capacityCalendar, setCapacityCalendar] = useState<CapacityCalendarDto | null>(null);
 
-  const itemMap = useMemo(
-    () => new Map(items.map((row) => [row.id, row])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
 
   function resetCoRuleForm() {
     setCoFromItemId('*');
@@ -323,14 +315,10 @@ export function WorkCenterCapacityPanel({
         <div className="panel-toolbar">
           <h2>{t('manufacturing.workCenter.changeoverMatrixTitle')}</h2>
         </div>
-        <p className="status-msg mb-3">
-          {t('manufacturing.workCenter.changeoverMatrixLede')}
-        </p>
+        <p className="status-msg mb-3">{t('manufacturing.workCenter.changeoverMatrixLede')}</p>
         <div className="form-grid mb-4">
           <Field>
-            <FieldLabel>
-              {t('manufacturing.workCenter.changeoverMatrixWc')}
-            </FieldLabel>
+            <FieldLabel>{t('manufacturing.workCenter.changeoverMatrixWc')}</FieldLabel>
             <NativeSelect
               value={coMatrixWcId}
               onChange={(e) => void onSelectCoMatrixWc(e.target.value)}
@@ -348,15 +336,10 @@ export function WorkCenterCapacityPanel({
         </div>
         {coMatrixWcId ? (
           <>
-            <form
-              className="flex flex-col gap-4 mb-4"
-              onSubmit={onCreateChangeoverRule}
-            >
+            <form className="flex flex-col gap-4 mb-4" onSubmit={onCreateChangeoverRule}>
               <div className="form-grid">
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverFromItem')}
-                  </FieldLabel>
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverFromItem')}</FieldLabel>
                   <NativeSelect
                     value={coFromItemId}
                     onChange={(e) => setCoFromItemId(e.target.value)}
@@ -372,13 +355,8 @@ export function WorkCenterCapacityPanel({
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverToItem')}
-                  </FieldLabel>
-                  <NativeSelect
-                    value={coToItemId}
-                    onChange={(e) => setCoToItemId(e.target.value)}
-                  >
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverToItem')}</FieldLabel>
+                  <NativeSelect value={coToItemId} onChange={(e) => setCoToItemId(e.target.value)}>
                     <NativeSelectOption value="*">
                       {t('manufacturing.workCenter.changeoverAnyItem')}
                     </NativeSelectOption>
@@ -390,9 +368,7 @@ export function WorkCenterCapacityPanel({
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverRuleMinutes')}
-                  </FieldLabel>
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverRuleMinutes')}</FieldLabel>
                   <Input
                     type="number"
                     min={0}
@@ -409,19 +385,13 @@ export function WorkCenterCapacityPanel({
               </div>
             </form>
             {coMatrixRules.length === 0 ? (
-              <p className="status-msg">
-                {t('manufacturing.workCenter.changeoverRuleEmpty')}
-              </p>
+              <p className="status-msg">{t('manufacturing.workCenter.changeoverRuleEmpty')}</p>
             ) : (
               <Table className="table">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>
-                      {t('manufacturing.workCenter.changeoverFromItem')}
-                    </TableHead>
-                    <TableHead>
-                      {t('manufacturing.workCenter.changeoverToItem')}
-                    </TableHead>
+                    <TableHead>{t('manufacturing.workCenter.changeoverFromItem')}</TableHead>
+                    <TableHead>{t('manufacturing.workCenter.changeoverToItem')}</TableHead>
                     <TableHead className="num">
                       {t('manufacturing.workCenter.changeoverRuleMinutes')}
                     </TableHead>
@@ -433,9 +403,7 @@ export function WorkCenterCapacityPanel({
                     <TableRow key={row.id}>
                       <TableCell>{formatChangeoverItem(row.fromItemId)}</TableCell>
                       <TableCell>{formatChangeoverItem(row.toItemId)}</TableCell>
-                      <TableCell className="num">
-                        {Number(row.minutes ?? 0)}
-                      </TableCell>
+                      <TableCell className="num">{Number(row.minutes ?? 0)}</TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-2">
                           <Button
@@ -511,9 +479,7 @@ export function WorkCenterCapacityPanel({
               <FieldLabel>{t('manufacturing.capacity.mode')}</FieldLabel>
               <NativeSelect
                 value={capacityMode}
-                onChange={(e) =>
-                  setCapacityMode(e.target.value as CapacityScheduleMode)
-                }
+                onChange={(e) => setCapacityMode(e.target.value as CapacityScheduleMode)}
               >
                 <NativeSelectOption value={CapacityScheduleMode.FORWARD}>
                   {t('manufacturing.capacity.mode.FORWARD')}
@@ -528,11 +494,7 @@ export function WorkCenterCapacityPanel({
               <NativeSelect
                 value={capacityObjective}
                 disabled={capacityOptimizeBest}
-                onChange={(e) =>
-                  setCapacityObjective(
-                    e.target.value as CapacityScheduleObjective,
-                  )
-                }
+                onChange={(e) => setCapacityObjective(e.target.value as CapacityScheduleObjective)}
               >
                 <NativeSelectOption value={CapacityScheduleObjective.SEQUENCE}>
                   {t('manufacturing.capacity.objective.SEQUENCE')}
@@ -540,9 +502,7 @@ export function WorkCenterCapacityPanel({
                 <NativeSelectOption value={CapacityScheduleObjective.DUE_DATE}>
                   {t('manufacturing.capacity.objective.DUE_DATE')}
                 </NativeSelectOption>
-                <NativeSelectOption
-                  value={CapacityScheduleObjective.MIN_CHANGEOVER}
-                >
+                <NativeSelectOption value={CapacityScheduleObjective.MIN_CHANGEOVER}>
                   {t('manufacturing.capacity.objective.MIN_CHANGEOVER')}
                 </NativeSelectOption>
               </NativeSelect>
@@ -553,9 +513,7 @@ export function WorkCenterCapacityPanel({
               <Checkbox
                 id="capacity-allow-split"
                 checked={capacityAllowSplit}
-                onCheckedChange={(checked) =>
-                  setCapacityAllowSplit(checked === true)
-                }
+                onCheckedChange={(checked) => setCapacityAllowSplit(checked === true)}
               />
               <FieldLabel htmlFor="capacity-allow-split">
                 {t('manufacturing.capacity.allowSplit')}
@@ -565,9 +523,7 @@ export function WorkCenterCapacityPanel({
               <Checkbox
                 id="capacity-optimize-best"
                 checked={capacityOptimizeBest}
-                onCheckedChange={(checked) =>
-                  setCapacityOptimizeBest(checked === true)
-                }
+                onCheckedChange={(checked) => setCapacityOptimizeBest(checked === true)}
               />
               <FieldLabel htmlFor="capacity-optimize-best">
                 {t('manufacturing.capacity.optimizeBest')}
@@ -585,9 +541,7 @@ export function WorkCenterCapacityPanel({
             <Button
               type="button"
               variant="secondary"
-              disabled={
-                busyId === 'capacity-schedule' || busyId === 'capacity-calendar'
-              }
+              disabled={busyId === 'capacity-schedule' || busyId === 'capacity-calendar'}
               onClick={() => void onScheduleCapacity()}
             >
               {t('manufacturing.capacity.schedule')}
@@ -612,15 +566,9 @@ export function WorkCenterCapacityPanel({
               <TableRow>
                 <TableHead>{t('common.encoding')}</TableHead>
                 <TableHead>{t('common.name')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.capacity.loadMinutes')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.capacity.capacityMinutes')}
-                </TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.capacity.utilization')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.capacity.loadMinutes')}</TableHead>
+                <TableHead className="num">{t('manufacturing.capacity.capacityMinutes')}</TableHead>
+                <TableHead className="num">{t('manufacturing.capacity.utilization')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -649,21 +597,15 @@ export function WorkCenterCapacityPanel({
             {capacityCalendar.days.every((day) =>
               day.centers.every((c) => c.operations.length === 0),
             ) ? (
-              <p className="status-msg">
-                {t('manufacturing.capacity.calendarEmpty')}
-              </p>
+              <p className="status-msg">{t('manufacturing.capacity.calendarEmpty')}</p>
             ) : (
               <Table className="table">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('manufacturing.capacity.day')}</TableHead>
                     <TableHead>{t('common.encoding')}</TableHead>
-                    <TableHead className="num">
-                      {t('manufacturing.capacity.loadMinutes')}
-                    </TableHead>
-                    <TableHead className="num">
-                      {t('manufacturing.capacity.utilization')}
-                    </TableHead>
+                    <TableHead className="num">{t('manufacturing.capacity.loadMinutes')}</TableHead>
+                    <TableHead className="num">{t('manufacturing.capacity.utilization')}</TableHead>
                     <TableHead>{t('manufacturing.routing.ops')}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -698,10 +640,7 @@ export function WorkCenterCapacityPanel({
                 {t('manufacturing.capacity.unscheduled', {
                   count: capacityCalendar.unscheduled.length,
                   detail: capacityCalendar.unscheduled
-                    .map(
-                      (op) =>
-                        `${op.workCenterCode}:${op.workOrderNumber}#${op.sequence}`,
-                    )
+                    .map((op) => `${op.workCenterCode}:${op.workOrderNumber}#${op.sequence}`)
                     .join(' · '),
                 })}
               </p>
@@ -719,9 +658,7 @@ export function WorkCenterCapacityPanel({
       >
         <DialogContent className="sm:max-w-lg" showCloseButton>
           <DialogHeader>
-            <DialogTitle>
-              {t('manufacturing.workCenter.changeoverRuleEditTitle')}
-            </DialogTitle>
+            <DialogTitle>{t('manufacturing.workCenter.changeoverRuleEditTitle')}</DialogTitle>
           </DialogHeader>
           <form
             className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto pr-1"
@@ -733,10 +670,9 @@ export function WorkCenterCapacityPanel({
               </h3>
               <div className="grid gap-3">
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverFromItem')}
-                  </FieldLabel>
-                  <NativeSelect className="w-full"
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverFromItem')}</FieldLabel>
+                  <NativeSelect
+                    className="w-full"
                     value={editCoFromItemId}
                     onChange={(e) => setEditCoFromItemId(e.target.value)}
                   >
@@ -751,10 +687,9 @@ export function WorkCenterCapacityPanel({
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverToItem')}
-                  </FieldLabel>
-                  <NativeSelect className="w-full"
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverToItem')}</FieldLabel>
+                  <NativeSelect
+                    className="w-full"
                     value={editCoToItemId}
                     onChange={(e) => setEditCoToItemId(e.target.value)}
                   >
@@ -769,9 +704,7 @@ export function WorkCenterCapacityPanel({
                   </NativeSelect>
                 </Field>
                 <Field>
-                  <FieldLabel>
-                    {t('manufacturing.workCenter.changeoverRuleMinutes')}
-                  </FieldLabel>
+                  <FieldLabel>{t('manufacturing.workCenter.changeoverRuleMinutes')}</FieldLabel>
                   <Input
                     type="number"
                     min={0}
@@ -788,9 +721,7 @@ export function WorkCenterCapacityPanel({
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  editCoRuleId != null && busyId === `co-edit-${editCoRuleId}`
-                }
+                disabled={editCoRuleId != null && busyId === `co-edit-${editCoRuleId}`}
               >
                 {t('manufacturing.workCenter.changeoverRuleSave')}
               </Button>
@@ -816,8 +747,7 @@ export function WorkCenterCapacityPanel({
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               disabled={
-                pendingDeleteCoRule != null &&
-                busyId === `co-del-${pendingDeleteCoRule.id}`
+                pendingDeleteCoRule != null && busyId === `co-del-${pendingDeleteCoRule.id}`
               }
               onClick={() => void confirmDeleteChangeoverRule()}
             >

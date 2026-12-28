@@ -40,9 +40,7 @@ export class WorkShifts1734120000000 implements MigrationInterface {
     await queryRunner.query(`
       ALTER TABLE "employees" DROP COLUMN IF EXISTS "default_shift_id"
     `);
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_work_shifts_tenant_code"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_work_shifts_tenant_code"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "work_shifts"`);
   }
 }

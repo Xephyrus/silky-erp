@@ -230,9 +230,7 @@ export async function runHrSuite({
   });
   results.push({
     step: 'punch-import-late-for-shift-report',
-    ok:
-      Number(latePunchImport.imported) === 2 &&
-      Number(latePunchImport.skipped) === 0,
+    ok: Number(latePunchImport.imported) === 2 && Number(latePunchImport.skipped) === 0,
     imported: latePunchImport?.imported,
   });
 
@@ -241,8 +239,7 @@ export async function runHrSuite({
     { token },
   );
   const lateRow = (Array.isArray(shiftReport) ? shiftReport : []).find(
-    (row) =>
-      row.employeeId === smokeEmployee.id && row.workDate === lateShiftDate,
+    (row) => row.employeeId === smokeEmployee.id && row.workDate === lateShiftDate,
   );
   results.push({
     step: 'shift-report-late',
@@ -295,9 +292,7 @@ export async function runHrSuite({
     { token },
   );
   const rosterRow = (Array.isArray(rosterReport) ? rosterReport : []).find(
-    (row) =>
-      row.employeeId === smokeEmployee.id &&
-      row.workDate === rosterOverrideDate,
+    (row) => row.employeeId === smokeEmployee.id && row.workDate === rosterOverrideDate,
   );
   results.push({
     step: 'shift-roster-override-weekend',
@@ -329,8 +324,7 @@ export async function runHrSuite({
     { token },
   );
   const offRow = (Array.isArray(offReport) ? offReport : []).find(
-    (row) =>
-      row.employeeId === smokeEmployee.id && row.workDate === rosterOffDate,
+    (row) => row.employeeId === smokeEmployee.id && row.workDate === rosterOffDate,
   );
   results.push({
     step: 'shift-roster-explicit-off',
@@ -353,8 +347,7 @@ export async function runHrSuite({
     { token },
   );
   const clearedRow = (Array.isArray(afterClear) ? afterClear : []).find(
-    (row) =>
-      row.employeeId === smokeEmployee.id && row.workDate === rosterOffDate,
+    (row) => row.employeeId === smokeEmployee.id && row.workDate === rosterOffDate,
   );
   results.push({
     step: 'shift-roster-clear-fallback-default',
@@ -427,17 +420,12 @@ export async function runHrSuite({
     `/attendance/shift-report?from=${deviceLateDate}&to=${deviceLateDate}&employeeId=${encodeURIComponent(smokeEmployee.id)}`,
     { token },
   );
-  const deviceLateRow = (
-    Array.isArray(deviceShiftReport) ? deviceShiftReport : []
-  ).find(
-    (row) =>
-      row.employeeId === smokeEmployee.id && row.workDate === deviceLateDate,
+  const deviceLateRow = (Array.isArray(deviceShiftReport) ? deviceShiftReport : []).find(
+    (row) => row.employeeId === smokeEmployee.id && row.workDate === deviceLateDate,
   );
   results.push({
     step: 'punch-device-shift-report-late',
-    ok:
-      deviceLateRow?.kind === 'LATE' &&
-      Number(deviceLateRow?.lateMinutes) === 30,
+    ok: deviceLateRow?.kind === 'LATE' && Number(deviceLateRow?.lateMinutes) === 30,
     kind: deviceLateRow?.kind,
     lateMinutes: deviceLateRow?.lateMinutes,
   });
@@ -465,9 +453,9 @@ export async function runHrSuite({
     `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2026`,
     { token },
   );
-  const annualBalanceBefore = (
-    Array.isArray(leaveBalancesBefore) ? leaveBalancesBefore : []
-  ).find((row) => row.leaveType === 'ANNUAL' && row.year === 2026);
+  const annualBalanceBefore = (Array.isArray(leaveBalancesBefore) ? leaveBalancesBefore : []).find(
+    (row) => row.leaveType === 'ANNUAL' && row.year === 2026,
+  );
   results.push({
     step: 'leave-balance-ensure-annual',
     ok:
@@ -513,18 +501,11 @@ export async function runHrSuite({
       reason: 'smoke annual leave',
     },
   });
-  const annualLeaveSubmitted = await req(
-    `/leave-requests/${annualLeaveDraft.id}/submit`,
-    {
-      method: 'POST',
-      token,
-    },
-  );
-  const annualLeavePending = await findPendingApproval(
+  const annualLeaveSubmitted = await req(`/leave-requests/${annualLeaveDraft.id}/submit`, {
+    method: 'POST',
     token,
-    'LEAVE_REQUEST',
-    annualLeaveDraft.id,
-  );
+  });
+  const annualLeavePending = await findPendingApproval(token, 'LEAVE_REQUEST', annualLeaveDraft.id);
   results.push({
     step: 'leave-submit-creates-pending-approval',
     ok:
@@ -535,10 +516,7 @@ export async function runHrSuite({
     approvalStatus: annualLeavePending?.status,
   });
   await approveDocument(token, 'LEAVE_REQUEST', annualLeaveDraft.id);
-  const annualLeaveApproved = await req(
-    `/leave-requests/${annualLeaveDraft.id}`,
-    { token },
-  );
+  const annualLeaveApproved = await req(`/leave-requests/${annualLeaveDraft.id}`, { token });
   const leaveBalancesAfterApprove = await req(
     `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2026&leaveType=ANNUAL`,
     { token },
@@ -658,9 +636,9 @@ export async function runHrSuite({
     `/leave-balances?employeeId=${encodeURIComponent(monthlyEmployee.id)}&year=2026&leaveType=SICK`,
     { token },
   );
-  const sickBalance3 = (
-    Array.isArray(sickBalancesAfter3) ? sickBalancesAfter3 : []
-  ).find((row) => row.leaveType === 'SICK');
+  const sickBalance3 = (Array.isArray(sickBalancesAfter3) ? sickBalancesAfter3 : []).find(
+    (row) => row.leaveType === 'SICK',
+  );
   results.push({
     step: 'leave-balance-monthly-accrue-m3',
     ok:
@@ -721,9 +699,9 @@ export async function runHrSuite({
     `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2026&leaveType=SICK`,
     { token },
   );
-  const sickBalanceUsed = (
-    Array.isArray(sickBalancesUsed) ? sickBalancesUsed : []
-  ).find((row) => row.leaveType === 'SICK');
+  const sickBalanceUsed = (Array.isArray(sickBalancesUsed) ? sickBalancesUsed : []).find(
+    (row) => row.leaveType === 'SICK',
+  );
   results.push({
     step: 'leave-balance-sick-used-for-carryover',
     ok:
@@ -747,9 +725,9 @@ export async function runHrSuite({
     `/leave-balances?employeeId=${encodeURIComponent(smokeEmployee.id)}&year=2027&leaveType=SICK`,
     { token },
   );
-  const sickBalance2027 = (
-    Array.isArray(sickBalances2027) ? sickBalances2027 : []
-  ).find((row) => row.leaveType === 'SICK' && row.year === 2027);
+  const sickBalance2027 = (Array.isArray(sickBalances2027) ? sickBalances2027 : []).find(
+    (row) => row.leaveType === 'SICK' && row.year === 2027,
+  );
   results.push({
     step: 'leave-balance-year-end-carryover',
     ok:
@@ -804,11 +782,7 @@ export async function runHrSuite({
     method: 'POST',
     token,
   });
-  const otPending = await findPendingApproval(
-    token,
-    'OVERTIME_REQUEST',
-    otDraft.id,
-  );
+  const otPending = await findPendingApproval(token, 'OVERTIME_REQUEST', otDraft.id);
   results.push({
     step: 'overtime-submit-creates-pending-approval',
     ok:
@@ -842,20 +816,15 @@ export async function runHrSuite({
   const prodOp =
     (prodHoursWo.operations ?? []).find((op) => op.sequence === 10) ??
     (prodHoursWo.operations ?? [])[0];
-  const afterProdOp = await req(
-    `/work-orders/${prodHoursWo.id}/operations/${prodOp.id}/complete`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        actualMinutes: 60,
-        employeeId: smokeEmployee.id,
-      },
+  const afterProdOp = await req(`/work-orders/${prodHoursWo.id}/operations/${prodOp.id}/complete`, {
+    method: 'POST',
+    token,
+    body: {
+      actualMinutes: 60,
+      employeeId: smokeEmployee.id,
     },
-  );
-  const prodDoneOp = (afterProdOp.operations ?? []).find(
-    (op) => op.id === prodOp.id,
-  );
+  });
+  const prodDoneOp = (afterProdOp.operations ?? []).find((op) => op.id === prodOp.id);
   results.push({
     step: 'work-order-operation-with-employee',
     ok:
@@ -889,21 +858,15 @@ export async function runHrSuite({
   results.push({
     step: 'payroll-gl-mapping-save-idempotent',
     ok:
-      savedPayrollGlMapping.expenseAccountId ===
-        payrollGlMapping.expenseAccountId &&
-      savedPayrollGlMapping.wagesPayableAccountId ===
-        payrollGlMapping.wagesPayableAccountId &&
-      savedPayrollGlMapping.socialPayableAccountId ===
-        payrollGlMapping.socialPayableAccountId,
+      savedPayrollGlMapping.expenseAccountId === payrollGlMapping.expenseAccountId &&
+      savedPayrollGlMapping.wagesPayableAccountId === payrollGlMapping.wagesPayableAccountId &&
+      savedPayrollGlMapping.socialPayableAccountId === payrollGlMapping.socialPayableAccountId,
   });
 
   // December has 31 calendar days, so 2 unpaid days deduct 2175/31*2.
-  const expectedUnpaidDeduction =
-    Math.round((2175 / 31) * 2 * 10000) / 10000;
+  const expectedUnpaidDeduction = Math.round((2175 / 31) * 2 * 10000) / 10000;
   const expectedPayrollGross =
-    Math.round(
-      (2175 + 150 + 12.5 + 10 + 1.25 - expectedUnpaidDeduction) * 10000,
-    ) / 10000;
+    Math.round((2175 + 150 + 12.5 + 10 + 1.25 - expectedUnpaidDeduction) * 10000) / 10000;
   // SI/HF on base 2175: emp 8%/7% = 174/152.25; er 16%/7% = 348/152.25
   const expectedProductionHours = 1;
   const expectedProductionPay = 12.5;
@@ -914,24 +877,17 @@ export async function runHrSuite({
   const expectedEmployeeHf = 152.25;
   const expectedEmployerSi = 348;
   const expectedEmployerHf = 152.25;
-  const expectedPayrollNet =
-    Math.round((expectedPayrollGross - 174 - 152.25) * 10000) / 10000;
-  const expectedEmployerContribution =
-    expectedEmployerSi + expectedEmployerHf;
-  const expectedPayrollExpense =
-    expectedPayrollGross + expectedEmployerContribution;
+  const expectedPayrollNet = Math.round((expectedPayrollGross - 174 - 152.25) * 10000) / 10000;
+  const expectedEmployerContribution = expectedEmployerSi + expectedEmployerHf;
+  const expectedPayrollExpense = expectedPayrollGross + expectedEmployerContribution;
   const expectedSocialPayable =
-    expectedEmployeeSi +
-    expectedEmployeeHf +
-    expectedEmployerContribution;
+    expectedEmployeeSi + expectedEmployeeHf + expectedEmployerContribution;
   const payrollRun = await req('/payroll-runs', {
     method: 'POST',
     token,
     body: { year: 2026, month: 12 },
   });
-  const payrollLine = (payrollRun.lines ?? []).find(
-    (line) => line.employeeId === smokeEmployee.id,
-  );
+  const payrollLine = (payrollRun.lines ?? []).find((line) => line.employeeId === smokeEmployee.id);
   results.push({
     step: 'create-payroll-run',
     ok:
@@ -943,17 +899,12 @@ export async function runHrSuite({
       Number(payrollLine.overtimeHours) === 8 &&
       Number(payrollLine.overtimePay) === 150 &&
       Number(payrollLine.unpaidLeaveDays) === 2 &&
-      Math.abs(
-        Number(payrollLine.unpaidLeaveDeduction) -
-          expectedUnpaidDeduction,
-      ) < 0.0001 &&
+      Math.abs(Number(payrollLine.unpaidLeaveDeduction) - expectedUnpaidDeduction) < 0.0001 &&
       Number(payrollLine.productionHours) === expectedProductionHours &&
-      Math.abs(Number(payrollLine.productionPay) - expectedProductionPay) <
-        0.0001 &&
+      Math.abs(Number(payrollLine.productionPay) - expectedProductionPay) < 0.0001 &&
       Number(payrollLine.pieceQuantity) === expectedPieceQuantity &&
       Math.abs(Number(payrollLine.piecePay) - expectedPiecePay) < 0.0001 &&
-      Math.abs(Number(payrollLine.commissionPay) - expectedCommissionPay) <
-        0.0001 &&
+      Math.abs(Number(payrollLine.commissionPay) - expectedCommissionPay) < 0.0001 &&
       Math.abs(Number(payrollLine.grossPay) - expectedPayrollGross) < 0.0001 &&
       Math.abs(Number(payrollLine.employeeSi) - expectedEmployeeSi) < 0.0001 &&
       Math.abs(Number(payrollLine.employeeHf) - expectedEmployeeHf) < 0.0001 &&
@@ -961,9 +912,7 @@ export async function runHrSuite({
       Math.abs(Number(payrollLine.employerHf) - expectedEmployerHf) < 0.0001 &&
       Math.abs(Number(payrollLine.netPay) - expectedPayrollNet) < 0.0001 &&
       Math.abs(Number(payrollRun.netPay) - expectedPayrollNet) < 0.0001 &&
-      Math.abs(
-        Number(payrollRun.employerContribution) - expectedEmployerContribution,
-      ) < 0.0001,
+      Math.abs(Number(payrollRun.employerContribution) - expectedEmployerContribution) < 0.0001,
     status: payrollRun?.status,
     overtimePay: payrollLine?.overtimePay,
     unpaidLeaveDeduction: payrollLine?.unpaidLeaveDeduction,
@@ -1010,9 +959,9 @@ export async function runHrSuite({
   const wagesPayable = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
     (row) => row.code === '2211',
   );
-  const socialPayable = (
-    Array.isArray(payrollAccounts) ? payrollAccounts : []
-  ).find((row) => row.code === '2241');
+  const socialPayable = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
+    (row) => row.code === '2241',
+  );
   const hasExpenseDebit = (payrollJournal?.lines ?? []).some(
     (line) =>
       line.accountId === wageExpense?.id &&
@@ -1045,8 +994,7 @@ export async function runHrSuite({
     credit: payrollJournalCredit,
   });
 
-  const partialPayoutAmount =
-    Math.round((expectedPayrollNet / 2) * 10000) / 10000;
+  const partialPayoutAmount = Math.round((expectedPayrollNet / 2) * 10000) / 10000;
   const remainderPayoutAmount =
     Math.round((expectedPayrollNet - partialPayoutAmount) * 10000) / 10000;
   const partialPayroll = await req(`/payroll-runs/${payrollRun.id}/payout`, {
@@ -1062,10 +1010,8 @@ export async function runHrSuite({
     step: 'payout-payroll-run-partial',
     ok:
       partialPayroll.status === 'PARTIALLY_PAID' &&
-      Math.abs(Number(partialPayroll.paidAmount) - partialPayoutAmount) <
-        0.0001 &&
-      Math.abs(Number(partialPayroll.openAmount) - remainderPayoutAmount) <
-        0.0001 &&
+      Math.abs(Number(partialPayroll.paidAmount) - partialPayoutAmount) < 0.0001 &&
+      Math.abs(Number(partialPayroll.openAmount) - remainderPayoutAmount) < 0.0001 &&
       partialPayroll.bankAccountId === bankAccount.id &&
       Boolean(partialPayroll.paidAt),
     status: partialPayroll?.status,
@@ -1080,9 +1026,7 @@ export async function runHrSuite({
     { token },
   );
   const partialPayoutJournal = partialPayoutJournals.items.find(
-    (row) =>
-      row.sourceType === 'payroll_run_payout' &&
-      row.sourceId === partialPayoutSourceId,
+    (row) => row.sourceType === 'payroll_run_payout' && row.sourceId === partialPayoutSourceId,
   );
   const cashBank = (Array.isArray(payrollAccounts) ? payrollAccounts : []).find(
     (row) => row.code === '1001',
@@ -1099,8 +1043,7 @@ export async function runHrSuite({
   );
   const hasPartialBankCredit = (partialPayoutJournal?.lines ?? []).some(
     (line) =>
-      line.accountId === bankGlId &&
-      Math.abs(Number(line.credit) - partialPayoutAmount) < 0.0001,
+      line.accountId === bankGlId && Math.abs(Number(line.credit) - partialPayoutAmount) < 0.0001,
   );
   results.push({
     step: 'gl-journal-after-payroll-partial-payout',
@@ -1139,9 +1082,7 @@ export async function runHrSuite({
     { token },
   );
   const payoutJournal = payoutJournals.items.find(
-    (row) =>
-      row.sourceType === 'payroll_run_payout' &&
-      row.sourceId === finalPayoutSourceId,
+    (row) => row.sourceType === 'payroll_run_payout' && row.sourceId === finalPayoutSourceId,
   );
   const payoutDebit = (payoutJournal?.lines ?? []).reduce(
     (sum, line) => sum + Number(line.debit),

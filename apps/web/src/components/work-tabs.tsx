@@ -6,12 +6,7 @@ import { cn } from '@silky/ui';
 import { useT } from '../features/i18n/locale-provider';
 import { canAccessPath, consoleRouteMeta } from './console-nav';
 import { ConsoleNavIcon } from './console-icons';
-import {
-  CloseIcon,
-  MoreHorizontalIcon,
-  PinIcon,
-  RefreshIcon,
-} from './ui-icons';
+import { CloseIcon, MoreHorizontalIcon, PinIcon, RefreshIcon } from './ui-icons';
 
 type WorkTab = {
   path: string;
@@ -19,13 +14,7 @@ type WorkTab = {
 };
 
 type TabAction =
-  | 'refresh'
-  | 'pin'
-  | 'close'
-  | 'closeOthers'
-  | 'closeLeft'
-  | 'closeRight'
-  | 'closeAll';
+  'refresh' | 'pin' | 'close' | 'closeOthers' | 'closeLeft' | 'closeRight' | 'closeAll';
 
 const STORAGE_KEY = 'silky-console-work-tabs-v1';
 const HOME_PATH = '/';
@@ -60,11 +49,7 @@ function withHome(tabs: WorkTab[]): WorkTab[] {
   ];
 }
 
-export function WorkTabs({
-  permissions,
-}: {
-  permissions?: readonly string[] | null;
-}) {
+export function WorkTabs({ permissions }: { permissions?: readonly string[] | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const t = useT();
@@ -95,10 +80,7 @@ export function WorkTabs({
     }
     setTabs((current) => {
       if (current.some((tab) => tab.path === pathname)) return current;
-      return withHome([
-        ...current,
-        { path: pathname, fixed: pathname === HOME_PATH },
-      ]);
+      return withHome([...current, { path: pathname, fixed: pathname === HOME_PATH }]);
     });
   }, [pathname, permissions, ready]);
 
@@ -116,10 +98,7 @@ export function WorkTabs({
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
       if (el.scrollWidth <= el.clientWidth) return;
-      const delta =
-        Math.abs(event.deltaX) > Math.abs(event.deltaY)
-          ? event.deltaX
-          : event.deltaY;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
       if (!delta) return;
       event.preventDefault();
       el.scrollLeft += delta;
@@ -155,8 +134,7 @@ export function WorkTabs({
     return () => document.removeEventListener('pointerdown', close);
   }, []);
 
-  const closable = (tab: WorkTab) =>
-    tab.path !== HOME_PATH && !tab.fixed;
+  const closable = (tab: WorkTab) => tab.path !== HOME_PATH && !tab.fixed;
 
   const titleFor = (path: string) => {
     const meta = consoleRouteMeta(path);
@@ -182,9 +160,7 @@ export function WorkTabs({
 
   const toggleFixed = (path: string) => {
     setTabs((current) => {
-      const next = current.map((tab) =>
-        tab.path === path ? { ...tab, fixed: !tab.fixed } : tab,
-      );
+      const next = current.map((tab) => (tab.path === path ? { ...tab, fixed: !tab.fixed } : tab));
       return withHome(next);
     });
   };
@@ -208,25 +184,19 @@ export function WorkTabs({
       return;
     }
     if (action === 'closeOthers') {
-      const next = tabs.filter(
-        (tab) => tab.path === target || !closable(tab),
-      );
+      const next = tabs.filter((tab) => tab.path === target || !closable(tab));
       setTabs(next);
       if (!next.some((tab) => tab.path === pathname)) router.push(target);
       return;
     }
     if (action === 'closeLeft') {
-      const next = tabs.filter(
-        (tab, i) => i >= index || !closable(tab),
-      );
+      const next = tabs.filter((tab, i) => i >= index || !closable(tab));
       setTabs(next);
       if (!next.some((tab) => tab.path === pathname)) router.push(target);
       return;
     }
     if (action === 'closeRight') {
-      const next = tabs.filter(
-        (tab, i) => i <= index || !closable(tab),
-      );
+      const next = tabs.filter((tab, i) => i <= index || !closable(tab));
       setTabs(next);
       if (!next.some((tab) => tab.path === pathname)) router.push(target);
       return;
@@ -253,9 +223,7 @@ export function WorkTabs({
     {
       action: 'pin',
       label: t(
-        tabs.find((tab) => tab.path === pathname)?.fixed
-          ? 'shell.tabs.unpin'
-          : 'shell.tabs.pin',
+        tabs.find((tab) => tab.path === pathname)?.fixed ? 'shell.tabs.unpin' : 'shell.tabs.pin',
       ),
     },
     { action: 'closeOthers', label: t('shell.tabs.closeOthers'), divider: true },
@@ -303,11 +271,7 @@ export function WorkTabs({
                 className="flex h-full min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring md:gap-1.5 md:px-2 md:text-xs"
                 onClick={() => navigate(tab.path)}
               >
-                <ConsoleNavIcon
-                  href={tab.path}
-                  active={active}
-                  className="size-3.5"
-                />
+                <ConsoleNavIcon href={tab.path} active={active} className="size-3.5" />
                 <span className="max-w-35 truncate">{titleFor(tab.path)}</span>
                 {tab.fixed && tab.path !== HOME_PATH ? (
                   <PinIcon className="text-primary size-3 shrink-0" />

@@ -8,11 +8,7 @@ import type {
   ShiftRosterEntryDto,
   UpsertShiftRosterRequest,
 } from '@silky/contracts';
-import {
-  EmployeeEntity,
-  ShiftRosterEntryEntity,
-  WorkShiftEntity,
-} from '@silky/database';
+import { EmployeeEntity, ShiftRosterEntryEntity, WorkShiftEntity } from '@silky/database';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -27,10 +23,7 @@ export class ShiftRosterService {
     private readonly shifts: Repository<WorkShiftEntity>,
   ) {}
 
-  async list(
-    tenantId: string,
-    query: ListShiftRosterQuery,
-  ): Promise<ShiftRosterEntryDto[]> {
+  async list(tenantId: string, query: ListShiftRosterQuery): Promise<ShiftRosterEntryDto[]> {
     const from = this.requireIsoDate(query.from, 'from');
     const to = this.requireIsoDate(query.to, 'to');
     if (from > to) {
@@ -50,11 +43,7 @@ export class ShiftRosterService {
     }
     const rows = await qb.getMany();
     const shiftIds = [
-      ...new Set(
-        rows
-          .map((r) => r.shiftId)
-          .filter((id): id is string => Boolean(id)),
-      ),
+      ...new Set(rows.map((r) => r.shiftId).filter((id): id is string => Boolean(id))),
     ];
     const shifts =
       shiftIds.length === 0
@@ -66,10 +55,7 @@ export class ShiftRosterService {
     return rows.map((row) => this.toDto(row, codeById));
   }
 
-  async upsert(
-    tenantId: string,
-    input: UpsertShiftRosterRequest,
-  ): Promise<ShiftRosterEntryDto[]> {
+  async upsert(tenantId: string, input: UpsertShiftRosterRequest): Promise<ShiftRosterEntryDto[]> {
     const entries = Array.isArray(input.entries) ? input.entries : [];
     if (entries.length === 0) {
       throw new BadRequestException('hr.roster.entriesRequired');
@@ -78,9 +64,7 @@ export class ShiftRosterService {
       throw new BadRequestException('hr.roster.entriesTooMany');
     }
 
-    const employeeIds = [
-      ...new Set(entries.map((e) => String(e.employeeId ?? '').trim())),
-    ];
+    const employeeIds = [...new Set(entries.map((e) => String(e.employeeId ?? '').trim()))];
     const employees = await this.employees.find({
       where: {
         tenantId,
@@ -147,10 +131,7 @@ export class ShiftRosterService {
     return saved.map((row) => this.toDto(row, codeById));
   }
 
-  async clear(
-    tenantId: string,
-    input: ClearShiftRosterRequest,
-  ): Promise<{ deleted: number }> {
+  async clear(tenantId: string, input: ClearShiftRosterRequest): Promise<{ deleted: number }> {
     const from = this.requireIsoDate(input.from, 'from');
     const to = this.requireIsoDate(input.to, 'to');
     if (from > to) {
@@ -203,11 +184,7 @@ export class ShiftRosterService {
     }
     const [y, m, d] = raw.split('-').map((p) => Number(p));
     const dt = new Date(Date.UTC(y, m - 1, d));
-    if (
-      dt.getUTCFullYear() !== y ||
-      dt.getUTCMonth() !== m - 1 ||
-      dt.getUTCDate() !== d
-    ) {
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
       throw new BadRequestException({
         message: 'hr.roster.invalidDate',
         args: { field },
@@ -216,10 +193,7 @@ export class ShiftRosterService {
     return raw;
   }
 
-  private toDto(
-    row: ShiftRosterEntryEntity,
-    codeById: Map<string, string>,
-  ): ShiftRosterEntryDto {
+  private toDto(row: ShiftRosterEntryEntity, codeById: Map<string, string>): ShiftRosterEntryDto {
     return {
       id: row.id,
       tenantId: row.tenantId,

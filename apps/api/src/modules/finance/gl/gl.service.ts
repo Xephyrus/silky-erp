@@ -50,7 +50,10 @@ export class GlService {
   ) {}
 
   /** Inclusive totalAmount → tax + net (4dp). No rate → tax 0. */
-  splitInclusiveTax(totalAmount: number, rate: number | null | undefined): {
+  splitInclusiveTax(
+    totalAmount: number,
+    rate: number | null | undefined,
+  ): {
     taxAmount: number;
     netAmount: number;
   } {
@@ -66,10 +69,7 @@ export class GlService {
     return this.coa.resolveTaxSplit(tenantId, totalAmount, taxRateId, manager);
   }
 
-  ensureDefaultAccounts(
-    tenantId: string,
-    manager?: EntityManager,
-  ): Promise<void> {
+  ensureDefaultAccounts(tenantId: string, manager?: EntityManager): Promise<void> {
     return this.coa.ensureDefaultAccounts(tenantId, manager);
   }
 
@@ -90,10 +90,7 @@ export class GlService {
   }
 
   /** Seed default cash-flow mappings from former hardcoded code sets (idempotent). */
-  ensureDefaultCashFlowMappings(
-    tenantId: string,
-    manager?: EntityManager,
-  ): Promise<void> {
+  ensureDefaultCashFlowMappings(tenantId: string, manager?: EntityManager): Promise<void> {
     return this.cashFlow.ensureDefaultCashFlowMappings(tenantId, manager);
   }
 
@@ -129,12 +126,7 @@ export class GlService {
     sourceId: string,
     manager?: EntityManager,
   ): Promise<boolean> {
-    return this.journals.hasPostedJournal(
-      tenantId,
-      sourceType,
-      sourceId,
-      manager,
-    );
+    return this.journals.hasPostedJournal(tenantId, sourceType, sourceId, manager);
   }
 
   assertCancelAllowed(
@@ -143,12 +135,7 @@ export class GlService {
     sourceId: string,
     manager?: EntityManager,
   ): Promise<void> {
-    return this.journals.assertCancelAllowed(
-      tenantId,
-      sourceType,
-      sourceId,
-      manager,
-    );
+    return this.journals.assertCancelAllowed(tenantId, sourceType, sourceId, manager);
   }
 
   /**
@@ -162,12 +149,7 @@ export class GlService {
     sourceId: string,
     manager: EntityManager,
   ): Promise<GlJournalEntity | null> {
-    return this.journals.reverseJournalForDocument(
-      tenantId,
-      sourceType,
-      sourceId,
-      manager,
-    );
+    return this.journals.reverseJournalForDocument(tenantId, sourceType, sourceId, manager);
   }
 
   /**
@@ -370,25 +352,15 @@ export class GlService {
     return this.documentPosting.postDebitNoteSettlement(...args);
   }
 
-  listTaxRates(
-    tenantId: string,
-    query: ListTaxRatesQuery = {},
-  ): Promise<Paginated<TaxRateDto>> {
+  listTaxRates(tenantId: string, query: ListTaxRatesQuery = {}): Promise<Paginated<TaxRateDto>> {
     return this.coa.listTaxRates(tenantId, query);
   }
 
-  createTaxRate(
-    tenantId: string,
-    input: CreateTaxRateRequest,
-  ): Promise<TaxRateDto> {
+  createTaxRate(tenantId: string, input: CreateTaxRateRequest): Promise<TaxRateDto> {
     return this.coa.createTaxRate(tenantId, input);
   }
 
-  updateTaxRate(
-    tenantId: string,
-    id: string,
-    input: UpdateTaxRateRequest,
-  ): Promise<TaxRateDto> {
+  updateTaxRate(tenantId: string, id: string, input: UpdateTaxRateRequest): Promise<TaxRateDto> {
     return this.coa.updateTaxRate(tenantId, id, input);
   }
 
@@ -403,10 +375,7 @@ export class GlService {
     return this.coa.listAccounts(tenantId, query);
   }
 
-  createAccount(
-    tenantId: string,
-    input: CreateGlAccountRequest,
-  ): Promise<GlAccountDto> {
+  createAccount(tenantId: string, input: CreateGlAccountRequest): Promise<GlAccountDto> {
     return this.coa.createAccount(tenantId, input);
   }
 
@@ -433,10 +402,7 @@ export class GlService {
     return this.journals.getJournal(tenantId, id);
   }
 
-  createJournal(
-    tenantId: string,
-    input: CreateGlJournalRequest,
-  ): Promise<GlJournalDto> {
+  createJournal(tenantId: string, input: CreateGlJournalRequest): Promise<GlJournalDto> {
     return this.journals.createJournal(tenantId, input);
   }
 
@@ -464,19 +430,11 @@ export class GlService {
     return this.journals.submitJournal(tenantId, id);
   }
 
-  applyApprovedGlJournal(
-    tenantId: string,
-    id: string,
-    manager: EntityManager,
-  ): Promise<void> {
+  applyApprovedGlJournal(tenantId: string, id: string, manager: EntityManager): Promise<void> {
     return this.journals.applyApprovedGlJournal(tenantId, id, manager);
   }
 
-  revertGlJournalApproval(
-    tenantId: string,
-    id: string,
-    manager: EntityManager,
-  ): Promise<void> {
+  revertGlJournalApproval(tenantId: string, id: string, manager: EntityManager): Promise<void> {
     return this.journals.revertGlJournalApproval(tenantId, id, manager);
   }
 
@@ -492,10 +450,7 @@ export class GlService {
    * Year-end: (1) zero REVENUE/EXPENSE into 3103 as of Dec 31 (skippable if
    * already month-closed); (2) transfer 3103 → 3104. Idempotent.
    */
-  postYearEndPlClose(
-    tenantId: string,
-    input: YearEndPlCloseRequest,
-  ): Promise<GlJournalDto> {
+  postYearEndPlClose(tenantId: string, input: YearEndPlCloseRequest): Promise<GlJournalDto> {
     return this.closeFx.postYearEndPlClose(tenantId, input);
   }
 
@@ -504,10 +459,7 @@ export class GlService {
    * Idempotent on sourceType=month_end_pl_close + sourceId=YYYY-MM.
    * Does not soft-close the accounting period.
    */
-  postMonthEndPlClose(
-    tenantId: string,
-    input: MonthEndPlCloseRequest,
-  ): Promise<GlJournalDto> {
+  postMonthEndPlClose(tenantId: string, input: MonthEndPlCloseRequest): Promise<GlJournalDto> {
     return this.closeFx.postMonthEndPlClose(tenantId, input);
   }
 
@@ -528,10 +480,7 @@ export class GlService {
    * Month-end unrealized FX revaluation: adjust 1122/2202 vs 6603 to closing rates.
    * Idempotent per YYYY-MM via sourceId suffix when re-run.
    */
-  postFxRevaluation(
-    tenantId: string,
-    input: FxRevaluationRequest,
-  ): Promise<GlJournalDto> {
+  postFxRevaluation(tenantId: string, input: FxRevaluationRequest): Promise<GlJournalDto> {
     return this.closeFx.postFxRevaluation(tenantId, input);
   }
 

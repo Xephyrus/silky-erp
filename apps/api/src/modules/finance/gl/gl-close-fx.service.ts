@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, In, LessThanOrEqual, type EntityManager } from 'typeorm';
 import {
   GlAccountType,
@@ -33,11 +29,7 @@ import {
   toIsoDateOnly,
 } from '../periods/accounting-period.service.js';
 import { buildYearEndToRetainedLines } from './pl-close.util.js';
-import {
-  assertValidCurrency,
-  cashFxRevaluationDelta,
-  toBase,
-} from './fx.util.js';
+import { assertValidCurrency, cashFxRevaluationDelta, toBase } from './fx.util.js';
 import {
   type FxOpenDoc,
   fxRevaluationDelta,
@@ -49,10 +41,7 @@ import { round4 } from './gl-math.util.js';
 import { GlCashFlowService } from './gl-cash-flow.service.js';
 import { GlCoaService } from './gl-coa.service.js';
 import { GlJournalService } from './gl-journal.service.js';
-import {
-  type JournalLineInput,
-  rethrowUtilError,
-} from './gl-shared.js';
+import { type JournalLineInput, rethrowUtilError } from './gl-shared.js';
 
 @Injectable()
 export class GlCloseFxService {
@@ -68,10 +57,7 @@ export class GlCloseFxService {
    * Year-end: (1) zero REVENUE/EXPENSE into 3103 as of Dec 31 (skippable if
    * already month-closed); (2) transfer 3103 → 3104. Idempotent.
    */
-  async postYearEndPlClose(
-    tenantId: string,
-    input: YearEndPlCloseRequest,
-  ): Promise<GlJournalDto> {
+  async postYearEndPlClose(tenantId: string, input: YearEndPlCloseRequest): Promise<GlJournalDto> {
     const year = Number(input.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
       throw new BadRequestException('finance.yearEnd.yearRange');
@@ -80,11 +66,7 @@ export class GlCloseFxService {
     const sourceId = String(year);
 
     return this.dataSource.transaction(async (manager) => {
-      await this.accountingPeriods.lockPeriodForDate(
-        tenantId,
-        entryDate,
-        manager,
-      );
+      await this.accountingPeriods.lockPeriodForDate(tenantId, entryDate, manager);
 
       const plClose = await this.postPlCloseToCurrentYearProfit(
         tenantId,
@@ -145,22 +127,14 @@ export class GlCloseFxService {
       const currentKey = `${year}-${mm}`;
       const laterClosed = laterCloses
         .map((row) => String(row.sourceId ?? ''))
-        .find(
-          (key) =>
-            key.startsWith(`${year}-`) &&
-            key > currentKey,
-        );
+        .find((key) => key.startsWith(`${year}-`) && key > currentKey);
       if (laterClosed) {
         throw new BadRequestException({
           message: 'finance.monthEnd.laterMonthClosed',
           args: { month: laterClosed },
         });
       }
-      await this.accountingPeriods.lockPeriodForDate(
-        tenantId,
-        entryDate,
-        manager,
-      );
+      await this.accountingPeriods.lockPeriodForDate(tenantId, entryDate, manager);
       const dto = await this.postPlCloseToCurrentYearProfit(
         tenantId,
         {
@@ -204,20 +178,14 @@ export class GlCloseFxService {
           prefix: `${sourceId}#%`,
         });
 
-    const existing = await closeJournalsQb()
-      .orderBy('j.createdAt', 'DESC')
-      .getOne();
+    const existing = await closeJournalsQb().orderBy('j.createdAt', 'DESC').getOne();
 
     const { items: balances } = await this.cashFlow.getAccountBalances(
       tenantId,
       { asOf: entryDate },
       manager,
     );
-    const currentYearProfit = await this.coa.requireAccountByCode(
-      tenantId,
-      '3103',
-      manager,
-    );
+    const currentYearProfit = await this.coa.requireAccountByCode(tenantId, '3103', manager);
     const lines: JournalLineInput[] = [];
     let profitDebit = 0;
     let profitCredit = 0;
@@ -247,12 +215,10 @@ export class GlCloseFxService {
 
     if (lines.length === 0) {
       if (existing) {
-        const existingLines = await manager
-          .getRepository(GlJournalLineEntity)
-          .find({
-            where: { journalId: existing.id, tenantId },
-            order: { createdAt: 'ASC' },
-          });
+        const existingLines = await manager.getRepository(GlJournalLineEntity).find({
+          where: { journalId: existing.id, tenantId },
+          order: { createdAt: 'ASC' },
+        });
         return this.journals.toJournalDto(existing, existingLines);
       }
       if (allowEmptySkip) return null;
@@ -266,8 +232,7 @@ export class GlCloseFxService {
     }
 
     const closeCount = await closeJournalsQb().getCount();
-    const journalSourceId =
-      closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
+    const journalSourceId = closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
     return this.postCloseJournalOrRace(
       tenantId,
       {
@@ -301,24 +266,16 @@ export class GlCloseFxService {
           prefix: `${sourceId}#%`,
         });
 
-    const existing = await transferQb()
-      .orderBy('j.createdAt', 'DESC')
-      .getOne();
+    const existing = await transferQb().orderBy('j.createdAt', 'DESC').getOne();
 
-    const currentYearProfit = await this.coa.requireAccountByCode(
-      tenantId,
-      '3103',
-      manager,
-    );
+    const currentYearProfit = await this.coa.requireAccountByCode(tenantId, '3103', manager);
     const retained = await this.coa.requireAccountByCode(tenantId, '3104', manager);
     const { items: balances } = await this.cashFlow.getAccountBalances(
       tenantId,
       { asOf: opts.entryDate },
       manager,
     );
-    const cyBalance =
-      balances.find((row) => row.accountId === currentYearProfit.id)?.balance ??
-      0;
+    const cyBalance = balances.find((row) => row.accountId === currentYearProfit.id)?.balance ?? 0;
     const lines = buildYearEndToRetainedLines({
       currentYearProfitAccountId: currentYearProfit.id,
       retainedEarningsAccountId: retained.id,
@@ -327,20 +284,17 @@ export class GlCloseFxService {
 
     if (lines.length === 0) {
       if (existing) {
-        const existingLines = await manager
-          .getRepository(GlJournalLineEntity)
-          .find({
-            where: { journalId: existing.id, tenantId },
-            order: { createdAt: 'ASC' },
-          });
+        const existingLines = await manager.getRepository(GlJournalLineEntity).find({
+          where: { journalId: existing.id, tenantId },
+          order: { createdAt: 'ASC' },
+        });
         return this.journals.toJournalDto(existing, existingLines);
       }
       return null;
     }
 
     const transferCount = await transferQb().getCount();
-    const journalSourceId =
-      transferCount === 0 ? sourceId : `${sourceId}#${transferCount}`;
+    const journalSourceId = transferCount === 0 ? sourceId : `${sourceId}#${transferCount}`;
     return this.postCloseJournalOrRace(
       tenantId,
       {
@@ -402,9 +356,7 @@ export class GlCloseFxService {
       rates?: Array<{ currency: string; rate: number | string }>;
     } = {},
   ): Promise<FxExposureDto> {
-    const asOf = query.asOf
-      ? requireIsoDate(query.asOf, 'asOf')
-      : toIsoDateOnly(new Date());
+    const asOf = query.asOf ? requireIsoDate(query.asOf, 'asOf') : toIsoDateOnly(new Date());
     const baseCurrency = await this.coa.requireBaseCurrency(tenantId);
     let closingRates = new Map<string, number>();
     try {
@@ -443,10 +395,7 @@ export class GlCloseFxService {
    * Month-end unrealized FX revaluation: adjust 1122/2202 vs 6603 to closing rates.
    * Idempotent per YYYY-MM via sourceId suffix when re-run.
    */
-  async postFxRevaluation(
-    tenantId: string,
-    input: FxRevaluationRequest,
-  ): Promise<GlJournalDto> {
+  async postFxRevaluation(tenantId: string, input: FxRevaluationRequest): Promise<GlJournalDto> {
     let entryDate: string;
     let closingRates: Map<string, number>;
     try {
@@ -464,11 +413,7 @@ export class GlCloseFxService {
     const baseCurrency = await this.coa.requireBaseCurrency(tenantId);
 
     return this.dataSource.transaction(async (manager) => {
-      await this.accountingPeriods.lockPeriodForDate(
-        tenantId,
-        entryDate,
-        manager,
-      );
+      await this.accountingPeriods.lockPeriodForDate(tenantId, entryDate, manager);
 
       const { arDocs, apDocs } = await this.loadOpenForeignMonetaryDocs(
         tenantId,
@@ -476,18 +421,8 @@ export class GlCloseFxService {
         manager,
         entryDate,
       );
-      const priorAr = await this.sumFxRevalNetOnAccount(
-        tenantId,
-        '1122',
-        entryDate,
-        manager,
-      );
-      const priorAp = await this.sumFxRevalNetOnAccount(
-        tenantId,
-        '2202',
-        entryDate,
-        manager,
-      );
+      const priorAr = await this.sumFxRevalNetOnAccount(tenantId, '1122', entryDate, manager);
+      const priorAp = await this.sumFxRevalNetOnAccount(tenantId, '2202', entryDate, manager);
 
       const arSum = sumForeignExposureBase(arDocs, baseCurrency, closingRates);
       const apSum = sumForeignExposureBase(apDocs, baseCurrency, closingRates);
@@ -502,9 +437,7 @@ export class GlCloseFxService {
         ...new Set([
           ...arSum.missingCurrencies,
           ...apSum.missingCurrencies,
-          ...cashLines
-            .filter((row) => row.atClosingRateBase == null)
-            .map((row) => row.currency),
+          ...cashLines.filter((row) => row.atClosingRateBase == null).map((row) => row.currency),
         ]),
       ].sort();
       if (missing.length > 0) {
@@ -529,17 +462,10 @@ export class GlCloseFxService {
         priorRevalNet: priorAp,
       });
       const cashDeltaTotal = round4(
-        cashLines.reduce(
-          (sum, row) => round4(sum + (row.delta ?? 0)),
-          0,
-        ),
+        cashLines.reduce((sum, row) => round4(sum + (row.delta ?? 0)), 0),
       );
 
-      if (
-        Math.abs(arDelta) < 1e-9 &&
-        Math.abs(apDelta) < 1e-9 &&
-        Math.abs(cashDeltaTotal) < 1e-9
-      ) {
+      if (Math.abs(arDelta) < 1e-9 && Math.abs(apDelta) < 1e-9 && Math.abs(cashDeltaTotal) < 1e-9) {
         throw new BadRequestException('finance.fxReval.nothingToPost');
       }
 
@@ -592,8 +518,7 @@ export class GlCloseFxService {
           prefix: `${sourceId}#%`,
         })
         .getCount();
-      const journalSourceId =
-        closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
+      const journalSourceId = closeCount === 0 ? sourceId : `${sourceId}#${closeCount}`;
 
       const posted = await this.journals.postBalancedJournal(
         tenantId,
@@ -623,22 +548,10 @@ export class GlCloseFxService {
     manager?: EntityManager,
     asOf?: string,
   ): Promise<{ arDocs: FxOpenDoc[]; apDocs: FxOpenDoc[] }> {
-    const openInvoiceStatuses = [
-      SalesInvoiceStatus.ISSUED,
-      SalesInvoiceStatus.PARTIALLY_PAID,
-    ];
-    const openBillStatuses = [
-      PurchaseInvoiceStatus.ISSUED,
-      PurchaseInvoiceStatus.PARTIALLY_PAID,
-    ];
-    const openCnStatuses = [
-      SalesCreditNoteStatus.ISSUED,
-      SalesCreditNoteStatus.PARTIALLY_PAID,
-    ];
-    const openDnStatuses = [
-      PurchaseDebitNoteStatus.ISSUED,
-      PurchaseDebitNoteStatus.PARTIALLY_PAID,
-    ];
+    const openInvoiceStatuses = [SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID];
+    const openBillStatuses = [PurchaseInvoiceStatus.ISSUED, PurchaseInvoiceStatus.PARTIALLY_PAID];
+    const openCnStatuses = [SalesCreditNoteStatus.ISSUED, SalesCreditNoteStatus.PARTIALLY_PAID];
+    const openDnStatuses = [PurchaseDebitNoteStatus.ISSUED, PurchaseDebitNoteStatus.PARTIALLY_PAID];
 
     const salesInvoices = manager
       ? manager.getRepository(SalesInvoiceEntity)
@@ -747,31 +660,24 @@ export class GlCloseFxService {
     manager?: EntityManager,
   ): Promise<number> {
     await this.coa.ensureDefaultAccounts(tenantId, manager);
-    const account = await this.coa.requireAccountByCode(
-      tenantId,
-      accountCode,
-      manager,
-    );
+    const account = await this.coa.requireAccountByCode(tenantId, accountCode, manager);
     const linesRepo = manager
       ? manager.getRepository(GlJournalLineEntity)
       : this.dataSource.getRepository(GlJournalLineEntity);
-    const row: { debitTotal?: string; creditTotal?: string } | undefined =
-      await linesRepo
-        .createQueryBuilder('line')
-        .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
-        .select('COALESCE(SUM(line.debit), 0)', 'debitTotal')
-        .addSelect('COALESCE(SUM(line.credit), 0)', 'creditTotal')
-        .where('line.tenantId = :tenantId', { tenantId })
-        .andWhere('line.accountId = :accountId', { accountId: account.id })
-        .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
-        .andWhere('j.sourceType = :sourceType', {
-          sourceType: 'fx_revaluation',
-        })
-        .andWhere('j.entryDate <= :asOf', { asOf })
-        .getRawOne();
-    return round4(
-      (Number(row?.debitTotal) || 0) - (Number(row?.creditTotal) || 0),
-    );
+    const row: { debitTotal?: string; creditTotal?: string } | undefined = await linesRepo
+      .createQueryBuilder('line')
+      .innerJoin(GlJournalEntity, 'j', 'j.id = line.journalId')
+      .select('COALESCE(SUM(line.debit), 0)', 'debitTotal')
+      .addSelect('COALESCE(SUM(line.credit), 0)', 'creditTotal')
+      .where('line.tenantId = :tenantId', { tenantId })
+      .andWhere('line.accountId = :accountId', { accountId: account.id })
+      .andWhere('j.status = :status', { status: GlJournalStatus.POSTED })
+      .andWhere('j.sourceType = :sourceType', {
+        sourceType: 'fx_revaluation',
+      })
+      .andWhere('j.entryDate <= :asOf', { asOf })
+      .getRawOne();
+    return round4((Number(row?.debitTotal) || 0) - (Number(row?.creditTotal) || 0));
   }
 
   private buildFxExposureDto(input: {
@@ -785,34 +691,17 @@ export class GlCloseFxService {
     priorAp: number;
   }): FxExposureDto {
     const hasRates = input.closingRates.size > 0;
-    const arSum = sumForeignExposureBase(
-      input.arDocs,
-      input.baseCurrency,
-      input.closingRates,
-    );
-    const apSum = sumForeignExposureBase(
-      input.apDocs,
-      input.baseCurrency,
-      input.closingRates,
-    );
+    const arSum = sumForeignExposureBase(input.arDocs, input.baseCurrency, input.closingRates);
+    const apSum = sumForeignExposureBase(input.apDocs, input.baseCurrency, input.closingRates);
     const cashMissing = input.cashLines
       .filter((row) => hasRates && row.atClosingRateBase == null)
       .map((row) => row.currency);
     const missing = [
-      ...new Set([
-        ...arSum.missingCurrencies,
-        ...apSum.missingCurrencies,
-        ...cashMissing,
-      ]),
+      ...new Set([...arSum.missingCurrencies, ...apSum.missingCurrencies, ...cashMissing]),
     ].sort();
 
-    const lineMap = (
-      docs: FxOpenDoc[],
-    ): FxExposureDto['ar']['lines'] => {
-      const byCurrency = new Map<
-        string,
-        { open: number; atInv: number; atClose: number | null }
-      >();
+    const lineMap = (docs: FxOpenDoc[]): FxExposureDto['ar']['lines'] => {
+      const byCurrency = new Map<string, { open: number; atInv: number; atClose: number | null }>();
       for (const doc of docs) {
         const currency = assertValidCurrency(doc.currency);
         if (currency === input.baseCurrency) continue;
@@ -824,9 +713,7 @@ export class GlCloseFxService {
           atClose: hasRates ? 0 : null,
         };
         bucket.open = round4(bucket.open + open);
-        bucket.atInv = round4(
-          bucket.atInv + toBase(doc.openAmount, doc.exchangeRate) * doc.sign,
-        );
+        bucket.atInv = round4(bucket.atInv + toBase(doc.openAmount, doc.exchangeRate) * doc.sign);
         if (hasRates) {
           const rate = input.closingRates.get(currency);
           if (rate != null) {
@@ -863,26 +750,13 @@ export class GlCloseFxService {
       : null;
 
     const cashAtBook = round4(
-      input.cashLines.reduce(
-        (sum, row) => round4(sum + row.baseBalance),
-        0,
-      ),
+      input.cashLines.reduce((sum, row) => round4(sum + row.baseBalance), 0),
     );
     const cashAtClose = hasRates
-      ? round4(
-          input.cashLines.reduce(
-            (sum, row) => round4(sum + (row.atClosingRateBase ?? 0)),
-            0,
-          ),
-        )
+      ? round4(input.cashLines.reduce((sum, row) => round4(sum + (row.atClosingRateBase ?? 0)), 0))
       : null;
     const cashDelta = hasRates
-      ? round4(
-          input.cashLines.reduce(
-            (sum, row) => round4(sum + (row.delta ?? 0)),
-            0,
-          ),
-        )
+      ? round4(input.cashLines.reduce((sum, row) => round4(sum + (row.delta ?? 0)), 0))
       : null;
 
     return {
@@ -919,11 +793,7 @@ export class GlCloseFxService {
     closingRates: Map<string, number>,
     manager?: EntityManager,
   ): Promise<FxExposureDto['cash']['lines']> {
-    const { items: balances } = await this.cashFlow.getAccountBalances(
-      tenantId,
-      { asOf },
-      manager,
-    );
+    const { items: balances } = await this.cashFlow.getAccountBalances(tenantId, { asOf }, manager);
     const hasRates = closingRates.size > 0;
     const lines: FxExposureDto['cash']['lines'] = [];
     for (const row of balances) {
@@ -934,8 +804,7 @@ export class GlCloseFxService {
         continue;
       }
       const rate = closingRates.get(row.currency);
-      const atClosing =
-        hasRates && rate != null ? toBase(foreignBalance, rate) : null;
+      const atClosing = hasRates && rate != null ? toBase(foreignBalance, rate) : null;
       const delta =
         hasRates && rate != null
           ? cashFxRevaluationDelta({

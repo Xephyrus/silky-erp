@@ -35,8 +35,6 @@ export function laborCostAmount(input: {
 }
 
 /** Count PENDING routing snapshots (FG complete is blocked while > 0). */
-export function countPendingOperations(
-  operations: Array<{ status: string }>,
-): number {
+export function countPendingOperations(operations: Array<{ status: string }>): number {
   return operations.filter((op) => op.status === 'PENDING').length;
 }

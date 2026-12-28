@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Post,
-  Put,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import type {
   ApiSuccess,
   CreateRoleRequest,
@@ -37,13 +28,10 @@ export class RbacController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: RoleDto[]; meta: PageMeta }> {
-    const result = await this.rbacService.listRoles(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.rbacService.listRoles(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -62,11 +50,7 @@ export class RbacController {
     @Body() body: UpdateRoleRequest,
   ): Promise<ApiSuccess<RoleDto>> {
     return {
-      data: await this.rbacService.updateRole(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.rbacService.updateRole(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -77,11 +61,7 @@ export class RbacController {
     @Body() body: SetRolePermissionsRequest,
   ): Promise<ApiSuccess<RoleDto>> {
     return {
-      data: await this.rbacService.setRolePermissions(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.rbacService.setRolePermissions(RequestContext.currentTenantId(), id, body),
     };
   }
 

@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Credit/debit note applications onto SI/PI (subledger allocation; no GL).
  */
-export class CreditDebitNoteApplications1734370000000
-  implements MigrationInterface
-{
+export class CreditDebitNoteApplications1734370000000 implements MigrationInterface {
   name = 'CreditDebitNoteApplications1734370000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

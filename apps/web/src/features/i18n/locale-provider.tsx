@@ -9,13 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  DEFAULT_LOCALE,
-  LOCALES,
-  t as translate,
-  type Locale,
-  type MessageKey,
-} from '@silky/i18n';
+import { DEFAULT_LOCALE, LOCALES, t as translate, type Locale, type MessageKey } from '@silky/i18n';
 import {
   getClientLocale,
   hydrateClientLocale,
@@ -26,21 +20,14 @@ import {
 type LocaleContextValue = {
   locale: Locale;
   setLocale: (locale: Locale) => void;
-  t: (
-    key: MessageKey | string,
-    params?: Record<string, string | number>,
-  ) => string;
+  t: (key: MessageKey | string, params?: Record<string, string | number>) => string;
   locales: readonly Locale[];
 };
 
 const LocaleReactContext = createContext<LocaleContextValue | null>(null);
 
 function useLocaleSnapshot(): Locale {
-  return useSyncExternalStore(
-    subscribeClientLocale,
-    getClientLocale,
-    () => DEFAULT_LOCALE,
-  );
+  return useSyncExternalStore(subscribeClientLocale, getClientLocale, () => DEFAULT_LOCALE);
 }
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
@@ -67,11 +54,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     // still render children; store starts at DEFAULT until hydrate
   }
 
-  return (
-    <LocaleReactContext.Provider value={value}>
-      {children}
-    </LocaleReactContext.Provider>
-  );
+  return <LocaleReactContext.Provider value={value}>{children}</LocaleReactContext.Provider>;
 }
 
 export function useLocale(): LocaleContextValue {

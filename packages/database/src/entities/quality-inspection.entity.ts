@@ -1,8 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import {
-  QualityInspectionSourceType,
-  QualityInspectionStatus,
-} from '@silky/common';
+import { QualityInspectionSourceType, QualityInspectionStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'quality_inspections' })
@@ -10,11 +7,7 @@ import { TenantBaseEntity } from '../base/tenant-base.entity.js';
   unique: true,
 })
 @Index('IDX_quality_inspections_tenant_status', ['tenantId', 'status'])
-@Index('IDX_quality_inspections_tenant_source', [
-  'tenantId',
-  'sourceType',
-  'sourceId',
-])
+@Index('IDX_quality_inspections_tenant_source', ['tenantId', 'sourceType', 'sourceId'])
 export class QualityInspectionEntity extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 64 })
   number!: string;

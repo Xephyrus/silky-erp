@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -32,10 +28,7 @@ import { moneyProduct, round4 } from '../../finance/gl/gl-math.util.js';
 import { InventoryService } from '../../inventory/inventory.service.js';
 import { PurchaseService } from '../../purchase/purchase.service.js';
 import { BomService } from '../resources/bom.service.js';
-import {
-  requirePositiveQty,
-  SubcontractOrderSupportService,
-} from './subcontract-order-support.js';
+import { requirePositiveQty, SubcontractOrderSupportService } from './subcontract-order-support.js';
 
 @Injectable()
 export class SubcontractOrderService {
@@ -69,9 +62,7 @@ export class SubcontractOrderService {
       .createQueryBuilder('sco')
       .where('sco.tenantId = :tenantId', { tenantId });
     if (query.status) {
-      if (
-        !Object.values(SubcontractOrderStatus).includes(query.status)
-      ) {
+      if (!Object.values(SubcontractOrderStatus).includes(query.status)) {
         throw new BadRequestException({
           message: 'manufacturing.subcontract.invalidStatus',
           args: { status: query.status },
@@ -128,10 +119,7 @@ export class SubcontractOrderService {
     };
   }
 
-  async getSubcontractOrder(
-    tenantId: string,
-    id: string,
-  ): Promise<SubcontractOrderDto> {
+  async getSubcontractOrder(tenantId: string, id: string): Promise<SubcontractOrderDto> {
     const row = await this.orders.findOne({ where: { id, tenantId } });
     if (!row) {
       throw new NotFoundException('manufacturing.subcontract.notFound');
@@ -153,14 +141,9 @@ export class SubcontractOrderService {
     }
     const warehouseId = String(input.warehouseId ?? '').trim();
     if (!warehouseId) {
-      throw new BadRequestException(
-        'manufacturing.subcontract.warehouseIdRequired',
-      );
+      throw new BadRequestException('manufacturing.subcontract.warehouseIdRequired');
     }
-    const plannedQuantity = requirePositiveQty(
-      input.plannedQuantity,
-      'plannedQuantity',
-    );
+    const plannedQuantity = requirePositiveQty(input.plannedQuantity, 'plannedQuantity');
     const processingUnitPrice = requireNonNegativeNumber(
       input.processingUnitPrice,
       'manufacturing.subcontract.processingPriceInvalid',
@@ -273,9 +256,7 @@ export class SubcontractOrderService {
       if (input.bomId !== undefined) {
         const bomId = String(input.bomId).trim();
         if (!bomId) {
-          throw new BadRequestException(
-            'manufacturing.subcontract.bomIdRequired',
-          );
+          throw new BadRequestException('manufacturing.subcontract.bomIdRequired');
         }
         const nextBom = await manager.getRepository(BomEntity).findOne({
           where: { id: bomId, tenantId },
@@ -295,9 +276,7 @@ export class SubcontractOrderService {
       if (input.vendorId !== undefined) {
         const vendorId = String(input.vendorId).trim();
         if (!vendorId) {
-          throw new BadRequestException(
-            'manufacturing.subcontract.vendorIdRequired',
-          );
+          throw new BadRequestException('manufacturing.subcontract.vendorIdRequired');
         }
         const vendor = await manager.getRepository(VendorEntity).findOne({
           where: { id: vendorId, tenantId },
@@ -311,21 +290,14 @@ export class SubcontractOrderService {
       if (input.warehouseId !== undefined) {
         const warehouseId = String(input.warehouseId).trim();
         if (!warehouseId) {
-          throw new BadRequestException(
-            'manufacturing.subcontract.warehouseIdRequired',
-          );
+          throw new BadRequestException('manufacturing.subcontract.warehouseIdRequired');
         }
-        await this.inventoryService.assertFulfillmentWarehouse(
-          tenantId,
-          warehouseId,
-        );
+        await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
         row.warehouseId = warehouseId;
       }
 
       if (input.plannedQuantity !== undefined) {
-        row.plannedQuantity = String(
-          requirePositiveQty(input.plannedQuantity, 'plannedQuantity'),
-        );
+        row.plannedQuantity = String(requirePositiveQty(input.plannedQuantity, 'plannedQuantity'));
       }
 
       if (input.processingUnitPrice !== undefined) {
@@ -396,10 +368,7 @@ export class SubcontractOrderService {
     });
   }
 
-  async submitSubcontractOrder(
-    tenantId: string,
-    id: string,
-  ): Promise<SubcontractOrderDto> {
+  async submitSubcontractOrder(tenantId: string, id: string): Promise<SubcontractOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(SubcontractOrderEntity);
       const linesRepo = manager.getRepository(SubcontractOrderLineEntity);
@@ -497,5 +466,4 @@ export class SubcontractOrderService {
     row.status = SubcontractOrderStatus.DRAFT;
     await orders.save(row);
   }
-
 }

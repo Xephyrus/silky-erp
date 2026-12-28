@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -123,9 +119,7 @@ export class AdvanceService {
       else byAdvance.set(app.advanceId, [app]);
     }
     return {
-      items: rows.map((row) =>
-        this.toCustomerAdvanceDto(row, byAdvance.get(row.id) ?? []),
-      ),
+      items: rows.map((row) => this.toCustomerAdvanceDto(row, byAdvance.get(row.id) ?? [])),
       meta: {
         page,
         pageSize,
@@ -135,10 +129,7 @@ export class AdvanceService {
     };
   }
 
-  async getCustomerAdvance(
-    tenantId: string,
-    id: string,
-  ): Promise<CustomerAdvanceDto> {
+  async getCustomerAdvance(tenantId: string, id: string): Promise<CustomerAdvanceDto> {
     const row = await this.customerAdvances.findOne({ where: { id, tenantId } });
     if (!row) throw new NotFoundException('finance.advance.customerNotFound');
     const apps = await this.customerAdvanceApplications.find({
@@ -175,12 +166,7 @@ export class AdvanceService {
         customerId,
         input.salesOrderId,
       );
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        input.currency,
-        input.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
       const bank = await resolvePaymentBankAccount(
         manager,
         tenantId,
@@ -280,9 +266,7 @@ export class AdvanceService {
         throw new BadRequestException('finance.advance.currencyMismatch');
       }
 
-      const advanceOpen = round4(
-        Number(advance.amount) - Number(advance.appliedAmount),
-      );
+      const advanceOpen = round4(Number(advance.amount) - Number(advance.appliedAmount));
       if (amount > advanceOpen + 1e-9) {
         throw new BadRequestException({
           message: 'finance.advance.applyExceedsOpen',
@@ -345,10 +329,7 @@ export class AdvanceService {
     });
   }
 
-  async cancelCustomerAdvance(
-    tenantId: string,
-    id: string,
-  ): Promise<CustomerAdvanceDto> {
+  async cancelCustomerAdvance(tenantId: string, id: string): Promise<CustomerAdvanceDto> {
     return this.dataSource.transaction(async (manager) => {
       const advances = manager.getRepository(CustomerAdvanceEntity);
       const advance = await findOneForUpdate(manager, advances, {
@@ -438,9 +419,7 @@ export class AdvanceService {
       else byAdvance.set(app.advanceId, [app]);
     }
     return {
-      items: rows.map((row) =>
-        this.toVendorAdvanceDto(row, byAdvance.get(row.id) ?? []),
-      ),
+      items: rows.map((row) => this.toVendorAdvanceDto(row, byAdvance.get(row.id) ?? [])),
       meta: {
         page,
         pageSize,
@@ -450,10 +429,7 @@ export class AdvanceService {
     };
   }
 
-  async getVendorAdvance(
-    tenantId: string,
-    id: string,
-  ): Promise<VendorAdvanceDto> {
+  async getVendorAdvance(tenantId: string, id: string): Promise<VendorAdvanceDto> {
     const row = await this.vendorAdvances.findOne({ where: { id, tenantId } });
     if (!row) throw new NotFoundException('finance.advance.vendorNotFound');
     const apps = await this.vendorAdvanceApplications.find({
@@ -490,12 +466,7 @@ export class AdvanceService {
         vendorId,
         input.purchaseOrderId,
       );
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        input.currency,
-        input.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
       const bank = await resolvePaymentBankAccount(
         manager,
         tenantId,
@@ -595,9 +566,7 @@ export class AdvanceService {
         throw new BadRequestException('finance.advance.currencyMismatch');
       }
 
-      const advanceOpen = round4(
-        Number(advance.amount) - Number(advance.appliedAmount),
-      );
+      const advanceOpen = round4(Number(advance.amount) - Number(advance.appliedAmount));
       if (amount > advanceOpen + 1e-9) {
         throw new BadRequestException({
           message: 'finance.advance.applyExceedsOpen',
@@ -660,10 +629,7 @@ export class AdvanceService {
     });
   }
 
-  async cancelVendorAdvance(
-    tenantId: string,
-    id: string,
-  ): Promise<VendorAdvanceDto> {
+  async cancelVendorAdvance(tenantId: string, id: string): Promise<VendorAdvanceDto> {
     return this.dataSource.transaction(async (manager) => {
       const advances = manager.getRepository(VendorAdvanceEntity);
       const advance = await findOneForUpdate(manager, advances, {
@@ -698,18 +664,12 @@ export class AdvanceService {
   }
 
   /** Unapplied customer advances in base currency (credit net reduction). */
-  async getCustomerUnappliedAdvanceNet(
-    tenantId: string,
-    customerId: string,
-  ): Promise<number> {
+  async getCustomerUnappliedAdvanceNet(tenantId: string, customerId: string): Promise<number> {
     const rows = await this.customerAdvances.find({
       where: {
         tenantId,
         customerId,
-        status: In([
-          CustomerAdvanceStatus.POSTED,
-          CustomerAdvanceStatus.PARTIALLY_APPLIED,
-        ]),
+        status: In([CustomerAdvanceStatus.POSTED, CustomerAdvanceStatus.PARTIALLY_APPLIED]),
       },
     });
     let net = 0;
@@ -757,9 +717,7 @@ export class AdvanceService {
     salesOrderId: string | null | undefined,
   ): Promise<string | null> {
     const id =
-      salesOrderId != null && String(salesOrderId).trim()
-        ? String(salesOrderId).trim()
-        : '';
+      salesOrderId != null && String(salesOrderId).trim() ? String(salesOrderId).trim() : '';
     if (!id) return null;
     const order = await manager.getRepository(SalesOrderEntity).findOne({
       where: { id, tenantId },
@@ -791,9 +749,7 @@ export class AdvanceService {
       throw new NotFoundException('purchase.order.notFound');
     }
     if (order.vendorId !== vendorId) {
-      throw new BadRequestException(
-        'finance.advance.purchaseOrderVendorMismatch',
-      );
+      throw new BadRequestException('finance.advance.purchaseOrderVendorMismatch');
     }
     return order.id;
   }
@@ -816,9 +772,7 @@ export class AdvanceService {
       bankAccountId: row.bankAccountId ?? null,
       notes: row.notes,
       postedAt: row.postedAt.toISOString(),
-      applications: applications.map((app) =>
-        this.toCustomerAdvanceApplicationDto(app),
-      ),
+      applications: applications.map((app) => this.toCustomerAdvanceApplicationDto(app)),
     };
   }
 
@@ -853,9 +807,7 @@ export class AdvanceService {
       bankAccountId: row.bankAccountId ?? null,
       notes: row.notes,
       postedAt: row.postedAt.toISOString(),
-      applications: applications.map((app) =>
-        this.toVendorAdvanceApplicationDto(app),
-      ),
+      applications: applications.map((app) => this.toVendorAdvanceApplicationDto(app)),
     };
   }
 

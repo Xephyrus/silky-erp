@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
 import {
@@ -75,10 +72,7 @@ export class AgingService {
         where: {
           tenantId,
           customerId,
-          status: In([
-            SalesCreditNoteStatus.ISSUED,
-            SalesCreditNoteStatus.PARTIALLY_PAID,
-          ]),
+          status: In([SalesCreditNoteStatus.ISSUED, SalesCreditNoteStatus.PARTIALLY_PAID]),
         },
       }),
     ]);
@@ -210,68 +204,64 @@ export class AgingService {
 
     const invoiceIds = invoices.map((row) => row.id);
     const creditNoteIds = creditNotes.map((row) => row.id);
-    const [
-      invoicePayments,
-      creditNotePayments,
-      invoiceAdvanceApps,
-      creditNoteApps,
-    ] = await Promise.all([
-      invoices.length === 0
-        ? Promise.resolve([])
-        : this.salesPayments.find({
-            where: {
-              tenantId,
-              salesInvoiceId: In(invoiceIds),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['salesInvoiceId', 'amount'],
-          }),
-      creditNotes.length === 0
-        ? Promise.resolve([])
-        : this.salesCreditNotePayments.find({
-            where: {
-              tenantId,
-              salesCreditNoteId: In(creditNoteIds),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['salesCreditNoteId', 'amount'],
-          }),
-      invoices.length === 0
-        ? Promise.resolve([])
-        : this.customerAdvanceApplications.find({
-            where: {
-              tenantId,
-              salesInvoiceId: In(invoiceIds),
-              appliedAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['salesInvoiceId', 'amount'],
-          }),
-      invoiceIds.length === 0 && creditNoteIds.length === 0
-        ? Promise.resolve([])
-        : this.salesCreditNoteApplications.find({
-            where: [
-              ...(invoiceIds.length > 0
-                ? [
-                    {
-                      tenantId,
-                      salesInvoiceId: In(invoiceIds),
-                      appliedAt: LessThanOrEqual(asOfEnd),
-                    } as const,
-                  ]
-                : []),
-              ...(creditNoteIds.length > 0
-                ? [
-                    {
-                      tenantId,
-                      salesCreditNoteId: In(creditNoteIds),
-                      appliedAt: LessThanOrEqual(asOfEnd),
-                    } as const,
-                  ]
-                : []),
-            ],
-            select: ['salesCreditNoteId', 'salesInvoiceId', 'amount'],
-          }),
-    ]);
+    const [invoicePayments, creditNotePayments, invoiceAdvanceApps, creditNoteApps] =
+      await Promise.all([
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.salesPayments.find({
+              where: {
+                tenantId,
+                salesInvoiceId: In(invoiceIds),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['salesInvoiceId', 'amount'],
+            }),
+        creditNotes.length === 0
+          ? Promise.resolve([])
+          : this.salesCreditNotePayments.find({
+              where: {
+                tenantId,
+                salesCreditNoteId: In(creditNoteIds),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['salesCreditNoteId', 'amount'],
+            }),
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.customerAdvanceApplications.find({
+              where: {
+                tenantId,
+                salesInvoiceId: In(invoiceIds),
+                appliedAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['salesInvoiceId', 'amount'],
+            }),
+        invoiceIds.length === 0 && creditNoteIds.length === 0
+          ? Promise.resolve([])
+          : this.salesCreditNoteApplications.find({
+              where: [
+                ...(invoiceIds.length > 0
+                  ? [
+                      {
+                        tenantId,
+                        salesInvoiceId: In(invoiceIds),
+                        appliedAt: LessThanOrEqual(asOfEnd),
+                      } as const,
+                    ]
+                  : []),
+                ...(creditNoteIds.length > 0
+                  ? [
+                      {
+                        tenantId,
+                        salesCreditNoteId: In(creditNoteIds),
+                        appliedAt: LessThanOrEqual(asOfEnd),
+                      } as const,
+                    ]
+                  : []),
+              ],
+              select: ['salesCreditNoteId', 'salesInvoiceId', 'amount'],
+            }),
+      ]);
     const paidInvoiceByInvoice = this.sumPayments(
       [...invoicePayments, ...invoiceAdvanceApps, ...creditNoteApps],
       (row) => row.salesInvoiceId,
@@ -353,68 +343,64 @@ export class AgingService {
 
     const invoiceIds = invoices.map((row) => row.id);
     const debitNoteIds = debitNotes.map((row) => row.id);
-    const [
-      invoicePayments,
-      debitNotePayments,
-      invoiceAdvanceApps,
-      debitNoteApps,
-    ] = await Promise.all([
-      invoices.length === 0
-        ? Promise.resolve([])
-        : this.purchasePayments.find({
-            where: {
-              tenantId,
-              purchaseInvoiceId: In(invoiceIds),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['purchaseInvoiceId', 'amount'],
-          }),
-      debitNotes.length === 0
-        ? Promise.resolve([])
-        : this.purchaseDebitNotePayments.find({
-            where: {
-              tenantId,
-              purchaseDebitNoteId: In(debitNoteIds),
-              paidAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['purchaseDebitNoteId', 'amount'],
-          }),
-      invoices.length === 0
-        ? Promise.resolve([])
-        : this.vendorAdvanceApplications.find({
-            where: {
-              tenantId,
-              purchaseInvoiceId: In(invoiceIds),
-              appliedAt: LessThanOrEqual(asOfEnd),
-            },
-            select: ['purchaseInvoiceId', 'amount'],
-          }),
-      invoiceIds.length === 0 && debitNoteIds.length === 0
-        ? Promise.resolve([])
-        : this.purchaseDebitNoteApplications.find({
-            where: [
-              ...(invoiceIds.length > 0
-                ? [
-                    {
-                      tenantId,
-                      purchaseInvoiceId: In(invoiceIds),
-                      appliedAt: LessThanOrEqual(asOfEnd),
-                    } as const,
-                  ]
-                : []),
-              ...(debitNoteIds.length > 0
-                ? [
-                    {
-                      tenantId,
-                      purchaseDebitNoteId: In(debitNoteIds),
-                      appliedAt: LessThanOrEqual(asOfEnd),
-                    } as const,
-                  ]
-                : []),
-            ],
-            select: ['purchaseDebitNoteId', 'purchaseInvoiceId', 'amount'],
-          }),
-    ]);
+    const [invoicePayments, debitNotePayments, invoiceAdvanceApps, debitNoteApps] =
+      await Promise.all([
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.purchasePayments.find({
+              where: {
+                tenantId,
+                purchaseInvoiceId: In(invoiceIds),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['purchaseInvoiceId', 'amount'],
+            }),
+        debitNotes.length === 0
+          ? Promise.resolve([])
+          : this.purchaseDebitNotePayments.find({
+              where: {
+                tenantId,
+                purchaseDebitNoteId: In(debitNoteIds),
+                paidAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['purchaseDebitNoteId', 'amount'],
+            }),
+        invoices.length === 0
+          ? Promise.resolve([])
+          : this.vendorAdvanceApplications.find({
+              where: {
+                tenantId,
+                purchaseInvoiceId: In(invoiceIds),
+                appliedAt: LessThanOrEqual(asOfEnd),
+              },
+              select: ['purchaseInvoiceId', 'amount'],
+            }),
+        invoiceIds.length === 0 && debitNoteIds.length === 0
+          ? Promise.resolve([])
+          : this.purchaseDebitNoteApplications.find({
+              where: [
+                ...(invoiceIds.length > 0
+                  ? [
+                      {
+                        tenantId,
+                        purchaseInvoiceId: In(invoiceIds),
+                        appliedAt: LessThanOrEqual(asOfEnd),
+                      } as const,
+                    ]
+                  : []),
+                ...(debitNoteIds.length > 0
+                  ? [
+                      {
+                        tenantId,
+                        purchaseDebitNoteId: In(debitNoteIds),
+                        appliedAt: LessThanOrEqual(asOfEnd),
+                      } as const,
+                    ]
+                  : []),
+              ],
+              select: ['purchaseDebitNoteId', 'purchaseInvoiceId', 'amount'],
+            }),
+      ]);
     const paidInvoiceById = this.sumPayments(
       [...invoicePayments, ...invoiceAdvanceApps, ...debitNoteApps],
       (row) => row.purchaseInvoiceId,
@@ -463,7 +449,10 @@ export class AgingService {
     if (!value) return new Date();
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException({ message: 'finance.aging.invalidAsOf', args: { asOf: value } });
+      throw new BadRequestException({
+        message: 'finance.aging.invalidAsOf',
+        args: { asOf: value },
+      });
     }
     return date;
   }
@@ -474,10 +463,7 @@ export class AgingService {
     return end;
   }
 
-  private sumPayments<T>(
-    rows: T[],
-    keyOf: (row: T) => string,
-  ): Map<string, number> {
+  private sumPayments<T>(rows: T[], keyOf: (row: T) => string): Map<string, number> {
     const totals = new Map<string, number>();
     for (const row of rows) {
       const key = keyOf(row);
@@ -501,24 +487,15 @@ export class AgingService {
     asOf: Date;
   }): FinanceAgingLineDto | null {
     if (!input.issuedAt) return null;
-    const rawOpen = openAmountInBase(
-      input.totalAmount,
-      input.paidAmount,
-      input.exchangeRate ?? 1,
-    );
+    const rawOpen = openAmountInBase(input.totalAmount, input.paidAmount, input.exchangeRate ?? 1);
     if (rawOpen <= 1e-9) return null;
-    const isNote =
-      input.docType === 'sales_credit_note' ||
-      input.docType === 'purchase_debit_note';
+    const isNote = input.docType === 'sales_credit_note' || input.docType === 'purchase_debit_note';
     const openAmount = isNote ? round4(-rawOpen) : rawOpen;
     const dueDate = input.dueDate?.trim() || null;
     const daysOutstanding =
       dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
         ? daysPastDueIsoDate(input.asOf, dueDate)
-        : Math.max(
-            0,
-            Math.floor((input.asOf.getTime() - input.issuedAt.getTime()) / 86_400_000),
-          );
+        : Math.max(0, Math.floor((input.asOf.getTime() - input.issuedAt.getTime()) / 86_400_000));
     return {
       docType: input.docType,
       id: input.id,
@@ -584,10 +561,7 @@ export class AgingService {
       const slot = totals.get(line.bucket)!;
       slot.openAmount = round4(slot.openAmount + line.openAmount);
       slot.count += 1;
-      if (
-        line.docType === 'sales_credit_note' ||
-        line.docType === 'purchase_debit_note'
-      ) {
+      if (line.docType === 'sales_credit_note' || line.docType === 'purchase_debit_note') {
         noteOpenAmount = round4(noteOpenAmount + Math.abs(line.openAmount));
       } else {
         invoiceOpenAmount = round4(invoiceOpenAmount + line.openAmount);

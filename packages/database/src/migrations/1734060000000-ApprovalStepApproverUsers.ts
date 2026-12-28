@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Optional per-step approver user matrix (alongside role ANY/ALL).
  */
-export class ApprovalStepApproverUsers1734060000000
-  implements MigrationInterface
-{
+export class ApprovalStepApproverUsers1734060000000 implements MigrationInterface {
   name = 'ApprovalStepApproverUsers1734060000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

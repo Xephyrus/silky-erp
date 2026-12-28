@@ -5,9 +5,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * Existing PENDING requests and flow steps only carried `approver_role_id`;
  * without backfilling the new JSON columns they become unrestricted.
  */
-export class ApprovalLegacyRoleBackfill1734120000000
-  implements MigrationInterface
-{
+export class ApprovalLegacyRoleBackfill1734120000000 implements MigrationInterface {
   name = 'ApprovalLegacyRoleBackfill1734120000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

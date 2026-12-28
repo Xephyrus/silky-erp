@@ -5,8 +5,7 @@ export function workOrderRemainingQty(
   plannedQuantity: number | string,
   completedQuantity: number | string,
 ): number {
-  const remaining =
-    Number(plannedQuantity) - Number(completedQuantity);
+  const remaining = Number(plannedQuantity) - Number(completedQuantity);
   if (!Number.isFinite(remaining) || remaining <= 1e-9) {
     return 0;
   }
@@ -38,10 +37,7 @@ export function applySalesDemandCover(input: {
   if (covered > 1e-9) {
     const applied = Math.min(open, covered);
     open = roundBomQty(open - applied);
-    input.remainingUnpeggedCoverByItem.set(
-      input.itemId,
-      roundBomQty(covered - applied),
-    );
+    input.remainingUnpeggedCoverByItem.set(input.itemId, roundBomQty(covered - applied));
   }
   return open > 1e-9 ? open : 0;
 }

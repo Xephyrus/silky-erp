@@ -189,11 +189,7 @@ export class GlDocumentPostingService {
   ): Promise<void> {
     const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = payment.debitAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          payment.debitAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, payment.debitAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     const ar = await this.coa.requireAccountByCode(tenantId, '1122', manager);
     await this.journals.postBalancedJournal(
@@ -227,11 +223,7 @@ export class GlDocumentPostingService {
   ): Promise<void> {
     const amount = toBase(advance.amount, advance.exchangeRate ?? 1);
     const bank = advance.debitAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          advance.debitAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, advance.debitAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     const unearned = await this.coa.requireAccountByCode(tenantId, '2203', manager);
     await this.journals.postBalancedJournal(
@@ -265,12 +257,11 @@ export class GlDocumentPostingService {
     manager: EntityManager,
   ): Promise<void> {
     const advanceRate = application.exchangeRate ?? 1;
-    const { advanceBase, invoiceBase, fxDifference } =
-      advanceApplicationBaseAmounts({
-        amount: application.amount,
-        advanceExchangeRate: advanceRate,
-        invoiceExchangeRate: application.invoiceExchangeRate ?? advanceRate,
-      });
+    const { advanceBase, invoiceBase, fxDifference } = advanceApplicationBaseAmounts({
+      amount: application.amount,
+      advanceExchangeRate: advanceRate,
+      invoiceExchangeRate: application.invoiceExchangeRate ?? advanceRate,
+    });
     const unearned = await this.coa.requireAccountByCode(tenantId, '2203', manager);
     const ar = await this.coa.requireAccountByCode(tenantId, '1122', manager);
     const lines: JournalLineInput[] = [
@@ -316,11 +307,7 @@ export class GlDocumentPostingService {
     const amount = toBase(advance.amount, advance.exchangeRate ?? 1);
     const prepaid = await this.coa.requireAccountByCode(tenantId, '1123', manager);
     const bank = advance.creditAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          advance.creditAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, advance.creditAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     await this.journals.postBalancedJournal(
       tenantId,
@@ -353,12 +340,11 @@ export class GlDocumentPostingService {
     manager: EntityManager,
   ): Promise<void> {
     const advanceRate = application.exchangeRate ?? 1;
-    const { advanceBase, invoiceBase, fxDifference } =
-      advanceApplicationBaseAmounts({
-        amount: application.amount,
-        advanceExchangeRate: advanceRate,
-        invoiceExchangeRate: application.invoiceExchangeRate ?? advanceRate,
-      });
+    const { advanceBase, invoiceBase, fxDifference } = advanceApplicationBaseAmounts({
+      amount: application.amount,
+      advanceExchangeRate: advanceRate,
+      invoiceExchangeRate: application.invoiceExchangeRate ?? advanceRate,
+    });
     const ap = await this.coa.requireAccountByCode(tenantId, '2202', manager);
     const prepaid = await this.coa.requireAccountByCode(tenantId, '1123', manager);
     const lines: JournalLineInput[] = [
@@ -427,24 +413,14 @@ export class GlDocumentPostingService {
       ? await this.coa.requireAccountById(tenantId, run.expenseAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '6602', manager);
     const wagesPayable = run.wagesPayableAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          run.wagesPayableAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, run.wagesPayableAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '2211', manager);
     const social = run.socialPayableAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          run.socialPayableAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, run.socialPayableAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '2241', manager);
     const lastDay = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
     const entryDate = `${run.year}-${String(run.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-    const lines: JournalLineInput[] = [
-      { accountId: expense.id, debit: expenseAmount },
-    ];
+    const lines: JournalLineInput[] = [{ accountId: expense.id, debit: expenseAmount }];
     if (net > 0) {
       lines.push({ accountId: wagesPayable.id, credit: net });
     }
@@ -486,27 +462,17 @@ export class GlDocumentPostingService {
   ): Promise<void> {
     const amount = round4(Number(run.amount));
     if (!(amount > 0)) {
-      throw new BadRequestException(
-        'finance.gl.payrollPayoutGrossMustBePositive',
-      );
+      throw new BadRequestException('finance.gl.payrollPayoutGrossMustBePositive');
     }
     const sourceId = String(run.sourceId ?? '').trim();
     if (!sourceId) {
       throw new BadRequestException('finance.gl.sourceIdRequired');
     }
     const payable = run.wagesPayableAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          run.wagesPayableAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, run.wagesPayableAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '2211', manager);
     const bank = run.creditAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          run.creditAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, run.creditAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     await this.journals.postBalancedJournal(
       tenantId,
@@ -758,9 +724,7 @@ export class GlDocumentPostingService {
     }
     const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
     const laborExpense = await this.coa.requireAccountByCode(tenantId, '6602', manager);
-    const opLabel = input.operationName?.trim()
-      ? ` (${input.operationName.trim()})`
-      : '';
+    const opLabel = input.operationName?.trim() ? ` (${input.operationName.trim()})` : '';
     await this.journals.postBalancedJournal(
       tenantId,
       {
@@ -795,14 +759,8 @@ export class GlDocumentPostingService {
     const amount = round4(Math.max(0, Number(input.amount) || 0));
     if (!(amount > 0)) return;
     const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
-    const laborExpense = await this.coa.requireAccountByCode(
-      tenantId,
-      '6602',
-      manager,
-    );
-    const opLabel = input.operationName?.trim()
-      ? ` (${input.operationName.trim()})`
-      : '';
+    const laborExpense = await this.coa.requireAccountByCode(tenantId, '6602', manager);
+    const opLabel = input.operationName?.trim() ? ` (${input.operationName.trim()})` : '';
     await this.journals.postBalancedJournal(
       tenantId,
       {
@@ -942,16 +900,8 @@ export class GlDocumentPostingService {
     const total = round4(material + labor);
     if (!(total > 0)) return;
     const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
-    const purchaseExpense = await this.coa.requireAccountByCode(
-      tenantId,
-      '6401',
-      manager,
-    );
-    const laborExpense = await this.coa.requireAccountByCode(
-      tenantId,
-      '6602',
-      manager,
-    );
+    const purchaseExpense = await this.coa.requireAccountByCode(tenantId, '6401', manager);
+    const laborExpense = await this.coa.requireAccountByCode(tenantId, '6602', manager);
     const lines: JournalLineInput[] = [];
     if (material > 0) {
       lines.push({ accountId: purchaseExpense.id, debit: material });
@@ -1062,11 +1012,7 @@ export class GlDocumentPostingService {
   ): Promise<void> {
     const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = payment.creditAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          payment.creditAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, payment.creditAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     const ap = await this.coa.requireAccountByCode(tenantId, '2202', manager);
     await this.journals.postBalancedJournal(
@@ -1100,11 +1046,7 @@ export class GlDocumentPostingService {
   ): Promise<void> {
     const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = payment.creditAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          payment.creditAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, payment.creditAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     const ar = await this.coa.requireAccountByCode(tenantId, '1122', manager);
     await this.journals.postBalancedJournal(
@@ -1138,11 +1080,7 @@ export class GlDocumentPostingService {
   ): Promise<void> {
     const amount = toBase(payment.amount, payment.exchangeRate ?? 1);
     const bank = payment.debitAccountId
-      ? await this.coa.requireAccountById(
-          tenantId,
-          payment.debitAccountId,
-          manager,
-        )
+      ? await this.coa.requireAccountById(tenantId, payment.debitAccountId, manager)
       : await this.coa.requireAccountByCode(tenantId, '1001', manager);
     const ap = await this.coa.requireAccountByCode(tenantId, '2202', manager);
     await this.journals.postBalancedJournal(

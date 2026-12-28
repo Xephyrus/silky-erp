@@ -4,9 +4,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * Snapshot COGS on the sales-order line so unship reverses the original cost,
  * not the item's current (possibly revalued) unit cost.
  */
-export class SalesOrderLineCogsAmount1734150000000
-  implements MigrationInterface
-{
+export class SalesOrderLineCogsAmount1734150000000 implements MigrationInterface {
   name = 'SalesOrderLineCogsAmount1734150000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

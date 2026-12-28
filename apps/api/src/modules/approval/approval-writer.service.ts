@@ -5,11 +5,7 @@ import {
   ApprovalRequestStatus,
   ApprovalStepDecisionMode,
 } from '@silky/common';
-import {
-  ApprovalFlowEntity,
-  ApprovalFlowStepEntity,
-  ApprovalRequestEntity,
-} from '@silky/database';
+import { ApprovalFlowEntity, ApprovalFlowStepEntity, ApprovalRequestEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { RequestContext } from '../../common/request-context.js';
 import {
@@ -55,12 +51,7 @@ export class ApprovalWriterService {
       input.documentAmount == null || !Number.isFinite(Number(input.documentAmount))
         ? null
         : Math.round(Number(input.documentAmount) * 10000) / 10000;
-    const resolved = await this.resolveFirstStep(
-      tenantId,
-      input.documentType,
-      amount,
-      manager,
-    );
+    const resolved = await this.resolveFirstStep(tenantId, input.documentType, amount, manager);
     return this.insertPending(tenantId, input, resolved, manager);
   }
 
@@ -72,14 +63,8 @@ export class ApprovalWriterService {
     prior: ApprovalRequestEntity,
     manager: EntityManager,
   ): Promise<ApprovalRequestEntity> {
-    const amount =
-      prior.documentAmount == null ? null : Number(prior.documentAmount);
-    const steps = await this.resolveApplicableSteps(
-      tenantId,
-      prior.documentType,
-      amount,
-      manager,
-    );
+    const amount = prior.documentAmount == null ? null : Number(prior.documentAmount);
+    const steps = await this.resolveApplicableSteps(tenantId, prior.documentType, amount, manager);
     const next = steps.find((s) => s.stepOrder > prior.stepOrder);
     if (!next) {
       throw new BadRequestException('approval.noFurtherSteps');
@@ -127,8 +112,7 @@ export class ApprovalWriterService {
     row.status = ApprovalRequestStatus.CANCELLED;
     row.decidedByUserId = RequestContext.tryCurrent()?.userId ?? null;
     row.decidedAt = new Date();
-    row.decisionNote =
-      this.normalizeNote(decisionNote) ?? 'Cancelled with document';
+    row.decisionNote = this.normalizeNote(decisionNote) ?? 'Cancelled with document';
     await repo.save(row);
   }
 
@@ -254,16 +238,12 @@ export class ApprovalWriterService {
       throw new BadRequestException('approval.pendingExists');
     }
     const submittedByUserId =
-      input.submittedByUserId?.trim() ||
-      RequestContext.tryCurrent()?.userId ||
-      '';
+      input.submittedByUserId?.trim() || RequestContext.tryCurrent()?.userId || '';
     if (!submittedByUserId) {
       throw new BadRequestException('approval.submittedByRequired');
     }
     const amountStr =
-      resolved.documentAmount == null
-        ? null
-        : Number(resolved.documentAmount).toFixed(4);
+      resolved.documentAmount == null ? null : Number(resolved.documentAmount).toFixed(4);
     const row = repo.create({
       tenantId,
       number: nextDocumentNumber('APR'),
@@ -289,11 +269,7 @@ export class ApprovalWriterService {
   }
 
   private assertDocumentType(value: string): void {
-    if (
-      !Object.values(ApprovalDocumentType).includes(
-        value as ApprovalDocumentType,
-      )
-    ) {
+    if (!Object.values(ApprovalDocumentType).includes(value as ApprovalDocumentType)) {
       throw new BadRequestException({
         message: 'approval.invalidDocumentType',
         args: { documentType: value },

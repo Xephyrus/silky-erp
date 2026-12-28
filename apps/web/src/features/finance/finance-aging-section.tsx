@@ -95,27 +95,20 @@ export function FinanceAgingSection() {
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payBanks, setPayBanks] = useState<Record<string, string>>({});
 
-  const customerMap = useMemo(
-    () => new Map(customers.map((row) => [row.id, row])),
-    [customers],
-  );
-  const vendorMap = useMemo(
-    () => new Map(vendors.map((row) => [row.id, row])),
-    [vendors],
-  );
+  const customerMap = useMemo(() => new Map(customers.map((row) => [row.id, row])), [customers]);
+  const vendorMap = useMemo(() => new Map(vendors.map((row) => [row.id, row])), [vendors]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextAr, nextAp, nextCustomers, nextVendors, nextBankAccounts] =
-        await Promise.all([
-          financeAgingApi.ar({ page: 1, pageSize: 20 }),
-          financeAgingApi.ap({ page: 1, pageSize: 20 }),
-          salesApi.listCustomers({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-          purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-          bankAccountApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-        ]);
+      const [nextAr, nextAp, nextCustomers, nextVendors, nextBankAccounts] = await Promise.all([
+        financeAgingApi.ar({ page: 1, pageSize: 20 }),
+        financeAgingApi.ap({ page: 1, pageSize: 20 }),
+        salesApi.listCustomers({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        bankAccountApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+      ]);
       setAr(nextAr);
       setAp(nextAp);
       setCustomers(nextCustomers);
@@ -284,9 +277,7 @@ export function FinanceAgingSection() {
                     <div className="text-muted-foreground text-xs">
                       {t(BUCKET_KEYS[row.bucket])}
                     </div>
-                    <div className="num text-lg font-semibold">
-                      {formatMoney(row.openAmount)}
-                    </div>
+                    <div className="num text-lg font-semibold">{formatMoney(row.openAmount)}</div>
                     <div className="status-msg">
                       {t('finance.aging.count', { count: row.count })}
                     </div>
@@ -300,18 +291,12 @@ export function FinanceAgingSection() {
     );
   }
 
-  function renderLines(
-    summary: FinanceAgingSummaryDto | null,
-    side: 'ar' | 'ap',
-  ) {
-    const partnerLabel =
-      side === 'ar' ? t('sales.customers.title') : t('inventory.vendor');
+  function renderLines(summary: FinanceAgingSummaryDto | null, side: 'ar' | 'ap') {
+    const partnerLabel = side === 'ar' ? t('sales.customers.title') : t('inventory.vendor');
     const payLabel =
       side === 'ar'
         ? (docType: FinanceAgingLineDto['docType']) =>
-            docType === 'sales_credit_note'
-              ? t('sales.creditNote.refund')
-              : t('sales.invoice.pay')
+            docType === 'sales_credit_note' ? t('sales.creditNote.refund') : t('sales.invoice.pay')
         : (docType: FinanceAgingLineDto['docType']) =>
             docType === 'purchase_debit_note'
               ? t('purchase.debitNote.refund')
@@ -323,41 +308,28 @@ export function FinanceAgingSection() {
       <Card>
         <CardHeader>
           <CardTitle>
-            {side === 'ar'
-              ? t('finance.openDocs.arTitle')
-              : t('finance.openDocs.apTitle')}
+            {side === 'ar' ? t('finance.openDocs.arTitle') : t('finance.openDocs.apTitle')}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3">
           {!hasLoaded && loading && !summary ? (
             <TableSkeleton />
-          ) : !summary ||
-            (summary.lines.length === 0 && summary.linesMeta.total === 0) ? (
+          ) : !summary || (summary.lines.length === 0 && summary.linesMeta.total === 0) ? (
             <div className="min-h-76">
               <p className="status-msg">{t('finance.openDocs.empty')}</p>
             </div>
           ) : (
             <>
-              <Table
-                className={
-                  loading || pageBusy === busyKey ? 'table table-busy' : 'table'
-                }
-              >
+              <Table className={loading || pageBusy === busyKey ? 'table table-busy' : 'table'}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('common.type')}</TableHead>
                     <TableHead>{t('inventory.docNumber')}</TableHead>
                     <TableHead>{partnerLabel}</TableHead>
                     <TableHead>{t('common.status')}</TableHead>
-                    <TableHead className="num">
-                      {t('finance.openDocs.colOpen')}
-                    </TableHead>
-                    <TableHead className="mono">
-                      {t('finance.openDocs.colDueDate')}
-                    </TableHead>
-                    <TableHead className="num">
-                      {t('finance.openDocs.colDays')}
-                    </TableHead>
+                    <TableHead className="num">{t('finance.openDocs.colOpen')}</TableHead>
+                    <TableHead className="mono">{t('finance.openDocs.colDueDate')}</TableHead>
+                    <TableHead className="num">{t('finance.openDocs.colDays')}</TableHead>
                     <TableHead>{t('finance.openDocs.colBucket')}</TableHead>
                     <TableHead>{t('finance.openDocs.colPay')}</TableHead>
                   </TableRow>
@@ -381,15 +353,9 @@ export function FinanceAgingSection() {
                         <TableCell>
                           <StatusBadge status={line.status} />
                         </TableCell>
-                        <TableCell className="num">
-                          {formatMoney(line.openAmount)}
-                        </TableCell>
-                        <TableCell className="mono">
-                          {line.dueDate ?? '—'}
-                        </TableCell>
-                        <TableCell className="num">
-                          {line.daysOutstanding}
-                        </TableCell>
+                        <TableCell className="num">{formatMoney(line.openAmount)}</TableCell>
+                        <TableCell className="mono">{line.dueDate ?? '—'}</TableCell>
+                        <TableCell className="num">{line.daysOutstanding}</TableCell>
                         <TableCell>{t(BUCKET_KEYS[line.bucket])}</TableCell>
                         <TableCell>
                           <div className="form-actions">
@@ -441,10 +407,7 @@ export function FinanceAgingSection() {
                                 {bankAccounts
                                   .filter((bank) => bank.isActive)
                                   .map((bank) => (
-                                    <NativeSelectOption
-                                      key={bank.id}
-                                      value={bank.id}
-                                    >
+                                    <NativeSelectOption key={bank.id} value={bank.id}>
                                       {bank.code} · {bank.name}
                                     </NativeSelectOption>
                                   ))}
@@ -481,11 +444,7 @@ export function FinanceAgingSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('finance.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('finance.loading')} />
         <PageContentLoading />
       </>
     );

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CapacityScheduleMode,
-  CapacityScheduleObjective,
-} from '@silky/common';
+import { CapacityScheduleMode, CapacityScheduleObjective } from '@silky/common';
 import {
   addIsoDays,
   capacityMinutesForHorizon,
@@ -36,11 +33,7 @@ describe('capacity.util', () => {
   });
 
   it('isoDateRange lists consecutive days', () => {
-    expect(isoDateRange('2026-12-30', 3)).toEqual([
-      '2026-12-30',
-      '2026-12-31',
-      '2027-01-01',
-    ]);
+    expect(isoDateRange('2026-12-30', 3)).toEqual(['2026-12-30', '2026-12-31', '2027-01-01']);
     expect(addIsoDays('2026-02-28', 1)).toBe('2026-03-01');
   });
 
@@ -104,9 +97,7 @@ describe('capacity.util', () => {
       startDate: '2026-12-11',
       horizonDays: 2,
     });
-    expect(
-      overflow.map((row) => ({ id: row.id, scheduledDate: row.scheduledDate })),
-    ).toEqual([
+    expect(overflow.map((row) => ({ id: row.id, scheduledDate: row.scheduledDate }))).toEqual([
       { id: 'x', scheduledDate: '2026-12-11' },
       { id: 'y', scheduledDate: '2026-12-12' },
       { id: 'z', scheduledDate: null },
@@ -124,9 +115,7 @@ describe('capacity.util', () => {
       horizonDays: 3,
       allowSplit: false,
     });
-    expect(
-      packed.map((row) => ({ id: row.id, scheduledDate: row.scheduledDate })),
-    ).toEqual([
+    expect(packed.map((row) => ({ id: row.id, scheduledDate: row.scheduledDate }))).toEqual([
       { id: 'big', scheduledDate: '2026-12-11' },
       { id: 'small', scheduledDate: '2026-12-12' },
     ]);
@@ -186,9 +175,7 @@ describe('capacity.util', () => {
     const byId = Object.fromEntries(packed.map((row) => [row.id, row]));
     // Higher seq lands on due day first; lower seq ends on/before that start.
     expect(byId.op20!.scheduledDate).toBe('2026-12-13');
-    expect(byId.op10!.scheduledEndDate! <= byId.op20!.scheduledDate!).toBe(
-      true,
-    );
+    expect(byId.op10!.scheduledEndDate! <= byId.op20!.scheduledDate!).toBe(true);
     expect(byId.op10!.scheduledDate).toBe('2026-12-13');
   });
 
@@ -221,15 +208,9 @@ describe('capacity.util', () => {
   it('normalizes mode and serializes segments', () => {
     expect(normalizeScheduleMode('backward')).toBe(CapacityScheduleMode.BACKWARD);
     expect(normalizeScheduleMode(undefined)).toBe(CapacityScheduleMode.FORWARD);
-    expect(() => normalizeScheduleMode('SIDEWAYS')).toThrow(
-      'manufacturing.capacity.invalidMode',
-    );
-    const json = serializeScheduledSegments([
-      { date: '2026-12-11', minutes: 100 },
-    ]);
-    expect(parseScheduledSegments(json)).toEqual([
-      { date: '2026-12-11', minutes: 100 },
-    ]);
+    expect(() => normalizeScheduleMode('SIDEWAYS')).toThrow('manufacturing.capacity.invalidMode');
+    const json = serializeScheduledSegments([{ date: '2026-12-11', minutes: 100 }]);
+    expect(parseScheduledSegments(json)).toEqual([{ date: '2026-12-11', minutes: 100 }]);
     expect(parseScheduledSegments(null)).toBeNull();
   });
 
@@ -261,9 +242,7 @@ describe('capacity.util', () => {
     const byId = Object.fromEntries(packed.map((row) => [row.id, row]));
     expect(byId.a!.changeoverMinutesApplied).toBe(0);
     expect(byId.b!.changeoverMinutesApplied).toBe(30);
-    expect(
-      byId.b!.segments!.reduce((sum, seg) => sum + seg.minutes, 0),
-    ).toBe(130);
+    expect(byId.b!.segments!.reduce((sum, seg) => sum + seg.minutes, 0)).toBe(130);
   });
 
   it('prefers FG→FG matrix rules over WC default changeover', () => {
@@ -345,12 +324,8 @@ describe('capacity.util', () => {
   });
 
   it('normalizeScheduleObjective accepts SEQUENCE/DUE_DATE/MIN_CHANGEOVER', () => {
-    expect(normalizeScheduleObjective(undefined)).toBe(
-      CapacityScheduleObjective.SEQUENCE,
-    );
-    expect(normalizeScheduleObjective('due_date')).toBe(
-      CapacityScheduleObjective.DUE_DATE,
-    );
+    expect(normalizeScheduleObjective(undefined)).toBe(CapacityScheduleObjective.SEQUENCE);
+    expect(normalizeScheduleObjective('due_date')).toBe(CapacityScheduleObjective.DUE_DATE);
     expect(normalizeScheduleObjective('MIN_CHANGEOVER')).toBe(
       CapacityScheduleObjective.MIN_CHANGEOVER,
     );

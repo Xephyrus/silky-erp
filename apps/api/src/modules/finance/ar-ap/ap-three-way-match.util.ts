@@ -59,9 +59,7 @@ export function seedApInvoiceLinesFromPo(input: {
   const out: ApMatchInvoiceLine[] = [];
   for (const poLine of input.poLines) {
     const received = round4(Number(poLine.receivedQuantity));
-    const already = round4(
-      input.alreadyInvoicedByPoLineId.get(poLine.id) ?? 0,
-    );
+    const already = round4(input.alreadyInvoicedByPoLineId.get(poLine.id) ?? 0);
     const remaining = round4(Math.max(0, received - already));
     if (remaining < 1e-9) continue;
     const unitPrice = poUnitPriceToDoc(
@@ -89,14 +87,8 @@ export function assertApThreeWayMatch(
   alreadyInvoicedByPoLineId: Map<string, number>,
   options: ApThreeWayMatchOptions,
 ): void {
-  const qtyTol = requireNonNegativePct(
-    options.qtyTolerancePct,
-    'apMatchQtyTolerancePct',
-  );
-  const priceTol = requireNonNegativePct(
-    options.priceTolerancePct,
-    'apMatchPriceTolerancePct',
-  );
+  const qtyTol = requireNonNegativePct(options.qtyTolerancePct, 'apMatchQtyTolerancePct');
+  const priceTol = requireNonNegativePct(options.priceTolerancePct, 'apMatchPriceTolerancePct');
 
   if (!Array.isArray(invoiceLines) || invoiceLines.length === 0) {
     throw new BadRequestException('purchase.invoice.linesRequired');
@@ -153,9 +145,7 @@ export function assertApThreeWayMatch(
         });
       }
     } else {
-      const variancePct = round4(
-        (Math.abs(unitPrice - poPrice) / Math.abs(poPrice)) * 100,
-      );
+      const variancePct = round4((Math.abs(unitPrice - poPrice) / Math.abs(poPrice)) * 100);
       if (variancePct - priceTol > 1e-9) {
         throw new BadRequestException({
           message: 'purchase.invoice.matchPriceExceeded',
@@ -169,10 +159,7 @@ export function assertApThreeWayMatch(
 export function sumInvoiceLineAmounts(lines: ApMatchInvoiceLine[]): number {
   return round4(
     lines.reduce(
-      (sum, line) =>
-        round4(
-          sum + moneyProduct(Number(line.quantity), Number(line.unitPrice)),
-        ),
+      (sum, line) => round4(sum + moneyProduct(Number(line.quantity), Number(line.unitPrice))),
       0,
     ),
   );

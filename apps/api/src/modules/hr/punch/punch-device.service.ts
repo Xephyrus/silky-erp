@@ -67,9 +67,7 @@ export class PunchDeviceService {
   ): Promise<PunchDeviceWithTokenDto> {
     const code = this.requireCode(input.code);
     const name = this.requireName(input.name);
-    const vendorFormat = this.requireVendorFormat(
-      input.vendorFormat ?? PunchVendorFormat.GENERIC,
-    );
+    const vendorFormat = this.requireVendorFormat(input.vendorFormat ?? PunchVendorFormat.GENERIC);
     const plainToken = mintDeviceToken();
     try {
       const saved = await this.devices.save(
@@ -132,10 +130,7 @@ export class PunchDeviceService {
     await this.devices.remove(row);
   }
 
-  async rotateToken(
-    tenantId: string,
-    id: string,
-  ): Promise<PunchDeviceWithTokenDto> {
+  async rotateToken(tenantId: string, id: string): Promise<PunchDeviceWithTokenDto> {
     const row = await this.requireDevice(tenantId, id);
     const plainToken = mintDeviceToken();
     row.tokenHash = hashDeviceToken(plainToken);
@@ -160,10 +155,7 @@ export class PunchDeviceService {
     return row;
   }
 
-  private async requireDevice(
-    tenantId: string,
-    id: string,
-  ): Promise<PunchDeviceEntity> {
+  private async requireDevice(tenantId: string, id: string): Promise<PunchDeviceEntity> {
     const row = await this.devices.findOne({ where: { tenantId, id } });
     if (!row) throw new NotFoundException('hr.punch.deviceNotFound');
     return row;

@@ -79,14 +79,8 @@ export function LotsPanel({
   const [editLotStatus, setEditLotStatus] = useState<LotStatus>(LotStatus.ACTIVE);
   const [editLotNotes, setEditLotNotes] = useState('');
 
-  const activeItems = useMemo(
-    () => liveItems.filter((item) => item.isActive),
-    [liveItems],
-  );
-  const itemMap = useMemo(
-    () => new Map(liveItems.map((item) => [item.id, item])),
-    [liveItems],
-  );
+  const activeItems = useMemo(() => liveItems.filter((item) => item.isActive), [liveItems]);
+  const itemMap = useMemo(() => new Map(liveItems.map((item) => [item.id, item])), [liveItems]);
 
   useEffect(() => {
     setLotItemId((value) => value || activeItems[0]?.id || '');
@@ -193,10 +187,7 @@ export function LotsPanel({
               onShowDeletedChange(checked === true);
             }}
           />
-          <FieldLabel
-            htmlFor="show-deleted-lots"
-            className="h-4 items-center leading-none"
-          >
+          <FieldLabel htmlFor="show-deleted-lots" className="h-4 items-center leading-none">
             {t('common.showDeleted')}
           </FieldLabel>
         </label>
@@ -243,9 +234,7 @@ export function LotsPanel({
                     {item ? `${item.sku}` : shortId(lot.itemId)}
                   </TableCell>
                   <TableCell className="mono">{lot.code}</TableCell>
-                  <TableCell className="mono">
-                    {lot.expiryDate || '—'}
-                  </TableCell>
+                  <TableCell className="mono">{lot.expiryDate || '—'}</TableCell>
                   <TableCell>
                     <StatusBadge status={lot.status} />
                   </TableCell>
@@ -253,24 +242,15 @@ export function LotsPanel({
                   <TableCell>
                     <div className="flex flex-wrap gap-2">
                       {showDeletedLots ? (
-                        <Button
-                          variant="secondary"
-                          onClick={() => void onRestoreLot(lot)}
-                        >
+                        <Button variant="secondary" onClick={() => void onRestoreLot(lot)}>
                           {t('common.restore')}
                         </Button>
                       ) : (
                         <>
-                          <Button
-                            variant="secondary"
-                            onClick={() => startEditLot(lot)}
-                          >
+                          <Button variant="secondary" onClick={() => startEditLot(lot)}>
                             {t('common.edit')}
                           </Button>
-                          <Button
-                            variant="secondary"
-                            onClick={() => void onDeleteLot(lot)}
-                          >
+                          <Button variant="secondary" onClick={() => void onDeleteLot(lot)}>
                             {t('common.delete')}
                           </Button>
                         </>
@@ -397,11 +377,7 @@ export function LotsPanel({
           </label>
           <div className="form-actions">
             <Button type="submit">{t('inventory.lots.save')}</Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setEditingLotId(null)}
-            >
+            <Button type="button" variant="secondary" onClick={() => setEditingLotId(null)}>
               {t('common.cancel')}
             </Button>
           </div>

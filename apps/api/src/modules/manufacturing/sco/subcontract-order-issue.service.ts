@@ -1,36 +1,18 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import {
-  SerialNumberSourceType,
-  StockMovementType,
-  SubcontractOrderStatus,
-} from '@silky/common';
+import { SerialNumberSourceType, StockMovementType, SubcontractOrderStatus } from '@silky/common';
 import type {
   IssueSubcontractOrderRequest,
   SubcontractOrderDto,
   UnissueSubcontractOrderRequest,
 } from '@silky/contracts';
-import {
-  SubcontractOrderEntity,
-  SubcontractOrderLineEntity,
-} from '@silky/database';
+import { SubcontractOrderEntity, SubcontractOrderLineEntity } from '@silky/database';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { round4 } from '../../finance/gl/gl-math.util.js';
 import { InventoryService } from '../../inventory/inventory.service.js';
 import { expectedIssuedSerialCount } from '../wo/issued-serial-count.util.js';
-import {
-  addIssuedWipCostLayer,
-  issueLineAmount,
-  roundWipAmount,
-} from '../wo/wo-cost.util.js';
-import {
-  requirePositiveQty,
-  SubcontractOrderSupportService,
-} from './subcontract-order-support.js';
+import { addIssuedWipCostLayer, issueLineAmount, roundWipAmount } from '../wo/wo-cost.util.js';
+import { requirePositiveQty, SubcontractOrderSupportService } from './subcontract-order-support.js';
 
 @Injectable()
 export class SubcontractOrderIssueService {
@@ -111,17 +93,16 @@ export class SubcontractOrderIssueService {
         }
 
         // Deduct the exact bin/lot slices of the selected serials.
-        const serialAllocations =
-          await this.inventoryService.consumeSerialOutbound(tenantId, {
-            itemId: line.componentItemId,
-            warehouseId: row.warehouseId,
-            quantity: qty,
-            serialNumbers: entry.serialNumbers,
-            sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
-            sourceId: row.id,
-            sourceLineId: line.id,
-            manager,
-          });
+        const serialAllocations = await this.inventoryService.consumeSerialOutbound(tenantId, {
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          serialNumbers: entry.serialNumbers,
+          sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+          sourceId: row.id,
+          sourceLineId: line.id,
+          manager,
+        });
         if (serialAllocations.length > 0) {
           for (const allocation of serialAllocations) {
             await this.inventoryService.adjustStock({
@@ -173,9 +154,7 @@ export class SubcontractOrderIssueService {
     input: UnissueSubcontractOrderRequest,
   ): Promise<SubcontractOrderDto> {
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
-      throw new BadRequestException(
-        'manufacturing.subcontract.unissueLinesRequired',
-      );
+      throw new BadRequestException('manufacturing.subcontract.unissueLinesRequired');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -195,9 +174,7 @@ export class SubcontractOrderIssueService {
         });
       }
       if (Number(row.completedQuantity) > 1e-9) {
-        throw new BadRequestException(
-          'manufacturing.subcontract.cannotUnissueAfterReceive',
-        );
+        throw new BadRequestException('manufacturing.subcontract.cannotUnissueAfterReceive');
       }
 
       const lines = await linesRepo.find({
@@ -244,17 +221,16 @@ export class SubcontractOrderIssueService {
         }
 
         // Restore serials first; reverse stock on those exact bin/lot slices.
-        const serialSlices =
-          await this.inventoryService.restoreSerialOutbound(tenantId, {
-            itemId: line.componentItemId,
-            warehouseId: row.warehouseId,
-            quantity: qty,
-            serialNumbers: entry.serialNumbers,
-            sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
-            sourceId: row.id,
-            sourceLineId: line.id,
-            manager,
-          });
+        const serialSlices = await this.inventoryService.restoreSerialOutbound(tenantId, {
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          serialNumbers: entry.serialNumbers,
+          sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+          sourceId: row.id,
+          sourceLineId: line.id,
+          manager,
+        });
         if (serialSlices.length > 0) {
           for (const slice of serialSlices) {
             await this.inventoryService.reversePriorOutbound({
@@ -292,12 +268,9 @@ export class SubcontractOrderIssueService {
       await linesRepo.save(lines);
 
       const anyIssued = lines.some((line) => Number(line.issuedQuantity) > 1e-9);
-      row.status = anyIssued
-        ? SubcontractOrderStatus.IN_PROGRESS
-        : SubcontractOrderStatus.RELEASED;
+      row.status = anyIssued ? SubcontractOrderStatus.IN_PROGRESS : SubcontractOrderStatus.RELEASED;
       const saved = await orders.save(row);
       return this.support.toDto(saved, lines);
     });
   }
-
 }

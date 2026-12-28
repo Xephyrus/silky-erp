@@ -333,10 +333,7 @@ export interface ApplyPurchaseDebitNoteRequest {
 export type FinanceAgingBucket = '0_30' | '31_60' | '61_90' | '90_plus';
 
 export type FinanceAgingDocType =
-  | 'sales_invoice'
-  | 'sales_credit_note'
-  | 'purchase_invoice'
-  | 'purchase_debit_note';
+  'sales_invoice' | 'sales_credit_note' | 'purchase_invoice' | 'purchase_debit_note';
 
 export interface FinanceAgingLineDto {
   docType: FinanceAgingDocType;

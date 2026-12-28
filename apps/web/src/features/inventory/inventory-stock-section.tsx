@@ -19,10 +19,7 @@ import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { ReorderSuggestionsPanel } from './reorder-suggestions-panel';
 import { StockLevelsPanel } from './stock-levels-panel';
-import {
-  StockMovementsPanel,
-  type MovementTypeFilter,
-} from './stock-movements-panel';
+import { StockMovementsPanel, type MovementTypeFilter } from './stock-movements-panel';
 
 /** date input (YYYY-MM-DD) → ISO bounds for occurredAt filter */
 function dayStartIso(date: string): string | undefined {
@@ -41,9 +38,7 @@ export function InventoryStockSection() {
   const t = useT();
   const [items, setItems] = useState<ItemDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
-  const [binsByWarehouse, setBinsByWarehouse] = useState<
-    Record<string, WarehouseBinDto[]>
-  >({});
+  const [binsByWarehouse, setBinsByWarehouse] = useState<Record<string, WarehouseBinDto[]>>({});
   const [vendors, setVendors] = useState<VendorDto[]>([]);
 
   const [levels, setLevels] = useState<StockLevelDto[]>([]);
@@ -52,9 +47,7 @@ export function InventoryStockSection() {
   const [levelItemId, setLevelItemId] = useState('');
   const [levelWarehouseId, setLevelWarehouseId] = useState('');
 
-  const [reorderSuggestions, setReorderSuggestions] = useState<
-    ReorderSuggestionDto[]
-  >([]);
+  const [reorderSuggestions, setReorderSuggestions] = useState<ReorderSuggestionDto[]>([]);
   const [reorderPage, setReorderPage] = useState(1);
   const [reorderMeta, setReorderMeta] = useState<PageMeta | null>(null);
   const [reorderWarehouseId, setReorderWarehouseId] = useState('');
@@ -84,15 +77,9 @@ export function InventoryStockSection() {
     setError(null);
     try {
       const [nextItems, nextWarehouses, nextVendors] = await Promise.all([
-        inventoryApi
-          .listItems({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
-        inventoryApi
-          .listWarehouses({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
-        purchaseApi
-          .listVendors({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
@@ -167,9 +154,7 @@ export function InventoryStockSection() {
         pageSize: 20,
         itemId: filterItemId || undefined,
         warehouseId: filterWarehouseId || undefined,
-        type: filterType
-          ? (filterType as NonNullable<ListStockMovementsQuery['type']>)
-          : undefined,
+        type: filterType ? (filterType as NonNullable<ListStockMovementsQuery['type']>) : undefined,
         from: dayStartIso(filterFrom),
         to: dayEndIso(filterTo),
       });
@@ -181,15 +166,7 @@ export function InventoryStockSection() {
       setMovementsLoading(false);
       setMovementsReady(true);
     }
-  }, [
-    filterFrom,
-    filterItemId,
-    filterTo,
-    filterType,
-    filterWarehouseId,
-    movementPage,
-    t,
-  ]);
+  }, [filterFrom, filterItemId, filterTo, filterType, filterWarehouseId, movementPage, t]);
 
   useEffect(() => {
     void refreshRefs();
@@ -215,11 +192,7 @@ export function InventoryStockSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );
@@ -285,9 +258,7 @@ export function InventoryStockSection() {
         filterType={filterType}
         filterFrom={filterFrom}
         filterTo={filterTo}
-        onFilterItemIdChange={(itemId) =>
-          setMovementFilter(setFilterItemId, itemId)
-        }
+        onFilterItemIdChange={(itemId) => setMovementFilter(setFilterItemId, itemId)}
         onFilterWarehouseIdChange={(warehouseId) =>
           setMovementFilter(setFilterWarehouseId, warehouseId)
         }

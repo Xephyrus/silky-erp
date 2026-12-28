@@ -4,42 +4,42 @@
 
 ## 包与应用
 
-| 类型 | 模式 | 示例 |
-| --- | --- | --- |
-| npm scope | `@silky/*` | `@silky/contracts` |
-| 应用 | `apps/<name>` | `apps/api`、`apps/web` |
-| 包 | `packages/<name>` | `packages/database` |
+| 类型      | 模式              | 示例                   |
+| --------- | ----------------- | ---------------------- |
+| npm scope | `@silky/*`        | `@silky/contracts`     |
+| 应用      | `apps/<name>`     | `apps/api`、`apps/web` |
+| 包        | `packages/<name>` | `packages/database`    |
 
 ## TypeScript
 
-| 类型 | 约定 | 示例 |
-| --- | --- | --- |
-| 一般文件 | `kebab-case.ts` | `stock-level.service.ts` |
-| React 组件 | `PascalCase.tsx` | `PurchaseOrderTable.tsx` |
-| Nest 类 | `PascalCase` + 后缀 | `CreateItemCommand`、`ItemController` |
-| 接口 / 类型 | `PascalCase`，不加 `I` 前缀 | `PurchaseOrder`、`CreateItemDto` |
-| 枚举 | 枚举名 `PascalCase`，成员 `SCREAMING_SNAKE` | `StockMovementType.INBOUND` |
-| 常量 | `SCREAMING_SNAKE`，或模块内 `camelCase` | `DEFAULT_PAGE_SIZE` |
-| 环境变量 | `SCREAMING_SNAKE` | `DB_TYPE`、`DATABASE_URL` |
+| 类型        | 约定                                        | 示例                                  |
+| ----------- | ------------------------------------------- | ------------------------------------- |
+| 一般文件    | `kebab-case.ts`                             | `stock-level.service.ts`              |
+| React 组件  | `PascalCase.tsx`                            | `PurchaseOrderTable.tsx`              |
+| Nest 类     | `PascalCase` + 后缀                         | `CreateItemCommand`、`ItemController` |
+| 接口 / 类型 | `PascalCase`，不加 `I` 前缀                 | `PurchaseOrder`、`CreateItemDto`      |
+| 枚举        | 枚举名 `PascalCase`，成员 `SCREAMING_SNAKE` | `StockMovementType.INBOUND`           |
+| 常量        | `SCREAMING_SNAKE`，或模块内 `camelCase`     | `DEFAULT_PAGE_SIZE`                   |
+| 环境变量    | `SCREAMING_SNAKE`                           | `DB_TYPE`、`DATABASE_URL`             |
 
 ## 领域用语（Phase 1）
 
 代码标识符统一用英文；中文仅用于 UI 文案 / i18n。
 
-| 概念 | 代码名 |
-| --- | --- |
-| 租户 / 公司范围 | `tenant` |
-| 组织单元 | `organization` |
-| 权限授予 | `permission` |
-| 角色 | `role` |
-| SKU / 物料 | `item` |
-| 仓库 | `warehouse` |
-| 在手数量 | `stockLevel` |
-| 库存流水 | `stockMovement` |
-| 供应商 | `vendor` |
-| 采购单 | `purchaseOrder` |
-| 客户 | `customer` |
-| 销售单 | `salesOrder` |
+| 概念            | 代码名          |
+| --------------- | --------------- |
+| 租户 / 公司范围 | `tenant`        |
+| 组织单元        | `organization`  |
+| 权限授予        | `permission`    |
+| 角色            | `role`          |
+| SKU / 物料      | `item`          |
+| 仓库            | `warehouse`     |
+| 在手数量        | `stockLevel`    |
+| 库存流水        | `stockMovement` |
+| 供应商          | `vendor`        |
+| 采购单          | `purchaseOrder` |
+| 客户            | `customer`      |
+| 销售单          | `salesOrder`    |
 
 ## REST 路径
 

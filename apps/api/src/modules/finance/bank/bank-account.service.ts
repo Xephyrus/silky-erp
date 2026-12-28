@@ -1,15 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  GlAccountType,
-  MAX_PAGE_SIZE,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, GlAccountType, MAX_PAGE_SIZE } from '@silky/common';
 import type {
   BankAccountDto,
   CreateBankAccountRequest,
@@ -17,11 +9,7 @@ import type {
   Paginated,
   UpdateBankAccountRequest,
 } from '@silky/contracts';
-import {
-  BankAccountEntity,
-  BankStatementEntity,
-  GlAccountEntity,
-} from '@silky/database';
+import { BankAccountEntity, BankStatementEntity, GlAccountEntity } from '@silky/database';
 import { assertValidCurrency } from '../gl/fx.util.js';
 import { requireTrimmed } from './bank-recon.util.js';
 
@@ -70,10 +58,7 @@ export class BankAccountService {
     const glAccountId = requireTrimmed(input.glAccountId, 'glAccountId');
     const glAccount = await this.assertBankGlAccount(tenantId, glAccountId);
     await this.assertUniqueBankCode(tenantId, code);
-    const currency = this.resolveBankCurrency(
-      input.currency,
-      glAccount.currency,
-    );
+    const currency = this.resolveBankCurrency(input.currency, glAccount.currency);
 
     const saved = await this.bankAccounts.save(
       this.bankAccounts.create({
@@ -148,11 +133,7 @@ export class BankAccountService {
     await this.bankAccounts.remove(row);
   }
 
-
-  async requireBankAccount(
-    tenantId: string,
-    id: string,
-  ): Promise<BankAccountEntity> {
+  async requireBankAccount(tenantId: string, id: string): Promise<BankAccountEntity> {
     const row = await this.bankAccounts.findOne({ where: { id, tenantId } });
     if (!row) {
       throw new NotFoundException('finance.bank.accountNotFound');
@@ -208,7 +189,10 @@ export class BankAccountService {
       where: { tenantId, code },
     });
     if (existing && existing.id !== excludeId) {
-      throw new BadRequestException({ message: 'finance.bank.accountCodeExists', args: { code: code } });
+      throw new BadRequestException({
+        message: 'finance.bank.accountCodeExists',
+        args: { code: code },
+      });
     }
   }
 

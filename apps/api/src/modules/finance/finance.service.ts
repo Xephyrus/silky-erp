@@ -52,10 +52,7 @@ export class FinanceService {
     return this.arInvoices.listSalesInvoices(tenantId, query);
   }
 
-  getSalesInvoice(
-    tenantId: string,
-    id: string,
-  ): ReturnType<ArInvoiceService['getSalesInvoice']> {
+  getSalesInvoice(tenantId: string, id: string): ReturnType<ArInvoiceService['getSalesInvoice']> {
     return this.arInvoices.getSalesInvoice(tenantId, id);
   }
 
@@ -118,10 +115,7 @@ export class FinanceService {
     return this.arInvoices.cancelSalesInvoice(tenantId, id);
   }
 
-  voidSalesInvoice(
-    tenantId: string,
-    id: string,
-  ): ReturnType<ArInvoiceService['voidSalesInvoice']> {
+  voidSalesInvoice(tenantId: string, id: string): ReturnType<ArInvoiceService['voidSalesInvoice']> {
     return this.arInvoices.voidSalesInvoice(tenantId, id);
   }
 
@@ -188,11 +182,7 @@ export class FinanceService {
     id: string,
     manager: Parameters<ArCreditNoteService['applyApprovedSalesCreditNote']>[2],
   ): ReturnType<ArCreditNoteService['applyApprovedSalesCreditNote']> {
-    return this.arCreditNotes.applyApprovedSalesCreditNote(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.arCreditNotes.applyApprovedSalesCreditNote(tenantId, id, manager);
   }
 
   revertSalesCreditNoteApproval(
@@ -200,11 +190,7 @@ export class FinanceService {
     id: string,
     manager: Parameters<ArCreditNoteService['revertSalesCreditNoteApproval']>[2],
   ): ReturnType<ArCreditNoteService['revertSalesCreditNoteApproval']> {
-    return this.arCreditNotes.revertSalesCreditNoteApproval(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.arCreditNotes.revertSalesCreditNoteApproval(tenantId, id, manager);
   }
 
   cancelSalesCreditNote(
@@ -227,11 +213,7 @@ export class FinanceService {
     id: string,
     input: RecordSalesCreditNotePaymentRequest,
   ): ReturnType<ArCreditNoteService['recordSalesCreditNotePayment']> {
-    return this.arCreditNotes.recordSalesCreditNotePayment(
-      tenantId,
-      id,
-      input,
-    );
+    return this.arCreditNotes.recordSalesCreditNotePayment(tenantId, id, input);
   }
 
   listPurchaseInvoices(
@@ -297,11 +279,7 @@ export class FinanceService {
     id: string,
     manager: Parameters<ApInvoiceService['revertPurchaseInvoiceApproval']>[2],
   ): ReturnType<ApInvoiceService['revertPurchaseInvoiceApproval']> {
-    return this.apInvoices.revertPurchaseInvoiceApproval(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.apInvoices.revertPurchaseInvoiceApproval(tenantId, id, manager);
   }
 
   cancelPurchaseInvoice(
@@ -381,11 +359,7 @@ export class FinanceService {
     id: string,
     manager: Parameters<ApDebitNoteService['applyApprovedPurchaseDebitNote']>[2],
   ): ReturnType<ApDebitNoteService['applyApprovedPurchaseDebitNote']> {
-    return this.apDebitNotes.applyApprovedPurchaseDebitNote(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.apDebitNotes.applyApprovedPurchaseDebitNote(tenantId, id, manager);
   }
 
   revertPurchaseDebitNoteApproval(
@@ -393,11 +367,7 @@ export class FinanceService {
     id: string,
     manager: Parameters<ApDebitNoteService['revertPurchaseDebitNoteApproval']>[2],
   ): ReturnType<ApDebitNoteService['revertPurchaseDebitNoteApproval']> {
-    return this.apDebitNotes.revertPurchaseDebitNoteApproval(
-      tenantId,
-      id,
-      manager,
-    );
+    return this.apDebitNotes.revertPurchaseDebitNoteApproval(tenantId, id, manager);
   }
 
   cancelPurchaseDebitNote(
@@ -420,17 +390,10 @@ export class FinanceService {
     id: string,
     input: RecordPurchaseDebitNotePaymentRequest,
   ): ReturnType<ApDebitNoteService['recordPurchaseDebitNotePayment']> {
-    return this.apDebitNotes.recordPurchaseDebitNotePayment(
-      tenantId,
-      id,
-      input,
-    );
+    return this.apDebitNotes.recordPurchaseDebitNotePayment(tenantId, id, input);
   }
 
-  async getCustomerOpenArNet(
-    tenantId: string,
-    customerId: string,
-  ): Promise<number> {
+  async getCustomerOpenArNet(tenantId: string, customerId: string): Promise<number> {
     const [openAr, unappliedAdvances] = await Promise.all([
       this.aging.getCustomerOpenArNet(tenantId, customerId),
       this.advances.getCustomerUnappliedAdvanceNet(tenantId, customerId),
@@ -481,10 +444,7 @@ export class FinanceService {
     return this.advances.listVendorAdvances(tenantId, query);
   }
 
-  getVendorAdvance(
-    tenantId: string,
-    id: string,
-  ): ReturnType<AdvanceService['getVendorAdvance']> {
+  getVendorAdvance(tenantId: string, id: string): ReturnType<AdvanceService['getVendorAdvance']> {
     return this.advances.getVendorAdvance(tenantId, id);
   }
 

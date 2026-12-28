@@ -4,9 +4,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * Inventory master uniqueness only among live rows (deleted_at IS NULL),
  * so soft-deleted sku/code can be recreated.
  */
-export class SoftDeletePartialUniques1734210000000
-  implements MigrationInterface
-{
+export class SoftDeletePartialUniques1734210000000 implements MigrationInterface {
   name = 'SoftDeletePartialUniques1734210000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -26,26 +24,19 @@ export class SoftDeletePartialUniques1734210000000
       WHERE "deleted_at" IS NULL
     `);
 
-    await this.dropMatchingUniqueIndexes(
-      queryRunner,
-      'warehouse_bins',
-      ['tenant_id', 'warehouse_id', 'code'],
-    );
-    await this.dropIndexIfExists(
-      queryRunner,
-      'UQ_warehouse_bins_tenant_wh_code_alive',
-    );
+    await this.dropMatchingUniqueIndexes(queryRunner, 'warehouse_bins', [
+      'tenant_id',
+      'warehouse_id',
+      'code',
+    ]);
+    await this.dropIndexIfExists(queryRunner, 'UQ_warehouse_bins_tenant_wh_code_alive');
     await queryRunner.query(`
       CREATE UNIQUE INDEX "UQ_warehouse_bins_tenant_wh_code_alive"
       ON "warehouse_bins" ("tenant_id", "warehouse_id", "code")
       WHERE "deleted_at" IS NULL
     `);
 
-    await this.dropMatchingUniqueIndexes(queryRunner, 'lots', [
-      'tenant_id',
-      'item_id',
-      'code',
-    ]);
+    await this.dropMatchingUniqueIndexes(queryRunner, 'lots', ['tenant_id', 'item_id', 'code']);
     await this.dropIndexIfExists(queryRunner, 'UQ_lots_tenant_item_code_alive');
     await queryRunner.query(`
       CREATE UNIQUE INDEX "UQ_lots_tenant_item_code_alive"
@@ -56,14 +47,8 @@ export class SoftDeletePartialUniques1734210000000
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     await this.dropIndexIfExists(queryRunner, 'UQ_lots_tenant_item_code_alive');
-    await this.dropIndexIfExists(
-      queryRunner,
-      'UQ_warehouse_bins_tenant_wh_code_alive',
-    );
-    await this.dropIndexIfExists(
-      queryRunner,
-      'UQ_warehouses_tenant_code_alive',
-    );
+    await this.dropIndexIfExists(queryRunner, 'UQ_warehouse_bins_tenant_wh_code_alive');
+    await this.dropIndexIfExists(queryRunner, 'UQ_warehouses_tenant_code_alive');
     await this.dropIndexIfExists(queryRunner, 'UQ_items_tenant_sku_alive');
 
     await queryRunner.query(`
@@ -84,10 +69,7 @@ export class SoftDeletePartialUniques1734210000000
     `);
   }
 
-  private async dropIndexIfExists(
-    queryRunner: QueryRunner,
-    name: string,
-  ): Promise<void> {
+  private async dropIndexIfExists(queryRunner: QueryRunner, name: string): Promise<void> {
     await queryRunner.query(`DROP INDEX IF EXISTS "${name}"`);
   }
 
@@ -99,9 +81,8 @@ export class SoftDeletePartialUniques1734210000000
     table: string,
     columns: string[],
   ): Promise<void> {
-    const rows: Array<{ indexname: string; indexdef: string }> =
-      await queryRunner.query(
-        `
+    const rows: Array<{ indexname: string; indexdef: string }> = await queryRunner.query(
+      `
         SELECT i.relname AS indexname, pg_get_indexdef(i.oid) AS indexdef
         FROM pg_class t
         JOIN pg_index x ON x.indrelid = t.oid
@@ -112,8 +93,8 @@ export class SoftDeletePartialUniques1734210000000
           AND t.relname = $1
           AND x.indisunique = true
         `,
-        [table],
-      );
+      [table],
+    );
     const needle = columns.map((c) => `"${c}"`).join(', ');
     for (const row of rows) {
       if (!row.indexdef?.includes(needle)) continue;

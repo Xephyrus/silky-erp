@@ -1,14 +1,7 @@
-import {
-  BadRequestException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import {
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  StockMovementType,
-} from '@silky/common';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, StockMovementType } from '@silky/common';
 import type {
   ListStockLevelsQuery,
   ListStockMovementsQuery,
@@ -17,10 +10,7 @@ import type {
   StockLevelDto,
   StockMovementDto,
 } from '@silky/contracts';
-import {
-  StockLevelEntity,
-  StockMovementEntity,
-} from '@silky/database';
+import { StockLevelEntity, StockMovementEntity } from '@silky/database';
 import { InventoryLotService } from './inventory-lot.service.js';
 
 @Injectable()
@@ -122,21 +112,30 @@ export class StockQueryService {
     }
     if (query.type) {
       if (!Object.values(StockMovementType).includes(query.type)) {
-        throw new BadRequestException({ message: 'inventory.movement.invalidType', args: { type: query.type } });
+        throw new BadRequestException({
+          message: 'inventory.movement.invalidType',
+          args: { type: query.type },
+        });
       }
       qb.andWhere('m.type = :type', { type: query.type });
     }
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('m.occurredAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('m.occurredAt <= :to', { to });
     }

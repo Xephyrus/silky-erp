@@ -5,8 +5,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
       { token },
     );
     const pending = (listed.items ?? []).find(
-      (row) =>
-        row.documentType === documentType && row.documentId === documentId,
+      (row) => row.documentType === documentType && row.documentId === documentId,
     );
     if (!pending) {
       throw new Error(`No PENDING approval for ${documentType} ${documentId}`);
@@ -15,11 +14,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
   }
 
   async function approveDocument(token, documentType, documentId, body = {}) {
-    const pending = await findPendingApproval(
-      token,
-      documentType,
-      documentId,
-    );
+    const pending = await findPendingApproval(token, documentType, documentId);
     return req(`/approval-requests/${pending.id}/approve`, {
       method: 'POST',
       token,
@@ -42,13 +37,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
     }
   }
 
-  async function submitThenApprove(
-    token,
-    path,
-    documentType,
-    documentId,
-    body,
-  ) {
+  async function submitThenApprove(token, path, documentType, documentId, body) {
     const submitted = await req(path, {
       method: 'POST',
       token,
@@ -64,23 +53,14 @@ export function createApprovalHelpers({ req, reqPaged }) {
   }
 
   const submitAndApprovePurchaseOrder = async (token, poId) => {
-    await submitThenApprove(
-      token,
-      `/purchase-orders/${poId}/submit`,
-      'PURCHASE_ORDER',
-      poId,
-    );
+    await submitThenApprove(token, `/purchase-orders/${poId}/submit`, 'PURCHASE_ORDER', poId);
     return req(`/purchase-orders/${poId}`, { token });
   };
 
   const submitAndApproveSalesOrder = async (token, soId, warehouseId) => {
-    await submitThenApprove(
-      token,
-      `/sales-orders/${soId}/submit`,
-      'SALES_ORDER',
-      soId,
-      { warehouseId },
-    );
+    await submitThenApprove(token, `/sales-orders/${soId}/submit`, 'SALES_ORDER', soId, {
+      warehouseId,
+    });
     return req(`/sales-orders/${soId}`, { token });
   };
 
@@ -94,18 +74,10 @@ export function createApprovalHelpers({ req, reqPaged }) {
     return req(`/purchase-returns/${returnId}`, { token });
   };
 
-  const submitAndApproveSalesReturn = async (
-    token,
-    returnId,
-    warehouseId,
-  ) => {
-    await submitThenApprove(
-      token,
-      `/sales-returns/${returnId}/submit`,
-      'SALES_RETURN',
-      returnId,
-      { warehouseId },
-    );
+  const submitAndApproveSalesReturn = async (token, returnId, warehouseId) => {
+    await submitThenApprove(token, `/sales-returns/${returnId}/submit`, 'SALES_RETURN', returnId, {
+      warehouseId,
+    });
     return req(`/sales-returns/${returnId}`, { token });
   };
 
@@ -120,12 +92,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
   };
 
   const submitAndApproveWorkOrder = async (token, workOrderId) => {
-    await submitThenApprove(
-      token,
-      `/work-orders/${workOrderId}/submit`,
-      'WORK_ORDER',
-      workOrderId,
-    );
+    await submitThenApprove(token, `/work-orders/${workOrderId}/submit`, 'WORK_ORDER', workOrderId);
     return req(`/work-orders/${workOrderId}`, { token });
   };
 
@@ -140,12 +107,7 @@ export function createApprovalHelpers({ req, reqPaged }) {
   };
 
   const submitAndApproveGlJournal = async (token, journalId) => {
-    await submitThenApprove(
-      token,
-      `/gl/journals/${journalId}/submit`,
-      'GL_JOURNAL',
-      journalId,
-    );
+    await submitThenApprove(token, `/gl/journals/${journalId}/submit`, 'GL_JOURNAL', journalId);
     return req(`/gl/journals/${journalId}`, { token });
   };
 

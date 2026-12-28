@@ -41,12 +41,8 @@ export class PunchDevices1734190000000 implements MigrationInterface {
       ALTER TABLE "punch_events"
       ALTER COLUMN "source" TYPE varchar(32)
     `);
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_punch_devices_token_hash"`,
-    );
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_punch_devices_tenant_code"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_punch_devices_token_hash"`);
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_punch_devices_tenant_code"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "punch_devices"`);
   }
 }

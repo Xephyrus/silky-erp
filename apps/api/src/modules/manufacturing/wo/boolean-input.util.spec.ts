@@ -21,9 +21,7 @@ describe('parseBooleanFlag', () => {
 
   it('rejects other values so accidental truthy input cannot enable a flag', () => {
     for (const invalid of ['', '0', 'no', 0, 1, {}, []]) {
-      expect(() => parseBooleanFlag(invalid, 'backflush')).toThrow(
-        BadRequestException,
-      );
+      expect(() => parseBooleanFlag(invalid, 'backflush')).toThrow(BadRequestException);
     }
   });
 });

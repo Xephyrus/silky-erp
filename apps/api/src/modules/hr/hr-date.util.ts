@@ -17,10 +17,7 @@ export function requireIsoDate(value: unknown, field: string): string {
     });
   }
   const parsed = new Date(`${trimmed}T00:00:00.000Z`);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== trimmed
-  ) {
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
     throw new BadRequestException({
       message: 'hr.date.invalidCalendar',
       args: { field },
@@ -36,10 +33,7 @@ export function yearMonthOf(isoDate: string): { year: number; month: number } {
   };
 }
 
-export function assertSameCalendarMonth(
-  startDate: string,
-  endDate: string,
-): void {
+export function assertSameCalendarMonth(startDate: string, endDate: string): void {
   const a = yearMonthOf(startDate);
   const b = yearMonthOf(endDate);
   if (a.year !== b.year || a.month !== b.month) {

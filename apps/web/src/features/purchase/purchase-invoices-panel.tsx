@@ -69,10 +69,7 @@ export function PurchaseInvoicesPanel({
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payBanks, setPayBanks] = useState<Record<string, string>>({});
   const [draftLinesByInv, setDraftLinesByInv] = useState<
-    Record<
-      string,
-      Array<{ purchaseOrderLineId: string; quantity: string; unitPrice: string }>
-    >
+    Record<string, Array<{ purchaseOrderLineId: string; quantity: string; unitPrice: string }>>
   >({});
 
   useEffect(() => {
@@ -365,13 +362,11 @@ export function PurchaseInvoicesPanel({
           <TableBody>
             {invoices.map((doc) => {
               const vendor = vendorMap.get(doc.vendorId);
-              const canPay =
-                doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+              const canPay = doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
               const openBalance = Math.max(
                 0,
                 Math.round(
-                  (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) *
-                    10000,
+                  (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) * 10000,
                 ) / 10000,
               );
               const lineDrafts =
@@ -383,40 +378,56 @@ export function PurchaseInvoicesPanel({
                 }));
               return (
                 <Fragment key={doc.id}>
-                <TableRow>
-                  <TableCell className="mono">{doc.number}</TableCell>
-                  <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
-                  <TableCell className="mono">
-                    {orderNumberById.get(doc.purchaseOrderId) ??
-                      doc.purchaseOrderId.slice(0, 8)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={doc.status} />
-                  </TableCell>
-                  <TableCell className="mono">{doc.currency}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.netAmount)}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.taxAmount)}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
-                  <TableCell className="mono">{doc.dueDate ?? '—'}</TableCell>
-                  <TableCell>
-                    <div className="form-actions">
-                      {doc.status === 'DRAFT' ? (
-                        <>
-                          <Button
-                            disabled={busyId === doc.id}
-                            onClick={() => void runPurchaseInvoiceAction(doc, 'submit')}
-                          >
-                            {t('purchase.invoice.submit')}
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            disabled={busyId === `lines-${doc.id}`}
-                            onClick={() => void onSaveInvoiceLines(doc)}
-                          >
-                            {t('purchase.invoice.saveLines')}
-                          </Button>
+                  <TableRow>
+                    <TableCell className="mono">{doc.number}</TableCell>
+                    <TableCell>{vendor ? vendor.code : doc.vendorId.slice(0, 8)}</TableCell>
+                    <TableCell className="mono">
+                      {orderNumberById.get(doc.purchaseOrderId) ?? doc.purchaseOrderId.slice(0, 8)}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={doc.status} />
+                    </TableCell>
+                    <TableCell className="mono">{doc.currency}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.netAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.taxAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
+                    <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
+                    <TableCell className="mono">{doc.dueDate ?? '—'}</TableCell>
+                    <TableCell>
+                      <div className="form-actions">
+                        {doc.status === 'DRAFT' ? (
+                          <>
+                            <Button
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'submit')}
+                            >
+                              {t('purchase.invoice.submit')}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === `lines-${doc.id}`}
+                              onClick={() => void onSaveInvoiceLines(doc)}
+                            >
+                              {t('purchase.invoice.saveLines')}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
+                            >
+                              {t('common.cancel')}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === doc.id}
+                              onClick={() => void runPurchaseInvoiceAction(doc, 'delete')}
+                            >
+                              {t('common.delete')}
+                            </Button>
+                          </>
+                        ) : null}
+                        {doc.status === 'PENDING_APPROVAL' ? (
                           <Button
                             variant="secondary"
                             disabled={busyId === doc.id}
@@ -424,177 +435,146 @@ export function PurchaseInvoicesPanel({
                           >
                             {t('common.cancel')}
                           </Button>
-                          <Button
-                            variant="secondary"
-                            disabled={busyId === doc.id}
-                            onClick={() => void runPurchaseInvoiceAction(doc, 'delete')}
-                          >
-                            {t('common.delete')}
-                          </Button>
-                        </>
-                      ) : null}
-                      {doc.status === 'PENDING_APPROVAL' ? (
-                        <Button
-                          variant="secondary"
-                          disabled={busyId === doc.id}
-                          onClick={() => void runPurchaseInvoiceAction(doc, 'cancel')}
-                        >
-                          {t('common.cancel')}
-                        </Button>
-                      ) : null}
-                      {canPay ? (
-                        <>
-                          <Input
-                            name="payAmounts"
-                            className="max-w-28"
-                            value={payAmounts[doc.id] ?? String(openBalance || '')}
-                            onChange={(e) =>
-                              setPayAmounts((prev) => ({
-                                ...prev,
-                                [doc.id]: e.target.value,
-                              }))
-                            }
-                            placeholder={t('purchase.invoice.payPlaceholder')}
-                          />
-                          <NativeSelect
-                            className="max-w-40"
-                            aria-label={t('purchase.invoice.payBank')}
-                            value={payBanks[doc.id] ?? ''}
-                            onChange={(e) =>
-                              setPayBanks((prev) => ({
-                                ...prev,
-                                [doc.id]: e.target.value,
-                              }))
-                            }
-                          >
-                            <NativeSelectOption value="">
-                              {t('purchase.invoice.payBankDefault')}
-                            </NativeSelectOption>
-                            {bankAccounts.map((bank) => (
-                              <NativeSelectOption key={bank.id} value={bank.id}>
-                                {bank.code} · {bank.name}
+                        ) : null}
+                        {canPay ? (
+                          <>
+                            <Input
+                              name="payAmounts"
+                              className="max-w-28"
+                              value={payAmounts[doc.id] ?? String(openBalance || '')}
+                              onChange={(e) =>
+                                setPayAmounts((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={t('purchase.invoice.payPlaceholder')}
+                            />
+                            <NativeSelect
+                              className="max-w-40"
+                              aria-label={t('purchase.invoice.payBank')}
+                              value={payBanks[doc.id] ?? ''}
+                              onChange={(e) =>
+                                setPayBanks((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                            >
+                              <NativeSelectOption value="">
+                                {t('purchase.invoice.payBankDefault')}
                               </NativeSelectOption>
-                            ))}
-                          </NativeSelect>
-                          <Button
-                            disabled={busyId === `pay-${doc.id}`}
-                            onClick={() => void onRecordPurchasePayment(doc)}
-                          >
-                            {t('purchase.invoice.pay')}
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
-                {(doc.status === 'DRAFT' ? lineDrafts : doc.lines ?? []).length >
-                0 ? (
-                  <TableRow key={`${doc.id}-lines`}>
-                    <TableCell colSpan={12}>
-                      <div className="grid gap-2 py-1">
-                        {(doc.status === 'DRAFT' ? lineDrafts : doc.lines ?? []).map(
-                          (line, index) => {
-                            const poLineId =
-                              'purchaseOrderLineId' in line
-                                ? line.purchaseOrderLineId
-                                : '';
-                            const hint = poLineHint(doc, poLineId);
-                            const qty =
-                              doc.status === 'DRAFT'
-                                ? (line as { quantity: string }).quantity
-                                : String(
-                                    (line as { quantity: number }).quantity,
-                                  );
-                            const unitPrice =
-                              doc.status === 'DRAFT'
-                                ? (line as { unitPrice: string }).unitPrice
-                                : String(
-                                    (line as { unitPrice: number }).unitPrice,
-                                  );
-                            const amount =
-                              doc.status === 'DRAFT'
-                                ? Number(qty) * Number(unitPrice)
-                                : Number((line as { amount: number }).amount);
-                            return (
-                              <div
-                                key={`${doc.id}-${poLineId}-${index}`}
-                                className="form-grid items-end border-t pt-2"
-                              >
-                                <div className="text-muted-foreground text-xs">
-                                  {poLineId.slice(0, 8)}
-                                  {hint
-                                    ? ` · ${t('purchase.invoice.colPoReceived')} ${formatMoney(hint.received)} · ${t('purchase.invoice.colPoPrice')} ${formatMoney(hint.unitPrice)}`
-                                    : ''}
-                                </div>
-                                {doc.status === 'DRAFT' ? (
-                                  <>
-                                    <label>
-                                      {t('purchase.invoice.colLineQty')}
-                                      <Input
-                                        type="number"
-                                        min="0"
-                                        step="any"
-                                        className="max-w-28"
-                                        value={qty}
-                                        onChange={(e) =>
-                                          setDraftLinesByInv((prev) => {
-                                            const rows = [
-                                              ...(prev[doc.id] ?? lineDrafts),
-                                            ];
-                                            rows[index] = {
-                                              ...rows[index]!,
-                                              quantity: e.target.value,
-                                            };
-                                            return { ...prev, [doc.id]: rows };
-                                          })
-                                        }
-                                      />
-                                    </label>
-                                    <label>
-                                      {t('purchase.invoice.colLinePrice')}
-                                      <Input
-                                        type="number"
-                                        min="0"
-                                        step="any"
-                                        className="max-w-28"
-                                        value={unitPrice}
-                                        onChange={(e) =>
-                                          setDraftLinesByInv((prev) => {
-                                            const rows = [
-                                              ...(prev[doc.id] ?? lineDrafts),
-                                            ];
-                                            rows[index] = {
-                                              ...rows[index]!,
-                                              unitPrice: e.target.value,
-                                            };
-                                            return { ...prev, [doc.id]: rows };
-                                          })
-                                        }
-                                      />
-                                    </label>
-                                  </>
-                                ) : (
-                                  <div className="text-xs">
-                                    {t('purchase.invoice.colLineQty')}{' '}
-                                    {formatMoney(Number(qty))} ·{' '}
-                                    {t('purchase.invoice.colLinePrice')}{' '}
-                                    {formatMoney(Number(unitPrice))}
-                                  </div>
-                                )}
-                                <div className="num text-xs">
-                                  {t('purchase.invoice.colLineAmount')}{' '}
-                                  {formatMoney(
-                                    Number.isFinite(amount) ? amount : 0,
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          },
-                        )}
+                              {bankAccounts.map((bank) => (
+                                <NativeSelectOption key={bank.id} value={bank.id}>
+                                  {bank.code} · {bank.name}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
+                            <Button
+                              disabled={busyId === `pay-${doc.id}`}
+                              onClick={() => void onRecordPurchasePayment(doc)}
+                            >
+                              {t('purchase.invoice.pay')}
+                            </Button>
+                          </>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
-                ) : null}
+                  {(doc.status === 'DRAFT' ? lineDrafts : (doc.lines ?? [])).length > 0 ? (
+                    <TableRow key={`${doc.id}-lines`}>
+                      <TableCell colSpan={12}>
+                        <div className="grid gap-2 py-1">
+                          {(doc.status === 'DRAFT' ? lineDrafts : (doc.lines ?? [])).map(
+                            (line, index) => {
+                              const poLineId =
+                                'purchaseOrderLineId' in line ? line.purchaseOrderLineId : '';
+                              const hint = poLineHint(doc, poLineId);
+                              const qty =
+                                doc.status === 'DRAFT'
+                                  ? (line as { quantity: string }).quantity
+                                  : String((line as { quantity: number }).quantity);
+                              const unitPrice =
+                                doc.status === 'DRAFT'
+                                  ? (line as { unitPrice: string }).unitPrice
+                                  : String((line as { unitPrice: number }).unitPrice);
+                              const amount =
+                                doc.status === 'DRAFT'
+                                  ? Number(qty) * Number(unitPrice)
+                                  : Number((line as { amount: number }).amount);
+                              return (
+                                <div
+                                  key={`${doc.id}-${poLineId}-${index}`}
+                                  className="form-grid items-end border-t pt-2"
+                                >
+                                  <div className="text-muted-foreground text-xs">
+                                    {poLineId.slice(0, 8)}
+                                    {hint
+                                      ? ` · ${t('purchase.invoice.colPoReceived')} ${formatMoney(hint.received)} · ${t('purchase.invoice.colPoPrice')} ${formatMoney(hint.unitPrice)}`
+                                      : ''}
+                                  </div>
+                                  {doc.status === 'DRAFT' ? (
+                                    <>
+                                      <label>
+                                        {t('purchase.invoice.colLineQty')}
+                                        <Input
+                                          type="number"
+                                          min="0"
+                                          step="any"
+                                          className="max-w-28"
+                                          value={qty}
+                                          onChange={(e) =>
+                                            setDraftLinesByInv((prev) => {
+                                              const rows = [...(prev[doc.id] ?? lineDrafts)];
+                                              rows[index] = {
+                                                ...rows[index]!,
+                                                quantity: e.target.value,
+                                              };
+                                              return { ...prev, [doc.id]: rows };
+                                            })
+                                          }
+                                        />
+                                      </label>
+                                      <label>
+                                        {t('purchase.invoice.colLinePrice')}
+                                        <Input
+                                          type="number"
+                                          min="0"
+                                          step="any"
+                                          className="max-w-28"
+                                          value={unitPrice}
+                                          onChange={(e) =>
+                                            setDraftLinesByInv((prev) => {
+                                              const rows = [...(prev[doc.id] ?? lineDrafts)];
+                                              rows[index] = {
+                                                ...rows[index]!,
+                                                unitPrice: e.target.value,
+                                              };
+                                              return { ...prev, [doc.id]: rows };
+                                            })
+                                          }
+                                        />
+                                      </label>
+                                    </>
+                                  ) : (
+                                    <div className="text-xs">
+                                      {t('purchase.invoice.colLineQty')} {formatMoney(Number(qty))}{' '}
+                                      · {t('purchase.invoice.colLinePrice')}{' '}
+                                      {formatMoney(Number(unitPrice))}
+                                    </div>
+                                  )}
+                                  <div className="num text-xs">
+                                    {t('purchase.invoice.colLineAmount')}{' '}
+                                    {formatMoney(Number.isFinite(amount) ? amount : 0)}
+                                  </div>
+                                </div>
+                              );
+                            },
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
                 </Fragment>
               );
             })}

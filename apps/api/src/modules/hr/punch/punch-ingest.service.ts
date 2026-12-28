@@ -15,16 +15,9 @@ import type {
   PageMeta,
   PunchEventDto,
 } from '@silky/contracts';
-import {
-  AttendanceRecordEntity,
-  EmployeeEntity,
-  PunchEventEntity,
-} from '@silky/database';
+import { AttendanceRecordEntity, EmployeeEntity, PunchEventEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
-import {
-  uniqueEmployeeWorkDates,
-  type ParsedPunchRow,
-} from './punch-ingest.util.js';
+import { uniqueEmployeeWorkDates, type ParsedPunchRow } from './punch-ingest.util.js';
 import { PunchDeviceService } from './punch-device.service.js';
 import {
   devicePunchSource,
@@ -91,16 +84,13 @@ export class PunchIngestService {
   ): Promise<ImportPunchEventsResult> {
     let format: PunchVendorFormat;
     try {
-      format = normalizeVendorFormat(
-        input.format ?? PunchVendorFormat.GENERIC,
-      );
+      format = normalizeVendorFormat(input.format ?? PunchVendorFormat.GENERIC);
     } catch {
       throw new BadRequestException('hr.punch.invalidVendorFormat');
     }
     const hasRows = Array.isArray(input.rows) && input.rows.length > 0;
     const hasCsv = typeof input.csv === 'string' && input.csv.trim().length > 0;
-    const hasText =
-      typeof input.text === 'string' && input.text.trim().length > 0;
+    const hasText = typeof input.text === 'string' && input.text.trim().length > 0;
     const hasPayload = input.payload !== undefined && input.payload !== null;
     if (!hasRows && !hasCsv && !hasText && !hasPayload) {
       throw new BadRequestException('hr.punch.rowsOrCsvRequired');
@@ -113,22 +103,13 @@ export class PunchIngestService {
       payload: input.payload,
     });
 
-    return this.persistParsed(
-      tenantId,
-      parsed.rows,
-      parsed.errors,
-      'IMPORT',
-      'punch_import',
-    );
+    return this.persistParsed(tenantId, parsed.rows, parsed.errors, 'IMPORT', 'punch_import');
   }
 
   /**
    * Public device push: authenticate via X-Punch-Device-Token, parse by device format.
    */
-  async deviceIngest(
-    plainToken: string,
-    body: unknown,
-  ): Promise<ImportPunchEventsResult> {
+  async deviceIngest(plainToken: string, body: unknown): Promise<ImportPunchEventsResult> {
     const device = await this.devices.requireActiveByToken(plainToken);
     const format = normalizeVendorFormat(device.vendorFormat);
     const envelope =
@@ -196,16 +177,10 @@ export class PunchIngestService {
         deletedAt: IsNull(),
       },
     });
-    const byCode = new Map(
-      activeEmployees.map((emp) => [emp.code.trim().toUpperCase(), emp]),
-    );
+    const byCode = new Map(activeEmployees.map((emp) => [emp.code.trim().toUpperCase(), emp]));
 
     const externalKeys = [
-      ...new Set(
-        parsed
-          .map((row) => row.externalKey)
-          .filter((key): key is string => Boolean(key)),
-      ),
+      ...new Set(parsed.map((row) => row.externalKey).filter((key): key is string => Boolean(key))),
     ];
     const existingKeys =
       externalKeys.length === 0

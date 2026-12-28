@@ -1,9 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 /** Request-level idempotency keys for work-order issue/complete retries. */
-export class WorkOrderActionRequests1734180000000
-  implements MigrationInterface
-{
+export class WorkOrderActionRequests1734180000000 implements MigrationInterface {
   name = 'WorkOrderActionRequests1734180000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

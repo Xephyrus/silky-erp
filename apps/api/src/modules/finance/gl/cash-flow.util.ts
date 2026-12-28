@@ -1,8 +1,5 @@
 import { GlAccountType } from '@silky/common';
-import type {
-  CashFlowAdjustmentDto,
-  CashFlowSection,
-} from '@silky/contracts';
+import type { CashFlowAdjustmentDto, CashFlowSection } from '@silky/contracts';
 import { round4 } from './gl-math.util.js';
 
 /** Counterpart codes treated as operating (AR/AP/tax/payroll/P&L). */
@@ -21,22 +18,10 @@ export const OPERATING_COUNTERPART_CODES = new Set([
 ]);
 
 /** Operating WC asset codes (Δdebit−credit; increase → negative CF). */
-export const OPERATING_WC_ASSET_CODES = new Set([
-  '1122',
-  '1123',
-  '1403',
-  '1405',
-  '2222',
-]);
+export const OPERATING_WC_ASSET_CODES = new Set(['1122', '1123', '1403', '1405', '2222']);
 
 /** Operating WC liability codes (Δdebit−credit; increase → positive CF via −Δ). */
-export const OPERATING_WC_LIABILITY_CODES = new Set([
-  '2202',
-  '2203',
-  '2221',
-  '2211',
-  '2241',
-]);
+export const OPERATING_WC_LIABILITY_CODES = new Set(['2202', '2203', '2221', '2211', '2241']);
 
 /** P&L close journals must not cancel period net income. */
 export const PL_CLOSE_SOURCE_TYPES = new Set([
@@ -61,10 +46,7 @@ export function classifyCashFlowSection(
   if (code && OPERATING_COUNTERPART_CODES.has(code)) {
     return 'operating';
   }
-  if (
-    counterpartType === GlAccountType.REVENUE ||
-    counterpartType === GlAccountType.EXPENSE
-  ) {
+  if (counterpartType === GlAccountType.REVENUE || counterpartType === GlAccountType.EXPENSE) {
     return 'operating';
   }
   if (
@@ -111,15 +93,11 @@ export function defaultCashFlowMappingSeeds(): Array<{
 }
 
 /** Pick the non-cash line with the largest |debit-credit| as counterpart. */
-export function pickCounterpartLine<
-  T extends { accountId: string; debit: number; credit: number },
->(
+export function pickCounterpartLine<T extends { accountId: string; debit: number; credit: number }>(
   cashAccountIds: string | string[],
   lines: T[],
 ): T | null {
-  const cashIds = new Set(
-    Array.isArray(cashAccountIds) ? cashAccountIds : [cashAccountIds],
-  );
+  const cashIds = new Set(Array.isArray(cashAccountIds) ? cashAccountIds : [cashAccountIds]);
   let best: T | null = null;
   let bestAbs = 0;
   for (const line of lines) {
@@ -133,10 +111,7 @@ export function pickCounterpartLine<
   return best;
 }
 
-export function emptySectionTotals(): Record<
-  CashFlowSection,
-  { inflow: number; outflow: number }
-> {
+export function emptySectionTotals(): Record<CashFlowSection, { inflow: number; outflow: number }> {
   return {
     operating: { inflow: 0, outflow: 0 },
     investing: { inflow: 0, outflow: 0 },
@@ -232,18 +207,12 @@ export function buildIndirectOperatingAdjustments(input: {
   let operatingNet = round4(input.netIncome);
 
   const wcCodes =
-    input.wcCodes ??
-    new Set([...OPERATING_WC_ASSET_CODES, ...OPERATING_WC_LIABILITY_CODES]);
+    input.wcCodes ?? new Set([...OPERATING_WC_ASSET_CODES, ...OPERATING_WC_LIABILITY_CODES]);
 
-  const sorted = [...input.balances].sort((a, b) =>
-    a.code.localeCompare(b.code),
-  );
+  const sorted = [...input.balances].sort((a, b) => a.code.localeCompare(b.code));
   for (const row of sorted) {
     if (!wcCodes.has(row.code)) continue;
-    const amount = workingCapitalCashAdjustment(
-      row.openingBalance,
-      row.closingBalance,
-    );
+    const amount = workingCapitalCashAdjustment(row.openingBalance, row.closingBalance);
     if (Math.abs(amount) < 1e-9) continue;
     adjustments.push({
       key: `delta:${row.code}`,

@@ -1,10 +1,5 @@
 import { createHttp, apiErrorMessage } from './smoke/lib/http.mjs';
-import {
-  findSlice,
-  sumStockAvailable,
-  sumStockQty,
-  sumStockReserved,
-} from './smoke/lib/stock.mjs';
+import { findSlice, sumStockAvailable, sumStockQty, sumStockReserved } from './smoke/lib/stock.mjs';
 import { createApprovalHelpers } from './smoke/lib/approval.mjs';
 import { completeAllWorkOrderOperations as completeAllWorkOrderOperationsRaw } from './smoke/lib/work-order.mjs';
 import { splitInclusiveTax } from './smoke/lib/tax.mjs';
@@ -176,8 +171,7 @@ try {
   const fulfillmentWarehouses = (Array.isArray(warehouses) ? warehouses : []).filter(
     (w) => !w.isTransit && w.code !== 'IN_TRANSIT',
   );
-  let warehouse =
-    fulfillmentWarehouses.find((w) => w.code === 'MAIN') ?? fulfillmentWarehouses[0];
+  let warehouse = fulfillmentWarehouses.find((w) => w.code === 'MAIN') ?? fulfillmentWarehouses[0];
   results.push({ step: 'warehouse', ok: Boolean(warehouse?.id), id: warehouse?.id });
 
   let secondary = fulfillmentWarehouses.find((w) => w.id !== warehouse.id);
@@ -329,10 +323,7 @@ try {
   }
   results.push({
     step: 'soft-delete-code-reuse-policy',
-    ok:
-      Boolean(reuseWarehouse?.id) &&
-      reuseVendorBlocked &&
-      reuseCustomerBlocked,
+    ok: Boolean(reuseWarehouse?.id) && reuseVendorBlocked && reuseCustomerBlocked,
   });
 
   let restoreConflictBlocked = false;
@@ -484,9 +475,7 @@ try {
   });
   results.push({
     step: 'create-default-price-list',
-    ok:
-      priceList.isDefault === true &&
-      Number(priceList.lines?.[0]?.unitPrice) === 19.5,
+    ok: priceList.isDefault === true && Number(priceList.lines?.[0]?.unitPrice) === 19.5,
     isDefault: priceList.isDefault,
   });
 
@@ -501,8 +490,7 @@ try {
   results.push({
     step: 'bind-customer-price-list-credit',
     ok:
-      customerWithList.priceListId === priceList.id &&
-      Number(customerWithList.creditLimit) === 10,
+      customerWithList.priceListId === priceList.id && Number(customerWithList.creditLimit) === 10,
     priceListId: customerWithList.priceListId,
     creditLimit: customerWithList.creditLimit,
   });
@@ -679,10 +667,7 @@ try {
   });
   results.push({
     step: 'create-purchase-rfq',
-    ok:
-      rfq.status === 'DRAFT' &&
-      String(rfq.number).startsWith('RFQ-') &&
-      rfq.lines?.length === 1,
+    ok: rfq.status === 'DRAFT' && String(rfq.number).startsWith('RFQ-') && rfq.lines?.length === 1,
     status: rfq.status,
   });
   const sentRfq = await req(`/purchase-rfqs/${rfq.id}/send`, {
@@ -992,22 +977,14 @@ try {
     },
   });
   await req(`/purchase-orders/${rejectProbePo.id}/submit`, { method: 'POST', token });
-  const rejectPending = await findPendingApproval(
+  const rejectPending = await findPendingApproval(token, 'PURCHASE_ORDER', rejectProbePo.id);
+  const rejectedApproval = await req(`/approval-requests/${rejectPending.id}/reject`, {
+    method: 'POST',
     token,
-    'PURCHASE_ORDER',
-    rejectProbePo.id,
-  );
-  const rejectedApproval = await req(
-    `/approval-requests/${rejectPending.id}/reject`,
-    {
-      method: 'POST',
-      token,
-      body: { decisionNote: 'smoke reject' },
-    },
-  );
+    body: { decisionNote: 'smoke reject' },
+  });
   const rejectProbeAfter = await req(`/purchase-orders/${rejectProbePo.id}`, { token });
-  rejectProbeOk =
-    rejectedApproval.status === 'REJECTED' && rejectProbeAfter.status === 'DRAFT';
+  rejectProbeOk = rejectedApproval.status === 'REJECTED' && rejectProbeAfter.status === 'DRAFT';
   await req(`/purchase-orders/${rejectProbePo.id}`, { method: 'DELETE', token });
   results.push({
     step: 'reject-po-approval-reverts-draft',
@@ -1096,14 +1073,11 @@ try {
     },
   });
   await submitAndApprovePurchaseOrder(token, qiPassPoDraft.id);
-  const qiPassReceived = await req(
-    `/purchase-orders/${qiPassPoDraft.id}/receive`,
-    {
-      method: 'POST',
-      token,
-      body: { warehouseId: warehouse.id },
-    },
-  );
+  const qiPassReceived = await req(`/purchase-orders/${qiPassPoDraft.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
   const qiPassList = await reqPaged(
     `/quality-inspections?status=PENDING&sourceType=purchase_order&sourceId=${encodeURIComponent(qiPassPoDraft.id)}`,
     { token },
@@ -1113,9 +1087,9 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(qiPassItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const qiPassLevel = (Array.isArray(qiPassLevels) ? qiPassLevels : qiPassLevels?.data ?? []).find(
-    (row) => row.itemId === qiPassItem.id,
-  );
+  const qiPassLevel = (
+    Array.isArray(qiPassLevels) ? qiPassLevels : (qiPassLevels?.data ?? [])
+  ).find((row) => row.itemId === qiPassItem.id);
   results.push({
     step: 'quality-hold-after-po-receive',
     ok:
@@ -1156,9 +1130,7 @@ try {
     { token },
   );
   const qiPassLevelAfter = (
-    Array.isArray(qiPassLevelsAfter)
-      ? qiPassLevelsAfter
-      : qiPassLevelsAfter?.data ?? []
+    Array.isArray(qiPassLevelsAfter) ? qiPassLevelsAfter : (qiPassLevelsAfter?.data ?? [])
   ).find((row) => row.itemId === qiPassItem.id);
   results.push({
     step: 'quality-pass-releases-atp',
@@ -1201,9 +1173,7 @@ try {
     { token },
   );
   const qiFailLevelAfter = (
-    Array.isArray(qiFailLevelsAfter)
-      ? qiFailLevelsAfter
-      : qiFailLevelsAfter?.data ?? []
+    Array.isArray(qiFailLevelsAfter) ? qiFailLevelsAfter : (qiFailLevelsAfter?.data ?? [])
   ).find((row) => row.itemId === qiFailItem.id);
   const qiFailQty = Number(qiFailLevelAfter?.quantity ?? 0);
   results.push({
@@ -1281,9 +1251,7 @@ try {
     `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&status=AVAILABLE`,
     { token },
   );
-  const snAvailableCodes = new Set(
-    (snAvailablePage.items ?? []).map((row) => row.code),
-  );
+  const snAvailableCodes = new Set((snAvailablePage.items ?? []).map((row) => row.code));
   results.push({
     step: 'serial-register-on-po-receive',
     ok:
@@ -1359,9 +1327,7 @@ try {
     step: 'serial-transfer-relocate-back',
     ok:
       snBackAtSource.items?.length === 2 &&
-      snCodes.every((code) =>
-        (snBackAtSource.items ?? []).some((row) => row.code === code),
-      ),
+      snCodes.every((code) => (snBackAtSource.items ?? []).some((row) => row.code === code)),
     count: snBackAtSource.items?.length,
   });
 
@@ -1440,9 +1406,7 @@ try {
   );
   results.push({
     step: 'serial-restore-on-so-unship',
-    ok:
-      snUnshipped.status === 'CONFIRMED' &&
-      snRestoredPage.items?.length === 2,
+    ok: snUnshipped.status === 'CONFIRMED' && snRestoredPage.items?.length === 2,
     status: snUnshipped?.status,
     count: snRestoredPage.items?.length,
   });
@@ -1471,9 +1435,7 @@ try {
   );
   results.push({
     step: 'serial-void-on-po-unreceive',
-    ok:
-      snUnreceived.status === 'SUBMITTED' &&
-      (snAfterVoidPage.items?.length ?? 0) === 0,
+    ok: snUnreceived.status === 'SUBMITTED' && (snAfterVoidPage.items?.length ?? 0) === 0,
     status: snUnreceived?.status,
     count: snAfterVoidPage.items?.length,
   });
@@ -1890,9 +1852,7 @@ try {
     ok:
       snScoCancelled.status === 'CANCELLED' &&
       Math.abs(Number(snScoCancelled.wipAmount)) < 0.0001 &&
-      (snScoCancelled.lines ?? []).every(
-        (line) => Number(line.issuedQuantity) === 0,
-      ) &&
+      (snScoCancelled.lines ?? []).every((line) => Number(line.issuedQuantity) === 0) &&
       snScoRestoredPage.items?.length === 1 &&
       snScoRestoredPage.items[0]?.status === 'AVAILABLE' &&
       snScoRestoredPage.items[0]?.outboundSourceType == null &&
@@ -2045,9 +2005,7 @@ try {
   );
   results.push({
     step: 'serial-void-on-purchase-return',
-    ok:
-      snPrPosted.status === 'RETURNED' &&
-      (snPrVoidedPage.items?.length ?? 0) === 0,
+    ok: snPrPosted.status === 'RETURNED' && (snPrVoidedPage.items?.length ?? 0) === 0,
     status: snPrPosted?.status,
     count: snPrVoidedPage.items?.length,
   });
@@ -2137,9 +2095,7 @@ try {
   );
   results.push({
     step: 'serial-restore-on-sales-return',
-    ok:
-      snSrReceived.status === 'RECEIVED' &&
-      snSrRestoredPage.items?.[0]?.status === 'AVAILABLE',
+    ok: snSrReceived.status === 'RECEIVED' && snSrRestoredPage.items?.[0]?.status === 'AVAILABLE',
     status: snSrReceived?.status,
     serialStatus: snSrRestoredPage.items?.[0]?.status,
   });
@@ -2284,9 +2240,7 @@ try {
   }
   results.push({
     step: 'closed-lot-inbound-blocked',
-    ok:
-      closedLotInboundBlocked &&
-      /CLOSED|blockedCannotMove/i.test(closedLotInboundMessage),
+    ok: closedLotInboundBlocked && /CLOSED|blockedCannotMove/i.test(closedLotInboundMessage),
     message: closedLotInboundMessage,
   });
 
@@ -2321,9 +2275,7 @@ try {
   }
   results.push({
     step: 'expired-date-lot-inbound-blocked',
-    ok:
-      expiredLotInboundBlocked &&
-      /expired|有效期/i.test(expiredLotInboundMessage),
+    ok: expiredLotInboundBlocked && /expired|有效期/i.test(expiredLotInboundMessage),
     message: expiredLotInboundMessage,
   });
 
@@ -2400,22 +2352,14 @@ try {
     },
   });
   const stockAfterPartialUnreceive = await req('/stock-levels', { token });
-  const qtyAfterPartialUnreceive = sumStockQty(
-    stockAfterPartialUnreceive,
-    item.id,
-    warehouse.id,
-  );
+  const qtyAfterPartialUnreceive = sumStockQty(stockAfterPartialUnreceive, item.id, warehouse.id);
   const lotSmokeAfterPartial = stockAfterPartialUnreceive.find(
     (row) =>
-      row.itemId === item.id &&
-      row.warehouseId === warehouse.id &&
-      row.lotCode === 'LOT-SMOKE',
+      row.itemId === item.id && row.warehouseId === warehouse.id && row.lotCode === 'LOT-SMOKE',
   );
   const lotOtherAfterPartial = stockAfterPartialUnreceive.find(
     (row) =>
-      row.itemId === item.id &&
-      row.warehouseId === warehouse.id &&
-      row.lotCode === 'LOT-OTHER',
+      row.itemId === item.id && row.warehouseId === warehouse.id && row.lotCode === 'LOT-OTHER',
   );
   results.push({
     step: 'unreceive-po-partial',
@@ -2433,8 +2377,7 @@ try {
   results.push({
     step: 'unreceive-po-preserves-other-lot',
     ok:
-      Number(lotSmokeAfterPartial?.quantity) === 6 &&
-      Number(lotOtherAfterPartial?.quantity) === 7,
+      Number(lotSmokeAfterPartial?.quantity) === 6 && Number(lotOtherAfterPartial?.quantity) === 7,
   });
 
   let unreceiveOverBlocked = false;
@@ -2461,16 +2404,10 @@ try {
     body: { warehouseId: warehouse.id },
   });
   const stockAfterFullUnreceive = await req('/stock-levels', { token });
-  const qtyAfterFullUnreceive = sumStockQty(
-    stockAfterFullUnreceive,
-    item.id,
-    warehouse.id,
-  );
+  const qtyAfterFullUnreceive = sumStockQty(stockAfterFullUnreceive, item.id, warehouse.id);
   const lotOtherAfterFullUnreceive = stockAfterFullUnreceive.find(
     (row) =>
-      row.itemId === item.id &&
-      row.warehouseId === warehouse.id &&
-      row.lotCode === 'LOT-OTHER',
+      row.itemId === item.id && row.warehouseId === warehouse.id && row.lotCode === 'LOT-OTHER',
   );
   results.push({
     step: 'unreceive-po-full',
@@ -2703,9 +2640,7 @@ try {
   });
   results.push({
     step: 'post-purchase-return-complete',
-    ok:
-      completePr.status === 'RETURNED' &&
-      Number(completePr.lines?.[0]?.returnedQuantity) === 3,
+    ok: completePr.status === 'RETURNED' && Number(completePr.lines?.[0]?.returnedQuantity) === 3,
     status: completePr.status,
   });
 
@@ -2887,12 +2822,10 @@ try {
       Number(adjusted.quantity) ===
         Number(
           stockBeforeAdjust.find(
-            (row) =>
-              row.binId === mainDefaultBin.id && row.lotCode === 'LOT-SMOKE',
+            (row) => row.binId === mainDefaultBin.id && row.lotCode === 'LOT-SMOKE',
           )?.quantity ?? 0,
         ) +
-          5 &&
-      qtyAfterAdjust === onHandBeforeAdjust + 5,
+          5 && qtyAfterAdjust === onHandBeforeAdjust + 5,
     quantity: qtyAfterAdjust,
   });
 
@@ -2905,23 +2838,17 @@ try {
     ok:
       Array.isArray(levelsFiltered) &&
       levelsFiltered.length >= 1 &&
-      levelsFiltered.every(
-        (row) => row.itemId === item.id && row.warehouseId === warehouse.id,
-      ) &&
+      levelsFiltered.every((row) => row.itemId === item.id && row.warehouseId === warehouse.id) &&
       sumStockQty(levelsFiltered, item.id, warehouse.id) === onHandBeforeAdjust + 5,
     quantity: sumStockQty(levelsFiltered, item.id, warehouse.id),
   });
 
   const movementsPaged = await reqPaged('/stock-movements?page=1&pageSize=20', { token });
   const movements = movementsPaged.items;
-  const hasInbound = movements.some(
-    (row) => row.itemId === item.id && row.type === 'INBOUND',
-  );
+  const hasInbound = movements.some((row) => row.itemId === item.id && row.type === 'INBOUND');
   const adjustmentRow = movements.find(
     (row) =>
-      row.itemId === item.id &&
-      row.warehouseId === warehouse.id &&
-      row.type === 'ADJUSTMENT',
+      row.itemId === item.id && row.warehouseId === warehouse.id && row.type === 'ADJUSTMENT',
   );
   results.push({
     step: 'stock-movements-after-receive-adjust',
@@ -2946,9 +2873,7 @@ try {
     step: 'stock-movements-filter-inbound',
     ok:
       inboundFiltered.items.length > 0 &&
-      inboundFiltered.items.every(
-        (row) => row.type === 'INBOUND' && row.itemId === item.id,
-      ),
+      inboundFiltered.items.every((row) => row.type === 'INBOUND' && row.itemId === item.id),
     count: inboundFiltered.items.length,
   });
 
@@ -3084,8 +3009,7 @@ try {
     { token },
   );
   const zeroStkMovement = movementsAfterZero.items.find(
-    (row) =>
-      row.referenceType === 'stocktake' && row.referenceId === stocktakeZero.id,
+    (row) => row.referenceType === 'stocktake' && row.referenceId === stocktakeZero.id,
   );
   results.push({
     step: 'post-stocktake-zero-variance',
@@ -3106,11 +3030,7 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
     { token },
   );
-  const secondaryBeforeTransfer = sumStockQty(
-    secondaryLevelsBeforeTransfer,
-    item.id,
-    secondary.id,
-  );
+  const secondaryBeforeTransfer = sumStockQty(secondaryLevelsBeforeTransfer, item.id, secondary.id);
 
   const trfDraftCancel = await req('/stock-transfer-orders', {
     method: 'POST',
@@ -3344,10 +3264,9 @@ try {
     to: transferred.to?.quantity,
   });
 
-  const levelsForReorder = await req(
-    `/stock-levels?itemId=${encodeURIComponent(item.id)}`,
-    { token },
-  );
+  const levelsForReorder = await req(`/stock-levels?itemId=${encodeURIComponent(item.id)}`, {
+    token,
+  });
   const availableForReorder = (Array.isArray(levelsForReorder) ? levelsForReorder : []).reduce(
     (sum, row) => sum + Number(row.availableQuantity ?? 0),
     0,
@@ -3358,11 +3277,7 @@ try {
     .filter((po) => openPoStatuses.has(po.status))
     .flatMap((po) => po.lines ?? [])
     .filter((line) => line.itemId === item.id)
-    .reduce(
-      (sum, line) =>
-        sum + Number(line.quantity) - Number(line.receivedQuantity ?? 0),
-      0,
-    );
+    .reduce((sum, line) => sum + Number(line.quantity) - Number(line.receivedQuantity ?? 0), 0);
   const targetReorderPoint = availableForReorder + openPoQtyForItem + 5;
   const itemForReorder = await req(`/items/${item.id}`, {
     method: 'PUT',
@@ -3384,9 +3299,8 @@ try {
       Number(suggestion.suggestedQuantity) === 5 &&
       Number(suggestion.availableQuantity) === availableForReorder &&
       Number(suggestion.openPurchaseQuantity) === openPoQtyForItem &&
-      Number(suggestion.projectedAvailableQuantity) ===
-        availableForReorder + openPoQtyForItem &&
-      suggestion.belowSafety === (availableForReorder + 1e-9 < 2),
+      Number(suggestion.projectedAvailableQuantity) === availableForReorder + openPoQtyForItem &&
+      suggestion.belowSafety === availableForReorder + 1e-9 < 2,
     suggestedQuantity: suggestion?.suggestedQuantity,
     availableQuantity: suggestion?.availableQuantity,
     openPurchaseQuantity: suggestion?.openPurchaseQuantity,
@@ -3421,16 +3335,16 @@ try {
       Array.isArray(reorderPo.lines) &&
       reorderPo.lines.some(
         (line) =>
-          line.itemId === item.id && Number(line.quantity) === Number(suggestion?.suggestedQuantity ?? 5),
+          line.itemId === item.id &&
+          Number(line.quantity) === Number(suggestion?.suggestedQuantity ?? 5),
       ),
     number: reorderPo.number,
     status: reorderPo.status,
   });
 
   const suggestionsWithDraftPo = await req('/stock-reorder-suggestions', { token });
-  const suggestionWithDraft = (Array.isArray(suggestionsWithDraftPo)
-    ? suggestionsWithDraftPo
-    : []
+  const suggestionWithDraft = (
+    Array.isArray(suggestionsWithDraftPo) ? suggestionsWithDraftPo : []
   ).find((row) => row.itemId === item.id);
   results.push({
     step: 'reorder-suggestions-count-draft-po',
@@ -3441,15 +3355,12 @@ try {
 
   const submittedReorderPo = await submitAndApprovePurchaseOrder(token, reorderPo.id);
   const suggestionsWithOpenPo = await req('/stock-reorder-suggestions', { token });
-  const suggestionWithOpenPo = (Array.isArray(suggestionsWithOpenPo)
-    ? suggestionsWithOpenPo
-    : []
+  const suggestionWithOpenPo = (
+    Array.isArray(suggestionsWithOpenPo) ? suggestionsWithOpenPo : []
   ).find((row) => row.itemId === item.id);
   results.push({
     step: 'reorder-suggestions-subtract-open-po',
-    ok:
-      submittedReorderPo.status === 'SUBMITTED' &&
-      suggestionWithOpenPo == null,
+    ok: submittedReorderPo.status === 'SUBMITTED' && suggestionWithOpenPo == null,
     poStatus: submittedReorderPo.status,
     stillSuggested: Boolean(suggestionWithOpenPo),
     openPurchaseQuantity: suggestionWithOpenPo?.openPurchaseQuantity,
@@ -3545,11 +3456,7 @@ try {
     { token },
   );
   const onHandBeforeConfirm = sumStockQty(stockBeforeConfirm, item.id, warehouse.id);
-  const reservedBeforeConfirm = sumStockReserved(
-    stockBeforeConfirm,
-    item.id,
-    warehouse.id,
-  );
+  const reservedBeforeConfirm = sumStockReserved(stockBeforeConfirm, item.id, warehouse.id);
   /** Baseline on-hand for later ship/unship asserts (may drop after stocktake minus). */
   let onHandForSoCycle = onHandBeforeConfirm;
 
@@ -3560,11 +3467,7 @@ try {
   );
   const onHandAfterConfirm = sumStockQty(stockAfterConfirm, item.id, warehouse.id);
   const reservedAfterConfirm = sumStockReserved(stockAfterConfirm, item.id, warehouse.id);
-  const availableAfterConfirm = sumStockAvailable(
-    stockAfterConfirm,
-    item.id,
-    warehouse.id,
-  );
+  const availableAfterConfirm = sumStockAvailable(stockAfterConfirm, item.id, warehouse.id);
   const openConfirmQty = confirmed.lines.reduce(
     (sum, line) => sum + Number(line.quantity) - Number(line.shippedQuantity),
     0,
@@ -3576,8 +3479,7 @@ try {
       confirmed.warehouseId === warehouse.id &&
       onHandAfterConfirm === onHandBeforeConfirm &&
       reservedAfterConfirm === reservedBeforeConfirm + openConfirmQty &&
-      availableAfterConfirm ===
-        onHandBeforeConfirm - (reservedBeforeConfirm + openConfirmQty),
+      availableAfterConfirm === onHandBeforeConfirm - (reservedBeforeConfirm + openConfirmQty),
     status: confirmed.status,
     reserved: reservedAfterConfirm,
     available: availableAfterConfirm,
@@ -3677,9 +3579,7 @@ try {
     stocktakeBelowReservedBlocked = error.status === 409;
     try {
       const listed = await reqPaged('/stocktakes?page=1&pageSize=50', { token });
-      const stuck = listed.items.find(
-        (row) => row.reason === 'smoke stocktake below reserved',
-      );
+      const stuck = listed.items.find((row) => row.reason === 'smoke stocktake below reserved');
       belowReservedStkStatus = stuck?.status ?? null;
     } catch {
       belowReservedStkStatus = null;
@@ -3758,8 +3658,7 @@ try {
   results.push({
     step: 'stock-after-ship',
     ok:
-      sumStockQty(stockAfterShip, item.id, warehouse.id) ===
-        onHandForSoCycle - openConfirmQty &&
+      sumStockQty(stockAfterShip, item.id, warehouse.id) === onHandForSoCycle - openConfirmQty &&
       sumStockReserved(stockAfterShip, item.id, warehouse.id) === reservedBeforeConfirm,
     quantity: sumStockQty(stockAfterShip, item.id, warehouse.id),
     reserved: sumStockReserved(stockAfterShip, item.id, warehouse.id),
@@ -3855,9 +3754,7 @@ try {
     step: 'reship-so-after-unship',
     ok:
       reshipped.status === 'SHIPPED' &&
-      reshipped.lines?.every(
-        (line) => Number(line.shippedQuantity) === Number(line.quantity),
-      ),
+      reshipped.lines?.every((line) => Number(line.shippedQuantity) === Number(line.quantity)),
     status: reshipped.status,
   });
 
@@ -3976,11 +3873,7 @@ try {
     token,
     body: { warehouseId: warehouse.id },
   });
-  const smallPending = await findPendingApproval(
-    token,
-    'SALES_ORDER',
-    soSmallFlow.id,
-  );
+  const smallPending = await findPendingApproval(token, 'SALES_ORDER', soSmallFlow.id);
   results.push({
     step: 'so-small-amount-single-step-pending',
     ok:
@@ -4015,11 +3908,7 @@ try {
     token,
     body: { warehouseId: warehouse.id },
   });
-  const largeStep1 = await findPendingApproval(
-    token,
-    'SALES_ORDER',
-    soLargeFlow.id,
-  );
+  const largeStep1 = await findPendingApproval(token, 'SALES_ORDER', soLargeFlow.id);
   results.push({
     step: 'so-large-amount-two-step-pending',
     ok:
@@ -4033,11 +3922,7 @@ try {
   });
   await approveDocument(token, 'SALES_ORDER', soLargeFlow.id);
   const soAfterStep1 = await req(`/sales-orders/${soLargeFlow.id}`, { token });
-  const largeStep2 = await findPendingApproval(
-    token,
-    'SALES_ORDER',
-    soLargeFlow.id,
-  );
+  const largeStep2 = await findPendingApproval(token, 'SALES_ORDER', soLargeFlow.id);
   results.push({
     step: 'so-large-after-step1-still-pending',
     ok:
@@ -4066,9 +3951,7 @@ try {
   });
 
   const usersForFlow = await req('/users?pageSize=100', { token });
-  const adminForFlow = usersForFlow.find(
-    (user) => user.email === 'admin@silky.local',
-  );
+  const adminForFlow = usersForFlow.find((user) => user.email === 'admin@silky.local');
   const rolesForFlow = await req('/roles?pageSize=100', { token });
   const adminRoleForFlow = rolesForFlow.find((role) => role.code === 'admin');
   await req(`/users/${adminForFlow.id}/roles`, {
@@ -4230,13 +4113,9 @@ try {
     pendingRoleIds: anyPending.pendingRoleIds,
   });
   const usersForDecision = await req('/users?pageSize=100', { token });
-  const adminForDecision = usersForDecision.find(
-    (user) => user.email === 'admin@silky.local',
-  );
+  const adminForDecision = usersForDecision.find((user) => user.email === 'admin@silky.local');
   const rolesForDecision = await req('/roles?pageSize=100', { token });
-  const adminRoleForDecision = rolesForDecision.find(
-    (role) => role.code === 'admin',
-  );
+  const adminRoleForDecision = rolesForDecision.find((role) => role.code === 'admin');
   await req(`/users/${adminForDecision.id}/roles`, {
     method: 'PUT',
     token,
@@ -4309,11 +4188,7 @@ try {
     },
   });
   const tokenAllA = loginAllA.accessToken;
-  const afterAllFirst = await approveDocument(
-    tokenAllA,
-    'SALES_ORDER',
-    soAll.id,
-  );
+  const afterAllFirst = await approveDocument(tokenAllA, 'SALES_ORDER', soAll.id);
   const soAfterAllFirst = await req(`/sales-orders/${soAll.id}`, {
     token: tokenAllA,
   });
@@ -4398,9 +4273,7 @@ try {
   await clearPendingApprovals(tokenAllB, 'SALES_ORDER');
   const userMatrixStamp = Date.now();
   const rolesForUserMatrix = await req('/roles?pageSize=100', { token: tokenAllB });
-  const adminRoleForUserMatrix = rolesForUserMatrix.find(
-    (role) => role.code === 'admin',
-  );
+  const adminRoleForUserMatrix = rolesForUserMatrix.find((role) => role.code === 'admin');
   const matrixUserA = await req('/users', {
     method: 'POST',
     token: tokenAllB,
@@ -4477,11 +4350,7 @@ try {
     token: tokenAllB,
     body: { warehouseId: warehouse.id },
   });
-  const userAnyPending = await findPendingApproval(
-    tokenAllB,
-    'SALES_ORDER',
-    soUserAny.id,
-  );
+  const userAnyPending = await findPendingApproval(tokenAllB, 'SALES_ORDER', soUserAny.id);
   results.push({
     step: 'so-user-any-pending-snapshot',
     ok:
@@ -4558,11 +4427,7 @@ try {
     token: tokenMatrixA,
     body: { warehouseId: warehouse.id },
   });
-  const afterUserAllFirst = await approveDocument(
-    tokenMatrixA,
-    'SALES_ORDER',
-    soUserAll.id,
-  );
+  const afterUserAllFirst = await approveDocument(tokenMatrixA, 'SALES_ORDER', soUserAll.id);
   const soAfterUserAllFirst = await req(`/sales-orders/${soUserAll.id}`, {
     token: tokenMatrixA,
   });
@@ -4748,11 +4613,7 @@ try {
     ok: linkedSrDupLinesBlocked,
   });
 
-  const confirmedSr = await submitAndApproveSalesReturn(
-    token,
-    salesReturn.id,
-    warehouse.id,
-  );
+  const confirmedSr = await submitAndApproveSalesReturn(token, salesReturn.id, warehouse.id);
   results.push({
     step: 'confirm-sales-return',
     ok: confirmedSr.status === 'CONFIRMED' && confirmedSr.warehouseId === warehouse.id,
@@ -4872,11 +4733,7 @@ try {
       ],
     },
   });
-  const confirmedMultiSo = await submitAndApproveSalesOrder(
-    token,
-    multiSo.id,
-    warehouse.id,
-  );
+  const confirmedMultiSo = await submitAndApproveSalesOrder(token, multiSo.id, warehouse.id);
   const soLineA = confirmedMultiSo.lines[0];
   const soLineB = confirmedMultiSo.lines[1];
   const partialSo = await req(`/sales-orders/${multiSo.id}/ship`, {
@@ -4974,9 +4831,7 @@ try {
   });
   results.push({
     step: 'sales-invoice-default-currency',
-    ok:
-      salesInvoice.currency === 'CNY' &&
-      Math.abs(Number(salesInvoice.exchangeRate) - 1) < 1e-8,
+    ok: salesInvoice.currency === 'CNY' && Math.abs(Number(salesInvoice.exchangeRate) - 1) < 1e-8,
     currency: salesInvoice.currency,
     exchangeRate: salesInvoice.exchangeRate,
   });
@@ -4985,10 +4840,7 @@ try {
     token,
     body: { paymentTermsDays: 30 },
   });
-  const issuedSalesInvoice = await submitAndApproveSalesInvoice(
-    token,
-    salesInvoice.id,
-  );
+  const issuedSalesInvoice = await submitAndApproveSalesInvoice(token, salesInvoice.id);
   const expectedSalesDueDate = addBusinessDays(issuedSalesInvoice.issuedAt, 30);
   results.push({
     step: 'issue-sales-invoice',
@@ -5036,10 +4888,7 @@ try {
 
   const glBalancesAfterIssue = await req('/gl/account-balances?pageSize=100', { token });
   const balByCode = new Map(
-    (Array.isArray(glBalancesAfterIssue) ? glBalancesAfterIssue : []).map((row) => [
-      row.code,
-      row,
-    ]),
+    (Array.isArray(glBalancesAfterIssue) ? glBalancesAfterIssue : []).map((row) => [row.code, row]),
   );
   results.push({
     step: 'gl-balances-after-sales-invoice-issue',
@@ -5094,10 +4943,7 @@ try {
     status: manualJournalDraft.status,
     entryDate: manualJournalDraft.entryDate,
   });
-  const manualJournalPosted = await submitAndApproveGlJournal(
-    token,
-    manualJournalDraft.id,
-  );
+  const manualJournalPosted = await submitAndApproveGlJournal(token, manualJournalDraft.id);
   results.push({
     step: 'post-manual-gl-journal',
     ok: manualJournalPosted.status === 'POSTED' && Boolean(manualJournalPosted.postedAt),
@@ -5170,10 +5016,7 @@ try {
     status: reopenedPeriod?.status,
   });
 
-  const postedAfterReopen = await submitAndApproveGlJournal(
-    token,
-    blockedPeriodDraft.id,
-  );
+  const postedAfterReopen = await submitAndApproveGlJournal(token, blockedPeriodDraft.id);
   results.push({
     step: 'post-journal-after-period-reopen',
     ok: postedAfterReopen.status === 'POSTED',
@@ -5202,8 +5045,7 @@ try {
     ok:
       reversedJournal.status === 'POSTED' &&
       reversedJournal.reversesJournalId === postedAfterReopen.id &&
-      Number(reversedJournal.lines?.find((l) => l.accountId === cashAccount.id)?.credit) ===
-        2,
+      Number(reversedJournal.lines?.find((l) => l.accountId === cashAccount.id)?.credit) === 2,
     status: reversedJournal?.status,
     reversesJournalId: reversedJournal?.reversesJournalId,
   });
@@ -5286,9 +5128,7 @@ try {
   });
 
   const partialArPayAmount = Number((expectedSalesInvoiceTotal / 2).toFixed(4));
-  const remainderArPayAmount = Number(
-    (expectedSalesInvoiceTotal - partialArPayAmount).toFixed(4),
-  );
+  const remainderArPayAmount = Number((expectedSalesInvoiceTotal - partialArPayAmount).toFixed(4));
   const customerAdvance = await req('/customer-advances', {
     method: 'POST',
     token,
@@ -5314,16 +5154,13 @@ try {
     { token },
   );
   const customerAdvanceJournal = customerAdvanceJournals.items.find(
-    (row) =>
-      row.sourceType === 'customer_advance' && row.sourceId === customerAdvance.id,
+    (row) => row.sourceType === 'customer_advance' && row.sourceId === customerAdvance.id,
   );
   const customerAdvanceAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
     (row) => row.code === '2203',
   );
   const advanceHas2203 = (customerAdvanceJournal?.lines ?? []).some(
-    (line) =>
-      line.accountId === customerAdvanceAccount?.id &&
-      Number(line.credit) > 0,
+    (line) => line.accountId === customerAdvanceAccount?.id && Number(line.credit) > 0,
   );
   results.push({
     step: 'gl-journal-customer-advance-2203',
@@ -5334,21 +5171,15 @@ try {
     number: customerAdvanceJournal?.number,
   });
 
-  const appliedCustomerAdvance = await req(
-    `/customer-advances/${customerAdvance.id}/apply`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        salesInvoiceId: salesInvoice.id,
-        amount: partialArPayAmount,
-      },
+  const appliedCustomerAdvance = await req(`/customer-advances/${customerAdvance.id}/apply`, {
+    method: 'POST',
+    token,
+    body: {
+      salesInvoiceId: salesInvoice.id,
+      amount: partialArPayAmount,
     },
-  );
-  const partiallyPaidSalesInvoice = await req(
-    `/sales-invoices/${salesInvoice.id}`,
-    { token },
-  );
+  });
+  const partiallyPaidSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}`, { token });
   results.push({
     step: 'apply-customer-advance-to-sales-invoice',
     ok:
@@ -5420,9 +5251,7 @@ try {
     ok:
       paidSalesInvoice.status === 'PAID' &&
       Number(paidSalesInvoice.paidAmount) === expectedSalesInvoiceTotal &&
-      paidSalesInvoice.payments?.some(
-        (row) => row.bankAccountId === bankAccount.id,
-      ),
+      paidSalesInvoice.payments?.some((row) => row.bankAccountId === bankAccount.id),
     status: paidSalesInvoice.status,
     paidAmount: paidSalesInvoice.paidAmount,
   });
@@ -5467,11 +5296,7 @@ try {
       lines: [{ itemId: item.id, quantity: 4, unitPrice: 25 }],
     },
   });
-  const confirmedSplitSo = await submitAndApproveSalesOrder(
-    token,
-    splitInvoiceSo.id,
-    warehouse.id,
-  );
+  const confirmedSplitSo = await submitAndApproveSalesOrder(token, splitInvoiceSo.id, warehouse.id);
   const splitSoLineId = confirmedSplitSo.lines[0].id;
   const splitShipFirst = await req(`/sales-orders/${splitInvoiceSo.id}/ship`, {
     method: 'POST',
@@ -5494,9 +5319,7 @@ try {
   });
   results.push({
     step: 'create-first-segment-invoice-draft',
-    ok:
-      splitFirstDraft.status === 'DRAFT' &&
-      Number(splitFirstDraft.totalAmount) === 25,
+    ok: splitFirstDraft.status === 'DRAFT' && Number(splitFirstDraft.totalAmount) === 25,
     totalAmount: splitFirstDraft.totalAmount,
   });
 
@@ -5515,15 +5338,10 @@ try {
     ok: secondDraftBlocked,
   });
 
-  const splitFirstIssued = await submitAndApproveSalesInvoice(
-    token,
-    splitFirstDraft.id,
-  );
+  const splitFirstIssued = await submitAndApproveSalesInvoice(token, splitFirstDraft.id);
   results.push({
     step: 'issue-first-segment-invoice',
-    ok:
-      splitFirstIssued.status === 'ISSUED' &&
-      Number(splitFirstIssued.totalAmount) === 25,
+    ok: splitFirstIssued.status === 'ISSUED' && Number(splitFirstIssued.totalAmount) === 25,
     totalAmount: splitFirstIssued.totalAmount,
   });
 
@@ -5569,8 +5387,7 @@ try {
   results.push({
     step: 'ship-remaining-after-first-invoice',
     ok:
-      splitShipRest.status === 'SHIPPED' &&
-      Number(splitShipRest.lines?.[0]?.shippedQuantity) === 4,
+      splitShipRest.status === 'SHIPPED' && Number(splitShipRest.lines?.[0]?.shippedQuantity) === 4,
     status: splitShipRest.status,
   });
 
@@ -5581,21 +5398,14 @@ try {
   });
   results.push({
     step: 'create-second-segment-invoice-draft',
-    ok:
-      splitSecondDraft.status === 'DRAFT' &&
-      Number(splitSecondDraft.totalAmount) === 75,
+    ok: splitSecondDraft.status === 'DRAFT' && Number(splitSecondDraft.totalAmount) === 75,
     totalAmount: splitSecondDraft.totalAmount,
   });
 
-  const splitSecondIssued = await submitAndApproveSalesInvoice(
-    token,
-    splitSecondDraft.id,
-  );
+  const splitSecondIssued = await submitAndApproveSalesInvoice(token, splitSecondDraft.id);
   results.push({
     step: 'issue-second-segment-invoice',
-    ok:
-      splitSecondIssued.status === 'ISSUED' &&
-      Number(splitSecondIssued.totalAmount) === 75,
+    ok: splitSecondIssued.status === 'ISSUED' && Number(splitSecondIssued.totalAmount) === 75,
     totalAmount: splitSecondIssued.totalAmount,
   });
 
@@ -5642,10 +5452,7 @@ try {
     totalAmount: creditNoteDraft.totalAmount,
   });
 
-  const issuedCreditNote = await submitAndApproveSalesCreditNote(
-    token,
-    creditNoteDraft.id,
-  );
+  const issuedCreditNote = await submitAndApproveSalesCreditNote(token, creditNoteDraft.id);
   results.push({
     step: 'issue-sales-credit-note',
     ok:
@@ -5673,31 +5480,20 @@ try {
     totalOpenAmount: arAgingWithCreditNote.totalOpenAmount,
   });
 
-  const salesReturnInvoice = await req(
-    `/sales-invoices/${salesReturnInvoiceDraft.id}`,
-    { token },
-  );
+  const salesReturnInvoice = await req(`/sales-invoices/${salesReturnInvoiceDraft.id}`, { token });
   const srInvoiceOpen = round4(
     Number(salesReturnInvoice.totalAmount) - Number(salesReturnInvoice.paidAmount),
   );
-  const cnApplyAmount = Number(
-    Math.min(expectedCreditNoteTotal / 2, srInvoiceOpen).toFixed(4),
-  );
-  const appliedCreditNote = await req(
-    `/sales-credit-notes/${issuedCreditNote.id}/apply`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        salesInvoiceId: salesReturnInvoice.id,
-        amount: cnApplyAmount,
-      },
+  const cnApplyAmount = Number(Math.min(expectedCreditNoteTotal / 2, srInvoiceOpen).toFixed(4));
+  const appliedCreditNote = await req(`/sales-credit-notes/${issuedCreditNote.id}/apply`, {
+    method: 'POST',
+    token,
+    body: {
+      salesInvoiceId: salesReturnInvoice.id,
+      amount: cnApplyAmount,
     },
-  );
-  const srInvoiceAfterCnApply = await req(
-    `/sales-invoices/${salesReturnInvoice.id}`,
-    { token },
-  );
+  });
+  const srInvoiceAfterCnApply = await req(`/sales-invoices/${salesReturnInvoice.id}`, { token });
   results.push({
     step: 'apply-sales-credit-note-to-invoice',
     ok:
@@ -5711,12 +5507,10 @@ try {
 
   const arAgingAfterCnApply = await req('/finance/ar-aging', { token });
   const cnAgingAfterApply = (arAgingAfterCnApply.lines ?? []).find(
-    (line) =>
-      line.docType === 'sales_credit_note' && line.id === issuedCreditNote.id,
+    (line) => line.docType === 'sales_credit_note' && line.id === issuedCreditNote.id,
   );
   const siAgingAfterCnApply = (arAgingAfterCnApply.lines ?? []).find(
-    (line) =>
-      line.docType === 'sales_invoice' && line.id === salesReturnInvoice.id,
+    (line) => line.docType === 'sales_invoice' && line.id === salesReturnInvoice.id,
   );
   const expectedCnOpenAfterApply = round4(expectedCreditNoteTotal - cnApplyAmount);
   const expectedSiOpenAfterApply = round4(srInvoiceOpen - cnApplyAmount);
@@ -5781,13 +5575,9 @@ try {
   });
 
   const creditNote = appliedCreditNote;
-  const cnOpenAfterApply = round4(
-    expectedCreditNoteTotal - Number(creditNote.paidAmount),
-  );
+  const cnOpenAfterApply = round4(expectedCreditNoteTotal - Number(creditNote.paidAmount));
   const partialCnRefund = Number((cnOpenAfterApply / 2).toFixed(4));
-  const remainderCnRefund = Number(
-    (cnOpenAfterApply - partialCnRefund).toFixed(4),
-  );
+  const remainderCnRefund = Number((cnOpenAfterApply - partialCnRefund).toFixed(4));
   const partiallyRefundedCn = await req(`/sales-credit-notes/${creditNote.id}/payments`, {
     method: 'POST',
     token,
@@ -5816,9 +5606,7 @@ try {
     ok:
       paidCreditNote.status === 'PAID' &&
       Number(paidCreditNote.paidAmount) === expectedCreditNoteTotal &&
-      paidCreditNote.payments?.some(
-        (row) => row.bankAccountId === bankAccount.id,
-      ),
+      paidCreditNote.payments?.some((row) => row.bankAccountId === bankAccount.id),
     status: paidCreditNote.status,
     paidAmount: paidCreditNote.paidAmount,
   });
@@ -5933,14 +5721,8 @@ try {
     },
   });
 
-  const issuedPurchaseInvoice = await submitAndApprovePurchaseInvoice(
-    token,
-    purchaseInvoice.id,
-  );
-  const expectedPurchaseDueDate = addBusinessDays(
-    issuedPurchaseInvoice.issuedAt,
-    15,
-  );
+  const issuedPurchaseInvoice = await submitAndApprovePurchaseInvoice(token, purchaseInvoice.id);
+  const expectedPurchaseDueDate = addBusinessDays(issuedPurchaseInvoice.issuedAt, 15);
   results.push({
     step: 'issue-purchase-invoice',
     ok:
@@ -5955,8 +5737,7 @@ try {
 
   const apAgingAfterIssue = await req('/finance/ap-aging', { token });
   const apLineAfterIssue = (apAgingAfterIssue.lines ?? []).find(
-    (row) =>
-      row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
+    (row) => row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
   );
   results.push({
     step: 'finance-ap-aging-after-issue',
@@ -6002,9 +5783,7 @@ try {
     ok: duplicatePurchaseInvoiceBlocked,
   });
 
-  const partialApPayAmount = Number(
-    (expectedPurchaseInvoiceTotal / 2).toFixed(4),
-  );
+  const partialApPayAmount = Number((expectedPurchaseInvoiceTotal / 2).toFixed(4));
   const remainderApPayAmount = Number(
     (expectedPurchaseInvoiceTotal - partialApPayAmount).toFixed(4),
   );
@@ -6033,41 +5812,31 @@ try {
     { token },
   );
   const vendorAdvanceJournal = vendorAdvanceJournals.items.find(
-    (row) =>
-      row.sourceType === 'vendor_advance' && row.sourceId === vendorAdvance.id,
+    (row) => row.sourceType === 'vendor_advance' && row.sourceId === vendorAdvance.id,
   );
   const vendorAdvanceAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
     (row) => row.code === '1123',
   );
   const advanceHas1123 = (vendorAdvanceJournal?.lines ?? []).some(
-    (line) =>
-      line.accountId === vendorAdvanceAccount?.id &&
-      Number(line.debit) > 0,
+    (line) => line.accountId === vendorAdvanceAccount?.id && Number(line.debit) > 0,
   );
   results.push({
     step: 'gl-journal-vendor-advance-1123',
-    ok:
-      Boolean(vendorAdvanceJournal) &&
-      vendorAdvanceJournal.status === 'POSTED' &&
-      advanceHas1123,
+    ok: Boolean(vendorAdvanceJournal) && vendorAdvanceJournal.status === 'POSTED' && advanceHas1123,
     number: vendorAdvanceJournal?.number,
   });
 
-  const appliedVendorAdvance = await req(
-    `/vendor-advances/${vendorAdvance.id}/apply`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        purchaseInvoiceId: purchaseInvoice.id,
-        amount: partialApPayAmount,
-      },
+  const appliedVendorAdvance = await req(`/vendor-advances/${vendorAdvance.id}/apply`, {
+    method: 'POST',
+    token,
+    body: {
+      purchaseInvoiceId: purchaseInvoice.id,
+      amount: partialApPayAmount,
     },
-  );
-  const partiallyPaidPurchaseInvoice = await req(
-    `/purchase-invoices/${purchaseInvoice.id}`,
-    { token },
-  );
+  });
+  const partiallyPaidPurchaseInvoice = await req(`/purchase-invoices/${purchaseInvoice.id}`, {
+    token,
+  });
   results.push({
     step: 'apply-vendor-advance-to-purchase-invoice',
     ok:
@@ -6082,8 +5851,7 @@ try {
 
   const apAgingAfterPartialPay = await req('/finance/ap-aging', { token });
   const apLineAfterPartialPay = (apAgingAfterPartialPay.lines ?? []).find(
-    (row) =>
-      row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
+    (row) => row.docType === 'purchase_invoice' && row.id === issuedPurchaseInvoice.id,
   );
   results.push({
     step: 'finance-ap-aging-after-advance-apply',
@@ -6126,25 +5894,20 @@ try {
     ok: vendorAdvanceOverApplyBlocked,
   });
 
-  const paidPurchaseInvoice = await req(
-    `/purchase-invoices/${purchaseInvoice.id}/payments`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        amount: remainderApPayAmount,
-        bankAccountId: bankAccount.id,
-      },
+  const paidPurchaseInvoice = await req(`/purchase-invoices/${purchaseInvoice.id}/payments`, {
+    method: 'POST',
+    token,
+    body: {
+      amount: remainderApPayAmount,
+      bankAccountId: bankAccount.id,
     },
-  );
+  });
   results.push({
     step: 'pay-purchase-invoice-with-bank',
     ok:
       paidPurchaseInvoice.status === 'PAID' &&
       Number(paidPurchaseInvoice.paidAmount) === expectedPurchaseInvoiceTotal &&
-      paidPurchaseInvoice.payments?.some(
-        (row) => row.bankAccountId === bankAccount.id,
-      ),
+      paidPurchaseInvoice.payments?.some((row) => row.bankAccountId === bankAccount.id),
     status: paidPurchaseInvoice.status,
     paidAmount: paidPurchaseInvoice.paidAmount,
   });
@@ -6209,8 +5972,7 @@ try {
   const segInv1 = await req(`/purchase-invoices/${segInv1Draft.id}`, { token });
   results.push({
     step: 'segment-purchase-invoice-1',
-    ok:
-      segInv1.status === 'ISSUED' && Number(segInv1.totalAmount) === 20,
+    ok: segInv1.status === 'ISSUED' && Number(segInv1.totalAmount) === 20,
     status: segInv1.status,
     totalAmount: segInv1.totalAmount,
   });
@@ -6251,10 +6013,7 @@ try {
     token,
     body: { purchaseReturnId: purchaseReturn.id, notes: 'smoke DN' },
   });
-  const issuedDebitNote = await submitAndApprovePurchaseDebitNote(
-    token,
-    debitNote.id,
-  );
+  const issuedDebitNote = await submitAndApprovePurchaseDebitNote(token, debitNote.id);
   results.push({
     step: 'issue-purchase-debit-note',
     ok:
@@ -6297,24 +6056,16 @@ try {
   const dnTargetOpen = round4(
     Number(dnTargetInvoice.totalAmount) - Number(dnTargetInvoice.paidAmount),
   );
-  const dnApplyAmount = Number(
-    Math.min(expectedDebitNoteTotal / 2, dnTargetOpen).toFixed(4),
-  );
-  const appliedDebitNote = await req(
-    `/purchase-debit-notes/${issuedDebitNote.id}/apply`,
-    {
-      method: 'POST',
-      token,
-      body: {
-        purchaseInvoiceId: dnTargetInvoice.id,
-        amount: dnApplyAmount,
-      },
+  const dnApplyAmount = Number(Math.min(expectedDebitNoteTotal / 2, dnTargetOpen).toFixed(4));
+  const appliedDebitNote = await req(`/purchase-debit-notes/${issuedDebitNote.id}/apply`, {
+    method: 'POST',
+    token,
+    body: {
+      purchaseInvoiceId: dnTargetInvoice.id,
+      amount: dnApplyAmount,
     },
-  );
-  const dnTargetAfterApply = await req(
-    `/purchase-invoices/${dnTargetInvoice.id}`,
-    { token },
-  );
+  });
+  const dnTargetAfterApply = await req(`/purchase-invoices/${dnTargetInvoice.id}`, { token });
   results.push({
     step: 'apply-purchase-debit-note-to-invoice',
     ok:
@@ -6328,12 +6079,10 @@ try {
 
   const apAgingAfterDnApply = await req('/finance/ap-aging', { token });
   const dnAgingAfterApply = (apAgingAfterDnApply.lines ?? []).find(
-    (line) =>
-      line.docType === 'purchase_debit_note' && line.id === issuedDebitNote.id,
+    (line) => line.docType === 'purchase_debit_note' && line.id === issuedDebitNote.id,
   );
   const piAgingAfterDnApply = (apAgingAfterDnApply.lines ?? []).find(
-    (line) =>
-      line.docType === 'purchase_invoice' && line.id === dnTargetInvoice.id,
+    (line) => line.docType === 'purchase_invoice' && line.id === dnTargetInvoice.id,
   );
   const expectedDnOpenAfterApply = round4(expectedDebitNoteTotal - dnApplyAmount);
   const expectedPiOpenAfterApply = round4(dnTargetOpen - dnApplyAmount);
@@ -6415,11 +6164,7 @@ try {
     `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
     { token },
   );
-  const availableBeforeShortage = sumStockAvailable(
-    levelsBeforeShortage,
-    item.id,
-    warehouse.id,
-  );
+  const availableBeforeShortage = sumStockAvailable(levelsBeforeShortage, item.id, warehouse.id);
   const shortageNeed = availableBeforeShortage + 3;
   const shortageSo = await req('/sales-orders', {
     method: 'POST',
@@ -6613,10 +6358,7 @@ try {
     token,
     body: { year: monthEndYear, month: monthEndMonth },
   });
-  const periodsAfterMonthEnd = await req(
-    `/accounting-periods?year=${monthEndYear}`,
-    { token },
-  );
+  const periodsAfterMonthEnd = await req(`/accounting-periods?year=${monthEndYear}`, { token });
   const periodAfterMonthEnd = (
     Array.isArray(periodsAfterMonthEnd) ? periodsAfterMonthEnd : []
   ).find((row) => row.month === monthEndMonth);
@@ -6632,10 +6374,10 @@ try {
     entryDate: monthEndClose?.entryDate,
     periodStatus: periodAfterMonthEnd?.status,
   });
-  const softClosedAfterMonthEnd = await req(
-    `/accounting-periods/${periodAfterMonthEnd.id}/close`,
-    { method: 'POST', token },
-  );
+  const softClosedAfterMonthEnd = await req(`/accounting-periods/${periodAfterMonthEnd.id}/close`, {
+    method: 'POST',
+    token,
+  });
   let postAfterMonthEndSoftCloseBlocked = false;
   try {
     const blockedDraft = await req('/gl/journals', {
@@ -6663,9 +6405,7 @@ try {
   });
   results.push({
     step: 'month-end-then-soft-close-blocks-post',
-    ok:
-      softClosedAfterMonthEnd.status === 'CLOSED' &&
-      postAfterMonthEndSoftCloseBlocked,
+    ok: softClosedAfterMonthEnd.status === 'CLOSED' && postAfterMonthEndSoftCloseBlocked,
     periodStatus: softClosedAfterMonthEnd?.status,
   });
 
@@ -6679,13 +6419,10 @@ try {
     token,
     body: { year: 2026 },
   });
-  const balancesAfterYearEnd = await req(
-    '/gl/account-balances?asOf=2026-12-31&pageSize=100',
-    { token },
-  );
-  const balRows = Array.isArray(balancesAfterYearEnd)
-    ? balancesAfterYearEnd
-    : [];
+  const balancesAfterYearEnd = await req('/gl/account-balances?asOf=2026-12-31&pageSize=100', {
+    token,
+  });
+  const balRows = Array.isArray(balancesAfterYearEnd) ? balancesAfterYearEnd : [];
   const plResidual = balRows
     .filter((row) => row.type === 'REVENUE' || row.type === 'EXPENSE')
     .reduce((sum, row) => sum + Math.abs(Number(row.balance)), 0);

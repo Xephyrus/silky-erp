@@ -15,10 +15,7 @@ import {
 import { useAuth } from '../features/auth/auth-provider';
 import { LocaleSwitcher } from '../features/i18n/locale-switcher';
 import { useT } from '../features/i18n/locale-provider';
-import {
-  SHELL_MEDIA_QUERY,
-  useMediaQuery,
-} from '../hooks/use-media-query';
+import { SHELL_MEDIA_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { BrandMark } from './brand-mark';
 import { filterConsoleNav, isPathUnder } from './console-nav';
 import { ConsoleNavPanel } from './console-nav-panel';
@@ -37,10 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   /** Accordion: at most one module group open. */
   const [openGroupHref, setOpenGroupHref] = useState<string | null>(null);
 
-  const navItems = useMemo(
-    () => filterConsoleNav(session?.permissions),
-    [session?.permissions],
-  );
+  const navItems = useMemo(() => filterConsoleNav(session?.permissions), [session?.permissions]);
 
   useEffect(() => {
     setRouteBusy(true);
@@ -67,10 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className={cn(
-        'grid h-dvh overflow-hidden',
-        'grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)]',
-      )}
+      className={cn('grid h-dvh overflow-hidden', 'grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)]')}
     >
       <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border sticky top-0 hidden h-full min-h-0 self-start flex-col overflow-hidden border-r p-3.5 lg:flex">
         <ConsoleNavPanel
@@ -89,13 +80,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           <SheetHeader className="border-sidebar-border/70 border-b px-3.5 py-3.5">
             <SheetTitle className="sr-only">{t('shell.opsConsole')}</SheetTitle>
-            <SheetDescription className="sr-only">
-              {t('shell.openNav')}
-            </SheetDescription>
+            <SheetDescription className="sr-only">{t('shell.openNav')}</SheetDescription>
             <BrandMark size={36} wordmark="short" />
-            <div className="text-muted-foreground pl-0.5 text-xs">
-              {t('shell.opsConsole')}
-            </div>
+            <div className="text-muted-foreground pl-0.5 text-xs">{t('shell.opsConsole')}</div>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3.5 pt-3">
             <ConsoleNavPanel

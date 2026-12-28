@@ -64,17 +64,11 @@ export class LeaveBalanceEngine1733700000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_leave_balances_tenant_emp_type_year"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_leave_balances_tenant_emp_type_year"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "leave_balances"`);
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_leave_entitlements_tenant_emp_type"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_leave_entitlements_tenant_emp_type"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "leave_entitlements"`);
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_leave_policies_tenant_type"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_leave_policies_tenant_type"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "leave_policies"`);
   }
 }

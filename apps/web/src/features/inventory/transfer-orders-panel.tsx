@@ -14,12 +14,7 @@ import {
   TableRow,
   Textarea,
 } from '@silky/ui';
-import type {
-  ItemDto,
-  PageMeta,
-  StockTransferDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, StockTransferDto, WarehouseDto } from '@silky/contracts';
 import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
 import { stockTransferOrderApi } from '../../lib/api';
@@ -68,12 +63,8 @@ export function TransferOrdersPanel({
   const [transferQty, setTransferQty] = useState('1');
   const [transferSerials, setTransferSerials] = useState('');
   const [transferReason, setTransferReason] = useState('');
-  const [receiveQtyByLine, setReceiveQtyByLine] = useState<Record<string, string>>(
-    {},
-  );
-  const [receiveSerialsByLine, setReceiveSerialsByLine] = useState<
-    Record<string, string>
-  >({});
+  const [receiveQtyByLine, setReceiveQtyByLine] = useState<Record<string, string>>({});
+  const [receiveSerialsByLine, setReceiveSerialsByLine] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,11 +74,7 @@ export function TransferOrdersPanel({
   useEffect(() => {
     setFromWarehouseId((value) => value || fulfillmentWarehouses[0]?.id || '');
     setToWarehouseId(
-      (value) =>
-        value ||
-        fulfillmentWarehouses[1]?.id ||
-        fulfillmentWarehouses[0]?.id ||
-        '',
+      (value) => value || fulfillmentWarehouses[1]?.id || fulfillmentWarehouses[0]?.id || '',
     );
   }, [fulfillmentWarehouses]);
 
@@ -151,11 +138,7 @@ export function TransferOrdersPanel({
     onError(null);
     try {
       if (action === 'delete') {
-        if (
-          !window.confirm(
-            t('inventory.confirmDeleteDraft', { number: doc.number }),
-          )
-        ) {
+        if (!window.confirm(t('inventory.confirmDeleteDraft', { number: doc.number }))) {
           return;
         }
         await stockTransferOrderApi.delete(doc.id);
@@ -170,8 +153,7 @@ export function TransferOrdersPanel({
           serialNumbers?: string[];
         }> = [];
         for (const line of doc.lines) {
-          const remaining =
-            Number(line.shippedQuantity) - Number(line.receivedQuantity);
+          const remaining = Number(line.shippedQuantity) - Number(line.receivedQuantity);
           if (remaining <= 1e-9) continue;
           const raw = receiveQtyByLine[line.id]?.trim();
           const qty = raw === undefined || raw === '' ? remaining : Number(raw);
@@ -320,11 +302,7 @@ export function TransferOrdersPanel({
           <Button type="submit" disabled={busyId === 'create-trf'}>
             {t('inventory.transfer.createDraft')}
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => void onRefresh()}
-          >
+          <Button type="button" variant="secondary" onClick={() => void onRefresh()}>
             {t('common.refresh')}
           </Button>
         </div>
@@ -347,8 +325,7 @@ export function TransferOrdersPanel({
             {transferOrders.map((doc) => {
               const fromWh = warehouseMap.get(doc.fromWarehouseId);
               const toWh = warehouseMap.get(doc.toWarehouseId);
-              const canReceive =
-                doc.status === 'ISSUED' || doc.status === 'PARTIALLY_RECEIVED';
+              const canReceive = doc.status === 'ISSUED' || doc.status === 'PARTIALLY_RECEIVED';
               return (
                 <TableRow key={doc.id}>
                   <TableCell className="mono">{doc.number}</TableCell>
@@ -356,25 +333,18 @@ export function TransferOrdersPanel({
                     <StatusBadge status={doc.status} />
                   </TableCell>
                   <TableCell>
-                    <span className="mono">
-                      {fromWh?.code ?? shortId(doc.fromWarehouseId)}
-                    </span>
+                    <span className="mono">{fromWh?.code ?? shortId(doc.fromWarehouseId)}</span>
                     {' → '}
-                    <span className="mono">
-                      {toWh?.code ?? shortId(doc.toWarehouseId)}
-                    </span>
+                    <span className="mono">{toWh?.code ?? shortId(doc.toWarehouseId)}</span>
                   </TableCell>
                   <TableCell>
                     {doc.lines.map((line) => {
                       const item = itemMap.get(line.itemId);
                       const remaining =
-                        Number(line.shippedQuantity) -
-                        Number(line.receivedQuantity);
+                        Number(line.shippedQuantity) - Number(line.receivedQuantity);
                       return (
                         <div key={line.id} className="mb-1">
-                          <span className="mono">
-                            {item?.sku ?? shortId(line.itemId)}
-                          </span>
+                          <span className="mono">{item?.sku ?? shortId(line.itemId)}</span>
                           {' · '}
                           {t('inventory.transfer.lineQty', {
                             q: line.quantity,
@@ -388,10 +358,7 @@ export function TransferOrdersPanel({
                                 <Input
                                   name="receiveQtyByLine"
                                   style={{ width: '4.5rem' }}
-                                  value={
-                                    receiveQtyByLine[line.id] ??
-                                    String(remaining)
-                                  }
+                                  value={receiveQtyByLine[line.id] ?? String(remaining)}
                                   onChange={(e) =>
                                     setReceiveQtyByLine((prev) => ({
                                       ...prev,
@@ -400,8 +367,7 @@ export function TransferOrdersPanel({
                                   }
                                 />
                               </label>
-                              {item?.serialTracked ||
-                              (line.serialNumbers?.length ?? 0) > 0 ? (
+                              {item?.serialTracked || (line.serialNumbers?.length ?? 0) > 0 ? (
                                 <Textarea
                                   name={`receiveSerials-${line.id}`}
                                   className="min-h-14 font-mono text-xs"
@@ -412,9 +378,7 @@ export function TransferOrdersPanel({
                                       [line.id]: e.target.value,
                                     }))
                                   }
-                                  placeholder={t(
-                                    'inventory.serial.codesPlaceholder',
-                                  )}
+                                  placeholder={t('inventory.serial.codesPlaceholder')}
                                 />
                               ) : null}
                             </div>
@@ -422,9 +386,7 @@ export function TransferOrdersPanel({
                         </div>
                       );
                     })}
-                    {doc.reason ? (
-                      <div className="status-msg mt-1">{doc.reason}</div>
-                    ) : null}
+                    {doc.reason ? <div className="status-msg mt-1">{doc.reason}</div> : null}
                   </TableCell>
                   <TableCell>
                     <div className="form-actions flex-wrap">

@@ -141,9 +141,7 @@ export function OrgTreePanel() {
       setName('');
       setType('ORGANIZATION');
       setParentId('');
-      setMessage(
-        type === 'DEPARTMENT' ? t('org.createdDepartment') : t('org.createdOrganization'),
-      );
+      setMessage(type === 'DEPARTMENT' ? t('org.createdDepartment') : t('org.createdOrganization'));
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -181,9 +179,7 @@ export function OrgTreePanel() {
 
   async function onDelete(org: OrganizationDto) {
     const label = typeLabel(org.type);
-    const ok = window.confirm(
-      t('org.confirmDelete', { type: label, code: org.code }),
-    );
+    const ok = window.confirm(t('org.confirmDelete', { type: label, code: org.code }));
     if (!ok) return;
     setBusy(true);
     setError(null);
@@ -205,8 +201,7 @@ export function OrgTreePanel() {
   const canCreate =
     Boolean(code.trim() && name.trim()) && (!createParentRequired || Boolean(parentId));
   const canSave =
-    Boolean(editCode.trim() && editName.trim()) &&
-    (!editParentRequired || Boolean(editParentId));
+    Boolean(editCode.trim() && editName.trim()) && (!editParentRequired || Boolean(editParentId));
 
   return (
     <section className="panel">
@@ -242,9 +237,7 @@ export function OrgTreePanel() {
                   <TableCell>{org.name}</TableCell>
                   <TableCell>
                     <Badge
-                      variant={
-                        org.type === 'DEPARTMENT' ? 'secondary' : 'outline'
-                      }
+                      variant={org.type === 'DEPARTMENT' ? 'secondary' : 'outline'}
                       className={
                         org.type === 'ORGANIZATION'
                           ? 'border-primary/25 bg-accent text-accent-foreground'
@@ -254,9 +247,7 @@ export function OrgTreePanel() {
                       {typeLabel(org.type)}
                     </Badge>
                   </TableCell>
-                  <TableCell className="mono">
-                    {parent ? parent.code : t('common.root')}
-                  </TableCell>
+                  <TableCell className="mono">{parent ? parent.code : t('common.root')}</TableCell>
                   <TableCell className="mono">{org.id.slice(0, 8)}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-2">
@@ -350,16 +341,12 @@ export function OrgTreePanel() {
               <Select
                 value={editParentId || (editParentRequired ? null : ROOT_PARENT_VALUE)}
                 onValueChange={(value) =>
-                  setEditParentId(
-                    !value || value === ROOT_PARENT_VALUE ? '' : value,
-                  )
+                  setEditParentId(!value || value === ROOT_PARENT_VALUE ? '' : value)
                 }
               >
                 <SelectTrigger id="edit-org-parent" className="w-full">
                   <SelectValue
-                    placeholder={
-                      editParentRequired ? t('org.selectParent') : t('common.root')
-                    }
+                    placeholder={editParentRequired ? t('org.selectParent') : t('common.root')}
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -383,7 +370,12 @@ export function OrgTreePanel() {
             <Button type="submit" disabled={busy || !canSave}>
               {busy ? t('common.saving') : t('common.save')}
             </Button>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => setEditingId(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setEditingId(null)}
+            >
               {t('common.cancel')}
             </Button>
           </div>
@@ -440,9 +432,7 @@ export function OrgTreePanel() {
               onChange={(e) => setName(e.target.value)}
               required
               placeholder={
-                type === 'DEPARTMENT'
-                  ? t('org.namePlaceholderDept')
-                  : t('org.namePlaceholderOrg')
+                type === 'DEPARTMENT' ? t('org.namePlaceholderDept') : t('org.namePlaceholderOrg')
               }
             />
           </Field>
@@ -458,9 +448,7 @@ export function OrgTreePanel() {
             >
               <SelectTrigger id="new-org-parent" className="w-full">
                 <SelectValue
-                  placeholder={
-                    createParentRequired ? t('org.selectParent') : t('common.root')
-                  }
+                  placeholder={createParentRequired ? t('org.selectParent') : t('common.root')}
                 />
               </SelectTrigger>
               <SelectContent>

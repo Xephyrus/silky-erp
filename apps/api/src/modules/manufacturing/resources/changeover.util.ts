@@ -12,9 +12,7 @@ export type ChangeoverRuleInput = {
 /**
  * Normalize item key for matrix lookup: trim; empty → `*`.
  */
-export function normalizeChangeoverItemKey(
-  value: string | null | undefined,
-): string {
+export function normalizeChangeoverItemKey(value: string | null | undefined): string {
   if (value == null) return CHANGEOVER_ITEM_ANY;
   const trimmed = String(value).trim();
   return trimmed === '' ? CHANGEOVER_ITEM_ANY : trimmed;
@@ -37,9 +35,7 @@ export function resolveChangeoverMinutes(input: {
   defaultMinutes?: number;
   rules?: ChangeoverRuleInput[];
 }): number {
-  const prevWo = input.previousWorkOrderId
-    ? String(input.previousWorkOrderId)
-    : '';
+  const prevWo = input.previousWorkOrderId ? String(input.previousWorkOrderId) : '';
   const nextWo = input.nextWorkOrderId ? String(input.nextWorkOrderId) : '';
   if (!prevWo || !nextWo || prevWo === nextWo) return 0;
 

@@ -1,11 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
-import {
-  ApprovalRequestStatus,
-  PurchaseOrderStatus,
-  SalesOrderStatus,
-} from '@silky/common';
+import { ApprovalRequestStatus, PurchaseOrderStatus, SalesOrderStatus } from '@silky/common';
 import type {
   DashboardApprovalStatsDto,
   DashboardRecentOrderDto,
@@ -61,18 +57,12 @@ export class DashboardService {
     });
     for (const line of lines) {
       const amount = round4(Number(line.quantity) * Number(line.unitPrice));
-      totals.set(
-        line.purchaseOrderId,
-        round4((totals.get(line.purchaseOrderId) ?? 0) + amount),
-      );
+      totals.set(line.purchaseOrderId, round4((totals.get(line.purchaseOrderId) ?? 0) + amount));
     }
     return totals;
   }
 
-  private async salesAmounts(
-    tenantId: string,
-    orderIds: string[],
-  ): Promise<Map<string, number>> {
+  private async salesAmounts(tenantId: string, orderIds: string[]): Promise<Map<string, number>> {
     const totals = new Map<string, number>();
     if (orderIds.length === 0) return totals;
     const lines = await this.salesLines.find({
@@ -80,10 +70,7 @@ export class DashboardService {
     });
     for (const line of lines) {
       const amount = round4(Number(line.quantity) * Number(line.unitPrice));
-      totals.set(
-        line.salesOrderId,
-        round4((totals.get(line.salesOrderId) ?? 0) + amount),
-      );
+      totals.set(line.salesOrderId, round4((totals.get(line.salesOrderId) ?? 0) + amount));
     }
     return totals;
   }
@@ -91,9 +78,7 @@ export class DashboardService {
   async getSummary(tenantId: string): Promise<DashboardSummaryDto> {
     const now = new Date();
     const monthStarts = Array.from({ length: 6 }, (_, index) => {
-      return new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1),
-      );
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1));
     });
     const trendStart = monthStarts[0]!;
 
@@ -168,31 +153,28 @@ export class DashboardService {
         ...recentSalesOrders.map((order) => order.id),
       ]),
     ];
-    const [purchaseAmounts, salesAmounts, vendorRows, customerRows] =
-      await Promise.all([
-        this.purchaseAmounts(tenantId, purchaseOrderIds),
-        this.salesAmounts(tenantId, salesOrderIds),
-        recentPurchaseOrders.length > 0
-          ? this.vendors.find({
-              where: {
-                tenantId,
-                id: In([...new Set(recentPurchaseOrders.map((o) => o.vendorId))]),
-              },
-            })
-          : [],
-        recentSalesOrders.length > 0
-          ? this.customers.find({
-              where: {
-                tenantId,
-                id: In([...new Set(recentSalesOrders.map((o) => o.customerId))]),
-              },
-            })
-          : [],
-      ]);
+    const [purchaseAmounts, salesAmounts, vendorRows, customerRows] = await Promise.all([
+      this.purchaseAmounts(tenantId, purchaseOrderIds),
+      this.salesAmounts(tenantId, salesOrderIds),
+      recentPurchaseOrders.length > 0
+        ? this.vendors.find({
+            where: {
+              tenantId,
+              id: In([...new Set(recentPurchaseOrders.map((o) => o.vendorId))]),
+            },
+          })
+        : [],
+      recentSalesOrders.length > 0
+        ? this.customers.find({
+            where: {
+              tenantId,
+              id: In([...new Set(recentSalesOrders.map((o) => o.customerId))]),
+            },
+          })
+        : [],
+    ]);
     const vendorNames = new Map(vendorRows.map((vendor) => [vendor.id, vendor.name]));
-    const customerNames = new Map(
-      customerRows.map((customer) => [customer.id, customer.name]),
-    );
+    const customerNames = new Map(customerRows.map((customer) => [customer.id, customer.name]));
 
     const buckets = new Map<string, DashboardTrendPointDto>();
     for (const month of monthStarts) {

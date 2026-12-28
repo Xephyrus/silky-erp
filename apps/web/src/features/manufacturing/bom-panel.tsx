@@ -75,9 +75,7 @@ export function BomPanel({
   const [bomItemId, setBomItemId] = useState('');
   const [bomOutputQty, setBomOutputQty] = useState('1');
   const [bomActive, setBomActive] = useState(true);
-  const [bomExplosionMode, setBomExplosionMode] = useState<BomExplosionMode>(
-    BomExplosionMode.LEAF,
-  );
+  const [bomExplosionMode, setBomExplosionMode] = useState<BomExplosionMode>(BomExplosionMode.LEAF);
   const [bomLines, setBomLines] = useState<BomLineDraft[]>([
     { componentItemId: '', quantity: '1' },
   ]);
@@ -87,22 +85,17 @@ export function BomPanel({
   const [editBomItemId, setEditBomItemId] = useState('');
   const [editBomOutputQty, setEditBomOutputQty] = useState('1');
   const [editBomActive, setEditBomActive] = useState(true);
-  const [editBomExplosionMode, setEditBomExplosionMode] =
-    useState<BomExplosionMode>(BomExplosionMode.LEAF);
+  const [editBomExplosionMode, setEditBomExplosionMode] = useState<BomExplosionMode>(
+    BomExplosionMode.LEAF,
+  );
   const [editBomLines, setEditBomLines] = useState<BomLineDraft[]>([
     { componentItemId: '', quantity: '1' },
   ]);
   const [pendingDeleteBom, setPendingDeleteBom] = useState<BomDto | null>(null);
 
-  const itemMap = useMemo(
-    () => new Map(items.map((row) => [row.id, row])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
   const itemsWithActiveBom = useMemo(
-    () =>
-      new Set(
-        liveBoms.filter((row) => row.isActive).map((row) => row.itemId),
-      ),
+    () => new Set(liveBoms.filter((row) => row.isActive).map((row) => row.itemId)),
     [liveBoms],
   );
 
@@ -236,19 +229,11 @@ export function BomPanel({
           <div className="form-grid">
             <label>
               {t('common.encoding')}
-              <Input
-                value={bomCode}
-                onChange={(e) => setBomCode(e.target.value)}
-                required
-              />
+              <Input value={bomCode} onChange={(e) => setBomCode(e.target.value)} required />
             </label>
             <label>
               {t('common.name')}
-              <Input
-                value={bomName}
-                onChange={(e) => setBomName(e.target.value)}
-                required
-              />
+              <Input value={bomName} onChange={(e) => setBomName(e.target.value)} required />
             </label>
             <label>
               {t('manufacturing.finished')}
@@ -285,18 +270,14 @@ export function BomPanel({
                 checked={bomActive}
                 onCheckedChange={(checked) => setBomActive(checked === true)}
               />
-              <FieldLabel htmlFor="bom-active">
-                {t('manufacturing.bom.setActive')}
-              </FieldLabel>
+              <FieldLabel htmlFor="bom-active">{t('manufacturing.bom.setActive')}</FieldLabel>
             </Field>
             <label>
               {t('manufacturing.bom.explosionMode')}
               <NativeSelect
                 className="w-full"
                 value={bomExplosionMode}
-                onChange={(e) =>
-                  setBomExplosionMode(e.target.value as BomExplosionMode)
-                }
+                onChange={(e) => setBomExplosionMode(e.target.value as BomExplosionMode)}
               >
                 <NativeSelectOption value={BomExplosionMode.LEAF}>
                   {t('manufacturing.bom.mode.leaf')}
@@ -310,17 +291,12 @@ export function BomPanel({
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="m-0 text-sm font-medium">
-                {t('manufacturing.bom.linesHint')}
-              </h3>
+              <h3 className="m-0 text-sm font-medium">{t('manufacturing.bom.linesHint')}</h3>
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() =>
-                  setBomLines((prev) => [
-                    ...prev,
-                    { componentItemId: '', quantity: '1' },
-                  ])
+                  setBomLines((prev) => [...prev, { componentItemId: '', quantity: '1' }])
                 }
               >
                 {t('manufacturing.bom.addLine')}
@@ -336,9 +312,7 @@ export function BomPanel({
                     onChange={(e) =>
                       setBomLines((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, componentItemId: e.target.value }
-                            : row,
+                          i === index ? { ...row, componentItemId: e.target.value } : row,
                         ),
                       )
                     }
@@ -369,9 +343,7 @@ export function BomPanel({
                     onChange={(e) =>
                       setBomLines((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, quantity: e.target.value }
-                            : row,
+                          i === index ? { ...row, quantity: e.target.value } : row,
                         ),
                       )
                     }
@@ -383,9 +355,7 @@ export function BomPanel({
                     type="button"
                     variant="secondary"
                     disabled={bomLines.length <= 1}
-                    onClick={() =>
-                      setBomLines((prev) => prev.filter((_, i) => i !== index))
-                    }
+                    onClick={() => setBomLines((prev) => prev.filter((_, i) => i !== index))}
                   >
                     {t('manufacturing.bom.removeLine')}
                   </Button>
@@ -412,9 +382,7 @@ export function BomPanel({
                 <TableHead>{t('common.encoding')}</TableHead>
                 <TableHead>{t('common.name')}</TableHead>
                 <TableHead>{t('manufacturing.finished')}</TableHead>
-                <TableHead className="num">
-                  {t('manufacturing.bom.col.output')}
-                </TableHead>
+                <TableHead className="num">{t('manufacturing.bom.col.output')}</TableHead>
                 <TableHead>{t('manufacturing.bom.col.explosion')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('manufacturing.component')}</TableHead>
@@ -426,14 +394,10 @@ export function BomPanel({
                 <TableRow key={row.id}>
                   <TableCell>{row.code}</TableCell>
                   <TableCell>{row.name}</TableCell>
-                  <TableCell>
-                    {itemMap.get(row.itemId)?.sku ?? row.itemId}
-                  </TableCell>
+                  <TableCell>{itemMap.get(row.itemId)?.sku ?? row.itemId}</TableCell>
                   <TableCell className="num">{row.outputQuantity}</TableCell>
                   <TableCell>
-                    {row.explosionMode === BomExplosionMode.STOP_AT_MAKE
-                      ? 'STOP_AT_MAKE'
-                      : 'LEAF'}
+                    {row.explosionMode === BomExplosionMode.STOP_AT_MAKE ? 'STOP_AT_MAKE' : 'LEAF'}
                   </TableCell>
                   <TableCell>
                     {row.isActive ? (
@@ -552,11 +516,7 @@ export function BomPanel({
                   <NativeSelect
                     className="w-full"
                     value={editBomExplosionMode}
-                    onChange={(e) =>
-                      setEditBomExplosionMode(
-                        e.target.value as BomExplosionMode,
-                      )
-                    }
+                    onChange={(e) => setEditBomExplosionMode(e.target.value as BomExplosionMode)}
                   >
                     <NativeSelectOption value={BomExplosionMode.LEAF}>
                       {t('manufacturing.bom.mode.leaf')}
@@ -566,16 +526,11 @@ export function BomPanel({
                     </NativeSelectOption>
                   </NativeSelect>
                 </Field>
-                <Field
-                  orientation="horizontal"
-                  className="w-auto items-center gap-2 sm:col-span-2"
-                >
+                <Field orientation="horizontal" className="w-auto items-center gap-2 sm:col-span-2">
                   <Checkbox
                     id="bom-edit-active"
                     checked={editBomActive}
-                    onCheckedChange={(checked) =>
-                      setEditBomActive(checked === true)
-                    }
+                    onCheckedChange={(checked) => setEditBomActive(checked === true)}
                   />
                   <FieldLabel htmlFor="bom-edit-active">
                     {t('manufacturing.bom.setActive')}
@@ -586,17 +541,12 @@ export function BomPanel({
 
             <section className="flex flex-col gap-3 border-t border-border pt-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="m-0 text-sm font-medium">
-                  {t('manufacturing.bom.linesHint')}
-                </h3>
+                <h3 className="m-0 text-sm font-medium">{t('manufacturing.bom.linesHint')}</h3>
                 <Button
                   type="button"
                   variant="secondary"
                   onClick={() =>
-                    setEditBomLines((prev) => [
-                      ...prev,
-                      { componentItemId: '', quantity: '1' },
-                    ])
+                    setEditBomLines((prev) => [...prev, { componentItemId: '', quantity: '1' }])
                   }
                 >
                   {t('manufacturing.bom.addLine')}
@@ -616,9 +566,7 @@ export function BomPanel({
                         onChange={(e) =>
                           setEditBomLines((prev) =>
                             prev.map((row, i) =>
-                              i === index
-                                ? { ...row, componentItemId: e.target.value }
-                                : row,
+                              i === index ? { ...row, componentItemId: e.target.value } : row,
                             ),
                           )
                         }
@@ -649,9 +597,7 @@ export function BomPanel({
                         onChange={(e) =>
                           setEditBomLines((prev) =>
                             prev.map((row, i) =>
-                              i === index
-                                ? { ...row, quantity: e.target.value }
-                                : row,
+                              i === index ? { ...row, quantity: e.target.value } : row,
                             ),
                           )
                         }
@@ -662,11 +608,7 @@ export function BomPanel({
                       type="button"
                       variant="secondary"
                       disabled={editBomLines.length <= 1}
-                      onClick={() =>
-                        setEditBomLines((prev) =>
-                          prev.filter((_, i) => i !== index),
-                        )
-                      }
+                      onClick={() => setEditBomLines((prev) => prev.filter((_, i) => i !== index))}
                     >
                       {t('manufacturing.bom.removeLine')}
                     </Button>
@@ -681,9 +623,7 @@ export function BomPanel({
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  editBomId != null && busyId === `bom-edit-${editBomId}`
-                }
+                disabled={editBomId != null && busyId === `bom-edit-${editBomId}`}
               >
                 {t('manufacturing.bom.save')}
               </Button>
@@ -712,10 +652,7 @@ export function BomPanel({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={
-                pendingDeleteBom != null &&
-                busyId === `bom-del-${pendingDeleteBom.id}`
-              }
+              disabled={pendingDeleteBom != null && busyId === `bom-del-${pendingDeleteBom.id}`}
               onClick={() => void confirmDeleteBom()}
             >
               {t('common.confirmDeleteAction')}

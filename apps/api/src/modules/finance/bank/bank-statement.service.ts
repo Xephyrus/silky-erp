@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -101,13 +97,7 @@ export class BankStatementService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toStatementDto(
-          row,
-          undefined,
-          linesByStatementId.get(row.id) ?? [],
-        ),
-      ),
+      rows.map((row) => this.toStatementDto(row, undefined, linesByStatementId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -135,14 +125,8 @@ export class BankStatementService {
     const bankAccountId = requireTrimmed(input.bankAccountId, 'bankAccountId');
     await this.bankAccounts.requireBankAccount(tenantId, bankAccountId);
     const statementDate = requireIsoDate(input.statementDate, 'statementDate');
-    const openingBalance = requireFiniteNumber(
-      input.openingBalance,
-      'openingBalance',
-    );
-    const closingBalance = requireFiniteNumber(
-      input.closingBalance,
-      'closingBalance',
-    );
+    const openingBalance = requireFiniteNumber(input.openingBalance, 'openingBalance');
+    const closingBalance = requireFiniteNumber(input.closingBalance, 'closingBalance');
     const lines = this.normalizeStatementLines(input.lines ?? []);
 
     return this.dataSource.transaction(async (manager) => {
@@ -204,23 +188,17 @@ export class BankStatementService {
         row.statementDate = requireIsoDate(input.statementDate, 'statementDate');
       }
       if (input.openingBalance !== undefined) {
-        row.openingBalance = String(
-          requireFiniteNumber(input.openingBalance, 'openingBalance'),
-        );
+        row.openingBalance = String(requireFiniteNumber(input.openingBalance, 'openingBalance'));
       }
       if (input.closingBalance !== undefined) {
-        row.closingBalance = String(
-          requireFiniteNumber(input.closingBalance, 'closingBalance'),
-        );
+        row.closingBalance = String(requireFiniteNumber(input.closingBalance, 'closingBalance'));
       }
       if (input.lines !== undefined) {
         const existing = await statementLines.find({
           where: { statementId: row.id, tenantId },
         });
         if (existing.some((line) => line.matchedJournalLineId)) {
-          throw new BadRequestException(
-            'finance.bank.cannotReplaceMatchedLines',
-          );
+          throw new BadRequestException('finance.bank.cannotReplaceMatchedLines');
         }
         const lines = this.normalizeStatementLines(input.lines);
         await statementLines.delete({ statementId: row.id, tenantId });
@@ -274,9 +252,7 @@ export class BankStatementService {
         : formatRaw === 'auto' || formatRaw === ''
           ? 'auto'
           : (() => {
-              throw new BadRequestException(
-                'finance.bank.csvFormatUnsupported',
-              );
+              throw new BadRequestException('finance.bank.csvFormatUnsupported');
             })();
 
     let parsed;
@@ -320,22 +296,11 @@ export class BankStatementService {
       });
       const existingByFingerprint = new Map<string, number>();
       for (const line of existing) {
-        const key = this.statementLineFingerprint(
-          line.txnDate,
-          Number(line.amount),
-          line.memo,
-        );
-        existingByFingerprint.set(
-          key,
-          (existingByFingerprint.get(key) ?? 0) + 1,
-        );
+        const key = this.statementLineFingerprint(line.txnDate, Number(line.amount), line.memo);
+        existingByFingerprint.set(key, (existingByFingerprint.get(key) ?? 0) + 1);
       }
       const toCreate = parsed.filter((line) => {
-        const key = this.statementLineFingerprint(
-          line.txnDate,
-          line.amount,
-          line.memo,
-        );
+        const key = this.statementLineFingerprint(line.txnDate, line.amount, line.memo);
         const remaining = existingByFingerprint.get(key) ?? 0;
         if (remaining > 0) {
           existingByFingerprint.set(key, remaining - 1);
@@ -412,8 +377,7 @@ export class BankStatementService {
       const matchedAmount = round4(matchedAbsByJl.get(line.id) ?? 0);
       const openAbs = round4(lineAbs - matchedAmount);
       if (openAbs < 1e-9) continue;
-      const openAmount =
-        signedAmount >= 0 ? openAbs : round4(-openAbs);
+      const openAmount = signedAmount >= 0 ? openAbs : round4(-openAbs);
       out.push({
         journalLineId: line.id,
         journalId: journal.id,
@@ -461,11 +425,7 @@ export class BankStatementService {
     const from = shiftIsoDate(txnDates[0]!, -dateWindowDays);
     const to = shiftIsoDate(txnDates[txnDates.length - 1]!, dateWindowDays);
 
-    const candidates = await this.listCandidates(
-      tenantId,
-      statement.bankAccountId,
-      { from, to },
-    );
+    const candidates = await this.listCandidates(tenantId, statement.bankAccountId, { from, to });
 
     const suggested = suggestBankReconMatches(
       unmatched.map((line) => ({
@@ -482,9 +442,7 @@ export class BankStatementService {
       { dateWindowDays },
     );
 
-    const candidateById = new Map(
-      candidates.map((row) => [row.journalLineId, row]),
-    );
+    const candidateById = new Map(candidates.map((row) => [row.journalLineId, row]));
     return suggested.map((row) => {
       const cand = candidateById.get(row.journalLineId);
       return {
@@ -509,10 +467,7 @@ export class BankStatementService {
 
     const pairs = input.matches.map((row, index) => ({
       lineId: requireTrimmed(row?.lineId, `matches[${index}].lineId`),
-      journalLineId: requireTrimmed(
-        row?.journalLineId,
-        `matches[${index}].journalLineId`,
-      ),
+      journalLineId: requireTrimmed(row?.journalLineId, `matches[${index}].journalLineId`),
     }));
     const lineIds = pairs.map((row) => row.lineId);
     if (new Set(lineIds).size !== lineIds.length) {
@@ -520,9 +475,7 @@ export class BankStatementService {
     }
     const journalLineIds = pairs.map((row) => row.journalLineId);
     if (new Set(journalLineIds).size !== journalLineIds.length) {
-      throw new BadRequestException(
-        'finance.bank.confirmMatchesDuplicateJournalLine',
-      );
+      throw new BadRequestException('finance.bank.confirmMatchesDuplicateJournalLine');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -602,9 +555,7 @@ export class BankStatementService {
       throw new NotFoundException('finance.bank.journalLineNotFound');
     }
     if (journalLine.accountId !== bankAccount.glAccountId) {
-      throw new BadRequestException(
-        'finance.bank.journalLineAccountMismatch',
-      );
+      throw new BadRequestException('finance.bank.journalLineAccountMismatch');
     }
 
     const journal = await journals.findOne({
@@ -622,9 +573,7 @@ export class BankStatementService {
     const debit = Number(journalLine.debit);
     const credit = Number(journalLine.credit);
     if (debit > 1e-9 && credit > 1e-9) {
-      throw new BadRequestException(
-        'finance.bank.journalLineDebitOrCreditOnly',
-      );
+      throw new BadRequestException('finance.bank.journalLineDebitOrCreditOnly');
     }
     const jlSigned = round4(debit - credit);
     const jlAbs = round4(Math.abs(jlSigned));
@@ -636,10 +585,7 @@ export class BankStatementService {
       where: { tenantId, matchedJournalLineId: journalLineId },
     });
     const alreadyMatchedAbs = round4(
-      alreadyMatchedRows.reduce(
-        (sum, row) => sum + Math.abs(Number(row.amount)),
-        0,
-      ),
+      alreadyMatchedRows.reduce((sum, row) => sum + Math.abs(Number(row.amount)), 0),
     );
     const openAbs = round4(jlAbs - alreadyMatchedAbs);
     if (openAbs < 1e-9) {
@@ -657,32 +603,22 @@ export class BankStatementService {
       throw new BadRequestException('finance.bank.matchAmountCannotBeZero');
     }
     if (Math.sign(matchAmount) !== Math.sign(lineAmount)) {
-      throw new BadRequestException(
-        'finance.bank.matchAmountSameSign',
-      );
+      throw new BadRequestException('finance.bank.matchAmountSameSign');
     }
     if (Math.abs(matchAmount) - Math.abs(lineAmount) > 1e-9) {
-      throw new BadRequestException(
-        'finance.bank.matchExceedsLineAmount',
-      );
+      throw new BadRequestException('finance.bank.matchExceedsLineAmount');
     }
     matchAmount = round4(matchAmount);
 
     if (matchAmount > 0) {
       if (!(jlSigned > 0) || credit > 1e-9) {
-        throw new BadRequestException(
-          'finance.bank.inflowRequiresDebitOpen',
-        );
+        throw new BadRequestException('finance.bank.inflowRequiresDebitOpen');
       }
     } else if (!(jlSigned < 0) || debit > 1e-9) {
-      throw new BadRequestException(
-        'finance.bank.outflowRequiresCreditOpen',
-      );
+      throw new BadRequestException('finance.bank.outflowRequiresCreditOpen');
     }
     if (Math.abs(matchAmount) - openAbs > 1e-9) {
-      throw new BadRequestException(
-        'finance.bank.matchExceedsJournalOpen',
-      );
+      throw new BadRequestException('finance.bank.matchExceedsJournalOpen');
     }
 
     const remainder = round4(lineAmount - matchAmount);
@@ -767,10 +703,7 @@ export class BankStatementService {
   }
 
   /** Reopen a RECONCILED statement so matches can be adjusted again. */
-  async reopenStatement(
-    tenantId: string,
-    statementId: string,
-  ): Promise<BankStatementDto> {
+  async reopenStatement(tenantId: string, statementId: string): Promise<BankStatementDto> {
     return this.dataSource.transaction(async (manager) => {
       const statements = manager.getRepository(BankStatementEntity);
       const statementLines = manager.getRepository(BankStatementLineEntity);
@@ -794,10 +727,7 @@ export class BankStatementService {
     });
   }
 
-  async completeStatement(
-    tenantId: string,
-    statementId: string,
-  ): Promise<BankStatementDto> {
+  async completeStatement(tenantId: string, statementId: string): Promise<BankStatementDto> {
     return this.dataSource.transaction(async (manager) => {
       const statements = manager.getRepository(BankStatementEntity);
       const statementLines = manager.getRepository(BankStatementLineEntity);
@@ -831,24 +761,19 @@ export class BankStatementService {
 
       const opening = Number(statement.openingBalance);
       const closing = Number(statement.closingBalance);
-      const sumLines = round4(
-        lines.reduce(
-          (sum, line) => round4(sum + Number(line.amount)),
-          0,
-        ),
-      );
+      const sumLines = round4(lines.reduce((sum, line) => round4(sum + Number(line.amount)), 0));
       const expectedClosing = round4(opening + sumLines);
       if (Math.abs(expectedClosing - closing) > 1e-9) {
-        throw new BadRequestException({ message: 'finance.bank.openingPlusLinesMismatch', args: { expectedClosing, closing } });
+        throw new BadRequestException({
+          message: 'finance.bank.openingPlusLinesMismatch',
+          args: { expectedClosing, closing },
+        });
       }
 
       const claimedByJl = new Map<string, number>();
       for (const line of lines) {
         const jlId = line.matchedJournalLineId!;
-        claimedByJl.set(
-          jlId,
-          round4((claimedByJl.get(jlId) ?? 0) + Number(line.amount)),
-        );
+        claimedByJl.set(jlId, round4((claimedByJl.get(jlId) ?? 0) + Number(line.amount)));
       }
 
       let matchedNet = 0;
@@ -857,7 +782,10 @@ export class BankStatementService {
           where: { id: jlId, tenantId },
         });
         if (!jl) {
-          throw new BadRequestException({ message: 'finance.bank.matchedJournalLineNotFound', args: { journalLineId: jlId } });
+          throw new BadRequestException({
+            message: 'finance.bank.matchedJournalLineNotFound',
+            args: { journalLineId: jlId },
+          });
         }
         if (jl.accountId !== bank.glAccountId) {
           throw new BadRequestException({
@@ -876,24 +804,30 @@ export class BankStatementService {
         }
         const jlSigned = round4(Number(jl.debit) - Number(jl.credit));
         if (Math.sign(claimed) !== Math.sign(jlSigned) && Math.abs(claimed) > 1e-9) {
-          throw new BadRequestException({ message: 'finance.bank.matchedAmountsWrongSign', args: { journalLineId: jlId } });
+          throw new BadRequestException({
+            message: 'finance.bank.matchedAmountsWrongSign',
+            args: { journalLineId: jlId },
+          });
         }
         const globalRows = await statementLines.find({
           where: { tenantId, matchedJournalLineId: jlId },
         });
         const globalMatchedAbs = round4(
-          globalRows.reduce(
-            (sum, row) => round4(sum + Math.abs(Number(row.amount))),
-            0,
-          ),
+          globalRows.reduce((sum, row) => round4(sum + Math.abs(Number(row.amount))), 0),
         );
         if (globalMatchedAbs - Math.abs(jlSigned) > 1e-9) {
-          throw new BadRequestException({ message: 'finance.bank.matchedAmountsExceed', args: { journalLineId: jlId } });
+          throw new BadRequestException({
+            message: 'finance.bank.matchedAmountsExceed',
+            args: { journalLineId: jlId },
+          });
         }
         matchedNet = round4(matchedNet + claimed);
       }
       if (Math.abs(matchedNet - sumLines) > 1e-9) {
-        throw new BadRequestException({ message: 'finance.bank.matchedNetMismatch', args: { matchedNet, sumLines } });
+        throw new BadRequestException({
+          message: 'finance.bank.matchedNetMismatch',
+          args: { matchedNet, sumLines },
+        });
       }
 
       statement.status = BankStatementStatus.RECONCILED;
@@ -905,15 +839,14 @@ export class BankStatementService {
 
   private assertDraft(row: BankStatementEntity): void {
     if (row.status !== BankStatementStatus.DRAFT) {
-      throw new BadRequestException({ message: 'finance.bank.cannotModifyStatementStatus', args: { status: row.status } });
+      throw new BadRequestException({
+        message: 'finance.bank.cannotModifyStatementStatus',
+        args: { status: row.status },
+      });
     }
   }
 
-  private statementLineFingerprint(
-    txnDate: string,
-    amount: number,
-    memo: string | null,
-  ): string {
+  private statementLineFingerprint(txnDate: string, amount: number, memo: string | null): string {
     return `${txnDate}|${round4(amount).toFixed(4)}|${String(memo ?? '').trim()}`;
   }
 
@@ -927,7 +860,10 @@ export class BankStatementService {
       const label = `lines[${index}]`;
       const amount = requireFiniteNumber(line.amount, `${label}.amount`);
       if (Math.abs(amount) < 1e-9) {
-        throw new BadRequestException({ message: 'finance.bank.indexedAmountCannotBeZero', args: { label: label } });
+        throw new BadRequestException({
+          message: 'finance.bank.indexedAmountCannotBeZero',
+          args: { label: label },
+        });
       }
       const memoRaw = line.memo?.trim();
       return {
@@ -939,9 +875,7 @@ export class BankStatementService {
   }
 
   /** Absolute matched amounts keyed by journal line id (tenant-wide). */
-  private async matchedAbsByJournalLineId(
-    tenantId: string,
-  ): Promise<Map<string, number>> {
+  private async matchedAbsByJournalLineId(tenantId: string): Promise<Map<string, number>> {
     const rows = await this.statementLines.find({
       where: { tenantId, matchedJournalLineId: Not(IsNull()) },
       select: ['matchedJournalLineId', 'amount'],

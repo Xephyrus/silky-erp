@@ -37,11 +37,7 @@ export async function runFinanceFxSuite({
       reason: 'smoke fx invoice stock',
     },
   });
-  const fxSoApproved = await submitAndApproveSalesOrder(
-    token,
-    fxSo.id,
-    warehouse.id,
-  );
+  const fxSoApproved = await submitAndApproveSalesOrder(token, fxSo.id, warehouse.id);
   await req(`/sales-orders/${fxSo.id}/ship`, {
     method: 'POST',
     token,
@@ -110,9 +106,7 @@ export async function runFinanceFxSuite({
     )}`,
     { token },
   );
-  const fxUsdLine = (fxExposurePreview.ar?.lines ?? []).find(
-    (row) => row.currency === 'USD',
-  );
+  const fxUsdLine = (fxExposurePreview.ar?.lines ?? []).find((row) => row.currency === 'USD');
   results.push({
     step: 'fx-exposure-preview',
     ok:
@@ -120,12 +114,8 @@ export async function runFinanceFxSuite({
       Boolean(fxUsdLine) &&
       Math.abs(Number(fxUsdLine.openDocAmount) - fxDocTotal) < 0.0001 &&
       Math.abs(Number(fxUsdLine.atInvoiceRateBase) - fxBaseTotal) < 0.0001 &&
-      Math.abs(
-        Number(fxUsdLine.atClosingRateBase) - fxDocTotal * 8,
-      ) < 0.0001 &&
-      Math.abs(
-        Number(fxExposurePreview.ar.delta) - fxDocTotal,
-      ) < 0.0001,
+      Math.abs(Number(fxUsdLine.atClosingRateBase) - fxDocTotal * 8) < 0.0001 &&
+      Math.abs(Number(fxExposurePreview.ar.delta) - fxDocTotal) < 0.0001,
     openDoc: fxUsdLine?.openDocAmount,
     atInvoice: fxUsdLine?.atInvoiceRateBase,
     atClosing: fxUsdLine?.atClosingRateBase,
@@ -134,9 +124,10 @@ export async function runFinanceFxSuite({
 
   const fxAccounts = await req('/gl/accounts?pageSize=100', { token });
   const fxAcctByCode = new Map(
-    (Array.isArray(fxAccounts) ? fxAccounts : fxAccounts?.items ?? []).map(
-      (row) => [row.code, row.id],
-    ),
+    (Array.isArray(fxAccounts) ? fxAccounts : (fxAccounts?.items ?? [])).map((row) => [
+      row.code,
+      row.id,
+    ]),
   );
   const fxArAccountId = fxAcctByCode.get('1122');
   const fxPlAccountId = fxAcctByCode.get('6603');
@@ -204,14 +195,12 @@ export async function runFinanceFxSuite({
     },
   });
   await submitAndApproveGlJournal(token, foreignCashJournalDraft.id);
-  const balancesForeignCash = await req(
-    '/gl/account-balances?asOf=2026-11-15&pageSize=100',
-    { token },
+  const balancesForeignCash = await req('/gl/account-balances?asOf=2026-11-15&pageSize=100', {
+    token,
+  });
+  const usdCashBal = (Array.isArray(balancesForeignCash) ? balancesForeignCash : []).find(
+    (row) => row.accountId === usdCashAccount.id,
   );
-  const usdCashBal = (Array.isArray(balancesForeignCash)
-    ? balancesForeignCash
-    : []
-  ).find((row) => row.accountId === usdCashAccount.id);
   results.push({
     step: 'foreign-cash-line-balance',
     ok:
@@ -241,5 +230,4 @@ export async function runFinanceFxSuite({
       Math.abs(Number(cashExposureLine.delta) - 10) < 0.0001,
     delta: cashExposureLine?.delta,
   });
-
 }

@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Employee SI/HF rates + contribution base; payroll line withholdings / net pay.
  */
-export class EmployeeSocialContribution1734040000000
-  implements MigrationInterface
-{
+export class EmployeeSocialContribution1734040000000 implements MigrationInterface {
   name = 'EmployeeSocialContribution1734040000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

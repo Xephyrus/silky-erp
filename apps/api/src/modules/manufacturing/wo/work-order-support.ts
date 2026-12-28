@@ -1,18 +1,8 @@
-import {
-  BadRequestException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
-import {
-  SalesOrderStatus,
-  WorkOrderStatus,
-} from '@silky/common';
-import type {
-  WorkOrderDto,
-  WorkOrderLineDto,
-  WorkOrderOperationDto,
-} from '@silky/contracts';
+import { SalesOrderStatus, WorkOrderStatus } from '@silky/common';
+import type { WorkOrderDto, WorkOrderLineDto, WorkOrderOperationDto } from '@silky/contracts';
 import {
   PurchaseOrderEntity,
   PurchaseOrderLineEntity,
@@ -25,10 +15,7 @@ import { GlService } from '../../finance/gl/gl.service.js';
 import { InventoryService } from '../../inventory/inventory.service.js';
 import { BomExplodeError } from '../resources/bom-explode.util.js';
 import { parseScheduledSegments } from '../resources/capacity.util.js';
-import {
-  laborCostAmount,
-  plannedOperationMinutes,
-} from '../resources/routing-time.util.js';
+import { laborCostAmount, plannedOperationMinutes } from '../resources/routing-time.util.js';
 import {
   addIssuedWipCostLayer,
   issueLineAmount,
@@ -41,9 +28,7 @@ import {
 export function rethrowBomExplode(error: unknown): never {
   if (error instanceof BomExplodeError) {
     throw new BadRequestException(
-      error.args
-        ? { message: error.message, args: error.args }
-        : error.message,
+      error.args ? { message: error.message, args: error.args } : error.message,
     );
   }
   throw error;
@@ -64,7 +49,10 @@ export const FIRM_SALES_ORDER_FOR_PEG: SalesOrderStatus[] = [
 export function requirePositiveQty(value: unknown, field: string): number {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) {
-    throw new BadRequestException({ message: 'manufacturing.workOrder.positiveNumber', args: { field } });
+    throw new BadRequestException({
+      message: 'manufacturing.workOrder.positiveNumber',
+      args: { field },
+    });
   }
   return Math.round(n * 10000) / 10000;
 }
@@ -106,11 +94,7 @@ export class WorkOrderSupportService {
     }
     const [y, m, d] = trimmed.split('-').map((part) => Number(part));
     const dt = new Date(Date.UTC(y, m - 1, d));
-    if (
-      dt.getUTCFullYear() !== y ||
-      dt.getUTCMonth() !== m - 1 ||
-      dt.getUTCDate() !== d
-    ) {
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
       throw new BadRequestException({
         message: 'manufacturing.workOrder.invalidDueDate',
         args: { field: 'dueDate' },
@@ -123,9 +107,7 @@ export class WorkOrderSupportService {
     const key = String(raw ?? '').trim();
     if (!key) return null;
     if (key.length > 120) {
-      throw new BadRequestException(
-        'manufacturing.workOrder.idempotencyKeyTooLong',
-      );
+      throw new BadRequestException('manufacturing.workOrder.idempotencyKeyTooLong');
     }
     return key;
   }
@@ -137,11 +119,9 @@ export class WorkOrderSupportService {
     action: string,
     requestKey: string,
   ): Promise<boolean> {
-    const row = await manager
-      .getRepository(WorkOrderActionRequestEntity)
-      .findOne({
-        where: { tenantId, workOrderId, action, requestKey },
-      });
+    const row = await manager.getRepository(WorkOrderActionRequestEntity).findOne({
+      where: { tenantId, workOrderId, action, requestKey },
+    });
     return Boolean(row);
   }
 
@@ -153,9 +133,7 @@ export class WorkOrderSupportService {
     requestKey: string,
   ): Promise<void> {
     const repo = manager.getRepository(WorkOrderActionRequestEntity);
-    await repo.save(
-      repo.create({ tenantId, workOrderId, action, requestKey }),
-    );
+    await repo.save(repo.create({ tenantId, workOrderId, action, requestKey }));
   }
 
   async resolveLastPurchaseUnitPrices(
@@ -268,10 +246,7 @@ export class WorkOrderSupportService {
       const snapshot = addIssuedWipCostLayer({
         issuedWipLayers: entry.line.issuedWipLayers,
         issuedQuantityBefore: roundWipAmount(
-          Math.max(
-            0,
-            Number(entry.line.issuedQuantity) - Number(entry.quantity),
-          ),
+          Math.max(0, Number(entry.line.issuedQuantity) - Number(entry.quantity)),
         ),
         issuedWipAmountBefore: Number(entry.line.issuedWipAmount ?? 0),
         quantity: entry.quantity,
@@ -296,9 +271,7 @@ export class WorkOrderSupportService {
       manager,
     );
     row.glEventSeq = nextSeq;
-    row.wipAmount = String(
-      roundWipAmount(Number(row.wipAmount ?? 0) + amount),
-    );
+    row.wipAmount = String(roundWipAmount(Number(row.wipAmount ?? 0) + amount));
   }
 
   async toWorkOrderDto(
@@ -339,9 +312,7 @@ export class WorkOrderSupportService {
       dueDate: row.dueDate ?? null,
       kitLocked: row.kitLocked === true,
       lines: resolved.map((line) => this.toWorkOrderLineDto(line)),
-      operations: resolvedOps.map((op) =>
-        this.toWorkOrderOperationDto(op, plannedQuantity),
-      ),
+      operations: resolvedOps.map((op) => this.toWorkOrderOperationDto(op, plannedQuantity)),
     };
   }
 
@@ -369,13 +340,9 @@ export class WorkOrderSupportService {
       plannedQuantity,
     });
     const actualMinutes =
-      op.actualMinutes == null || op.actualMinutes === ''
-        ? null
-        : Number(op.actualMinutes);
+      op.actualMinutes == null || op.actualMinutes === '' ? null : Number(op.actualMinutes);
     const billableMinutes =
-      actualMinutes != null && Number.isFinite(actualMinutes)
-        ? actualMinutes
-        : plannedMinutes;
+      actualMinutes != null && Number.isFinite(actualMinutes) ? actualMinutes : plannedMinutes;
     return {
       id: op.id,
       sequence: op.sequence,
@@ -386,10 +353,7 @@ export class WorkOrderSupportService {
       runMinutesPerUnit,
       laborRatePerHour,
       plannedMinutes,
-      actualMinutes:
-        actualMinutes != null && Number.isFinite(actualMinutes)
-          ? actualMinutes
-          : null,
+      actualMinutes: actualMinutes != null && Number.isFinite(actualMinutes) ? actualMinutes : null,
       employeeId: op.employeeId ?? null,
       completedAt: op.completedAt ?? null,
       scheduledDate: op.scheduledDate ?? null,

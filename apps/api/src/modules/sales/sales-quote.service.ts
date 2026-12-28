@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import {
@@ -125,9 +121,7 @@ export class SalesQuoteService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toSalesQuoteDto(row, linesByQuoteId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toSalesQuoteDto(row, linesByQuoteId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -148,10 +142,7 @@ export class SalesQuoteService {
     return this.toSalesQuoteDto(quote);
   }
 
-  async createSalesQuote(
-    tenantId: string,
-    input: CreateSalesQuoteRequest,
-  ): Promise<SalesQuoteDto> {
+  async createSalesQuote(tenantId: string, input: CreateSalesQuoteRequest): Promise<SalesQuoteDto> {
     const customer = await this.customers.findOne({
       where: { id: input.customerId, tenantId },
     });
@@ -360,10 +351,7 @@ export class SalesQuoteService {
     if (!quote) {
       throw new NotFoundException('sales.quote.notFound');
     }
-    if (
-      quote.status !== SalesQuoteStatus.DRAFT &&
-      quote.status !== SalesQuoteStatus.SENT
-    ) {
+    if (quote.status !== SalesQuoteStatus.DRAFT && quote.status !== SalesQuoteStatus.SENT) {
       throw new BadRequestException({
         message: 'sales.quote.cannotCancelStatus',
         args: { status: quote.status },
@@ -374,10 +362,7 @@ export class SalesQuoteService {
     return this.toSalesQuoteDto(quote);
   }
 
-  async convertSalesQuote(
-    tenantId: string,
-    quoteId: string,
-  ): Promise<ConvertSalesQuoteResult> {
+  async convertSalesQuote(tenantId: string, quoteId: string): Promise<ConvertSalesQuoteResult> {
     return this.dataSource.transaction(async (manager) => {
       const quotes = manager.getRepository(SalesQuoteEntity);
       const quoteLines = manager.getRepository(SalesQuoteLineEntity);
@@ -490,10 +475,7 @@ export class SalesQuoteService {
     };
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }
@@ -509,5 +491,4 @@ export class SalesQuoteService {
     }
     return trimmed;
   }
-
 }

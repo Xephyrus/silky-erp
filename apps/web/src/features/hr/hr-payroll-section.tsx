@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { GlAccountType, PayrollRunStatus } from '@silky/common';
 import {
   Button,
@@ -308,7 +302,8 @@ export function HrPayrollSection() {
         <form className="form-grid mb-4" onSubmit={onSavePayrollGlMapping}>
           <label>
             {t('hr.payrollMappingExpense')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={mapExpenseId}
               onChange={(e) => setMapExpenseId(e.target.value)}
               required
@@ -323,7 +318,8 @@ export function HrPayrollSection() {
           </label>
           <label>
             {t('hr.payrollMappingWages')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={mapWagesId}
               onChange={(e) => setMapWagesId(e.target.value)}
               required
@@ -338,7 +334,8 @@ export function HrPayrollSection() {
           </label>
           <label>
             {t('hr.payrollMappingSocial')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={mapSocialId}
               onChange={(e) => setMapSocialId(e.target.value)}
               required

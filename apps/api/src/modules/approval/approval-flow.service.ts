@@ -38,13 +38,8 @@ export class ApprovalFlowService {
     private readonly users: Repository<UserEntity>,
   ) {}
 
-  async list(
-    tenantId: string,
-    documentType?: ApprovalDocumentType,
-  ): Promise<ApprovalFlowDto[]> {
-    const where = documentType
-      ? { tenantId, documentType }
-      : { tenantId };
+  async list(tenantId: string, documentType?: ApprovalDocumentType): Promise<ApprovalFlowDto[]> {
+    const where = documentType ? { tenantId, documentType } : { tenantId };
     const flows = await this.flows.find({
       where,
       order: { documentType: 'ASC' },
@@ -98,38 +93,23 @@ export class ApprovalFlowService {
         amountMin = n.toFixed(4);
       }
       const fromList = Array.isArray(step.approverRoleIds)
-        ? step.approverRoleIds
-            .map((id) => String(id ?? '').trim())
-            .filter(Boolean)
+        ? step.approverRoleIds.map((id) => String(id ?? '').trim()).filter(Boolean)
         : [];
       const legacy = step.approverRoleId?.trim() || null;
-      const roleIds =
-        fromList.length > 0 ? [...new Set(fromList)] : legacy ? [legacy] : [];
+      const roleIds = fromList.length > 0 ? [...new Set(fromList)] : legacy ? [legacy] : [];
       const userIds = Array.isArray(step.approverUserIds)
-        ? [
-            ...new Set(
-              step.approverUserIds
-                .map((id) => String(id ?? '').trim())
-                .filter(Boolean),
-            ),
-          ]
+        ? [...new Set(step.approverUserIds.map((id) => String(id ?? '').trim()).filter(Boolean))]
         : [];
       const rawMode = String(step.decisionMode ?? ApprovalStepDecisionMode.ANY)
         .trim()
         .toUpperCase();
-      if (
-        rawMode !== ApprovalStepDecisionMode.ANY &&
-        rawMode !== ApprovalStepDecisionMode.ALL
-      ) {
+      if (rawMode !== ApprovalStepDecisionMode.ANY && rawMode !== ApprovalStepDecisionMode.ALL) {
         throw new BadRequestException({
           message: 'approval.decisionModeInvalid',
           args: { index },
         });
       }
-      if (
-        rawMode === ApprovalStepDecisionMode.ALL &&
-        roleIds.length + userIds.length < 2
-      ) {
+      if (rawMode === ApprovalStepDecisionMode.ALL && roleIds.length + userIds.length < 2) {
         throw new BadRequestException({
           message: 'approval.allNeedsMultipleParties',
           args: { index },
@@ -148,9 +128,7 @@ export class ApprovalFlowService {
     if (orders.size !== normalized.length) {
       throw new BadRequestException('approval.stepOrderUnique');
     }
-    const allRoleIds = [
-      ...new Set(normalized.flatMap((step) => step.approverRoleIds)),
-    ];
+    const allRoleIds = [...new Set(normalized.flatMap((step) => step.approverRoleIds))];
     for (const roleId of allRoleIds) {
       const role = await this.roles.findOne({
         where: { id: roleId, tenantId },
@@ -162,9 +140,7 @@ export class ApprovalFlowService {
         });
       }
     }
-    const allUserIds = [
-      ...new Set(normalized.flatMap((step) => step.approverUserIds)),
-    ];
+    const allUserIds = [...new Set(normalized.flatMap((step) => step.approverUserIds))];
     for (const userId of allUserIds) {
       const user = await this.users.findOne({
         where: { id: userId, tenantId },
@@ -190,10 +166,10 @@ export class ApprovalFlowService {
           status: ApprovalRequestStatus.PENDING,
         });
       if (flow) {
-        pendingQb.andWhere(
-          '(req.documentType = :documentType OR req.flowId = :flowId)',
-          { documentType, flowId: flow.id },
-        );
+        pendingQb.andWhere('(req.documentType = :documentType OR req.flowId = :flowId)', {
+          documentType,
+          flowId: flow.id,
+        });
       } else {
         pendingQb.andWhere('req.documentType = :documentType', {
           documentType,
@@ -207,10 +183,7 @@ export class ApprovalFlowService {
         });
       }
 
-      const name =
-        input.name?.trim() ||
-        flow?.name ||
-        `${documentType} approval`;
+      const name = input.name?.trim() || flow?.name || `${documentType} approval`;
       const isActive = input.isActive ?? flow?.isActive ?? true;
       if (!flow) {
         flow = await flows.save(
@@ -301,11 +274,7 @@ export class ApprovalFlowService {
   }
 
   private assertDocumentType(documentType: string): void {
-    if (
-      !Object.values(ApprovalDocumentType).includes(
-        documentType as ApprovalDocumentType,
-      )
-    ) {
+    if (!Object.values(ApprovalDocumentType).includes(documentType as ApprovalDocumentType)) {
       throw new BadRequestException({
         message: 'approval.invalidDocumentType',
         args: { documentType },

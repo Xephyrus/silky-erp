@@ -6,7 +6,7 @@
 
 - TypeScript **strict** mode everywhere (`strict: true`, no implicit `any`).
 - Package manager: **pnpm** only (`packageManager` field pinned). Do not commit `package-lock.json` or `yarn.lock`.
-- Format with Prettier (`pnpm exec prettier` / editor format-on-save). Root [`.prettierrc`](../.prettierrc) is the only style source (`singleQuote: true`, `semi: true`); `.vscode/settings.json` enables `formatOnSave`, so saves rewrite to that config. shadcn-generated `@silky/ui` components historically used double quotes / no semis — treat as debt; **format files you touch**, do not mass-reformat the monorepo for quotes alone. Undo then save will re-apply format; that is expected.
+- Format with Prettier: root [`.prettierrc`](../.prettierrc) is the only style source (`singleQuote: true`, `semi: true`, etc.); ignore list in [`.prettierignore`](../.prettierignore). Locally: `pnpm format` / `pnpm format:check`. Editor `.vscode/settings.json` enables `formatOnSave`, so saves rewrite to that config. Undo then save will re-apply format; that is expected.
 - Prefer explicit return types on exported functions and public class methods.
 - API packages use NodeNext + `.js` import specifiers; `@silky/ui` uses extensionless imports for Next.js bundling.
 - Run the API with SWC (`pnpm dev:api`) — do not use plain `tsx` for Nest/TypeORM (legacy decorators).
@@ -23,7 +23,7 @@ Phase 1 already split bloated domain services and mega pages. **Keep that discip
 3. **Subdomain folders, not flat mega-files**: When a file keeps growing (~>800–1000 lines or mixed responsibilities), split peers by duty and place them under subdomain folders (e.g. `finance/{ar-ap,gl,bank,periods}`, `manufacturing/{wo,sco,resources}`, `hr/{employees,punch,shifts,leave,payroll}`). Roots usually keep `*.module`, the facade, and optionally one shell controller. Skip pointless barrel `index.ts` files.
 4. **Delete dead code before extracting**: On the web, drop unused blocks from giant `*Console` / `*-client` files, then extract `*-panel.tsx` by tab/flow. On the API, clarify boundaries (query vs mutate, CRUD vs fulfillment, accounts vs recon) before moving files. No cosmetic renames-only churn.
 5. **Pure logic in `*.util.ts` + Vitest**: Tax split, aging days, FIFO filters, payroll formulas, punch parsers, etc. live as Nest-free utils next to the subdomain with unit tests. Regress via `pnpm test` / `pnpm smoke:business`; splits must not change UX/API contracts.
-6. **Splits are not features**: Separate refactor commits from feature work; explain *why* maintainability improved. Afterward run `pnpm typecheck` and relevant Vitest.
+6. **Splits are not features**: Separate refactor commits from feature work; explain _why_ maintainability improved. Afterward run `pnpm typecheck` and relevant Vitest.
 
 Facade ↔ peer inventory: `docs/DEV_NOTES_EN.md` (“Domain service split”). Architecture overview: `docs/ARCHITECTURE_EN.md`.
 

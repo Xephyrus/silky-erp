@@ -29,12 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import type {
-  ItemDto,
-  PageMeta,
-  RoutingDto,
-  WorkCenterDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, RoutingDto, WorkCenterDto } from '@silky/contracts';
 import { TableSkeleton } from '../../components/page-loading';
 import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
@@ -98,17 +93,10 @@ export function RoutingPanel({
   const [editRtName, setEditRtName] = useState('');
   const [editRtItemId, setEditRtItemId] = useState('');
   const [editRtActive, setEditRtActive] = useState(true);
-  const [editRtOps, setEditRtOps] = useState<RoutingOpDraft[]>([
-    emptyOpDraft(),
-  ]);
-  const [pendingDeleteRt, setPendingDeleteRt] = useState<RoutingDto | null>(
-    null,
-  );
+  const [editRtOps, setEditRtOps] = useState<RoutingOpDraft[]>([emptyOpDraft()]);
+  const [pendingDeleteRt, setPendingDeleteRt] = useState<RoutingDto | null>(null);
 
-  const itemMap = useMemo(
-    () => new Map(items.map((row) => [row.id, row])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
   const workCenterMap = useMemo(
     () => new Map(liveWorkCenters.map((row) => [row.id, row])),
     [liveWorkCenters],
@@ -237,27 +225,15 @@ export function RoutingPanel({
           <div className="form-grid">
             <Field>
               <FieldLabel>{t('common.encoding')}</FieldLabel>
-              <Input
-                value={rtCode}
-                onChange={(e) => setRtCode(e.target.value)}
-                required
-              />
+              <Input value={rtCode} onChange={(e) => setRtCode(e.target.value)} required />
             </Field>
             <Field>
               <FieldLabel>{t('common.name')}</FieldLabel>
-              <Input
-                value={rtName}
-                onChange={(e) => setRtName(e.target.value)}
-                required
-              />
+              <Input value={rtName} onChange={(e) => setRtName(e.target.value)} required />
             </Field>
             <Field>
               <FieldLabel>{t('manufacturing.finished')}</FieldLabel>
-              <NativeSelect
-                value={rtItemId}
-                onChange={(e) => setRtItemId(e.target.value)}
-                required
-              >
+              <NativeSelect value={rtItemId} onChange={(e) => setRtItemId(e.target.value)} required>
                 <NativeSelectOption value="">
                   {t('manufacturing.bom.selectFinished')}
                 </NativeSelectOption>
@@ -274,9 +250,7 @@ export function RoutingPanel({
                 checked={rtActive}
                 onCheckedChange={(v) => setRtActive(v === true)}
               />
-              <FieldLabel htmlFor="rt-active">
-                {t('manufacturing.routing.setActive')}
-              </FieldLabel>
+              <FieldLabel htmlFor="rt-active">{t('manufacturing.routing.setActive')}</FieldLabel>
             </Field>
           </div>
           <div>
@@ -304,9 +278,7 @@ export function RoutingPanel({
                     onChange={(e) =>
                       setRtOps((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, workCenterId: e.target.value }
-                            : row,
+                          i === index ? { ...row, workCenterId: e.target.value } : row,
                         ),
                       )
                     }
@@ -345,9 +317,7 @@ export function RoutingPanel({
                     onChange={(e) =>
                       setRtOps((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, setupMinutes: e.target.value }
-                            : row,
+                          i === index ? { ...row, setupMinutes: e.target.value } : row,
                         ),
                       )
                     }
@@ -360,9 +330,7 @@ export function RoutingPanel({
                     onChange={(e) =>
                       setRtOps((prev) =>
                         prev.map((row, i) =>
-                          i === index
-                            ? { ...row, runMinutesPerUnit: e.target.value }
-                            : row,
+                          i === index ? { ...row, runMinutesPerUnit: e.target.value } : row,
                         ),
                       )
                     }
@@ -372,9 +340,7 @@ export function RoutingPanel({
                   type="button"
                   variant="secondary"
                   disabled={rtOps.length <= 1}
-                  onClick={() =>
-                    setRtOps((prev) => prev.filter((_, i) => i !== index))
-                  }
+                  onClick={() => setRtOps((prev) => prev.filter((_, i) => i !== index))}
                 >
                   {t('manufacturing.bom.removeLine')}
                 </Button>
@@ -426,9 +392,7 @@ export function RoutingPanel({
                 <TableRow key={row.id}>
                   <TableCell>{row.code}</TableCell>
                   <TableCell>{row.name}</TableCell>
-                  <TableCell>
-                    {itemMap.get(row.itemId)?.sku ?? row.itemId}
-                  </TableCell>
+                  <TableCell>{itemMap.get(row.itemId)?.sku ?? row.itemId}</TableCell>
                   <TableCell>
                     {row.isActive ? (
                       <StatusBadge status="ACTIVE" />
@@ -530,10 +494,7 @@ export function RoutingPanel({
                     ))}
                   </NativeSelect>
                 </Field>
-                <Field
-                  orientation="horizontal"
-                  className="w-auto items-center gap-2 sm:col-span-2"
-                >
+                <Field orientation="horizontal" className="w-auto items-center gap-2 sm:col-span-2">
                   <Checkbox
                     id="rt-edit-active"
                     checked={editRtActive}
@@ -548,9 +509,7 @@ export function RoutingPanel({
 
             <section className="flex flex-col gap-3 border-t border-border pt-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="m-0 text-sm font-medium">
-                  {t('manufacturing.routing.opsHint')}
-                </h3>
+                <h3 className="m-0 text-sm font-medium">{t('manufacturing.routing.opsHint')}</h3>
                 <Button
                   type="button"
                   variant="secondary"
@@ -583,9 +542,7 @@ export function RoutingPanel({
                         onChange={(e) =>
                           setEditRtOps((prev) =>
                             prev.map((row, i) =>
-                              i === index
-                                ? { ...row, sequence: e.target.value }
-                                : row,
+                              i === index ? { ...row, sequence: e.target.value } : row,
                             ),
                           )
                         }
@@ -593,18 +550,14 @@ export function RoutingPanel({
                       />
                     </Field>
                     <Field>
-                      <FieldLabel>
-                        {t('manufacturing.workCenter.title')}
-                      </FieldLabel>
+                      <FieldLabel>{t('manufacturing.workCenter.title')}</FieldLabel>
                       <NativeSelect
                         className="w-full"
                         value={op.workCenterId}
                         onChange={(e) =>
                           setEditRtOps((prev) =>
                             prev.map((row, i) =>
-                              i === index
-                                ? { ...row, workCenterId: e.target.value }
-                                : row,
+                              i === index ? { ...row, workCenterId: e.target.value } : row,
                             ),
                           )
                         }
@@ -614,9 +567,7 @@ export function RoutingPanel({
                           {t('manufacturing.routing.selectWorkCenter')}
                         </NativeSelectOption>
                         {liveWorkCenters
-                          .filter(
-                            (wc) => wc.isActive || wc.id === op.workCenterId,
-                          )
+                          .filter((wc) => wc.isActive || wc.id === op.workCenterId)
                           .map((wc) => (
                             <NativeSelectOption key={wc.id} value={wc.id}>
                               {wc.code} · {wc.name}
@@ -631,9 +582,7 @@ export function RoutingPanel({
                         onChange={(e) =>
                           setEditRtOps((prev) =>
                             prev.map((row, i) =>
-                              i === index
-                                ? { ...row, name: e.target.value }
-                                : row,
+                              i === index ? { ...row, name: e.target.value } : row,
                             ),
                           )
                         }
@@ -641,26 +590,20 @@ export function RoutingPanel({
                       />
                     </Field>
                     <Field>
-                      <FieldLabel>
-                        {t('manufacturing.routing.setupMin')}
-                      </FieldLabel>
+                      <FieldLabel>{t('manufacturing.routing.setupMin')}</FieldLabel>
                       <Input
                         value={op.setupMinutes}
                         onChange={(e) =>
                           setEditRtOps((prev) =>
                             prev.map((row, i) =>
-                              i === index
-                                ? { ...row, setupMinutes: e.target.value }
-                                : row,
+                              i === index ? { ...row, setupMinutes: e.target.value } : row,
                             ),
                           )
                         }
                       />
                     </Field>
                     <Field>
-                      <FieldLabel>
-                        {t('manufacturing.routing.runMin')}
-                      </FieldLabel>
+                      <FieldLabel>{t('manufacturing.routing.runMin')}</FieldLabel>
                       <Input
                         value={op.runMinutesPerUnit}
                         onChange={(e) =>
@@ -682,11 +625,7 @@ export function RoutingPanel({
                         type="button"
                         variant="secondary"
                         disabled={editRtOps.length <= 1}
-                        onClick={() =>
-                          setEditRtOps((prev) =>
-                            prev.filter((_, i) => i !== index),
-                          )
-                        }
+                        onClick={() => setEditRtOps((prev) => prev.filter((_, i) => i !== index))}
                       >
                         {t('manufacturing.bom.removeLine')}
                       </Button>
@@ -700,10 +639,7 @@ export function RoutingPanel({
               <Button type="button" variant="secondary" onClick={closeEditRt}>
                 {t('common.cancel')}
               </Button>
-              <Button
-                type="submit"
-                disabled={editRtId != null && busyId === `rt-edit-${editRtId}`}
-              >
+              <Button type="submit" disabled={editRtId != null && busyId === `rt-edit-${editRtId}`}>
                 {t('manufacturing.routing.save')}
               </Button>
             </DialogFooter>
@@ -731,10 +667,7 @@ export function RoutingPanel({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={
-                pendingDeleteRt != null &&
-                busyId === `rt-del-${pendingDeleteRt.id}`
-              }
+              disabled={pendingDeleteRt != null && busyId === `rt-del-${pendingDeleteRt.id}`}
               onClick={() => void confirmDeleteRouting()}
             >
               {t('common.confirmDeleteAction')}

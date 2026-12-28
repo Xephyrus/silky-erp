@@ -55,14 +55,11 @@ export class InventoryController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: ItemDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listItems(
-      RequestContext.currentTenantId(),
-      {
-        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.inventoryService.listItems(RequestContext.currentTenantId(), {
+      deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -89,11 +86,7 @@ export class InventoryController {
     @Body() body: UpdateItemRequest,
   ): Promise<ApiSuccess<ItemDto>> {
     return {
-      data: await this.inventoryService.updateItem(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.inventoryService.updateItem(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -108,10 +101,7 @@ export class InventoryController {
   @RequirePermissions('item:update')
   async restoreItem(@Param('id') id: string): Promise<ApiSuccess<ItemDto>> {
     return {
-      data: await this.inventoryService.restoreItem(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.restoreItem(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -122,14 +112,11 @@ export class InventoryController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: WarehouseDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listWarehouses(
-      RequestContext.currentTenantId(),
-      {
-        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.inventoryService.listWarehouses(RequestContext.currentTenantId(), {
+      deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -137,23 +124,15 @@ export class InventoryController {
   @RequirePermissions('warehouse:read')
   async getWarehouse(@Param('id') id: string): Promise<ApiSuccess<WarehouseDto>> {
     return {
-      data: await this.inventoryService.getWarehouse(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.getWarehouse(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('warehouses')
   @RequirePermissions('warehouse:create')
-  async createWarehouse(
-    @Body() body: CreateWarehouseRequest,
-  ): Promise<ApiSuccess<WarehouseDto>> {
+  async createWarehouse(@Body() body: CreateWarehouseRequest): Promise<ApiSuccess<WarehouseDto>> {
     return {
-      data: await this.inventoryService.createWarehouse(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.inventoryService.createWarehouse(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -164,11 +143,7 @@ export class InventoryController {
     @Body() body: UpdateWarehouseRequest,
   ): Promise<ApiSuccess<WarehouseDto>> {
     return {
-      data: await this.inventoryService.updateWarehouse(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.inventoryService.updateWarehouse(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -183,23 +158,15 @@ export class InventoryController {
   @RequirePermissions('warehouse:update')
   async restoreWarehouse(@Param('id') id: string): Promise<ApiSuccess<WarehouseDto>> {
     return {
-      data: await this.inventoryService.restoreWarehouse(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.restoreWarehouse(RequestContext.currentTenantId(), id),
     };
   }
 
   @Get('warehouses/:id/bins')
   @RequirePermissions('warehouse:read')
-  async listWarehouseBins(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<WarehouseBinDto[]>> {
+  async listWarehouseBins(@Param('id') id: string): Promise<ApiSuccess<WarehouseBinDto[]>> {
     return {
-      data: await this.inventoryService.listWarehouseBins(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.listWarehouseBins(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -241,11 +208,7 @@ export class InventoryController {
     @Param('id') id: string,
     @Param('binId') binId: string,
   ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.inventoryService.deleteWarehouseBin(
-      RequestContext.currentTenantId(),
-      id,
-      binId,
-    );
+    await this.inventoryService.deleteWarehouseBin(RequestContext.currentTenantId(), id, binId);
     return { data: { ok: true } };
   }
 
@@ -259,17 +222,14 @@ export class InventoryController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: LotDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listLots(
-      RequestContext.currentTenantId(),
-      {
-        itemId: itemId || undefined,
-        status: (status as LotStatus | undefined) || undefined,
-        code: code !== undefined ? code : undefined,
-        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.inventoryService.listLots(RequestContext.currentTenantId(), {
+      itemId: itemId || undefined,
+      status: (status as LotStatus | undefined) || undefined,
+      code: code !== undefined ? code : undefined,
+      deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -285,10 +245,7 @@ export class InventoryController {
   @RequirePermissions('stock:update')
   async createLot(@Body() body: CreateLotRequest): Promise<ApiSuccess<LotDto>> {
     return {
-      data: await this.inventoryService.createLot(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.inventoryService.createLot(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -299,11 +256,7 @@ export class InventoryController {
     @Body() body: UpdateLotRequest,
   ): Promise<ApiSuccess<LotDto>> {
     return {
-      data: await this.inventoryService.updateLot(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.inventoryService.updateLot(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -318,10 +271,7 @@ export class InventoryController {
   @RequirePermissions('stock:update')
   async restoreLot(@Param('id') id: string): Promise<ApiSuccess<LotDto>> {
     return {
-      data: await this.inventoryService.restoreLot(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.restoreLot(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -335,17 +285,14 @@ export class InventoryController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: StockLevelDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listStockLevels(
-      RequestContext.currentTenantId(),
-      {
-        itemId: itemId || undefined,
-        warehouseId: warehouseId || undefined,
-        binId: binId || undefined,
-        lotCode: lotCode !== undefined ? lotCode : undefined,
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.inventoryService.listStockLevels(RequestContext.currentTenantId(), {
+      itemId: itemId || undefined,
+      warehouseId: warehouseId || undefined,
+      binId: binId || undefined,
+      lotCode: lotCode !== undefined ? lotCode : undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -380,33 +327,25 @@ export class InventoryController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: StockMovementDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listMovements(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        itemId: itemId || undefined,
-        warehouseId: warehouseId || undefined,
-        binId: binId || undefined,
-        lotCode: lotCode !== undefined ? lotCode : undefined,
-        type: (type as StockMovementType) || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.inventoryService.listMovements(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      itemId: itemId || undefined,
+      warehouseId: warehouseId || undefined,
+      binId: binId || undefined,
+      lotCode: lotCode !== undefined ? lotCode : undefined,
+      type: (type as StockMovementType) || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Post('stock-adjustments')
   @RequirePermissions('stock:update')
-  async adjustStock(
-    @Body() body: AdjustStockRequest,
-  ): Promise<ApiSuccess<StockLevelDto>> {
+  async adjustStock(@Body() body: AdjustStockRequest): Promise<ApiSuccess<StockLevelDto>> {
     return {
-      data: await this.inventoryService.adjustStockManual(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.inventoryService.adjustStockManual(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -416,10 +355,7 @@ export class InventoryController {
     @Body() body: TransferStockRequest,
   ): Promise<ApiSuccess<TransferStockResult>> {
     return {
-      data: await this.inventoryService.transferStock(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.inventoryService.transferStock(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -453,14 +389,9 @@ export class InventoryController {
 
   @Get('stock-transfer-orders/:id')
   @RequirePermissions('stock_transfer:read')
-  async getStockTransfer(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<StockTransferDto>> {
+  async getStockTransfer(@Param('id') id: string): Promise<ApiSuccess<StockTransferDto>> {
     return {
-      data: await this.inventoryService.getStockTransfer(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.getStockTransfer(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -470,10 +401,7 @@ export class InventoryController {
     @Body() body: CreateStockTransferRequest,
   ): Promise<ApiSuccess<StockTransferDto>> {
     return {
-      data: await this.inventoryService.createStockTransfer(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.inventoryService.createStockTransfer(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -494,39 +422,24 @@ export class InventoryController {
 
   @Delete('stock-transfer-orders/:id')
   @RequirePermissions('stock_transfer:delete')
-  async deleteStockTransfer(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<{ ok: true }>> {
-    await this.inventoryService.deleteStockTransfer(
-      RequestContext.currentTenantId(),
-      id,
-    );
+  async deleteStockTransfer(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.inventoryService.deleteStockTransfer(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 
   @Post('stock-transfer-orders/:id/submit')
   @RequirePermissions('stock_transfer:update')
-  async submitStockTransfer(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<StockTransferDto>> {
+  async submitStockTransfer(@Param('id') id: string): Promise<ApiSuccess<StockTransferDto>> {
     return {
-      data: await this.inventoryService.submitStockTransfer(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.submitStockTransfer(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('stock-transfer-orders/:id/issue')
   @RequirePermissions('stock_transfer:update')
-  async issueStockTransfer(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<StockTransferDto>> {
+  async issueStockTransfer(@Param('id') id: string): Promise<ApiSuccess<StockTransferDto>> {
     return {
-      data: await this.inventoryService.issueStockTransfer(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.issueStockTransfer(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -547,14 +460,9 @@ export class InventoryController {
 
   @Post('stock-transfer-orders/:id/cancel')
   @RequirePermissions('stock_transfer:update')
-  async cancelStockTransfer(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<StockTransferDto>> {
+  async cancelStockTransfer(@Param('id') id: string): Promise<ApiSuccess<StockTransferDto>> {
     return {
-      data: await this.inventoryService.cancelStockTransfer(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.cancelStockTransfer(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -569,18 +477,15 @@ export class InventoryController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: StocktakeDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listStocktakes(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as StocktakeStatus) || undefined,
-        number: number || undefined,
-        warehouseId: warehouseId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.inventoryService.listStocktakes(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as StocktakeStatus) || undefined,
+      number: number || undefined,
+      warehouseId: warehouseId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -588,23 +493,15 @@ export class InventoryController {
   @RequirePermissions('stocktake:read')
   async getStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
     return {
-      data: await this.inventoryService.getStocktake(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.getStocktake(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('stocktakes')
   @RequirePermissions('stocktake:create')
-  async createStocktake(
-    @Body() body: CreateStocktakeRequest,
-  ): Promise<ApiSuccess<StocktakeDto>> {
+  async createStocktake(@Body() body: CreateStocktakeRequest): Promise<ApiSuccess<StocktakeDto>> {
     return {
-      data: await this.inventoryService.createStocktake(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.inventoryService.createStocktake(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -615,11 +512,7 @@ export class InventoryController {
     @Body() body: UpdateStocktakeRequest,
   ): Promise<ApiSuccess<StocktakeDto>> {
     return {
-      data: await this.inventoryService.updateStocktake(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.inventoryService.updateStocktake(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -634,10 +527,7 @@ export class InventoryController {
   @RequirePermissions('stocktake:update')
   async submitStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
     return {
-      data: await this.inventoryService.submitStocktake(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.submitStocktake(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -645,18 +535,13 @@ export class InventoryController {
   @RequirePermissions('stocktake:update')
   async cancelStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
     return {
-      data: await this.inventoryService.cancelStocktake(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.cancelStocktake(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('stocktakes/:id/refresh-system')
   @RequirePermissions('stocktake:update')
-  async refreshStocktakeSystem(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<StocktakeDto>> {
+  async refreshStocktakeSystem(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
     return {
       data: await this.inventoryService.refreshStocktakeSystem(
         RequestContext.currentTenantId(),
@@ -669,10 +554,7 @@ export class InventoryController {
   @RequirePermissions('stocktake:update')
   async postStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
     return {
-      data: await this.inventoryService.postStocktake(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.postStocktake(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -704,14 +586,9 @@ export class InventoryController {
 
   @Get('quality-inspections/:id')
   @RequirePermissions('quality_inspection:read')
-  async getQualityInspection(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<QualityInspectionDto>> {
+  async getQualityInspection(@Param('id') id: string): Promise<ApiSuccess<QualityInspectionDto>> {
     return {
-      data: await this.inventoryService.getQualityInspection(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.getQualityInspection(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -755,30 +632,22 @@ export class InventoryController {
     @Query('warehouseId') warehouseId?: string,
     @Query('code') code?: string,
   ): Promise<{ data: SerialNumberDto[]; meta: PageMeta }> {
-    const result = await this.inventoryService.listSerialNumbers(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status,
-        itemId,
-        warehouseId,
-        code,
-      },
-    );
+    const result = await this.inventoryService.listSerialNumbers(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status,
+      itemId,
+      warehouseId,
+      code,
+    });
     return { data: result.items, meta: result.meta };
   }
 
   @Get('serial-numbers/:id')
   @RequirePermissions('serial_number:read')
-  async getSerialNumber(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<SerialNumberDto>> {
+  async getSerialNumber(@Param('id') id: string): Promise<ApiSuccess<SerialNumberDto>> {
     return {
-      data: await this.inventoryService.getSerialNumber(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.inventoryService.getSerialNumber(RequestContext.currentTenantId(), id),
     };
   }
 }

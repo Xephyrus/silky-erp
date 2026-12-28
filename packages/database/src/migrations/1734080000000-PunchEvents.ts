@@ -33,12 +33,8 @@ export class PunchEvents1734080000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_punch_events_tenant_emp_date"`,
-    );
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_punch_events_tenant_external"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_punch_events_tenant_emp_date"`);
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_punch_events_tenant_external"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "punch_events"`);
   }
 }

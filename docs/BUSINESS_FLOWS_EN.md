@@ -278,14 +278,14 @@ stateDiagram-v2
   AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
 ```
 
-| Action | SN effect |
-| --- | --- |
-| PO receive / +adjust / WO·SCO FG / stocktake plus | register AVAILABLE |
-| SO ship / WO·SCO component issue / −adjust / stocktake minus / QI fail | CONSUMED |
-| Purchase return / PO unreceive | void delete |
-| Sales return / SO unship / **WO·SCO unissue / cancel after issue** | restore AVAILABLE |
-| WH transfer | relocate, stay AVAILABLE |
-| Backflush | serial-tracked components blocked (issue with codes first) |
+| Action                                                                 | SN effect                                                  |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------- |
+| PO receive / +adjust / WO·SCO FG / stocktake plus                      | register AVAILABLE                                         |
+| SO ship / WO·SCO component issue / −adjust / stocktake minus / QI fail | CONSUMED                                                   |
+| Purchase return / PO unreceive                                         | void delete                                                |
+| Sales return / SO unship / **WO·SCO unissue / cancel after issue**     | restore AVAILABLE                                          |
+| WH transfer                                                            | relocate, stay AVAILABLE                                   |
+| Backflush                                                              | serial-tracked components blocked (issue with codes first) |
 
 ---
 

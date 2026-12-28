@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -11,11 +7,7 @@ import {
   SerialNumberSourceType,
   SerialNumberStatus,
 } from '@silky/common';
-import type {
-  ListSerialNumbersQuery,
-  PageMeta,
-  SerialNumberDto,
-} from '@silky/contracts';
+import type { ListSerialNumbersQuery, PageMeta, SerialNumberDto } from '@silky/contracts';
 import { ItemEntity, SerialNumberEntity } from '@silky/database';
 
 export type SerialInboundInput = {
@@ -95,9 +87,7 @@ export class SerialNumberService {
       Math.max(1, Number(query.pageSize) || DEFAULT_PAGE_SIZE),
     );
 
-    const qb = this.serials
-      .createQueryBuilder('sn')
-      .where('sn.tenantId = :tenantId', { tenantId });
+    const qb = this.serials.createQueryBuilder('sn').where('sn.tenantId = :tenantId', { tenantId });
 
     if (query.status) {
       if (!Object.values(SerialNumberStatus).includes(query.status)) {
@@ -152,10 +142,7 @@ export class SerialNumberService {
    * When item is serial-tracked, require integer qty + unique codes and
    * register AVAILABLE rows. Non-tracked items reject stray serialNumbers.
    */
-  async registerInbound(
-    tenantId: string,
-    input: SerialInboundInput,
-  ): Promise<void> {
+  async registerInbound(tenantId: string, input: SerialInboundInput): Promise<void> {
     const item = await this.loadItem(tenantId, input.itemId, input.manager);
     const codes = this.normalizeCodes(input.serialNumbers);
     if (!item.serialTracked) {
@@ -165,10 +152,7 @@ export class SerialNumberService {
       return;
     }
 
-    const qty = this.requireIntegerQty(
-      input.quantity,
-      'inventory.serial.qtyMustBeInteger',
-    );
+    const qty = this.requireIntegerQty(input.quantity, 'inventory.serial.qtyMustBeInteger');
     this.requireCodeCount(codes, qty);
 
     const repo = input.manager.getRepository(SerialNumberEntity);
@@ -197,10 +181,7 @@ export class SerialNumberService {
   /**
    * Reverse inbound: soft-remove AVAILABLE serials matching codes for the item.
    */
-  async voidInbound(
-    tenantId: string,
-    input: SerialOutboundInput,
-  ): Promise<void> {
+  async voidInbound(tenantId: string, input: SerialOutboundInput): Promise<void> {
     const item = await this.loadItem(tenantId, input.itemId, input.manager);
     const codes = this.normalizeCodes(input.serialNumbers);
     if (!item.serialTracked) {
@@ -210,10 +191,7 @@ export class SerialNumberService {
       return;
     }
 
-    const qty = this.requireIntegerQty(
-      input.quantity,
-      'inventory.serial.qtyMustBeInteger',
-    );
+    const qty = this.requireIntegerQty(input.quantity, 'inventory.serial.qtyMustBeInteger');
     this.requireCodeCount(codes, qty);
 
     const repo = input.manager.getRepository(SerialNumberEntity);
@@ -268,10 +246,7 @@ export class SerialNumberService {
       return [];
     }
 
-    const qty = this.requireIntegerQty(
-      input.quantity,
-      'inventory.serial.qtyMustBeInteger',
-    );
+    const qty = this.requireIntegerQty(input.quantity, 'inventory.serial.qtyMustBeInteger');
     this.requireCodeCount(codes, qty);
     if (!input.sourceType || !input.sourceId) {
       throw new BadRequestException('inventory.serial.codesRequired');
@@ -279,8 +254,7 @@ export class SerialNumberService {
 
     const repo = input.manager.getRepository(SerialNumberEntity);
     const expectedBinId = input.binId?.trim();
-    const expectedLotCode =
-      input.lotCode !== undefined ? input.lotCode.trim() : undefined;
+    const expectedLotCode = input.lotCode !== undefined ? input.lotCode.trim() : undefined;
     const rows = await repo.find({
       where: {
         tenantId,
@@ -329,10 +303,7 @@ export class SerialNumberService {
       return [];
     }
 
-    const qty = this.requireIntegerQty(
-      input.quantity,
-      'inventory.serial.qtyMustBeInteger',
-    );
+    const qty = this.requireIntegerQty(input.quantity, 'inventory.serial.qtyMustBeInteger');
     this.requireCodeCount(codes, qty);
     if (!input.sourceType || !input.sourceId) {
       throw new BadRequestException('inventory.serial.codesRequired');
@@ -426,10 +397,7 @@ export class SerialNumberService {
    * When outboundSourceType/Id set, only those outbound rows match (linked SO).
    * Relocates to the receive warehouse/bin.
    */
-  async restoreConsumed(
-    tenantId: string,
-    input: SerialRestoreConsumedInput,
-  ): Promise<void> {
+  async restoreConsumed(tenantId: string, input: SerialRestoreConsumedInput): Promise<void> {
     const item = await this.loadItem(tenantId, input.itemId, input.manager);
     const codes = this.normalizeCodes(input.serialNumbers);
     if (!item.serialTracked) {
@@ -439,10 +407,7 @@ export class SerialNumberService {
       return;
     }
 
-    const qty = this.requireIntegerQty(
-      input.quantity,
-      'inventory.serial.qtyMustBeInteger',
-    );
+    const qty = this.requireIntegerQty(input.quantity, 'inventory.serial.qtyMustBeInteger');
     this.requireCodeCount(codes, qty);
 
     const repo = input.manager.getRepository(SerialNumberEntity);
@@ -493,10 +458,7 @@ export class SerialNumberService {
    * Move AVAILABLE serials between warehouses (transfer issue/receive).
    * Keeps status and inbound_source; updates location only.
    */
-  async relocateTransfer(
-    tenantId: string,
-    input: SerialRelocateInput,
-  ): Promise<void> {
+  async relocateTransfer(tenantId: string, input: SerialRelocateInput): Promise<void> {
     const item = await this.loadItem(tenantId, input.itemId, input.manager);
     const codes = this.normalizeCodes(input.serialNumbers);
     if (!item.serialTracked) {
@@ -506,10 +468,7 @@ export class SerialNumberService {
       return;
     }
 
-    const qty = this.requireIntegerQty(
-      input.quantity,
-      'inventory.serial.qtyMustBeInteger',
-    );
+    const qty = this.requireIntegerQty(input.quantity, 'inventory.serial.qtyMustBeInteger');
     this.requireCodeCount(codes, qty);
 
     const repo = input.manager.getRepository(SerialNumberEntity);
@@ -572,8 +531,7 @@ export class SerialNumberService {
     }
     return [...allocations.values()].sort(
       (left, right) =>
-        left.binId.localeCompare(right.binId) ||
-        left.lotCode.localeCompare(right.lotCode),
+        left.binId.localeCompare(right.binId) || left.lotCode.localeCompare(right.lotCode),
     );
   }
 

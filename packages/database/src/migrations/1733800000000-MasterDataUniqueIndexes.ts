@@ -12,91 +12,49 @@ export class MasterDataUniqueIndexes1733800000000 implements MigrationInterface 
   name = 'MasterDataUniqueIndexes1733800000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await this.assertNoDuplicates(queryRunner, 'users', [
+    await this.assertNoDuplicates(queryRunner, 'users', ['tenant_id', 'email']);
+    await this.assertNoDuplicates(queryRunner, 'items', ['tenant_id', 'sku']);
+    await this.assertNoDuplicates(queryRunner, 'customers', ['tenant_id', 'code']);
+    await this.assertNoDuplicates(queryRunner, 'vendors', ['tenant_id', 'code']);
+    await this.assertNoDuplicates(queryRunner, 'warehouses', ['tenant_id', 'code']);
+    await this.assertNoDuplicates(queryRunner, 'organizations', ['tenant_id', 'code']);
+    await this.assertNoDuplicates(queryRunner, 'price_lists', ['tenant_id', 'code']);
+    await this.assertNoDuplicates(queryRunner, 'roles', ['tenant_id', 'code']);
+    await this.assertNoDuplicates(queryRunner, 'permissions', ['resource', 'action']);
+
+    await this.createUniqueIndex(queryRunner, 'UQ_users_tenant_email', 'users', [
       'tenant_id',
       'email',
     ]);
-    await this.assertNoDuplicates(queryRunner, 'items', ['tenant_id', 'sku']);
-    await this.assertNoDuplicates(queryRunner, 'customers', [
+    await this.createUniqueIndex(queryRunner, 'UQ_items_tenant_sku', 'items', ['tenant_id', 'sku']);
+    await this.createUniqueIndex(queryRunner, 'UQ_customers_tenant_code', 'customers', [
       'tenant_id',
       'code',
     ]);
-    await this.assertNoDuplicates(queryRunner, 'vendors', [
+    await this.createUniqueIndex(queryRunner, 'UQ_vendors_tenant_code', 'vendors', [
       'tenant_id',
       'code',
     ]);
-    await this.assertNoDuplicates(queryRunner, 'warehouses', [
+    await this.createUniqueIndex(queryRunner, 'UQ_warehouses_tenant_code', 'warehouses', [
       'tenant_id',
       'code',
     ]);
-    await this.assertNoDuplicates(queryRunner, 'organizations', [
+    await this.createUniqueIndex(queryRunner, 'UQ_organizations_tenant_code', 'organizations', [
       'tenant_id',
       'code',
     ]);
-    await this.assertNoDuplicates(queryRunner, 'price_lists', [
+    await this.createUniqueIndex(queryRunner, 'UQ_price_lists_tenant_code', 'price_lists', [
       'tenant_id',
       'code',
     ]);
-    await this.assertNoDuplicates(queryRunner, 'roles', ['tenant_id', 'code']);
-    await this.assertNoDuplicates(queryRunner, 'permissions', [
+    await this.createUniqueIndex(queryRunner, 'UQ_roles_tenant_code', 'roles', [
+      'tenant_id',
+      'code',
+    ]);
+    await this.createUniqueIndex(queryRunner, 'UQ_permissions_resource_action', 'permissions', [
       'resource',
       'action',
     ]);
-
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_users_tenant_email',
-      'users',
-      ['tenant_id', 'email'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_items_tenant_sku',
-      'items',
-      ['tenant_id', 'sku'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_customers_tenant_code',
-      'customers',
-      ['tenant_id', 'code'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_vendors_tenant_code',
-      'vendors',
-      ['tenant_id', 'code'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_warehouses_tenant_code',
-      'warehouses',
-      ['tenant_id', 'code'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_organizations_tenant_code',
-      'organizations',
-      ['tenant_id', 'code'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_price_lists_tenant_code',
-      'price_lists',
-      ['tenant_id', 'code'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_roles_tenant_code',
-      'roles',
-      ['tenant_id', 'code'],
-    );
-    await this.createUniqueIndex(
-      queryRunner,
-      'UQ_permissions_resource_action',
-      'permissions',
-      ['resource', 'action'],
-    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

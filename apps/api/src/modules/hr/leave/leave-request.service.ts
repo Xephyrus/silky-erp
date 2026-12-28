@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
@@ -22,11 +18,7 @@ import type {
   PageMeta,
   UpdateLeaveRequestRequest,
 } from '@silky/contracts';
-import {
-  ApprovalRequestEntity,
-  LeaveRequestEntity,
-  PayrollRunEntity,
-} from '@silky/database';
+import { ApprovalRequestEntity, LeaveRequestEntity, PayrollRunEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
@@ -71,7 +63,10 @@ export class LeaveRequestService {
     }
     if (query.status) {
       if (!Object.values(LeaveRequestStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'hr.leave.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'hr.leave.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('lr.status = :status', { status: query.status });
     }
@@ -108,10 +103,7 @@ export class LeaveRequestService {
     return this.toDto(row);
   }
 
-  async create(
-    tenantId: string,
-    input: CreateLeaveRequestRequest,
-  ): Promise<LeaveRequestDto> {
+  async create(tenantId: string, input: CreateLeaveRequestRequest): Promise<LeaveRequestDto> {
     await this.employees.requireActiveEmployee(tenantId, input.employeeId);
     const leaveType = this.parseLeaveType(input.leaveType);
     const startDate = requireIsoDate(input.startDate, 'startDate');
@@ -164,16 +156,12 @@ export class LeaveRequestService {
           ? requireIsoDate(input.startDate, 'startDate')
           : row.startDate;
       const endDate =
-        input.endDate !== undefined
-          ? requireIsoDate(input.endDate, 'endDate')
-          : row.endDate;
+        input.endDate !== undefined ? requireIsoDate(input.endDate, 'endDate') : row.endDate;
       assertSameCalendarMonth(startDate, endDate);
       row.startDate = startDate;
       row.endDate = endDate;
       const days =
-        input.days !== undefined
-          ? this.requirePositiveDays(input.days)
-          : Number(row.days);
+        input.days !== undefined ? this.requirePositiveDays(input.days) : Number(row.days);
       this.assertDaysWithinRange(startDate, endDate, days);
       row.days = String(days);
       if (input.reason !== undefined) {
@@ -325,9 +313,7 @@ export class LeaveRequestService {
 
   /** Lazy resolve avoids ESM cycle with ApprovalService → HrService. */
   private async approvalService() {
-    const { ApprovalService } = await import(
-      '../../approval/approval.service.js'
-    );
+    const { ApprovalService } = await import('../../approval/approval.service.js');
     return this.moduleRef.get(ApprovalService, { strict: false });
   }
 
@@ -335,16 +321,14 @@ export class LeaveRequestService {
     tenantId: string,
     documentId: string,
   ): Promise<ApprovalRequestEntity> {
-    const pending = await this.dataSource
-      .getRepository(ApprovalRequestEntity)
-      .findOne({
-        where: {
-          tenantId,
-          documentType: ApprovalDocumentType.LEAVE_REQUEST,
-          documentId,
-          status: ApprovalRequestStatus.PENDING,
-        },
-      });
+    const pending = await this.dataSource.getRepository(ApprovalRequestEntity).findOne({
+      where: {
+        tenantId,
+        documentType: ApprovalDocumentType.LEAVE_REQUEST,
+        documentId,
+        status: ApprovalRequestStatus.PENDING,
+      },
+    });
     if (!pending) {
       throw new BadRequestException('hr.leave.noPendingApproval');
     }
@@ -379,7 +363,10 @@ export class LeaveRequestService {
 
   private parseLeaveType(value: LeaveType | string): LeaveType {
     if (!Object.values(LeaveType).includes(value as LeaveType)) {
-      throw new BadRequestException({ message: 'hr.leave.invalidType', args: { leaveType: value } });
+      throw new BadRequestException({
+        message: 'hr.leave.invalidType',
+        args: { leaveType: value },
+      });
     }
     return value as LeaveType;
   }
@@ -396,11 +383,7 @@ export class LeaveRequestService {
     return rounded;
   }
 
-  private assertDaysWithinRange(
-    startDate: string,
-    endDate: string,
-    days: number,
-  ): void {
+  private assertDaysWithinRange(startDate: string, endDate: string, days: number): void {
     const span = inclusiveDayCount(startDate, endDate);
     if (days - span > 1e-9) {
       throw new BadRequestException({

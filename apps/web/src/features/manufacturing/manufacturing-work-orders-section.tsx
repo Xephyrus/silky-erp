@@ -23,13 +23,7 @@ import type {
 } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
-import {
-  bomApi,
-  employeeApi,
-  inventoryApi,
-  salesApi,
-  workOrderApi,
-} from '../../lib/api';
+import { bomApi, employeeApi, inventoryApi, salesApi, workOrderApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import {
@@ -60,18 +54,9 @@ export function ManufacturingWorkOrdersSection() {
     action: WorkOrderConfirmAction;
   } | null>(null);
 
-  const itemMap = useMemo(
-    () => new Map(items.map((row) => [row.id, row])),
-    [items],
-  );
-  const warehouseMap = useMemo(
-    () => new Map(warehouses.map((row) => [row.id, row])),
-    [warehouses],
-  );
-  const activeBoms = useMemo(
-    () => liveBoms.filter((row) => row.isActive),
-    [liveBoms],
-  );
+  const itemMap = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
+  const warehouseMap = useMemo(() => new Map(warehouses.map((row) => [row.id, row])), [warehouses]);
+  const activeBoms = useMemo(() => liveBoms.filter((row) => row.isActive), [liveBoms]);
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((row) => !row.isTransit),
     [warehouses],
@@ -95,9 +80,7 @@ export function ManufacturingWorkOrdersSection() {
         partialSo,
       ] = await Promise.all([
         inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-        inventoryApi
-          .listWarehouses({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         bomApi.list({ page: 1, pageSize: 100 }),
         workOrderApi.list({ page: 1, pageSize: 20 }),
         employeeApi
@@ -121,9 +104,7 @@ export function ManufacturingWorkOrdersSection() {
       setWorkOrders(pagedWorkOrders.items);
       setWorkOrdersPage(1);
       setWorkOrdersMeta(pagedWorkOrders.meta);
-      setEmployees(
-        nextEmployees.filter((row) => row.status === EmployeeStatus.ACTIVE),
-      );
+      setEmployees(nextEmployees.filter((row) => row.status === EmployeeStatus.ACTIVE));
       setFirmSalesOrders([...confirmedSo.items, ...partialSo.items]);
       setHasLoaded(true);
     } catch (err) {
@@ -152,19 +133,14 @@ export function ManufacturingWorkOrdersSection() {
     void refresh();
   }, [refresh]);
 
-  async function runWoListAction(
-    id: string,
-    action: 'submit' | WorkOrderConfirmAction,
-  ) {
+  async function runWoListAction(id: string, action: 'submit' | WorkOrderConfirmAction) {
     setBusyId(`${action}-${id}`);
     setError(null);
     setMessage(null);
     try {
       if (action === 'submit') {
         const updated = await workOrderApi.submit(id);
-        setMessage(
-          t('inventory.transfer.submitted', { number: updated.number }),
-        );
+        setMessage(t('inventory.transfer.submitted', { number: updated.number }));
       } else if (action === 'cancel') {
         const updated = await workOrderApi.cancel(id);
         setMessage(t('inventory.docCancelled', { number: updated.number }));
@@ -258,8 +234,7 @@ export function ManufacturingWorkOrdersSection() {
             <AlertDialogAction
               disabled={
                 pendingWoConfirm != null &&
-                busyId ===
-                  `${pendingWoConfirm.action}-${pendingWoConfirm.id}`
+                busyId === `${pendingWoConfirm.action}-${pendingWoConfirm.id}`
               }
               onClick={() => {
                 const pending = pendingWoConfirm;

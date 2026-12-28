@@ -26,8 +26,7 @@ import { SalesModule } from './modules/sales/sales.module.js';
 @Module({
   imports: [
     TypeOrmModule.forRootAsync({
-      useFactory: (): TypeOrmModuleOptions =>
-        createDataSourceOptions() as TypeOrmModuleOptions,
+      useFactory: (): TypeOrmModuleOptions => createDataSourceOptions() as TypeOrmModuleOptions,
     }),
     BootstrapModule,
     AuthModule,

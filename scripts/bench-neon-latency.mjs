@@ -68,9 +68,7 @@ function summarize(samplesMs) {
 }
 
 function inferRegionHint(host) {
-  const match = String(host).match(
-    /\.(ap|eu|us|sa|af|me)-([a-z]+-\d+)\./i,
-  );
+  const match = String(host).match(/\.(ap|eu|us|sa|af|me)-([a-z]+-\d+)\./i);
   if (match) {
     return `${match[1].toLowerCase()}-${match[2].toLowerCase()}`;
   }
@@ -116,7 +114,9 @@ try {
   process.exit(1);
 }
 
-const client = new Client(buildPgClientOptions(url, { ssl: dbSsl, connectionTimeoutMillis: 20_000 }));
+const client = new Client(
+  buildPgClientOptions(url, { ssl: dbSsl, connectionTimeoutMillis: 20_000 }),
+);
 
 const wallStarted = Date.now();
 try {

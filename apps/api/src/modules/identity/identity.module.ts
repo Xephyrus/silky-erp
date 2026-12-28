@@ -7,11 +7,7 @@ import { IdentityController } from './identity.controller.js';
 import { IdentityService } from './identity.service.js';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([UserEntity, OrganizationEntity]),
-    RbacModule,
-    AuthModule,
-  ],
+  imports: [TypeOrmModule.forFeature([UserEntity, OrganizationEntity]), RbacModule, AuthModule],
   controllers: [IdentityController],
   providers: [IdentityService],
   exports: [IdentityService],

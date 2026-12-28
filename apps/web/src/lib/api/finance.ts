@@ -50,13 +50,7 @@ import type {
   UpdateGlJournalRequest,
   UpdateTaxRateRequest,
 } from '@silky/contracts';
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  requestPaged,
-} from './client';
+import { apiDelete, apiGet, apiPost, apiPut, requestPaged } from './client';
 
 function financeAgingQuery(params?: FinanceAgingQuery): string {
   const q = new URLSearchParams();
@@ -121,9 +115,7 @@ function glJournalListQuery(params?: ListGlJournalsQuery): string {
   return s ? `?${s}` : '';
 }
 
-function cashFlowMappingListQuery(
-  params?: ListCashFlowAccountMappingsQuery,
-): string {
+function cashFlowMappingListQuery(params?: ListCashFlowAccountMappingsQuery): string {
   const q = new URLSearchParams();
   if (params?.page != null) q.set('page', String(params.page));
   if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
@@ -157,46 +149,37 @@ export const financeAgingApi = {
 
 export const customerAdvanceApi = {
   list: (params?: ListCustomerAdvancesQuery) =>
-    requestPaged<CustomerAdvanceDto>(
-      `/customer-advances${customerAdvanceListQuery(params)}`,
-    ),
+    requestPaged<CustomerAdvanceDto>(`/customer-advances${customerAdvanceListQuery(params)}`),
   get: (id: string) => apiGet<CustomerAdvanceDto>(`/customer-advances/${id}`),
   create: (body: CreateCustomerAdvanceRequest) =>
     apiPost<CustomerAdvanceDto>('/customer-advances', body),
   apply: (id: string, body: ApplyCustomerAdvanceRequest) =>
     apiPost<CustomerAdvanceDto>(`/customer-advances/${id}/apply`, body),
-  cancel: (id: string) =>
-    apiPost<CustomerAdvanceDto>(`/customer-advances/${id}/cancel`, {}),
+  cancel: (id: string) => apiPost<CustomerAdvanceDto>(`/customer-advances/${id}/cancel`, {}),
 };
 
 export const vendorAdvanceApi = {
   list: (params?: ListVendorAdvancesQuery) =>
-    requestPaged<VendorAdvanceDto>(
-      `/vendor-advances${vendorAdvanceListQuery(params)}`,
-    ),
+    requestPaged<VendorAdvanceDto>(`/vendor-advances${vendorAdvanceListQuery(params)}`),
   get: (id: string) => apiGet<VendorAdvanceDto>(`/vendor-advances/${id}`),
-  create: (body: CreateVendorAdvanceRequest) =>
-    apiPost<VendorAdvanceDto>('/vendor-advances', body),
+  create: (body: CreateVendorAdvanceRequest) => apiPost<VendorAdvanceDto>('/vendor-advances', body),
   apply: (id: string, body: ApplyVendorAdvanceRequest) =>
     apiPost<VendorAdvanceDto>(`/vendor-advances/${id}/apply`, body),
-  cancel: (id: string) =>
-    apiPost<VendorAdvanceDto>(`/vendor-advances/${id}/cancel`, {}),
+  cancel: (id: string) => apiPost<VendorAdvanceDto>(`/vendor-advances/${id}/cancel`, {}),
 };
 
 export const taxRateApi = {
   list: (params?: ListTaxRatesQuery) =>
     requestPaged<TaxRateDto>(`/tax-rates${taxRateListQuery(params)}`),
   create: (body: CreateTaxRateRequest) => apiPost<TaxRateDto>('/tax-rates', body),
-  update: (id: string, body: UpdateTaxRateRequest) =>
-    apiPut<TaxRateDto>(`/tax-rates/${id}`, body),
+  update: (id: string, body: UpdateTaxRateRequest) => apiPut<TaxRateDto>(`/tax-rates/${id}`, body),
   delete: (id: string) => apiDelete(`/tax-rates/${id}`),
 };
 
 export const glAccountApi = {
   list: (params?: ListGlAccountsQuery) =>
     requestPaged<GlAccountDto>(`/gl/accounts${glAccountListQuery(params)}`),
-  create: (body: CreateGlAccountRequest) =>
-    apiPost<GlAccountDto>('/gl/accounts', body),
+  create: (body: CreateGlAccountRequest) => apiPost<GlAccountDto>('/gl/accounts', body),
   update: (id: string, body: UpdateGlAccountRequest) =>
     apiPut<GlAccountDto>(`/gl/accounts/${id}`, body),
   delete: (id: string) => apiDelete(`/gl/accounts/${id}`),
@@ -206,9 +189,7 @@ export const glAccountApi = {
     if (params?.page != null) q.set('page', String(params.page));
     if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));
     const s = q.toString();
-    return requestPaged<GlAccountBalanceDto>(
-      `/gl/account-balances${s ? `?${s}` : ''}`,
-    );
+    return requestPaged<GlAccountBalanceDto>(`/gl/account-balances${s ? `?${s}` : ''}`);
   },
 };
 
@@ -216,24 +197,18 @@ export const glJournalApi = {
   list: (params?: ListGlJournalsQuery) =>
     requestPaged<GlJournalDto>(`/gl/journals${glJournalListQuery(params)}`),
   get: (id: string) => apiGet<GlJournalDto>(`/gl/journals/${id}`),
-  create: (body: CreateGlJournalRequest) =>
-    apiPost<GlJournalDto>('/gl/journals', body),
+  create: (body: CreateGlJournalRequest) => apiPost<GlJournalDto>('/gl/journals', body),
   update: (id: string, body: UpdateGlJournalRequest) =>
     apiPut<GlJournalDto>(`/gl/journals/${id}`, body),
   delete: (id: string) => apiDelete(`/gl/journals/${id}`),
   post: (id: string) => apiPost<GlJournalDto>(`/gl/journals/${id}/post`, {}),
-  submit: (id: string) =>
-    apiPost<GlJournalDto>(`/gl/journals/${id}/submit`, {}),
+  submit: (id: string) => apiPost<GlJournalDto>(`/gl/journals/${id}/submit`, {}),
   reverse: (id: string, body: ReverseGlJournalRequest = {}) =>
     apiPost<GlJournalDto>(`/gl/journals/${id}/reverse`, body),
-  yearEndClose: (body: YearEndPlCloseRequest) =>
-    apiPost<GlJournalDto>('/gl/year-end-close', body),
+  yearEndClose: (body: YearEndPlCloseRequest) => apiPost<GlJournalDto>('/gl/year-end-close', body),
   monthEndClose: (body: MonthEndPlCloseRequest) =>
     apiPost<GlJournalDto>('/gl/month-end-close', body),
-  fxExposure: (params?: {
-    asOf?: string;
-    rates?: FxRevaluationRequest['rates'];
-  }) => {
+  fxExposure: (params?: { asOf?: string; rates?: FxRevaluationRequest['rates'] }) => {
     const q = new URLSearchParams();
     if (params?.asOf) q.set('asOf', params.asOf);
     if (params?.rates?.length) {
@@ -242,13 +217,8 @@ export const glJournalApi = {
     const s = q.toString();
     return apiGet<FxExposureDto>(`/gl/fx-exposure${s ? `?${s}` : ''}`);
   },
-  fxRevaluation: (body: FxRevaluationRequest) =>
-    apiPost<GlJournalDto>('/gl/fx-revaluation', body),
-  cashFlow: (params: {
-    from: string;
-    to: string;
-    method?: 'direct' | 'indirect';
-  }) => {
+  fxRevaluation: (body: FxRevaluationRequest) => apiPost<GlJournalDto>('/gl/fx-revaluation', body),
+  cashFlow: (params: { from: string; to: string; method?: 'direct' | 'indirect' }) => {
     const q = new URLSearchParams({
       from: params.from,
       to: params.to,
@@ -276,25 +246,18 @@ export const accountingPeriodApi = {
     if (params?.year != null) q.set('year', String(params.year));
     if (params?.status) q.set('status', params.status);
     const s = q.toString();
-    return apiGet<AccountingPeriodDto[]>(
-      `/accounting-periods${s ? `?${s}` : ''}`,
-    );
+    return apiGet<AccountingPeriodDto[]>(`/accounting-periods${s ? `?${s}` : ''}`);
   },
   ensureYear: (body: EnsureAccountingPeriodsYearRequest) =>
     apiPost<AccountingPeriodDto[]>('/accounting-periods/ensure-year', body),
-  close: (id: string) =>
-    apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/close`, {}),
-  reopen: (id: string) =>
-    apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/reopen`, {}),
+  close: (id: string) => apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/close`, {}),
+  reopen: (id: string) => apiPost<AccountingPeriodDto>(`/accounting-periods/${id}/reopen`, {}),
 };
 
 export const bankAccountApi = {
   list: (params?: ListBankAccountsQuery) =>
-    requestPaged<BankAccountDto>(
-      `/bank-accounts${bankAccountListQuery(params)}`,
-    ),
-  create: (body: CreateBankAccountRequest) =>
-    apiPost<BankAccountDto>('/bank-accounts', body),
+    requestPaged<BankAccountDto>(`/bank-accounts${bankAccountListQuery(params)}`),
+  create: (body: CreateBankAccountRequest) => apiPost<BankAccountDto>('/bank-accounts', body),
   update: (id: string, body: UpdateBankAccountRequest) =>
     apiPut<BankAccountDto>(`/bank-accounts/${id}`, body),
   delete: (id: string) => apiDelete(`/bank-accounts/${id}`),
@@ -311,21 +274,15 @@ export const bankAccountApi = {
 
 export const bankStatementApi = {
   list: (params?: ListBankStatementsQuery) =>
-    requestPaged<BankStatementDto>(
-      `/bank-statements${bankStatementListQuery(params)}`,
-    ),
+    requestPaged<BankStatementDto>(`/bank-statements${bankStatementListQuery(params)}`),
   get: (id: string) => apiGet<BankStatementDto>(`/bank-statements/${id}`),
-  create: (body: CreateBankStatementRequest) =>
-    apiPost<BankStatementDto>('/bank-statements', body),
+  create: (body: CreateBankStatementRequest) => apiPost<BankStatementDto>('/bank-statements', body),
   update: (id: string, body: UpdateBankStatementRequest) =>
     apiPut<BankStatementDto>(`/bank-statements/${id}`, body),
   delete: (id: string) => apiDelete(`/bank-statements/${id}`),
   import: (id: string, body: ImportBankStatementRequest) =>
     apiPost<BankStatementDto>(`/bank-statements/${id}/import`, body),
-  matchSuggestions: (
-    id: string,
-    params?: ListBankReconMatchSuggestionsQuery,
-  ) => {
+  matchSuggestions: (id: string, params?: ListBankReconMatchSuggestionsQuery) => {
     const q = new URLSearchParams();
     if (params?.dateWindowDays != null) {
       q.set('dateWindowDays', String(params.dateWindowDays));
@@ -341,8 +298,6 @@ export const bankStatementApi = {
     apiPost<BankStatementDto>(`/bank-statements/${id}/match`, body),
   unmatch: (id: string, lineId: string) =>
     apiPost<BankStatementDto>(`/bank-statements/${id}/unmatch`, { lineId }),
-  complete: (id: string) =>
-    apiPost<BankStatementDto>(`/bank-statements/${id}/complete`, {}),
-  reopen: (id: string) =>
-    apiPost<BankStatementDto>(`/bank-statements/${id}/reopen`, {}),
+  complete: (id: string) => apiPost<BankStatementDto>(`/bank-statements/${id}/complete`, {}),
+  reopen: (id: string) => apiPost<BankStatementDto>(`/bank-statements/${id}/reopen`, {}),
 };

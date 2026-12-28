@@ -2,12 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
-import {
-  LeaveAccrualMode,
-  LeaveType,
-  PermissionAction,
-  PermissionResource,
-} from '@silky/common';
+import { LeaveAccrualMode, LeaveType, PermissionAction, PermissionResource } from '@silky/common';
 import { loadEnv } from '@silky/config';
 import {
   LeavePolicyEntity,
@@ -71,14 +66,10 @@ export class SeedService implements OnModuleInit {
       return;
     }
 
-    this.logger.log(
-      'SEED_DEMO=false and no BOOTSTRAP_ADMIN_* — synced permissions only',
-    );
+    this.logger.log('SEED_DEMO=false and no BOOTSTRAP_ADMIN_* — synced permissions only');
   }
 
-  private async ensureDemoTenant(
-    permissionRows: PermissionEntity[],
-  ): Promise<void> {
+  private async ensureDemoTenant(permissionRows: PermissionEntity[]): Promise<void> {
     let tenant = await this.tenants.findOne({ where: { slug: DEMO_TENANT_SLUG } });
     if (!tenant) {
       tenant = await this.tenants.save(
@@ -163,8 +154,7 @@ export class SeedService implements OnModuleInit {
   private async ensurePermissions(): Promise<PermissionEntity[]> {
     const existing = await this.permissions.find();
     const have = new Set(existing.map((row) => `${row.resource}:${row.action}`));
-    const missing: Array<{ resource: PermissionResource; action: PermissionAction }> =
-      [];
+    const missing: Array<{ resource: PermissionResource; action: PermissionAction }> = [];
 
     for (const resource of Object.values(PermissionResource)) {
       for (const action of Object.values(PermissionAction)) {
@@ -176,9 +166,7 @@ export class SeedService implements OnModuleInit {
     }
 
     if (missing.length > 0) {
-      await this.permissions.save(
-        missing.map((row) => this.permissions.create(row)),
-      );
+      await this.permissions.save(missing.map((row) => this.permissions.create(row)));
       this.logger.log(`Seeded ${missing.length} missing permission(s)`);
     }
 
@@ -222,9 +210,7 @@ export class SeedService implements OnModuleInit {
     tenantId: string,
     permissionRows: PermissionEntity[],
   ): Promise<RoleEntity> {
-    const readOnly = permissionRows.filter(
-      (row) => row.action === PermissionAction.READ,
-    );
+    const readOnly = permissionRows.filter((row) => row.action === PermissionAction.READ);
     let role = await this.roles.findOne({
       where: { tenantId, code: 'viewer' },
       relations: ['permissions'],
@@ -274,10 +260,7 @@ export class SeedService implements OnModuleInit {
     );
   }
 
-  private async ensureDemoDepartment(
-    tenantId: string,
-    parentId: string,
-  ): Promise<void> {
+  private async ensureDemoDepartment(tenantId: string, parentId: string): Promise<void> {
     const existing = await this.organizations.findOne({
       where: { tenantId, code: 'HQ-OPS' },
     });
@@ -362,15 +345,10 @@ export class SeedService implements OnModuleInit {
         carryoverMaxDays: '0',
       }),
     );
-    this.logger.log(
-      `Seeded leave policy ANNUAL=${DEMO_ANNUAL_LEAVE_DAYS} for tenant ${tenantId}`,
-    );
+    this.logger.log(`Seeded leave policy ANNUAL=${DEMO_ANNUAL_LEAVE_DAYS} for tenant ${tenantId}`);
   }
 
-  private async ensureDefaultBin(
-    tenantId: string,
-    warehouseId: string,
-  ): Promise<void> {
+  private async ensureDefaultBin(tenantId: string, warehouseId: string): Promise<void> {
     const existing = await this.warehouseBins.findOne({
       where: { tenantId, warehouseId, isDefault: true },
     });

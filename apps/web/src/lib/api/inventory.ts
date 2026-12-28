@@ -37,13 +37,7 @@ import type {
   WarehouseBinDto,
   WarehouseDto,
 } from '@silky/contracts';
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  requestPaged,
-} from './client';
+import { apiDelete, apiGet, apiPost, apiPut, requestPaged } from './client';
 
 function qualityListQuery(params?: ListQualityInspectionsQuery): string {
   const q = new URLSearchParams();
@@ -159,37 +153,29 @@ export const inventoryApi = {
     requestPaged<ItemDto>(`/items${masterListQuery(params)}`),
   getItem: (id: string) => apiGet<ItemDto>(`/items/${id}`),
   createItem: (body: CreateItemRequest) => apiPost<ItemDto>('/items', body),
-  updateItem: (id: string, body: UpdateItemRequest) =>
-    apiPut<ItemDto>(`/items/${id}`, body),
+  updateItem: (id: string, body: UpdateItemRequest) => apiPut<ItemDto>(`/items/${id}`, body),
   deleteItem: (id: string) => apiDelete(`/items/${id}`),
   restoreItem: (id: string) => apiPost<ItemDto>(`/items/${id}/restore`, {}),
   listWarehouses: (params?: ListMasterQuery) =>
     requestPaged<WarehouseDto>(`/warehouses${masterListQuery(params)}`),
   getWarehouse: (id: string) => apiGet<WarehouseDto>(`/warehouses/${id}`),
-  createWarehouse: (body: CreateWarehouseRequest) =>
-    apiPost<WarehouseDto>('/warehouses', body),
+  createWarehouse: (body: CreateWarehouseRequest) => apiPost<WarehouseDto>('/warehouses', body),
   updateWarehouse: (id: string, body: UpdateWarehouseRequest) =>
     apiPut<WarehouseDto>(`/warehouses/${id}`, body),
   deleteWarehouse: (id: string) => apiDelete(`/warehouses/${id}`),
-  restoreWarehouse: (id: string) =>
-    apiPost<WarehouseDto>(`/warehouses/${id}/restore`, {}),
+  restoreWarehouse: (id: string) => apiPost<WarehouseDto>(`/warehouses/${id}/restore`, {}),
   listWarehouseBins: (warehouseId: string) =>
     apiGet<WarehouseBinDto[]>(`/warehouses/${warehouseId}/bins`),
   createWarehouseBin: (warehouseId: string, body: CreateWarehouseBinRequest) =>
     apiPost<WarehouseBinDto>(`/warehouses/${warehouseId}/bins`, body),
-  updateWarehouseBin: (
-    warehouseId: string,
-    binId: string,
-    body: UpdateWarehouseBinRequest,
-  ) => apiPut<WarehouseBinDto>(`/warehouses/${warehouseId}/bins/${binId}`, body),
+  updateWarehouseBin: (warehouseId: string, binId: string, body: UpdateWarehouseBinRequest) =>
+    apiPut<WarehouseBinDto>(`/warehouses/${warehouseId}/bins/${binId}`, body),
   deleteWarehouseBin: (warehouseId: string, binId: string) =>
     apiDelete(`/warehouses/${warehouseId}/bins/${binId}`),
-  listLots: (params?: ListLotsQuery) =>
-    requestPaged<LotDto>(`/lots${lotsListQuery(params)}`),
+  listLots: (params?: ListLotsQuery) => requestPaged<LotDto>(`/lots${lotsListQuery(params)}`),
   getLot: (id: string) => apiGet<LotDto>(`/lots/${id}`),
   createLot: (body: CreateLotRequest) => apiPost<LotDto>('/lots', body),
-  updateLot: (id: string, body: UpdateLotRequest) =>
-    apiPut<LotDto>(`/lots/${id}`, body),
+  updateLot: (id: string, body: UpdateLotRequest) => apiPut<LotDto>(`/lots/${id}`, body),
   deleteLot: (id: string) => apiDelete(`/lots/${id}`),
   restoreLot: (id: string) => apiPost<LotDto>(`/lots/${id}/restore`, {}),
   listStockLevels: (params?: ListStockLevelsQuery) =>
@@ -200,32 +186,19 @@ export const inventoryApi = {
     ),
   listMovements: (params?: ListStockMovementsQuery) =>
     requestPaged<StockMovementDto>(`/stock-movements${movementListQuery(params)}`),
-  adjustStock: (body: AdjustStockRequest) =>
-    apiPost<StockLevelDto>('/stock-adjustments', body),
+  adjustStock: (body: AdjustStockRequest) => apiPost<StockLevelDto>('/stock-adjustments', body),
   transferStock: (body: TransferStockRequest) =>
     apiPost<TransferStockResult>('/stock-transfers', body),
   listQualityInspections: (params?: ListQualityInspectionsQuery) =>
-    requestPaged<QualityInspectionDto>(
-      `/quality-inspections${qualityListQuery(params)}`,
-    ),
-  getQualityInspection: (id: string) =>
-    apiGet<QualityInspectionDto>(`/quality-inspections/${id}`),
-  passQualityInspection: (
-    id: string,
-    body: DecideQualityInspectionRequest = {},
-  ) =>
+    requestPaged<QualityInspectionDto>(`/quality-inspections${qualityListQuery(params)}`),
+  getQualityInspection: (id: string) => apiGet<QualityInspectionDto>(`/quality-inspections/${id}`),
+  passQualityInspection: (id: string, body: DecideQualityInspectionRequest = {}) =>
     apiPost<QualityInspectionDto>(`/quality-inspections/${id}/pass`, body),
-  failQualityInspection: (
-    id: string,
-    body: DecideQualityInspectionRequest = {},
-  ) =>
+  failQualityInspection: (id: string, body: DecideQualityInspectionRequest = {}) =>
     apiPost<QualityInspectionDto>(`/quality-inspections/${id}/fail`, body),
   listSerialNumbers: (params?: ListSerialNumbersQuery) =>
-    requestPaged<SerialNumberDto>(
-      `/serial-numbers${serialListQuery(params)}`,
-    ),
-  getSerialNumber: (id: string) =>
-    apiGet<SerialNumberDto>(`/serial-numbers/${id}`),
+    requestPaged<SerialNumberDto>(`/serial-numbers${serialListQuery(params)}`),
+  getSerialNumber: (id: string) => apiGet<SerialNumberDto>(`/serial-numbers/${id}`),
 };
 
 export const stocktakeApi = {
@@ -237,27 +210,21 @@ export const stocktakeApi = {
   delete: (id: string) => apiDelete(`/stocktakes/${id}`),
   submit: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/submit`, {}),
   cancel: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/cancel`, {}),
-  refreshSystem: (id: string) =>
-    apiPost<StocktakeDto>(`/stocktakes/${id}/refresh-system`, {}),
+  refreshSystem: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/refresh-system`, {}),
   post: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/post`, {}),
 };
 
 export const stockTransferOrderApi = {
   list: (params?: ListStockTransfersQuery) =>
-    requestPaged<StockTransferDto>(
-      `/stock-transfer-orders${stockTransferListQuery(params)}`,
-    ),
+    requestPaged<StockTransferDto>(`/stock-transfer-orders${stockTransferListQuery(params)}`),
   create: (body: CreateStockTransferRequest) =>
     apiPost<StockTransferDto>('/stock-transfer-orders', body),
   update: (id: string, body: UpdateStockTransferRequest) =>
     apiPut<StockTransferDto>(`/stock-transfer-orders/${id}`, body),
   delete: (id: string) => apiDelete(`/stock-transfer-orders/${id}`),
-  submit: (id: string) =>
-    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/submit`, {}),
-  issue: (id: string) =>
-    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/issue`, {}),
+  submit: (id: string) => apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/submit`, {}),
+  issue: (id: string) => apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/issue`, {}),
   receive: (id: string, body: ReceiveStockTransferRequest = {}) =>
     apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/receive`, body),
-  cancel: (id: string) =>
-    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/cancel`, {}),
+  cancel: (id: string) => apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/cancel`, {}),
 };

@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Persist serial codes on stock transfer lines for issue→transit→receive relocate.
  */
-export class StockTransferSerialNumbers1734300000000
-  implements MigrationInterface
-{
+export class StockTransferSerialNumbers1734300000000 implements MigrationInterface {
   name = 'StockTransferSerialNumbers1734300000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

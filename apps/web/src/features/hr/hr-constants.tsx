@@ -205,9 +205,7 @@ export function WorkdayMaskPicker({
               <Checkbox
                 checked={checked}
                 onCheckedChange={(nextChecked) => {
-                  onChange(
-                    nextChecked === true ? mask | bit : mask & ~bit,
-                  );
+                  onChange(nextChecked === true ? mask | bit : mask & ~bit);
                 }}
               />
               <span className="text-sm">{t(key)}</span>

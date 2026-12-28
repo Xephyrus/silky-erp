@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import {
   Button,
   Input,
@@ -102,8 +97,7 @@ export function GlJournalsPanel({
     setJournalLines((prev) => {
       if (prev.some((line) => line.accountId)) return prev;
       const first = postableAccounts[0]?.id ?? '';
-      const second =
-        postableAccounts.find((row) => row.id !== first)?.id ?? first;
+      const second = postableAccounts.find((row) => row.id !== first)?.id ?? first;
       return [emptyJournalDraftLine(first), emptyJournalDraftLine(second)];
     });
   }, [postableAccounts]);
@@ -117,8 +111,7 @@ export function GlJournalsPanel({
         const account = liveAccounts.find((a) => a.id === line.accountId);
         const foreign =
           Boolean(account?.currency) &&
-          (Number(line.foreignDebit || 0) > 0 ||
-            Number(line.foreignCredit || 0) > 0);
+          (Number(line.foreignDebit || 0) > 0 || Number(line.foreignCredit || 0) > 0);
         const rate = Number(line.exchangeRate || 0);
         const foreignDebit = Number(line.foreignDebit || 0);
         const foreignCredit = Number(line.foreignCredit || 0);
@@ -145,10 +138,7 @@ export function GlJournalsPanel({
       .filter(
         (line) =>
           line.accountId &&
-          (line.debit > 0 ||
-            line.credit > 0 ||
-            line.foreignDebit > 0 ||
-            line.foreignCredit > 0),
+          (line.debit > 0 || line.credit > 0 || line.foreignDebit > 0 || line.foreignCredit > 0),
       );
     if (lines.length < 2) {
       onError(t('finance.journals.needTwoLines'));
@@ -157,9 +147,7 @@ export function GlJournalsPanel({
     const debitSum = lines.reduce((sum, line) => sum + line.debit, 0);
     const creditSum = lines.reduce((sum, line) => sum + line.credit, 0);
     if (Math.abs(debitSum - creditSum) > 0.0001) {
-      onError(
-        t('finance.journals.unbalanced', { debit: debitSum, credit: creditSum }),
-      );
+      onError(t('finance.journals.unbalanced', { debit: debitSum, credit: creditSum }));
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(journalEntryDate)) {
@@ -175,10 +163,8 @@ export function GlJournalsPanel({
           line.foreign
             ? {
                 accountId: line.accountId,
-                foreignDebit:
-                  line.foreignDebit > 0 ? line.foreignDebit : undefined,
-                foreignCredit:
-                  line.foreignCredit > 0 ? line.foreignCredit : undefined,
+                foreignDebit: line.foreignDebit > 0 ? line.foreignDebit : undefined,
+                foreignCredit: line.foreignCredit > 0 ? line.foreignCredit : undefined,
                 exchangeRate: line.exchangeRate,
               }
             : {
@@ -194,9 +180,7 @@ export function GlJournalsPanel({
         setEditingJournalId(null);
       } else {
         const created = await glJournalApi.create(payload);
-        onMessage(
-          t('finance.journals.createdDraft', { number: created.number }),
-        );
+        onMessage(t('finance.journals.createdDraft', { number: created.number }));
       }
       setJournalMemo('');
       setJournalEntryDate(todayIsoDate());
@@ -249,11 +233,7 @@ export function GlJournalsPanel({
   }
 
   async function onDeleteJournal(journal: GlJournalDto) {
-    if (
-      !window.confirm(
-        t('finance.journals.confirmDelete', { number: journal.number }),
-      )
-    ) {
+    if (!window.confirm(t('finance.journals.confirmDelete', { number: journal.number }))) {
       return;
     }
     setBusyId(`del-${journal.id}`);
@@ -272,11 +252,7 @@ export function GlJournalsPanel({
   }
 
   async function onReverseJournal(journal: GlJournalDto) {
-    if (
-      !window.confirm(
-        t('finance.journals.confirmReverse', { number: journal.number }),
-      )
-    ) {
+    if (!window.confirm(t('finance.journals.confirmReverse', { number: journal.number }))) {
       return;
     }
     setBusyId(`rev-${journal.id}`);
@@ -328,16 +304,12 @@ export function GlJournalsPanel({
                   onChange={(e) =>
                     setJournalLines((prev) =>
                       prev.map((row, i) =>
-                        i === index
-                          ? { ...row, accountId: e.target.value }
-                          : row,
+                        i === index ? { ...row, accountId: e.target.value } : row,
                       ),
                     )
                   }
                 >
-                  <NativeSelectOption value="">
-                    {t('finance.selectAccount')}
-                  </NativeSelectOption>
+                  <NativeSelectOption value="">{t('finance.selectAccount')}</NativeSelectOption>
                   {postableAccounts.map((acct) => (
                     <NativeSelectOption key={acct.id} value={acct.id}>
                       {acct.code} · {acct.name}
@@ -409,9 +381,7 @@ export function GlJournalsPanel({
                       onChange={(e) =>
                         setJournalLines((prev) =>
                           prev.map((row, i) =>
-                            i === index
-                              ? { ...row, exchangeRate: e.target.value }
-                              : row,
+                            i === index ? { ...row, exchangeRate: e.target.value } : row,
                           ),
                         )
                       }
@@ -431,9 +401,7 @@ export function GlJournalsPanel({
                       onChange={(e) =>
                         setJournalLines((prev) =>
                           prev.map((row, i) =>
-                            i === index
-                              ? { ...row, debit: e.target.value, credit: '' }
-                              : row,
+                            i === index ? { ...row, debit: e.target.value, credit: '' } : row,
                           ),
                         )
                       }
@@ -450,9 +418,7 @@ export function GlJournalsPanel({
                       onChange={(e) =>
                         setJournalLines((prev) =>
                           prev.map((row, i) =>
-                            i === index
-                              ? { ...row, credit: e.target.value, debit: '' }
-                              : row,
+                            i === index ? { ...row, credit: e.target.value, debit: '' } : row,
                           ),
                         )
                       }
@@ -483,9 +449,7 @@ export function GlJournalsPanel({
               Boolean(editingJournalId && busyId === `save-${editingJournalId}`)
             }
           >
-            {editingJournalId
-              ? t('finance.journals.saveDraft')
-              : t('finance.journals.createDraft')}
+            {editingJournalId ? t('finance.journals.saveDraft') : t('finance.journals.createDraft')}
           </Button>
           {editingJournalId ? (
             <Button
@@ -514,22 +478,14 @@ export function GlJournalsPanel({
               <TableHead>{t('finance.journals.colSource')}</TableHead>
               <TableHead>{t('finance.journals.memo')}</TableHead>
               <TableHead className="num">{t('finance.journals.debit')}</TableHead>
-              <TableHead className="num">
-                {t('finance.journals.credit')}
-              </TableHead>
+              <TableHead className="num">{t('finance.journals.credit')}</TableHead>
               <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {journals.map((journal) => {
-              const debit = journal.lines.reduce(
-                (sum, line) => sum + Number(line.debit),
-                0,
-              );
-              const credit = journal.lines.reduce(
-                (sum, line) => sum + Number(line.credit),
-                0,
-              );
+              const debit = journal.lines.reduce((sum, line) => sum + Number(line.debit), 0);
+              const credit = journal.lines.reduce((sum, line) => sum + Number(line.credit), 0);
               return (
                 <TableRow key={journal.id}>
                   <TableCell className="mono">{journal.number}</TableCell>
@@ -580,8 +536,7 @@ export function GlJournalsPanel({
                         <span className="muted text-sm">
                           {t('finance.journals.pendingApproval')}
                         </span>
-                      ) : journal.status === 'POSTED' &&
-                        !journal.reversesJournalId ? (
+                      ) : journal.status === 'POSTED' && !journal.reversesJournalId ? (
                         <Button
                           type="button"
                           variant="secondary"

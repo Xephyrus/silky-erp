@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type SubmitEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { AttendanceStatus, EmployeeStatus, PunchVendorFormat } from '@silky/common';
 import {
   Button,
@@ -33,12 +27,7 @@ import type {
   PunchDeviceDto,
   PunchEventDto,
 } from '@silky/contracts';
-import {
-  attendanceApi,
-  employeeApi,
-  punchApi,
-  punchDeviceApi,
-} from '../../lib/api';
+import { attendanceApi, employeeApi, punchApi, punchDeviceApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import {
@@ -108,12 +97,10 @@ export function HrAttendanceSection() {
           to: attTo || undefined,
         }),
         punchApi.list({ page: 1, pageSize: 20 }),
-        punchDeviceApi
-          .list({ page: 1, pageSize: 20 })
-          .catch(() => ({
-            items: [] as PunchDeviceDto[],
-            meta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
-          })),
+        punchDeviceApi.list({ page: 1, pageSize: 20 }).catch(() => ({
+          items: [] as PunchDeviceDto[],
+          meta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+        })),
       ]);
       setLiveEmployees(nextLiveEmployees.items);
       setRecords(pagedAttendance.items);
@@ -343,7 +330,8 @@ export function HrAttendanceSection() {
         <form className="form-grid mb-4" onSubmit={onCreateAttendance}>
           <label>
             {t('common.employee')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={attEmployeeId}
               onChange={(e) => setAttEmployeeId(e.target.value)}
               required
@@ -367,7 +355,8 @@ export function HrAttendanceSection() {
           </label>
           <label>
             {t('common.status')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={attStatus}
               onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
             >
@@ -380,7 +369,8 @@ export function HrAttendanceSection() {
           </label>
           <label>
             {t('hr.hours')}
-            <Input className="num"
+            <Input
+              className="num"
               type="number"
               min="0"
               step="any"
@@ -413,7 +403,8 @@ export function HrAttendanceSection() {
         >
           <label>
             {t('hr.filterEmployee')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={attFilterEmployeeId}
               onChange={(e) => setAttFilterEmployeeId(e.target.value)}
             >
@@ -427,19 +418,11 @@ export function HrAttendanceSection() {
           </label>
           <label>
             {t('common.from')}
-            <Input
-              type="date"
-              value={attFrom}
-              onChange={(e) => setAttFrom(e.target.value)}
-            />
+            <Input type="date" value={attFrom} onChange={(e) => setAttFrom(e.target.value)} />
           </label>
           <label>
             {t('common.to')}
-            <Input
-              type="date"
-              value={attTo}
-              onChange={(e) => setAttTo(e.target.value)}
-            />
+            <Input type="date" value={attTo} onChange={(e) => setAttTo(e.target.value)} />
           </label>
           <div className="form-actions">
             <Button type="submit" variant="secondary">
@@ -502,23 +485,16 @@ export function HrAttendanceSection() {
         <form className="form-grid mb-4" onSubmit={(e) => void onSubmitDevice(e)}>
           <label>
             {t('hr.punch.device.code')}
-            <Input
-              value={deviceCode}
-              onChange={(e) => setDeviceCode(e.target.value)}
-              required
-            />
+            <Input value={deviceCode} onChange={(e) => setDeviceCode(e.target.value)} required />
           </label>
           <label>
             {t('hr.punch.device.name')}
-            <Input
-              value={deviceName}
-              onChange={(e) => setDeviceName(e.target.value)}
-              required
-            />
+            <Input value={deviceName} onChange={(e) => setDeviceName(e.target.value)} required />
           </label>
           <label>
             {t('hr.punch.device.format')}
-            <NativeSelect className="w-full"
+            <NativeSelect
+              className="w-full"
               value={deviceFormat}
               onChange={(e) => setDeviceFormat(e.target.value as PunchVendorFormat)}
             >
@@ -623,7 +599,8 @@ export function HrAttendanceSection() {
         <form className="form-grid mb-4" onSubmit={(e) => void onImportPunches(e)}>
           <label className="col-span-full">
             {t('hr.punch.csv')}
-            <Textarea className="font-mono"
+            <Textarea
+              className="font-mono"
               rows={6}
               value={punchCsv}
               onChange={(e) => setPunchCsv(e.target.value)}
@@ -668,7 +645,6 @@ export function HrAttendanceSection() {
           </Table>
         )}
       </div>
-
     </div>
   );
 }

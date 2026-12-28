@@ -50,23 +50,13 @@ export function SubcontractManagePanel({
 }: SubcontractManagePanelProps) {
   const t = useT();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [receiveQtyById, setReceiveQtyById] = useState<Record<string, string>>(
-    {},
-  );
-  const [receiveSerialsById, setReceiveSerialsById] = useState<
-    Record<string, string>
-  >({});
+  const [receiveQtyById, setReceiveQtyById] = useState<Record<string, string>>({});
+  const [receiveSerialsById, setReceiveSerialsById] = useState<Record<string, string>>({});
   /** Per subcontract line id → serial codes text for issue. */
-  const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<
-    Record<string, string>
-  >({});
+  const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<Record<string, string>>({});
   /** Per subcontract line id → serial codes text for unissue. */
-  const [unissueSerialsByLineId, setUnissueSerialsByLineId] = useState<
-    Record<string, string>
-  >({});
-  const [backflushById, setBackflushById] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [unissueSerialsByLineId, setUnissueSerialsByLineId] = useState<Record<string, string>>({});
+  const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
 
   async function runAction(
     id: string,
@@ -102,9 +92,7 @@ export function SubcontractManagePanel({
       if (!(remaining > 1e-9)) continue;
       const item = itemMap.get(line.componentItemId);
       if (item?.serialTracked) {
-        const serialNumbers = parseSerialCodesInput(
-          issueSerialsByLineId[line.id],
-        );
+        const serialNumbers = parseSerialCodesInput(issueSerialsByLineId[line.id]);
         if (serialNumbers.length !== remaining) {
           onError(t('inventory.serial.codesRequired'));
           return;
@@ -125,11 +113,7 @@ export function SubcontractManagePanel({
       onError(t('manufacturing.subcontract.noIssuable'));
       return;
     }
-    await runAction(
-      row.id,
-      () => subcontractOrderApi.issue(row.id, { lines }),
-      'issued',
-    );
+    await runAction(row.id, () => subcontractOrderApi.issue(row.id, { lines }), 'issued');
     setIssueSerialsByLineId((prev) => {
       const next = { ...prev };
       for (const line of lines) {
@@ -154,9 +138,7 @@ export function SubcontractManagePanel({
       if (!(issued > 1e-9)) continue;
       const item = itemMap.get(line.componentItemId);
       if (item?.serialTracked) {
-        const serialNumbers = parseSerialCodesInput(
-          unissueSerialsByLineId[line.id],
-        );
+        const serialNumbers = parseSerialCodesInput(unissueSerialsByLineId[line.id]);
         if (serialNumbers.length !== issued) {
           onError(t('inventory.serial.codesRequired'));
           return;
@@ -177,11 +159,7 @@ export function SubcontractManagePanel({
       onError(t('manufacturing.subcontract.noUnissuable'));
       return;
     }
-    await runAction(
-      row.id,
-      () => subcontractOrderApi.unissue(row.id, { lines }),
-      'unissued',
-    );
+    await runAction(row.id, () => subcontractOrderApi.unissue(row.id, { lines }), 'unissued');
     setUnissueSerialsByLineId((prev) => {
       const next = { ...prev };
       for (const line of lines) {
@@ -238,209 +216,188 @@ export function SubcontractManagePanel({
   return (
     <Dialog mask="form" open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl" showCloseButton>
-        {order ? (
-          (() => {
-            const canIssue =
-              order.status === SubcontractOrderStatus.RELEASED ||
-              order.status === SubcontractOrderStatus.IN_PROGRESS;
-            const canReceive = canIssue;
-            return (
-              <>
-                <DialogHeader>
-                  <DialogTitle>
-                    {t('manufacturing.subcontract.manageTitle', {
-                      number: order.number,
-                    })}
-                  </DialogTitle>
-                  <DialogDescription>
-                    {vendorMap.get(order.vendorId)?.code ??
-                      order.vendorId.slice(0, 8)}
-                    {' · '}
-                    {itemMap.get(order.itemId)?.sku ??
-                      order.itemId.slice(0, 8)}
-                    {' · '}
-                    <StatusBadge status={order.status} />
-                  </DialogDescription>
-                </DialogHeader>
+        {order
+          ? (() => {
+              const canIssue =
+                order.status === SubcontractOrderStatus.RELEASED ||
+                order.status === SubcontractOrderStatus.IN_PROGRESS;
+              const canReceive = canIssue;
+              return (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>
+                      {t('manufacturing.subcontract.manageTitle', {
+                        number: order.number,
+                      })}
+                    </DialogTitle>
+                    <DialogDescription>
+                      {vendorMap.get(order.vendorId)?.code ?? order.vendorId.slice(0, 8)}
+                      {' · '}
+                      {itemMap.get(order.itemId)?.sku ?? order.itemId.slice(0, 8)}
+                      {' · '}
+                      <StatusBadge status={order.status} />
+                    </DialogDescription>
+                  </DialogHeader>
 
-                <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto pr-1">
-                  <section className="flex flex-col gap-3">
-                    <h3 className="m-0 text-sm font-medium">
-                      {t('manufacturing.subcontract.manageActions')}
-                    </h3>
-                    {order.lines.length > 0 ? (
-                      <p className="status-msg m-0">
-                        {order.lines
-                          .map((line) => {
-                            const sku =
-                              itemMap.get(line.componentItemId)?.sku ??
-                              line.componentItemId.slice(0, 8);
-                            return `${sku} ${line.issuedQuantity}/${line.requiredQuantity}`;
-                          })
-                          .join(' · ')}
-                      </p>
-                    ) : null}
-                    {canIssue ? (
-                      <div className="flex flex-col gap-2">
-                        {order.lines
-                          .filter((line) => {
-                            const rem = round4(
-                              line.requiredQuantity - line.issuedQuantity,
-                            );
-                            return (
-                              rem > 1e-9 &&
-                              itemMap.get(line.componentItemId)
-                                ?.serialTracked === true
-                            );
-                          })
-                          .map((line) => (
-                            <Textarea
-                              key={`sco-issue-sn-${line.id}`}
-                              name={`sco-issue-serials-${line.id}`}
-                              className="min-h-14 w-full font-mono text-xs"
-                              value={issueSerialsByLineId[line.id] ?? ''}
-                              onChange={(e) =>
-                                setIssueSerialsByLineId((prev) => ({
-                                  ...prev,
-                                  [line.id]: e.target.value,
-                                }))
-                              }
-                              placeholder={`${t('inventory.serial.codesPlaceholder')} (${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId})`}
-                            />
-                          ))}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          className="w-fit"
-                          disabled={busyId === order.id}
-                          onClick={() => void onIssueRemaining(order)}
-                        >
-                          {t('manufacturing.subcontract.issueRemaining')}
-                        </Button>
-                        {Number(order.completedQuantity) <= 1e-9 &&
-                        order.lines.some(
-                          (line) => Number(line.issuedQuantity) > 1e-9,
-                        ) ? (
-                          <>
-                            {order.lines
-                              .filter(
-                                (line) =>
-                                  Number(line.issuedQuantity) > 1e-9 &&
-                                  itemMap.get(line.componentItemId)
-                                    ?.serialTracked === true,
-                              )
-                              .map((line) => (
-                                <Textarea
-                                  key={`sco-unissue-sn-${line.id}`}
-                                  name={`sco-unissue-serials-${line.id}`}
-                                  className="min-h-14 w-full font-mono text-xs"
-                                  value={
-                                    unissueSerialsByLineId[line.id] ?? ''
-                                  }
-                                  onChange={(e) =>
-                                    setUnissueSerialsByLineId((prev) => ({
-                                      ...prev,
-                                      [line.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder={`${t('inventory.serial.codesPlaceholder')} (${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId})`}
-                                />
-                              ))}
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              className="w-fit"
-                              disabled={busyId === order.id}
-                              onClick={() => void onUnissueIssued(order)}
-                            >
-                              {t('manufacturing.subcontract.unissueIssued')}
-                            </Button>
-                          </>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {canReceive ? (
-                      <div className="flex flex-col gap-2">
-                        <div className="flex flex-wrap items-end gap-2">
-                          <Input
-                            className="w-28"
-                            type="number"
-                            min="0.0001"
-                            step="any"
-                            placeholder={t(
-                              'manufacturing.subcontract.receiveQty',
-                            )}
-                            value={receiveQtyById[order.id] ?? ''}
-                            onChange={(e) =>
-                              setReceiveQtyById((prev) => ({
-                                ...prev,
-                                [order.id]: e.target.value,
-                              }))
-                            }
-                          />
+                  <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto pr-1">
+                    <section className="flex flex-col gap-3">
+                      <h3 className="m-0 text-sm font-medium">
+                        {t('manufacturing.subcontract.manageActions')}
+                      </h3>
+                      {order.lines.length > 0 ? (
+                        <p className="status-msg m-0">
+                          {order.lines
+                            .map((line) => {
+                              const sku =
+                                itemMap.get(line.componentItemId)?.sku ??
+                                line.componentItemId.slice(0, 8);
+                              return `${sku} ${line.issuedQuantity}/${line.requiredQuantity}`;
+                            })
+                            .join(' · ')}
+                        </p>
+                      ) : null}
+                      {canIssue ? (
+                        <div className="flex flex-col gap-2">
+                          {order.lines
+                            .filter((line) => {
+                              const rem = round4(line.requiredQuantity - line.issuedQuantity);
+                              return (
+                                rem > 1e-9 &&
+                                itemMap.get(line.componentItemId)?.serialTracked === true
+                              );
+                            })
+                            .map((line) => (
+                              <Textarea
+                                key={`sco-issue-sn-${line.id}`}
+                                name={`sco-issue-serials-${line.id}`}
+                                className="min-h-14 w-full font-mono text-xs"
+                                value={issueSerialsByLineId[line.id] ?? ''}
+                                onChange={(e) =>
+                                  setIssueSerialsByLineId((prev) => ({
+                                    ...prev,
+                                    [line.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder={`${t('inventory.serial.codesPlaceholder')} (${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId})`}
+                              />
+                            ))}
                           <Button
                             type="button"
                             size="sm"
+                            variant="secondary"
+                            className="w-fit"
                             disabled={busyId === order.id}
-                            onClick={() => void onReceive(order)}
+                            onClick={() => void onIssueRemaining(order)}
                           >
-                            {t('manufacturing.subcontract.receive')}
+                            {t('manufacturing.subcontract.issueRemaining')}
                           </Button>
+                          {Number(order.completedQuantity) <= 1e-9 &&
+                          order.lines.some((line) => Number(line.issuedQuantity) > 1e-9) ? (
+                            <>
+                              {order.lines
+                                .filter(
+                                  (line) =>
+                                    Number(line.issuedQuantity) > 1e-9 &&
+                                    itemMap.get(line.componentItemId)?.serialTracked === true,
+                                )
+                                .map((line) => (
+                                  <Textarea
+                                    key={`sco-unissue-sn-${line.id}`}
+                                    name={`sco-unissue-serials-${line.id}`}
+                                    className="min-h-14 w-full font-mono text-xs"
+                                    value={unissueSerialsByLineId[line.id] ?? ''}
+                                    onChange={(e) =>
+                                      setUnissueSerialsByLineId((prev) => ({
+                                        ...prev,
+                                        [line.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={`${t('inventory.serial.codesPlaceholder')} (${itemMap.get(line.componentItemId)?.sku ?? line.componentItemId})`}
+                                  />
+                                ))}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                className="w-fit"
+                                disabled={busyId === order.id}
+                                onClick={() => void onUnissueIssued(order)}
+                              >
+                                {t('manufacturing.subcontract.unissueIssued')}
+                              </Button>
+                            </>
+                          ) : null}
                         </div>
-                        {itemMap.get(order.itemId)?.serialTracked ? (
-                          <Textarea
-                            name={`sco-receive-serials-${order.id}`}
-                            className="min-h-14 w-full font-mono text-xs"
-                            value={receiveSerialsById[order.id] ?? ''}
-                            onChange={(e) =>
-                              setReceiveSerialsById((prev) => ({
-                                ...prev,
-                                [order.id]: e.target.value,
-                              }))
-                            }
-                            placeholder={t(
-                              'inventory.serial.codesPlaceholder',
-                            )}
-                          />
-                        ) : null}
-                        <Field
-                          orientation="horizontal"
-                          className="w-auto items-center gap-2"
-                        >
-                          <Checkbox
-                            id={`sco-backflush-${order.id}`}
-                            checked={backflushById[order.id] === true}
-                            onCheckedChange={(checked) =>
-                              setBackflushById((prev) => ({
-                                ...prev,
-                                [order.id]: checked === true,
-                              }))
-                            }
-                          />
-                          <FieldLabel htmlFor={`sco-backflush-${order.id}`}>
-                            {t('manufacturing.subcontract.backflush')}
-                          </FieldLabel>
-                        </Field>
-                      </div>
-                    ) : null}
-                  </section>
-                </div>
+                      ) : null}
+                      {canReceive ? (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <Input
+                              className="w-28"
+                              type="number"
+                              min="0.0001"
+                              step="any"
+                              placeholder={t('manufacturing.subcontract.receiveQty')}
+                              value={receiveQtyById[order.id] ?? ''}
+                              onChange={(e) =>
+                                setReceiveQtyById((prev) => ({
+                                  ...prev,
+                                  [order.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busyId === order.id}
+                              onClick={() => void onReceive(order)}
+                            >
+                              {t('manufacturing.subcontract.receive')}
+                            </Button>
+                          </div>
+                          {itemMap.get(order.itemId)?.serialTracked ? (
+                            <Textarea
+                              name={`sco-receive-serials-${order.id}`}
+                              className="min-h-14 w-full font-mono text-xs"
+                              value={receiveSerialsById[order.id] ?? ''}
+                              onChange={(e) =>
+                                setReceiveSerialsById((prev) => ({
+                                  ...prev,
+                                  [order.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={t('inventory.serial.codesPlaceholder')}
+                            />
+                          ) : null}
+                          <Field orientation="horizontal" className="w-auto items-center gap-2">
+                            <Checkbox
+                              id={`sco-backflush-${order.id}`}
+                              checked={backflushById[order.id] === true}
+                              onCheckedChange={(checked) =>
+                                setBackflushById((prev) => ({
+                                  ...prev,
+                                  [order.id]: checked === true,
+                                }))
+                              }
+                            />
+                            <FieldLabel htmlFor={`sco-backflush-${order.id}`}>
+                              {t('manufacturing.subcontract.backflush')}
+                            </FieldLabel>
+                          </Field>
+                        </div>
+                      ) : null}
+                    </section>
+                  </div>
 
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => onOpenChange(false)}
-                  >
-                    {t('common.close')}
-                  </Button>
-                </DialogFooter>
-              </>
-            );
-          })()
-        ) : null}
+                  <DialogFooter>
+                    <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+                      {t('common.close')}
+                    </Button>
+                  </DialogFooter>
+                </>
+              );
+            })()
+          : null}
       </DialogContent>
     </Dialog>
   );

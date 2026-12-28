@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -141,9 +137,7 @@ export class SalesReturnService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toSalesReturnDto(row, linesByReturnId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toSalesReturnDto(row, linesByReturnId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -560,10 +554,7 @@ export class SalesReturnService {
       );
 
       for (const plan of receivePlan) {
-        const qty = requireFiniteNumber(
-          plan.quantity,
-          'sales.return.receiveQuantityPositive',
-        );
+        const qty = requireFiniteNumber(plan.quantity, 'sales.return.receiveQuantityPositive');
         if (qty <= 0) {
           continue;
         }
@@ -583,8 +574,7 @@ export class SalesReturnService {
           });
         }
 
-        const receiveBinId =
-          plan.binId?.trim() || input.binId?.trim() || defaultBin.id;
+        const receiveBinId = plan.binId?.trim() || input.binId?.trim() || defaultBin.id;
         const receiveLot =
           plan.lotCode !== undefined
             ? plan.lotCode
@@ -678,9 +668,7 @@ export class SalesReturnService {
     }>
   > {
     const manager = options?.manager;
-    const ordersRepo = manager
-      ? manager.getRepository(SalesOrderEntity)
-      : this.salesOrders;
+    const ordersRepo = manager ? manager.getRepository(SalesOrderEntity) : this.salesOrders;
     const soLinesRepo = manager
       ? manager.getRepository(SalesOrderLineEntity)
       : this.salesOrderLines;
@@ -699,10 +687,7 @@ export class SalesReturnService {
       if (!order) {
         throw new NotFoundException('sales.return.linkedOrderNotFound');
       }
-      if (
-        order.status === SalesOrderStatus.DRAFT ||
-        order.status === SalesOrderStatus.CANCELLED
-      ) {
+      if (order.status === SalesOrderStatus.DRAFT || order.status === SalesOrderStatus.CANCELLED) {
         throw new BadRequestException({
           message: 'sales.return.cannotLinkOrderStatus',
           args: { status: order.status },
@@ -728,10 +713,7 @@ export class SalesReturnService {
     for (const line of lines) {
       const sourceId = line.salesOrderLineId?.trim();
       if (!sourceId) continue;
-      requestBySource.set(
-        sourceId,
-        (requestBySource.get(sourceId) ?? 0) + Number(line.quantity),
-      );
+      requestBySource.set(sourceId, (requestBySource.get(sourceId) ?? 0) + Number(line.quantity));
     }
 
     const occupiedBySource = new Map<string, number>();
@@ -839,10 +821,7 @@ export class SalesReturnService {
     );
   }
 
-  private applySalesReturnStatus(
-    doc: SalesReturnEntity,
-    lines: SalesReturnLineEntity[],
-  ): void {
+  private applySalesReturnStatus(doc: SalesReturnEntity, lines: SalesReturnLineEntity[]): void {
     const fullyReceived = lines.every(
       (line) => Number(line.receivedQuantity) >= Number(line.quantity) - 1e-9,
     );
@@ -885,10 +864,7 @@ export class SalesReturnService {
     };
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }

@@ -31,11 +31,7 @@ function monthLabel(month: string, locale: string): string {
   );
 }
 
-export function OrderTrendPanel({
-  items,
-}: {
-  items: DashboardTrendPointDto[];
-}) {
+export function OrderTrendPanel({ items }: { items: DashboardTrendPointDto[] }) {
   const t = useT();
   const { locale } = useLocale();
   const [visible, setVisible] = useState({
@@ -50,19 +46,14 @@ export function OrderTrendPanel({
   const rawMax = Math.max(
     1,
     ...items.map((item) =>
-      Math.max(
-        visible.purchase ? item.purchaseCount : 0,
-        visible.sales ? item.salesCount : 0,
-      ),
+      Math.max(visible.purchase ? item.purchaseCount : 0, visible.sales ? item.salesCount : 0),
     ),
   );
   const axisMax = Math.max(3, Math.ceil(rawMax / 3) * 3);
   const barHeight = (value: number) =>
     value > 0 ? `${Math.max(8, (value / axisMax) * 100)}%` : '0%';
   const tooltipLeft =
-    activeIndex >= 0
-      ? Math.min(80, Math.max(20, ((activeIndex + 0.5) / items.length) * 100))
-      : 50;
+    activeIndex >= 0 ? Math.min(80, Math.max(20, ((activeIndex + 0.5) / items.length) * 100)) : 50;
 
   function toggleSeries(series: 'purchase' | 'sales') {
     setVisible((current) => {
@@ -196,9 +187,7 @@ export function OrderTrendPanel({
               className="bg-popover text-popover-foreground ring-foreground/10 pointer-events-none absolute top-3 z-20 w-52 -translate-x-1/2 rounded-md p-2.5 text-xs shadow-md ring-1"
               style={{ left: `${tooltipLeft}%` }}
             >
-              <p className="text-foreground font-medium">
-                {monthLabel(activeItem.month, locale)}
-              </p>
+              <p className="text-foreground font-medium">{monthLabel(activeItem.month, locale)}</p>
               <div className="mt-1.5 grid gap-1">
                 {visible.purchase ? (
                   <div className="flex items-center justify-between gap-3">
@@ -235,18 +224,13 @@ export function OrderTrendPanel({
           ) : null}
         </div>
       </div>
-      <p className="text-muted-foreground mt-1 text-[11px]">
-        {t('dashboard.trend.hint')}
-      </p>
+      <p className="text-muted-foreground mt-1 text-[11px]">{t('dashboard.trend.hint')}</p>
     </section>
   );
 }
 
 const APPROVAL_SEGMENTS: Array<{
-  key: keyof Pick<
-    DashboardApprovalStatsDto,
-    'pending' | 'approved' | 'rejected' | 'cancelled'
-  >;
+  key: keyof Pick<DashboardApprovalStatsDto, 'pending' | 'approved' | 'rejected' | 'cancelled'>;
   color: string;
 }> = [
   { key: 'pending', color: 'var(--approval-pending)' },
@@ -255,10 +239,7 @@ const APPROVAL_SEGMENTS: Array<{
   { key: 'cancelled', color: 'var(--muted-foreground)' },
 ];
 
-const APPROVAL_LABEL_KEYS: Record<
-  (typeof APPROVAL_SEGMENTS)[number]['key'],
-  MessageKey
-> = {
+const APPROVAL_LABEL_KEYS: Record<(typeof APPROVAL_SEGMENTS)[number]['key'], MessageKey> = {
   pending: 'dashboard.approvals.pending',
   approved: 'dashboard.approvals.approved',
   rejected: 'dashboard.approvals.rejected',
@@ -267,11 +248,7 @@ const APPROVAL_LABEL_KEYS: Record<
 
 type ApprovalKey = (typeof APPROVAL_SEGMENTS)[number]['key'];
 
-export function ApprovalOverviewPanel({
-  stats,
-}: {
-  stats: DashboardApprovalStatsDto;
-}) {
+export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStatsDto }) {
   const t = useT();
   const [hoveredKey, setHoveredKey] = useState<ApprovalKey | null>(null);
   const [pinnedKey, setPinnedKey] = useState<ApprovalKey | null>(null);
@@ -287,9 +264,7 @@ export function ApprovalOverviewPanel({
     return result;
   });
   const gap = segments.filter((segment) => segment.value > 0).length > 1 ? 2.5 : 0;
-  const activeSegment = activeKey
-    ? segments.find((segment) => segment.key === activeKey)
-    : null;
+  const activeSegment = activeKey ? segments.find((segment) => segment.key === activeKey) : null;
 
   return (
     <section className="panel mt-0 min-w-0">
@@ -332,9 +307,7 @@ export function ApprovalOverviewPanel({
                     onMouseEnter={() => setHoveredKey(segment.key)}
                     onMouseLeave={() => setHoveredKey(null)}
                     onClick={() =>
-                      setPinnedKey((current) =>
-                        current === segment.key ? null : segment.key,
-                      )
+                      setPinnedKey((current) => (current === segment.key ? null : segment.key))
                     }
                   >
                     <title>
@@ -368,44 +341,37 @@ export function ApprovalOverviewPanel({
           {APPROVAL_SEGMENTS.map((segment) => {
             const active = activeKey === segment.key;
             const percent =
-              stats.total > 0
-                ? Math.round((stats[segment.key] / stats.total) * 100)
-                : 0;
+              stats.total > 0 ? Math.round((stats[segment.key] / stats.total) * 100) : 0;
             return (
-            <button
-              key={segment.key}
-              type="button"
-              aria-pressed={pinnedKey === segment.key}
-              className={cn(
-                'focus-visible:ring-ring/50 hover:bg-muted/70 grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] cursor-pointer items-center gap-2 rounded-md px-1.5 py-2 text-left text-xs leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2',
-                active && 'bg-muted/80',
-              )}
-              onMouseEnter={() => setHoveredKey(segment.key)}
-              onMouseLeave={() => setHoveredKey(null)}
-              onFocus={() => setHoveredKey(segment.key)}
-              onBlur={() => setHoveredKey(null)}
-              onClick={() =>
-                setPinnedKey((current) =>
-                  current === segment.key ? null : segment.key,
-                )
-              }
-            >
-              <span
-                aria-hidden
-                className="block size-2 -translate-y-px self-center rounded-full"
-                style={{ backgroundColor: segment.color }}
-              />
-              <span className="text-muted-foreground min-w-0 truncate leading-snug">
-                {t(APPROVAL_LABEL_KEYS[segment.key])}
-              </span>
-              <span className="num leading-snug font-medium">
-                {stats[segment.key]}
-                <span className="text-muted-foreground ml-1 font-normal">
-                  ·{' '}
-                  {percent}%
+              <button
+                key={segment.key}
+                type="button"
+                aria-pressed={pinnedKey === segment.key}
+                className={cn(
+                  'focus-visible:ring-ring/50 hover:bg-muted/70 grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] cursor-pointer items-center gap-2 rounded-md px-1.5 py-2 text-left text-xs leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2',
+                  active && 'bg-muted/80',
+                )}
+                onMouseEnter={() => setHoveredKey(segment.key)}
+                onMouseLeave={() => setHoveredKey(null)}
+                onFocus={() => setHoveredKey(segment.key)}
+                onBlur={() => setHoveredKey(null)}
+                onClick={() =>
+                  setPinnedKey((current) => (current === segment.key ? null : segment.key))
+                }
+              >
+                <span
+                  aria-hidden
+                  className="block size-2 -translate-y-px self-center rounded-full"
+                  style={{ backgroundColor: segment.color }}
+                />
+                <span className="text-muted-foreground min-w-0 truncate leading-snug">
+                  {t(APPROVAL_LABEL_KEYS[segment.key])}
                 </span>
-              </span>
-            </button>
+                <span className="num leading-snug font-medium">
+                  {stats[segment.key]}
+                  <span className="text-muted-foreground ml-1 font-normal">· {percent}%</span>
+                </span>
+              </button>
             );
           })}
         </div>
@@ -432,11 +398,7 @@ function formatDate(value: string, locale: string): string {
   }).format(new Date(value));
 }
 
-export function RecentOrdersPanel({
-  items,
-}: {
-  items: DashboardRecentOrderDto[];
-}) {
+export function RecentOrdersPanel({ items }: { items: DashboardRecentOrderDto[] }) {
   const t = useT();
   const { locale } = useLocale();
 
@@ -458,9 +420,7 @@ export function RecentOrdersPanel({
                 <span
                   className={cn(
                     'flex size-8 shrink-0 items-center justify-center rounded-md ring-1 transition-colors',
-                    purchase
-                      ? 'bg-accent ring-primary/10'
-                      : 'bg-muted ring-border/70',
+                    purchase ? 'bg-accent ring-primary/10' : 'bg-muted ring-border/70',
                   )}
                 >
                   <ConsoleNavIcon
@@ -472,11 +432,7 @@ export function RecentOrdersPanel({
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="text-foreground text-xs font-medium">
-                      {t(
-                        purchase
-                          ? 'dashboard.recent.purchase'
-                          : 'dashboard.recent.sales',
-                      )}
+                      {t(purchase ? 'dashboard.recent.purchase' : 'dashboard.recent.sales')}
                     </span>
                     <span className="text-muted-foreground mono truncate text-[11px]">
                       {order.number}
@@ -508,11 +464,7 @@ const TODO_LABEL_KEYS: Record<DashboardTodoDto['key'], MessageKey> = {
   reorderSuggestions: 'dashboard.todos.reorderSuggestions',
 };
 
-export function DashboardTodosPanel({
-  items,
-}: {
-  items: DashboardTodoDto[];
-}) {
+export function DashboardTodosPanel({ items }: { items: DashboardTodoDto[] }) {
   const t = useT();
   const visible = items.filter((item) => item.count > 0);
 
@@ -530,11 +482,7 @@ export function DashboardTodosPanel({
               className="group hover:bg-muted/70 focus-visible:bg-muted focus-visible:outline-none flex items-center gap-3 rounded-md px-2 py-3 transition-colors"
             >
               <span className="bg-accent text-primary ring-primary/10 flex size-8 shrink-0 items-center justify-center rounded-md ring-1">
-                <ConsoleNavIcon
-                  href={item.href}
-                  active
-                  className="size-4"
-                />
+                <ConsoleNavIcon href={item.href} active className="size-4" />
               </span>
               <span className="text-foreground min-w-0 flex-1 truncate text-xs font-medium">
                 {t(TODO_LABEL_KEYS[item.key])}

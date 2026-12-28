@@ -13,12 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@silky/ui';
-import type {
-  ItemDto,
-  PageMeta,
-  StockMovementDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, StockMovementDto, WarehouseDto } from '@silky/contracts';
 import { useT } from '../i18n/locale-provider';
 
 const MOVEMENT_TYPES = ['INBOUND', 'OUTBOUND', 'ADJUSTMENT', 'TRANSFER'] as const;
@@ -70,10 +65,7 @@ export function StockMovementsPanel({
 }: StockMovementsPanelProps) {
   const t = useT();
 
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(
     () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
     [warehouses],
@@ -122,9 +114,7 @@ export function StockMovementsPanel({
             name="filterType"
             className="w-full"
             value={filterType}
-            onChange={(e) =>
-              onFilterTypeChange(e.target.value as MovementTypeFilter)
-            }
+            onChange={(e) => onFilterTypeChange(e.target.value as MovementTypeFilter)}
           >
             <NativeSelectOption value="">{t('common.all')}</NativeSelectOption>
             {MOVEMENT_TYPES.map((type) => (
@@ -193,8 +183,7 @@ export function StockMovementsPanel({
                   <TableCell>
                     {warehouse ? (
                       <>
-                        <span className="mono">{warehouse.code}</span> ·{' '}
-                        {warehouse.name}
+                        <span className="mono">{warehouse.code}</span> · {warehouse.name}
                       </>
                     ) : (
                       <span className="mono">{shortId(row.warehouseId)}</span>
@@ -202,9 +191,7 @@ export function StockMovementsPanel({
                   </TableCell>
                   <TableCell className="num">{row.quantity}</TableCell>
                   <TableCell className="mono">{refLabel}</TableCell>
-                  <TableCell>
-                    {row.reason?.trim() ? row.reason : '—'}
-                  </TableCell>
+                  <TableCell>{row.reason?.trim() ? row.reason : '—'}</TableCell>
                 </TableRow>
               );
             })}
@@ -231,9 +218,7 @@ export function StockMovementsPanel({
           <Button
             type="button"
             variant="ghost"
-            disabled={
-              movementPage >= movementMeta.totalPages || movementsLoading
-            }
+            disabled={movementPage >= movementMeta.totalPages || movementsLoading}
             onClick={() => onMovementPageChange(movementPage + 1)}
           >
             {t('common.nextPage')}

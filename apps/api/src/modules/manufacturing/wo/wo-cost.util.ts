@@ -35,9 +35,7 @@ export interface IssuedWipCostLayer {
  * Parse persisted cost layers defensively. Zero-cost layers are meaningful
  * (an actual issue that booked no WIP) and therefore must be preserved.
  */
-export function normalizeIssuedWipCostLayers(
-  raw: unknown,
-): IssuedWipCostLayer[] {
+export function normalizeIssuedWipCostLayers(raw: unknown): IssuedWipCostLayer[] {
   let value: unknown = raw;
   if (typeof value === 'string') {
     try {
@@ -56,20 +54,14 @@ export function normalizeIssuedWipCostLayers(
     if (!Number.isFinite(quantity) || quantity <= 1e-9) continue;
     layers.push({
       quantity: roundWipAmount(quantity),
-      wipAmount: roundWipAmount(
-        Number.isFinite(wipAmount) ? Math.max(0, wipAmount) : 0,
-      ),
+      wipAmount: roundWipAmount(Number.isFinite(wipAmount) ? Math.max(0, wipAmount) : 0),
     });
   }
   return layers;
 }
 
-export function sumIssuedWipCostLayerAmounts(
-  layers: readonly IssuedWipCostLayer[],
-): number {
-  return roundWipAmount(
-    layers.reduce((sum, layer) => sum + Number(layer.wipAmount || 0), 0),
-  );
+export function sumIssuedWipCostLayerAmounts(layers: readonly IssuedWipCostLayer[]): number {
+  return roundWipAmount(layers.reduce((sum, layer) => sum + Number(layer.wipAmount || 0), 0));
 }
 
 /**
@@ -86,9 +78,7 @@ export function addIssuedWipCostLayer(input: {
 }): { layers: IssuedWipCostLayer[]; totalAmount: number } {
   let layers = normalizeIssuedWipCostLayers(input.issuedWipLayers);
   const beforeQty = Number(input.issuedQuantityBefore);
-  const beforeAmount = roundWipAmount(
-    Math.max(0, Number(input.issuedWipAmountBefore) || 0),
-  );
+  const beforeAmount = roundWipAmount(Math.max(0, Number(input.issuedWipAmountBefore) || 0));
   // Preserve a legacy cumulative snapshot when it exists without layers.
   if (layers.length === 0 && beforeQty > 1e-9 && beforeAmount > 1e-9) {
     layers = [
@@ -102,9 +92,7 @@ export function addIssuedWipCostLayer(input: {
   if (Number.isFinite(quantity) && quantity > 1e-9) {
     layers.push({
       quantity,
-      wipAmount: roundWipAmount(
-        Math.max(0, Number(input.wipAmount) || 0),
-      ),
+      wipAmount: roundWipAmount(Math.max(0, Number(input.wipAmount) || 0)),
     });
   }
   return { layers, totalAmount: sumIssuedWipCostLayerAmounts(layers) };
@@ -142,9 +130,7 @@ export function planIssuedWipReversal(input: {
 }): IssuedWipReversalPlan {
   const issued = Number(input.issuedQuantity);
   let layers = normalizeIssuedWipCostLayers(input.issuedWipLayers);
-  const snapshotBeforeRaw = roundWipAmount(
-    Math.max(0, Number(input.issuedWipAmount) || 0),
-  );
+  const snapshotBeforeRaw = roundWipAmount(Math.max(0, Number(input.issuedWipAmount) || 0));
   // A positive legacy cumulative snapshot (without layers) is one snapshot
   // layer over the issued quantity; never fall back to current price for it.
   if (layers.length === 0 && issued > 1e-9 && snapshotBeforeRaw > 1e-9) {
@@ -158,9 +144,7 @@ export function planIssuedWipReversal(input: {
   const snapshotBefore = sumIssuedWipCostLayerAmounts(layers);
   let left = Math.min(
     Number.isFinite(issued) ? Math.max(0, issued) : 0,
-    Number.isFinite(Number(input.unissueQuantity))
-      ? Math.max(0, Number(input.unissueQuantity))
-      : 0,
+    Number.isFinite(Number(input.unissueQuantity)) ? Math.max(0, Number(input.unissueQuantity)) : 0,
   );
   let snapshotAmount = 0;
   const nextLayers = layers.map((layer) => ({ ...layer }));
@@ -182,10 +166,7 @@ export function planIssuedWipReversal(input: {
     }
   }
   const legacyQuantity = roundWipAmount(Math.max(0, left));
-  const legacyAmount = issueLineAmount(
-    legacyQuantity,
-    input.fallbackUnitPrice ?? 0,
-  );
+  const legacyAmount = issueLineAmount(legacyQuantity, input.fallbackUnitPrice ?? 0);
   return {
     nextLayers,
     snapshotBefore,
@@ -206,15 +187,10 @@ export function settleIssuedWipReversal(
   appliedAmount: number,
 ): { layers: IssuedWipCostLayer[]; remainingSnapshotAmount: number } {
   const applied = roundWipAmount(
-    Math.min(
-      Math.max(0, Number(appliedAmount) || 0),
-      Math.max(0, plan.rawAmount),
-    ),
+    Math.min(Math.max(0, Number(appliedAmount) || 0), Math.max(0, plan.rawAmount)),
   );
   const appliedLayer =
-    plan.rawAmount > 1e-9
-      ? roundWipAmount((plan.snapshotAmount * applied) / plan.rawAmount)
-      : 0;
+    plan.rawAmount > 1e-9 ? roundWipAmount((plan.snapshotAmount * applied) / plan.rawAmount) : 0;
   const layerNow = Math.min(plan.snapshotAmount, appliedLayer);
   const target = roundWipAmount(Math.max(0, plan.snapshotBefore - layerNow));
   let layers = plan.nextLayers.map((layer) => ({ ...layer }));
@@ -246,17 +222,11 @@ export function allocateWipReversalAmounts(
   appliedTotal: number,
 ): number[] {
   const totalRaw = roundWipAmount(
-    rawAmounts.reduce(
-      (sum, raw) => sum + Math.max(0, Number(raw) || 0),
-      0,
-    ),
+    rawAmounts.reduce((sum, raw) => sum + Math.max(0, Number(raw) || 0), 0),
   );
   if (rawAmounts.length === 0) return [];
   const applied = roundWipAmount(
-    Math.min(
-      Math.max(0, Number(appliedTotal) || 0),
-      Math.max(0, totalRaw),
-    ),
+    Math.min(Math.max(0, Number(appliedTotal) || 0), Math.max(0, totalRaw)),
   );
   if (!(applied > 1e-9) || !(totalRaw > 1e-9)) {
     return rawAmounts.map(() => 0);
@@ -268,9 +238,7 @@ export function allocateWipReversalAmounts(
       return roundWipAmount(Math.max(0, remaining));
     }
     const positiveRaw = Math.max(0, Number(raw) || 0);
-    const value = roundWipAmount(
-      Math.min(positiveRaw, positiveRaw * scale),
-    );
+    const value = roundWipAmount(Math.min(positiveRaw, positiveRaw * scale));
     remaining = roundWipAmount(remaining - value);
     return value;
   });
@@ -327,9 +295,7 @@ export function releaseWipAmount(input: {
 }): number {
   const wip = roundWipAmount(Math.max(0, Number(input.wipAmount) || 0));
   const planned = Number(input.plannedQuantity);
-  const accountedBefore = Number(
-    input.accountedBefore ?? input.completedBefore ?? 0,
-  );
+  const accountedBefore = Number(input.accountedBefore ?? input.completedBefore ?? 0);
   const completeQty = Number(input.completeQty);
   if (!(wip > 0) || !(planned > 0) || !(completeQty > 0)) {
     return 0;
@@ -356,9 +322,7 @@ export interface PurchasePriceRow {
  * Caller should only pass rows from WIP_MATERIAL_PO_STATUSES.
  * Items with no positive price are omitted (issue treats as 0).
  */
-export function pickLatestPurchaseUnitPrices(
-  rows: PurchasePriceRow[],
-): Map<string, number> {
+export function pickLatestPurchaseUnitPrices(rows: PurchasePriceRow[]): Map<string, number> {
   const best = new Map<string, { price: number; at: number }>();
   for (const row of rows) {
     const itemId = String(row.itemId ?? '').trim();
@@ -379,9 +343,6 @@ export function pickLatestPurchaseUnitPrices(
   return out;
 }
 
-export function nextGlEventSourceId(
-  workOrderId: string,
-  glEventSeq: number,
-): string {
+export function nextGlEventSourceId(workOrderId: string, glEventSeq: number): string {
   return `${workOrderId}#${glEventSeq}`;
 }

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, Not } from 'typeorm';
 import {
   PurchaseInvoiceStatus,
@@ -67,15 +63,13 @@ export class PurchaseOrderFulfillmentService {
       if (order.warehouseId && order.warehouseId !== input.warehouseId) {
         throw new BadRequestException('purchase.order.receiveWarehouseMismatch');
       }
-      const pendingInvoice = await manager
-        .getRepository(PurchaseInvoiceEntity)
-        .findOne({
-          where: {
-            tenantId,
-            purchaseOrderId: order.id,
-            status: PurchaseInvoiceStatus.PENDING_APPROVAL,
-          },
-        });
+      const pendingInvoice = await manager.getRepository(PurchaseInvoiceEntity).findOne({
+        where: {
+          tenantId,
+          purchaseOrderId: order.id,
+          status: PurchaseInvoiceStatus.PENDING_APPROVAL,
+        },
+      });
       if (pendingInvoice) {
         throw new BadRequestException('purchase.invoice.pendingBlocksReceive');
       }
@@ -96,10 +90,7 @@ export class PurchaseOrderFulfillmentService {
         }));
 
       for (const plan of receivePlan) {
-        const qty = requireFiniteNumber(
-          plan.quantity,
-          'purchase.order.receiveQuantityPositive',
-        );
+        const qty = requireFiniteNumber(plan.quantity, 'purchase.order.receiveQuantityPositive');
         if (qty <= 0) {
           continue;
         }
@@ -123,16 +114,10 @@ export class PurchaseOrderFulfillmentService {
         await linesRepo.save(line);
 
         const binIdRaw = plan.binId ?? input.binId;
-        const lotCode = this.inventoryService.normalizeLotCode(
-          plan.lotCode ?? input.lotCode,
-        );
+        const lotCode = this.inventoryService.normalizeLotCode(plan.lotCode ?? input.lotCode);
         const binId =
           binIdRaw?.trim() ||
-          (await this.inventoryService.getDefaultBin(
-            tenantId,
-            input.warehouseId,
-            manager,
-          )).id;
+          (await this.inventoryService.getDefaultBin(tenantId, input.warehouseId, manager)).id;
         await this.inventoryService.adjustStock({
           tenantId,
           itemId: line.itemId,
@@ -282,8 +267,7 @@ export class PurchaseOrderFulfillmentService {
 
         const sliceBin = plan.binId ?? input.binId;
         const sliceLot = plan.lotCode ?? input.lotCode;
-        const sliceSpecified =
-          Boolean(sliceBin?.trim()) && sliceLot !== undefined;
+        const sliceSpecified = Boolean(sliceBin?.trim()) && sliceLot !== undefined;
         await this.inventoryService.reversePriorInbound({
           tenantId,
           itemId: line.itemId,
@@ -293,9 +277,7 @@ export class PurchaseOrderFulfillmentService {
           reverseReferenceType: 'purchase_order_unreceive',
           referenceId: order.id,
           manager,
-          ...(sliceSpecified
-            ? { binId: sliceBin!.trim(), lotCode: sliceLot }
-            : {}),
+          ...(sliceSpecified ? { binId: sliceBin!.trim(), lotCode: sliceLot } : {}),
         });
 
         line.receivedQuantity = String(received - qty);
@@ -360,8 +342,7 @@ export class PurchaseOrderFulfillmentService {
       throw new BadRequestException('purchase.order.requiresAtLeastOneLine');
     }
     const line = lines[0];
-    const remaining =
-      Number(line.quantity) - Number(line.receivedQuantity);
+    const remaining = Number(line.quantity) - Number(line.receivedQuantity);
     if (qty > remaining + 1e-9) {
       throw new BadRequestException({
         message: 'purchase.order.receiveExceedsRemaining',
@@ -369,8 +350,7 @@ export class PurchaseOrderFulfillmentService {
       });
     }
     line.receivedQuantity = String(
-      Math.round((Number(line.receivedQuantity) + qty + Number.EPSILON) * 10000) /
-        10000,
+      Math.round((Number(line.receivedQuantity) + qty + Number.EPSILON) * 10000) / 10000,
     );
     await linesRepo.save(line);
 
@@ -378,8 +358,7 @@ export class PurchaseOrderFulfillmentService {
       where: { purchaseOrderId: order.id, tenantId },
     });
     const fullyReceived = allLines.every(
-      (row) =>
-        Number(row.receivedQuantity) + 1e-9 >= Number(row.quantity),
+      (row) => Number(row.receivedQuantity) + 1e-9 >= Number(row.quantity),
     );
     // Keep DRAFT/PENDING as-is until user submits; firm statuses advance receive state.
     if (
@@ -393,10 +372,7 @@ export class PurchaseOrderFulfillmentService {
     }
   }
 
-  private applyReceiveStatus(
-    order: PurchaseOrderEntity,
-    lines: PurchaseOrderLineEntity[],
-  ): void {
+  private applyReceiveStatus(order: PurchaseOrderEntity, lines: PurchaseOrderLineEntity[]): void {
     const fullyReceived = lines.every(
       (line) => Number(line.receivedQuantity) >= Number(line.quantity) - 1e-9,
     );
@@ -431,10 +407,7 @@ export class PurchaseOrderFulfillmentService {
       select: ['quantity'],
     });
     const onHandAfter = roundUnitCost(
-      levels.reduce(
-        (sum, row) => roundUnitCost(sum + Number(row.quantity)),
-        0,
-      ),
+      levels.reduce((sum, row) => roundUnitCost(sum + Number(row.quantity)), 0),
     );
     const priorQty = roundUnitCost(Math.max(0, onHandAfter - receivedQty));
     item.unitCost = String(

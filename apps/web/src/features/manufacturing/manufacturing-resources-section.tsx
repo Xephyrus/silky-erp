@@ -1,12 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  ItemDto,
-  PageMeta,
-  WarehouseDto,
-  WorkCenterDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, WarehouseDto, WorkCenterDto } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { inventoryApi, workCenterApi } from '../../lib/api';
@@ -28,25 +23,18 @@ export function ManufacturingResourcesSection() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [removedWorkCenterId, setRemovedWorkCenterId] = useState<string | null>(
-    null,
-  );
+  const [removedWorkCenterId, setRemovedWorkCenterId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextWarehouses, pagedWorkCenters, liveWorkCenterPage] =
-        await Promise.all([
-          inventoryApi
-            .listItems({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
-          inventoryApi
-            .listWarehouses({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
-          workCenterApi.list({ page: 1, pageSize: 20 }),
-          workCenterApi.list({ page: 1, pageSize: 100 }),
-        ]);
+      const [nextItems, nextWarehouses, pagedWorkCenters, liveWorkCenterPage] = await Promise.all([
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        workCenterApi.list({ page: 1, pageSize: 20 }),
+        workCenterApi.list({ page: 1, pageSize: 100 }),
+      ]);
       setItems(nextItems.filter((row) => row.isActive));
       setWarehouses(nextWarehouses);
       setWorkCenters(pagedWorkCenters.items);

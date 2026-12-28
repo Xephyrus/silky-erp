@@ -40,20 +40,12 @@ import {
   type SerialInboundInput,
   type SerialOutboundInput,
 } from './serial-number.service.js';
-import {
-  StockEngineService,
-  type StockAdjustInput,
-} from './stock-engine.service.js';
+import { StockEngineService, type StockAdjustInput } from './stock-engine.service.js';
 import { StockQueryService } from './stock-query.service.js';
 import { StockTransferService } from './stock-transfer.service.js';
 import { StocktakeService } from './stocktake.service.js';
 
-export type {
-  StockAdjustInput,
-  QualityHoldInboundInput,
-  SerialInboundInput,
-  SerialOutboundInput,
-};
+export type { StockAdjustInput, QualityHoldInboundInput, SerialInboundInput, SerialOutboundInput };
 
 @Injectable()
 export class InventoryService {
@@ -108,10 +100,7 @@ export class InventoryService {
   ): ReturnType<InventoryItemService['listItems']> {
     return this.items.listItems(tenantId, query);
   }
-  getItem(
-    tenantId: string,
-    itemId: string,
-  ): ReturnType<InventoryItemService['getItem']> {
+  getItem(tenantId: string, itemId: string): ReturnType<InventoryItemService['getItem']> {
     return this.items.getItem(tenantId, itemId);
   }
   createItem(
@@ -127,16 +116,10 @@ export class InventoryService {
   ): ReturnType<InventoryItemService['updateItem']> {
     return this.items.updateItem(tenantId, itemId, input);
   }
-  deleteItem(
-    tenantId: string,
-    itemId: string,
-  ): ReturnType<InventoryItemService['deleteItem']> {
+  deleteItem(tenantId: string, itemId: string): ReturnType<InventoryItemService['deleteItem']> {
     return this.items.deleteItem(tenantId, itemId);
   }
-  restoreItem(
-    tenantId: string,
-    itemId: string,
-  ): ReturnType<InventoryItemService['restoreItem']> {
+  restoreItem(tenantId: string, itemId: string): ReturnType<InventoryItemService['restoreItem']> {
     return this.items.restoreItem(tenantId, itemId);
   }
   listWarehouses(
@@ -210,10 +193,7 @@ export class InventoryService {
   ): ReturnType<InventoryLotService['listLots']> {
     return this.lots.listLots(tenantId, query);
   }
-  getLot(
-    tenantId: string,
-    lotId: string,
-  ): ReturnType<InventoryLotService['getLot']> {
+  getLot(tenantId: string, lotId: string): ReturnType<InventoryLotService['getLot']> {
     return this.lots.getLot(tenantId, lotId);
   }
   createLot(
@@ -229,16 +209,10 @@ export class InventoryService {
   ): ReturnType<InventoryLotService['updateLot']> {
     return this.lots.updateLot(tenantId, lotId, input);
   }
-  deleteLot(
-    tenantId: string,
-    lotId: string,
-  ): ReturnType<InventoryLotService['deleteLot']> {
+  deleteLot(tenantId: string, lotId: string): ReturnType<InventoryLotService['deleteLot']> {
     return this.lots.deleteLot(tenantId, lotId);
   }
-  restoreLot(
-    tenantId: string,
-    lotId: string,
-  ): ReturnType<InventoryLotService['restoreLot']> {
+  restoreLot(tenantId: string, lotId: string): ReturnType<InventoryLotService['restoreLot']> {
     return this.lots.restoreLot(tenantId, lotId);
   }
   ensureLot(
@@ -286,9 +260,7 @@ export class InventoryService {
   ): ReturnType<InventoryLocationService['getDefaultBin']> {
     return this.locations.getDefaultBin(tenantId, warehouseId, manager);
   }
-  normalizeLotCode(
-    lotCode?: string | null,
-  ): ReturnType<InventoryLotService['normalizeLotCode']> {
+  normalizeLotCode(lotCode?: string | null): ReturnType<InventoryLotService['normalizeLotCode']> {
     return this.lots.normalizeLotCode(lotCode);
   }
   assertItem(
@@ -300,9 +272,7 @@ export class InventoryService {
   }
 
   // --- engine ---
-  adjustStock(
-    input: StockAdjustInput,
-  ): ReturnType<StockEngineService['adjustStock']> {
+  adjustStock(input: StockAdjustInput): ReturnType<StockEngineService['adjustStock']> {
     return this.engine.adjustStock(input);
   }
   adjustStockManual(
@@ -474,10 +444,7 @@ export class InventoryService {
   ): ReturnType<QualityInspectionService['list']> {
     return this.quality.list(tenantId, query);
   }
-  getQualityInspection(
-    tenantId: string,
-    id: string,
-  ): ReturnType<QualityInspectionService['get']> {
+  getQualityInspection(tenantId: string, id: string): ReturnType<QualityInspectionService['get']> {
     return this.quality.get(tenantId, id);
   }
   holdQualityAfterInbound(
@@ -488,18 +455,11 @@ export class InventoryService {
   }
   assertNoPendingQualityForSource(
     tenantId: string,
-    sourceType: Parameters<
-      QualityInspectionService['assertNoPendingForSource']
-    >[1],
+    sourceType: Parameters<QualityInspectionService['assertNoPendingForSource']>[1],
     sourceId: string,
     manager?: EntityManager,
   ): ReturnType<QualityInspectionService['assertNoPendingForSource']> {
-    return this.quality.assertNoPendingForSource(
-      tenantId,
-      sourceType,
-      sourceId,
-      manager,
-    );
+    return this.quality.assertNoPendingForSource(tenantId, sourceType, sourceId, manager);
   }
   passQualityInspection(
     tenantId: string,
@@ -523,10 +483,7 @@ export class InventoryService {
   ): ReturnType<SerialNumberService['list']> {
     return this.serials.list(tenantId, query);
   }
-  getSerialNumber(
-    tenantId: string,
-    id: string,
-  ): ReturnType<SerialNumberService['get']> {
+  getSerialNumber(tenantId: string, id: string): ReturnType<SerialNumberService['get']> {
     return this.serials.get(tenantId, id);
   }
   registerSerialInbound(

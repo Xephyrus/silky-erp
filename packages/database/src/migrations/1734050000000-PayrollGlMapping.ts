@@ -27,9 +27,7 @@ export class PayrollGlMapping1734050000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_payroll_gl_mappings_tenant"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_payroll_gl_mappings_tenant"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "payroll_gl_mappings"`);
   }
 }

@@ -21,12 +21,7 @@ import type {
 } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
-import {
-  bomApi,
-  inventoryApi,
-  purchaseApi,
-  subcontractOrderApi,
-} from '../../lib/api';
+import { bomApi, inventoryApi, purchaseApi, subcontractOrderApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import {
@@ -56,18 +51,9 @@ export function ManufacturingSubcontractSection() {
     action: SubcontractConfirmAction;
   } | null>(null);
 
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
-  const vendorMap = useMemo(
-    () => new Map(vendors.map((v) => [v.id, v])),
-    [vendors],
-  );
-  const activeBoms = useMemo(
-    () => boms.filter((bom) => bom.isActive),
-    [boms],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const vendorMap = useMemo(() => new Map(vendors.map((v) => [v.id, v])), [vendors]);
+  const activeBoms = useMemo(() => boms.filter((bom) => bom.isActive), [boms]);
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((wh) => !wh.isTransit),
     [warehouses],
@@ -77,36 +63,38 @@ export function ManufacturingSubcontractSection() {
     [manageOrderId, orders],
   );
 
-  const loadOrdersPage = useCallback(async (nextPage: number) => {
-    setPageBusy(true);
-    setError(null);
-    try {
-      const result = await subcontractOrderApi.list({
-        page: nextPage,
-        pageSize: 20,
-      });
-      setOrders(result.items);
-      setMeta(result.meta);
-      setPage(result.meta.page);
-    } catch (err) {
-      setError(formatPanelError(err, t));
-    } finally {
-      setPageBusy(false);
-    }
-  }, [t]);
+  const loadOrdersPage = useCallback(
+    async (nextPage: number) => {
+      setPageBusy(true);
+      setError(null);
+      try {
+        const result = await subcontractOrderApi.list({
+          page: nextPage,
+          pageSize: 20,
+        });
+        setOrders(result.items);
+        setMeta(result.meta);
+        setPage(result.meta.page);
+      } catch (err) {
+        setError(formatPanelError(err, t));
+      } finally {
+        setPageBusy(false);
+      }
+    },
+    [t],
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [itemPage, whPage, vendorPage, bomPage, orderPage] =
-        await Promise.all([
-          inventoryApi.listItems({ page: 1, pageSize: 100 }),
-          inventoryApi.listWarehouses({ page: 1, pageSize: 100 }),
-          purchaseApi.listVendors({ page: 1, pageSize: 100 }),
-          bomApi.list({ page: 1, pageSize: 100 }),
-          subcontractOrderApi.list({ page: 1, pageSize: 20 }),
-        ]);
+      const [itemPage, whPage, vendorPage, bomPage, orderPage] = await Promise.all([
+        inventoryApi.listItems({ page: 1, pageSize: 100 }),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }),
+        purchaseApi.listVendors({ page: 1, pageSize: 100 }),
+        bomApi.list({ page: 1, pageSize: 100 }),
+        subcontractOrderApi.list({ page: 1, pageSize: 20 }),
+      ]);
       setItems(itemPage.items);
       setWarehouses(whPage.items);
       setVendors(vendorPage.items);
@@ -126,24 +114,17 @@ export function ManufacturingSubcontractSection() {
     void refresh();
   }, [refresh]);
 
-  async function runListAction(
-    id: string,
-    action: 'submit' | SubcontractConfirmAction,
-  ) {
+  async function runListAction(id: string, action: 'submit' | SubcontractConfirmAction) {
     setBusyId(`${action}-${id}`);
     setError(null);
     setMessage(null);
     try {
       if (action === 'submit') {
         const updated = await subcontractOrderApi.submit(id);
-        setMessage(
-          t('manufacturing.subcontract.submitted', { number: updated.number }),
-        );
+        setMessage(t('manufacturing.subcontract.submitted', { number: updated.number }));
       } else if (action === 'cancel') {
         const updated = await subcontractOrderApi.cancel(id);
-        setMessage(
-          t('manufacturing.subcontract.cancelled', { number: updated.number }),
-        );
+        setMessage(t('manufacturing.subcontract.cancelled', { number: updated.number }));
       } else {
         const row = orders.find((o) => o.id === id);
         await subcontractOrderApi.delete(id);
@@ -164,11 +145,7 @@ export function ManufacturingSubcontractSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('manufacturing.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('manufacturing.loading')} />
         <PageContentLoading />
       </>
     );
@@ -241,8 +218,7 @@ export function ManufacturingSubcontractSection() {
             <AlertDialogCancel>{t('common.close')}</AlertDialogCancel>
             <AlertDialogAction
               disabled={
-                pendingConfirm != null &&
-                busyId === `${pendingConfirm.action}-${pendingConfirm.id}`
+                pendingConfirm != null && busyId === `${pendingConfirm.action}-${pendingConfirm.id}`
               }
               onClick={() => {
                 const pending = pendingConfirm;

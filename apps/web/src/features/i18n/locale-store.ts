@@ -1,8 +1,4 @@
-import {
-  DEFAULT_LOCALE,
-  isLocale,
-  type Locale,
-} from '@silky/i18n';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@silky/i18n';
 
 export const LOCALE_STORAGE_KEY = 'silky.locale';
 
@@ -48,9 +44,7 @@ export function hydrateClientLocale(): Locale {
   return locale;
 }
 
-export function subscribeClientLocale(
-  listener: (locale: Locale) => void,
-): () => void {
+export function subscribeClientLocale(listener: (locale: Locale) => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

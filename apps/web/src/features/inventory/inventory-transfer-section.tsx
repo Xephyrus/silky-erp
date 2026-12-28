@@ -1,12 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type {
-  ItemDto,
-  PageMeta,
-  StockTransferDto,
-  WarehouseDto,
-} from '@silky/contracts';
+import type { ItemDto, PageMeta, StockTransferDto, WarehouseDto } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { inventoryApi, stockTransferOrderApi } from '../../lib/api';
@@ -21,9 +16,7 @@ export function InventoryTransferSection() {
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [transferOrders, setTransferOrders] = useState<StockTransferDto[]>([]);
   const [transferOrdersPage, setTransferOrdersPage] = useState(1);
-  const [transferOrdersMeta, setTransferOrdersMeta] = useState<PageMeta | null>(
-    null,
-  );
+  const [transferOrdersMeta, setTransferOrdersMeta] = useState<PageMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [refsReady, setRefsReady] = useState(false);
   const [transfersReady, setTransfersReady] = useState(false);
@@ -32,18 +25,12 @@ export function InventoryTransferSection() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const activeItems = useMemo(
-    () => items.filter((item) => item.isActive),
-    [items],
-  );
+  const activeItems = useMemo(() => items.filter((item) => item.isActive), [items]);
   const fulfillmentWarehouses = useMemo(
     () => warehouses.filter((warehouse) => !warehouse.isTransit),
     [warehouses],
   );
-  const itemMap = useMemo(
-    () => new Map(items.map((item) => [item.id, item])),
-    [items],
-  );
+  const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(
     () => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse])),
     [warehouses],
@@ -54,12 +41,8 @@ export function InventoryTransferSection() {
     setError(null);
     try {
       const [nextItems, nextWarehouses] = await Promise.all([
-        inventoryApi
-          .listItems({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
-        inventoryApi
-          .listWarehouses({ page: 1, pageSize: 100 })
-          .then((paged) => paged.items),
+        inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
+        inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
@@ -104,11 +87,7 @@ export function InventoryTransferSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('inventory.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('inventory.loading')} />
         <PageContentLoading />
       </>
     );

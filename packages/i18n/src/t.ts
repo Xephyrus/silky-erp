@@ -13,16 +13,10 @@ export function isMessageKey(value: string): value is MessageKey {
   return Object.prototype.hasOwnProperty.call(zhCN, value);
 }
 
-export function t(
-  locale: Locale,
-  key: string,
-  params?: Record<string, string | number>,
-): string {
+export function t(locale: Locale, key: string, params?: Record<string, string | number>): string {
   const primary = catalogs[locale]?.[key];
   const fallback =
-    primary ??
-    (locale !== DEFAULT_LOCALE ? catalogs[DEFAULT_LOCALE]?.[key] : undefined) ??
-    key;
+    primary ?? (locale !== DEFAULT_LOCALE ? catalogs[DEFAULT_LOCALE]?.[key] : undefined) ?? key;
   if (!params) return fallback;
   return fallback.replace(/\{(\w+)\}/g, (_, name: string) => {
     const value = params[name];

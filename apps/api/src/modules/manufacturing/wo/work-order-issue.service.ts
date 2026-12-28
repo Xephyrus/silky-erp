@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -38,11 +34,7 @@ import {
   roundWipAmount,
   settleIssuedWipReversal,
 } from './wo-cost.util.js';
-import {
-  requirePositiveQty,
-  round4,
-  WorkOrderSupportService,
-} from './work-order-support.js';
+import { requirePositiveQty, round4, WorkOrderSupportService } from './work-order-support.js';
 
 @Injectable()
 export class WorkOrderIssueService {
@@ -61,10 +53,7 @@ export class WorkOrderIssueService {
     private readonly lots: Repository<LotEntity>,
   ) {}
 
-  async getKitStatus(
-    tenantId: string,
-    workOrderId: string,
-  ): Promise<WorkOrderKitStatusDto> {
+  async getKitStatus(tenantId: string, workOrderId: string): Promise<WorkOrderKitStatusDto> {
     const row = await this.workOrders.findOne({
       where: { id: workOrderId, tenantId },
     });
@@ -78,10 +67,7 @@ export class WorkOrderIssueService {
     return this.buildKitStatusDto(tenantId, row, lines);
   }
 
-  async lockKit(
-    tenantId: string,
-    workOrderId: string,
-  ): Promise<WorkOrderDto> {
+  async lockKit(tenantId: string, workOrderId: string): Promise<WorkOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
@@ -92,10 +78,7 @@ export class WorkOrderIssueService {
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
         throw new BadRequestException({
           message: 'manufacturing.workOrder.cannotLockKitStatus',
           args: { status: row.status },
@@ -131,10 +114,7 @@ export class WorkOrderIssueService {
     });
   }
 
-  async unlockKit(
-    tenantId: string,
-    workOrderId: string,
-  ): Promise<WorkOrderDto> {
+  async unlockKit(tenantId: string, workOrderId: string): Promise<WorkOrderDto> {
     return this.dataSource.transaction(async (manager) => {
       const workOrders = manager.getRepository(WorkOrderEntity);
       const workOrderLines = manager.getRepository(WorkOrderLineEntity);
@@ -145,10 +125,7 @@ export class WorkOrderIssueService {
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
         throw new BadRequestException({
           message: 'manufacturing.workOrder.cannotUnlockKitStatus',
           args: { status: row.status },
@@ -190,22 +167,16 @@ export class WorkOrderIssueService {
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
-        throw new BadRequestException({ message: 'manufacturing.workOrder.cannotIssueStatus', args: { status: row.status } });
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotIssueStatus',
+          args: { status: row.status },
+        });
       }
       const requestKey = this.support.normalizeIdempotencyKey(idempotencyKey);
       if (
         requestKey &&
-        (await this.support.hasActionRequest(
-          manager,
-          tenantId,
-          row.id,
-          'issue',
-          requestKey,
-        ))
+        (await this.support.hasActionRequest(manager, tenantId, row.id, 'issue', requestKey))
       ) {
         return this.support.toWorkOrderDto(
           row,
@@ -219,12 +190,7 @@ export class WorkOrderIssueService {
         where: { workOrderId: row.id, tenantId },
       });
       if (parseBooleanFlag(input.requireKit, 'requireKit')) {
-        const kit = await this.buildKitStatusDto(
-          tenantId,
-          row,
-          lines,
-          manager,
-        );
+        const kit = await this.buildKitStatusDto(tenantId, row, lines, manager);
         if (!kit.ready) {
           throw new BadRequestException('manufacturing.workOrder.kitNotReady');
         }
@@ -240,44 +206,49 @@ export class WorkOrderIssueService {
         const label = `lines[${index}]`;
         const workOrderLineId = String(entry.workOrderLineId ?? '').trim();
         if (!workOrderLineId) {
-          throw new BadRequestException({ message: 'manufacturing.workOrder.lineIdRequired', args: { label } });
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.lineIdRequired',
+            args: { label },
+          });
         }
         if (seen.has(workOrderLineId)) {
-          throw new BadRequestException({ message: 'manufacturing.workOrder.duplicateLine', args: { workOrderLineId } });
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.duplicateLine',
+            args: { workOrderLineId },
+          });
         }
         seen.add(workOrderLineId);
         const line = lineMap.get(workOrderLineId);
         if (!line) {
-          throw new BadRequestException({ message: 'manufacturing.workOrder.lineNotOnDoc', args: { workOrderLineId } });
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.lineNotOnDoc',
+            args: { workOrderLineId },
+          });
         }
         const qty = requirePositiveQty(entry.quantity, `${label}.quantity`);
         const required = Number(line.requiredQuantity);
         const issued = Number(line.issuedQuantity);
         const remaining = round4(required - issued);
         if (qty > remaining + 1e-9) {
-          throw new BadRequestException({ message: 'manufacturing.workOrder.issueExceedsRemaining', args: { qty, remaining, workOrderLineId } });
+          throw new BadRequestException({
+            message: 'manufacturing.workOrder.issueExceedsRemaining',
+            args: { qty, remaining, workOrderLineId },
+          });
         }
 
-        await this.support.consumeLineReservation(
-          tenantId,
-          row,
-          line,
-          qty,
-          manager,
-        );
+        await this.support.consumeLineReservation(tenantId, row, line, qty, manager);
         // Consume the selected serials first, then deduct stock from the exact
         // bin/lot slices those serials live in (not an unrelated FIFO slice).
-        const serialAllocations =
-          await this.inventoryService.consumeSerialOutbound(tenantId, {
-            itemId: line.componentItemId,
-            warehouseId: row.warehouseId,
-            quantity: qty,
-            serialNumbers: entry.serialNumbers,
-            sourceType: SerialNumberSourceType.WORK_ORDER,
-            sourceId: row.id,
-            sourceLineId: line.id,
-            manager,
-          });
+        const serialAllocations = await this.inventoryService.consumeSerialOutbound(tenantId, {
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          serialNumbers: entry.serialNumbers,
+          sourceType: SerialNumberSourceType.WORK_ORDER,
+          sourceId: row.id,
+          sourceLineId: line.id,
+          manager,
+        });
         if (serialAllocations.length > 0) {
           for (const allocation of serialAllocations) {
             await this.inventoryService.adjustStock({
@@ -316,13 +287,7 @@ export class WorkOrderIssueService {
       row.status = WorkOrderStatus.IN_PROGRESS;
       const saved = await workOrders.save(row);
       if (requestKey) {
-        await this.support.recordActionRequest(
-          manager,
-          tenantId,
-          saved.id,
-          'issue',
-          requestKey,
-        );
+        await this.support.recordActionRequest(manager, tenantId, saved.id, 'issue', requestKey);
       }
       return this.support.toWorkOrderDto(
         saved,
@@ -343,9 +308,7 @@ export class WorkOrderIssueService {
     input: UnissueWorkOrderRequest,
   ): Promise<WorkOrderDto> {
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
-      throw new BadRequestException(
-        'manufacturing.workOrder.unissueLinesRequired',
-      );
+      throw new BadRequestException('manufacturing.workOrder.unissueLinesRequired');
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -359,22 +322,14 @@ export class WorkOrderIssueService {
       if (!row) {
         throw new NotFoundException('manufacturing.workOrder.notFound');
       }
-      if (
-        row.status !== WorkOrderStatus.RELEASED &&
-        row.status !== WorkOrderStatus.IN_PROGRESS
-      ) {
+      if (row.status !== WorkOrderStatus.RELEASED && row.status !== WorkOrderStatus.IN_PROGRESS) {
         throw new BadRequestException({
           message: 'manufacturing.workOrder.cannotUnissueStatus',
           args: { status: row.status },
         });
       }
-      if (
-        Number(row.completedQuantity) > 1e-9 ||
-        Number(row.scrapedQuantity ?? 0) > 1e-9
-      ) {
-        throw new BadRequestException(
-          'manufacturing.workOrder.cannotUnissueAfterComplete',
-        );
+      if (Number(row.completedQuantity) > 1e-9 || Number(row.scrapedQuantity ?? 0) > 1e-9) {
+        throw new BadRequestException('manufacturing.workOrder.cannotUnissueAfterComplete');
       }
 
       const lines = await workOrderLines.find({
@@ -422,17 +377,16 @@ export class WorkOrderIssueService {
 
         // Restore serials first and reverse stock on those exact bin/lot
         // slices (issue deducted from serial locations; LIFO alone can miss).
-        const serialSlices =
-          await this.inventoryService.restoreSerialOutbound(tenantId, {
-            itemId: line.componentItemId,
-            warehouseId: row.warehouseId,
-            quantity: qty,
-            serialNumbers: entry.serialNumbers,
-            sourceType: SerialNumberSourceType.WORK_ORDER,
-            sourceId: row.id,
-            sourceLineId: line.id,
-            manager,
-          });
+        const serialSlices = await this.inventoryService.restoreSerialOutbound(tenantId, {
+          itemId: line.componentItemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          serialNumbers: entry.serialNumbers,
+          sourceType: SerialNumberSourceType.WORK_ORDER,
+          sourceId: row.id,
+          sourceLineId: line.id,
+          manager,
+        });
         let restoredSlices: Array<{
           binId: string;
           lotCode: string;
@@ -471,13 +425,7 @@ export class WorkOrderIssueService {
         line.issuedQuantity = String(round4(issued - qty));
         // Soft kit-lock: re-hold returned ATP on the same slices (SO unship style).
         if (row.kitLocked) {
-          await this.reReserveUnissueSlices(
-            tenantId,
-            row,
-            line,
-            restoredSlices,
-            manager,
-          );
+          await this.reReserveUnissueSlices(tenantId, row, line, restoredSlices, manager);
         }
         unissueEntries.push({ line, quantity: qty, issuedBefore: issued });
       }
@@ -490,9 +438,7 @@ export class WorkOrderIssueService {
         where: { workOrderId: row.id, tenantId },
         select: ['status'],
       });
-      const anyDoneOp = ops.some(
-        (op) => op.status === WorkOrderOperationStatus.DONE,
-      );
+      const anyDoneOp = ops.some((op) => op.status === WorkOrderOperationStatus.DONE);
       if (!anyIssued && !anyDoneOp) {
         row.status = WorkOrderStatus.RELEASED;
       } else {
@@ -571,10 +517,7 @@ export class WorkOrderIssueService {
     parts.forEach((part, index) => {
       // Apply layer consumption even when the reversal amount is zero (for
       // example an explicit zero-cost issue batch).
-      const settled = settleIssuedWipReversal(
-        part.plan,
-        appliedAmounts[index] ?? 0,
-      );
+      const settled = settleIssuedWipReversal(part.plan, appliedAmounts[index] ?? 0);
       part.line.issuedWipLayers = settled.layers;
       part.line.issuedWipAmount = String(settled.remainingSnapshotAmount);
     });
@@ -608,12 +551,7 @@ export class WorkOrderIssueService {
   ): Promise<void> {
     const required = Number(line.requiredQuantity);
     const issuedAfter = Number(line.issuedQuantity);
-    let room = round4(
-      Math.max(
-        0,
-        required - issuedAfter - Number(line.reservedQuantity ?? 0),
-      ),
-    );
+    let room = round4(Math.max(0, required - issuedAfter - Number(line.reservedQuantity ?? 0)));
     if (!(room > 1e-9) || slices.length === 0) return;
 
     for (const slice of slices) {
@@ -629,9 +567,7 @@ export class WorkOrderIssueService {
         binId: slice.binId,
         lotCode: slice.lotCode,
       });
-      line.reservedQuantity = String(
-        round4(Number(line.reservedQuantity ?? 0) + take),
-      );
+      line.reservedQuantity = String(round4(Number(line.reservedQuantity ?? 0) + take));
       room = round4(room - take);
     }
   }
@@ -664,8 +600,7 @@ export class WorkOrderIssueService {
       }),
     );
     const locked =
-      row.kitLocked === true ||
-      lines.some((line) => Number(line.reservedQuantity ?? 0) > 1e-9);
+      row.kitLocked === true || lines.some((line) => Number(line.reservedQuantity ?? 0) > 1e-9);
     return {
       workOrderId: row.id,
       warehouseId: row.warehouseId,
@@ -673,9 +608,7 @@ export class WorkOrderIssueService {
       locked,
       lines: evaluated.lines.map((line, index) => ({
         ...line,
-        reservedQuantity: round4(
-          Number(lines[index]?.reservedQuantity ?? 0),
-        ),
+        reservedQuantity: round4(Number(lines[index]?.reservedQuantity ?? 0)),
       })),
     };
   }
@@ -688,9 +621,7 @@ export class WorkOrderIssueService {
   ): Promise<Map<string, number>> {
     const map = new Map<string, number>();
     if (itemIds.length === 0) return map;
-    const stockLevels = manager
-      ? manager.getRepository(StockLevelEntity)
-      : this.stockLevels;
+    const stockLevels = manager ? manager.getRepository(StockLevelEntity) : this.stockLevels;
     const lots = manager ? manager.getRepository(LotEntity) : this.lots;
     const levels = await stockLevels.find({
       where: {
@@ -707,23 +638,14 @@ export class WorkOrderIssueService {
       },
       select: ['itemId', 'code'],
     });
-    const closedKeys = new Set(
-      closedLots.map((lot) => `${lot.itemId}::${lot.code}`),
-    );
+    const closedKeys = new Set(closedLots.map((lot) => `${lot.itemId}::${lot.code}`));
     for (const level of levels) {
-      if (
-        level.lotCode &&
-        closedKeys.has(`${level.itemId}::${level.lotCode}`)
-      ) {
+      if (level.lotCode && closedKeys.has(`${level.itemId}::${level.lotCode}`)) {
         continue;
       }
-      const available =
-        Number(level.quantity) - Number(level.reservedQuantity ?? 0);
+      const available = Number(level.quantity) - Number(level.reservedQuantity ?? 0);
       if (!(available > 0)) continue;
-      map.set(
-        level.itemId,
-        round4((map.get(level.itemId) ?? 0) + available),
-      );
+      map.set(level.itemId, round4((map.get(level.itemId) ?? 0) + available));
     }
     return map;
   }

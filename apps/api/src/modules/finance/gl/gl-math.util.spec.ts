@@ -52,9 +52,9 @@ describe('splitInclusiveTax', () => {
 
 describe('normalizeJournalLines / assertJournalBalanced', () => {
   it('rejects fewer than two lines', () => {
-    expect(() =>
-      normalizeJournalLines([{ accountId: 'a', debit: 1 }]),
-    ).toThrow('finance.journal.requiresAtLeastTwoLines');
+    expect(() => normalizeJournalLines([{ accountId: 'a', debit: 1 }])).toThrow(
+      'finance.journal.requiresAtLeastTwoLines',
+    );
   });
 
   it('rejects a line with both debit and credit', () => {
@@ -71,9 +71,7 @@ describe('normalizeJournalLines / assertJournalBalanced', () => {
       { accountId: 'a', debit: 10 },
       { accountId: 'b', credit: 9 },
     ]);
-    expect(() => assertJournalBalanced(lines)).toThrow(
-      /finance\.journal\.linesMustBalance/,
-    );
+    expect(() => assertJournalBalanced(lines)).toThrow(/finance\.journal\.linesMustBalance/);
   });
 
   it('accepts balanced lines', () => {

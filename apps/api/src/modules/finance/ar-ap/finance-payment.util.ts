@@ -1,12 +1,6 @@
-import {
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import {
-  BankAccountEntity,
-  TenantEntity,
-} from '@silky/database';
+import { BankAccountEntity, TenantEntity } from '@silky/database';
 import { resolveDocFx } from '../gl/fx.util.js';
 import { round4 } from '../gl/gl-math.util.js';
 
@@ -18,9 +12,7 @@ export async function resolvePaymentBankAccount(
   baseCurrencyMismatchKey: string,
 ): Promise<BankAccountEntity | null> {
   const id =
-    bankAccountId != null && String(bankAccountId).trim()
-      ? String(bankAccountId).trim()
-      : '';
+    bankAccountId != null && String(bankAccountId).trim() ? String(bankAccountId).trim() : '';
   if (!id) return null;
 
   const bank = await manager.getRepository(BankAccountEntity).findOne({
@@ -87,11 +79,7 @@ export function normalizeDueDate(
   }
   const [y, m, d] = trimmed.split('-').map((part) => Number(part));
   const dt = new Date(Date.UTC(y, m - 1, d));
-  if (
-    dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() !== m - 1 ||
-    dt.getUTCDate() !== d
-  ) {
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
     throw new BadRequestException({
       message: invalidKey,
       args: { field: 'dueDate' },

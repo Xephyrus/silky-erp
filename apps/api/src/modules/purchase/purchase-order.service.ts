@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
@@ -131,9 +127,7 @@ export class PurchaseOrderService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toPurchaseOrderDto(row, linesByOrderId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toPurchaseOrderDto(row, linesByOrderId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -178,10 +172,7 @@ export class PurchaseOrderService {
     let warehouseId: string | null = null;
     if (input.warehouseId != null && String(input.warehouseId).trim()) {
       warehouseId = String(input.warehouseId).trim();
-      await this.inventoryService.assertFulfillmentWarehouse(
-        tenantId,
-        warehouseId,
-      );
+      await this.inventoryService.assertFulfillmentWarehouse(tenantId, warehouseId);
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -429,10 +420,7 @@ export class PurchaseOrderService {
     return result;
   }
 
-  async hasActiveLinkedPurchaseOrders(
-    tenantId: string,
-    salesOrderId: string,
-  ): Promise<boolean> {
+  async hasActiveLinkedPurchaseOrders(tenantId: string, salesOrderId: string): Promise<boolean> {
     const ids = await this.listLinkedPurchaseOrderIds(tenantId, salesOrderId);
     return ids.length > 0;
   }
@@ -522,10 +510,7 @@ export class PurchaseOrderService {
       const anyReceived = lines.some((line) => Number(line.receivedQuantity) > 1e-9);
       const fullyReceived =
         lines.length > 0 &&
-        lines.every(
-          (line) =>
-            Number(line.receivedQuantity) + 1e-9 >= Number(line.quantity),
-        );
+        lines.every((line) => Number(line.receivedQuantity) + 1e-9 >= Number(line.quantity));
       if (fullyReceived) {
         order.status = PurchaseOrderStatus.RECEIVED;
       } else if (anyReceived) {
@@ -666,9 +651,7 @@ export class PurchaseOrderService {
       },
     });
     if (openInvoice) {
-      throw new BadRequestException(
-        'manufacturing.subcontract.cannotCancelWithLinkedInvoice',
-      );
+      throw new BadRequestException('manufacturing.subcontract.cannotCancelWithLinkedInvoice');
     }
     if (order.status === PurchaseOrderStatus.PENDING_APPROVAL) {
       await this.approvalWriter.cancelPendingForDocument(

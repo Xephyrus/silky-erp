@@ -11,10 +11,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import type {
-  CreatePriceListRequest,
-  UpdatePriceListRequest,
-} from '@silky/contracts';
+import type { CreatePriceListRequest, UpdatePriceListRequest } from '@silky/contracts';
 
 export class PriceListLineDto {
   @IsUUID()

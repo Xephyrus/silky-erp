@@ -284,14 +284,14 @@ stateDiagram-v2
   AVAILABLE --> AVAILABLE: transfer_relocate_warehouse
 ```
 
-| 动作 | SN 效果 |
-| --- | --- |
-| PO 收货 / 正调整 / WO·SCO 成品入库 / 盘点盘盈 | 登记 AVAILABLE |
-| SO 出货 / WO·SCO 组件发料 / 负调整 / 盘点盘亏 / 质检 fail | CONSUMED |
-| 采购退货过账 / PO unreceive | void 删除（可再入库） |
-| 销售退货收货 / SO unship / **WO·SCO unissue / 取消已发料** | restore AVAILABLE |
-| 仓间调拨 | 迁仓，仍为 AVAILABLE |
-| 倒冲领料 | 序列号组件禁止（须先显式发料带码） |
+| 动作                                                       | SN 效果                            |
+| ---------------------------------------------------------- | ---------------------------------- |
+| PO 收货 / 正调整 / WO·SCO 成品入库 / 盘点盘盈              | 登记 AVAILABLE                     |
+| SO 出货 / WO·SCO 组件发料 / 负调整 / 盘点盘亏 / 质检 fail  | CONSUMED                           |
+| 采购退货过账 / PO unreceive                                | void 删除（可再入库）              |
+| 销售退货收货 / SO unship / **WO·SCO unissue / 取消已发料** | restore AVAILABLE                  |
+| 仓间调拨                                                   | 迁仓，仍为 AVAILABLE               |
+| 倒冲领料                                                   | 序列号组件禁止（须先显式发料带码） |
 
 ---
 

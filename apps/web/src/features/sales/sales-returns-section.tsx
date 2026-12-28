@@ -100,9 +100,7 @@ export function SalesReturnsSection() {
         await Promise.all([
           salesApi.listCustomers({ page: 1, pageSize: 100 }),
           inventoryApi.listItems({ page: 1, pageSize: 100 }).then((paged) => paged.items),
-          inventoryApi
-            .listWarehouses({ page: 1, pageSize: 100 })
-            .then((paged) => paged.items),
+          inventoryApi.listWarehouses({ page: 1, pageSize: 100 }).then((paged) => paged.items),
           salesApi.listOrders({ page: 1, pageSize: 100 }),
           salesReturnApi.list({ page: 1, pageSize: 20 }),
         ]);
@@ -117,8 +115,7 @@ export function SalesReturnsSection() {
       const firstActive = nextItems.find((item) => item.isActive) ?? nextItems[0];
       setSrItemId((value) => value || firstActive?.id || '');
       setShipWarehouseId(
-        (value) =>
-          value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
+        (value) => value || nextWarehouses.find((warehouse) => !warehouse.isTransit)?.id || '',
       );
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -161,9 +158,7 @@ export function SalesReturnsSection() {
       .then((bins) => {
         if (cancelled) return;
         setShipBins(bins);
-        setReturnBinId((prev) =>
-          prev && bins.some((bin) => bin.id === prev) ? prev : '',
-        );
+        setReturnBinId((prev) => (prev && bins.some((bin) => bin.id === prev) ? prev : ''));
       })
       .catch(() => {
         if (!cancelled) setShipBins([]);
@@ -184,9 +179,7 @@ export function SalesReturnsSection() {
     }
     setBusyId('create-sr');
     try {
-      const sourceSo = srSourceSoId
-        ? orders.find((order) => order.id === srSourceSoId)
-        : undefined;
+      const sourceSo = srSourceSoId ? orders.find((order) => order.id === srSourceSoId) : undefined;
       const sourceLine = sourceSo?.lines.find((line) => line.itemId === srItemId);
       const created = await salesReturnApi.create({
         customerId: srCustomerId,
@@ -212,10 +205,7 @@ export function SalesReturnsSection() {
     }
   }
 
-  async function runSalesReturnAction(
-    doc: SalesReturnDto,
-    action: 'submit' | 'cancel' | 'delete',
-  ) {
+  async function runSalesReturnAction(doc: SalesReturnDto, action: 'submit' | 'cancel' | 'delete') {
     setBusyId(doc.id);
     setError(null);
     setMessage(null);
@@ -332,13 +322,13 @@ export function SalesReturnsSection() {
       />
       <div className="panel">
         <h2>{t('sales.return.title')}</h2>
-        <p className="status-msg mt-0">
-          {t('sales.return.lede')}
-        </p>
+        <p className="status-msg mt-0">{t('sales.return.lede')}</p>
         <form className="form-grid mb-4" onSubmit={onCreateSalesReturn}>
           <label>
             {t('sales.so.customer')}
-            <NativeSelect name="srCustomerId" className="w-full"
+            <NativeSelect
+              name="srCustomerId"
+              className="w-full"
               value={srCustomerId}
               onChange={(e) => setSrCustomerId(e.target.value)}
               required
@@ -352,7 +342,9 @@ export function SalesReturnsSection() {
           </label>
           <label>
             {t('sales.return.sourceSo')}
-            <NativeSelect name="srSourceSoId" className="w-full"
+            <NativeSelect
+              name="srSourceSoId"
+              className="w-full"
               value={srSourceSoId}
               onChange={(e) => {
                 const id = e.target.value;
@@ -378,7 +370,9 @@ export function SalesReturnsSection() {
           </label>
           <label>
             {t('inventory.item')}
-            <NativeSelect name="srItemId" className="w-full"
+            <NativeSelect
+              name="srItemId"
+              className="w-full"
               value={srItemId}
               onChange={(e) => setSrItemId(e.target.value)}
               required
@@ -392,15 +386,12 @@ export function SalesReturnsSection() {
           </label>
           <label>
             {t('inventory.quantity')}
-            <Input name="srQty"
-              value={srQty}
-              onChange={(e) => setSrQty(e.target.value)}
-              required
-            />
+            <Input name="srQty" value={srQty} onChange={(e) => setSrQty(e.target.value)} required />
           </label>
           <label>
             {t('common.reason')}
-            <Input name="srReason"
+            <Input
+              name="srReason"
               value={srReason}
               onChange={(e) => setSrReason(e.target.value)}
               placeholder={t('common.optional')}
@@ -452,7 +443,9 @@ export function SalesReturnsSection() {
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
-                    <TableCell>{wh ? wh.code : doc.warehouseId ? doc.warehouseId.slice(0, 8) : '—'}</TableCell>
+                    <TableCell>
+                      {wh ? wh.code : doc.warehouseId ? doc.warehouseId.slice(0, 8) : '—'}
+                    </TableCell>
                     <TableCell>{summary || '—'}</TableCell>
                     <TableCell>
                       <div className="form-actions">
@@ -510,7 +503,9 @@ export function SalesReturnsSection() {
             <div className="form-grid mb-3">
               <label className="min-w-40">
                 {t('inventory.bin')}
-                <NativeSelect name="returnBinId" className="w-full"
+                <NativeSelect
+                  name="returnBinId"
+                  className="w-full"
                   value={returnBinId}
                   onChange={(e) => setReturnBinId(e.target.value)}
                 >
@@ -525,7 +520,8 @@ export function SalesReturnsSection() {
               </label>
               <label className="min-w-40">
                 {t('inventory.lot')}
-                <Input name="returnLotCode"
+                <Input
+                  name="returnLotCode"
                   value={returnLotCode}
                   onChange={(e) => setReturnLotCode(e.target.value)}
                   placeholder={t('common.optional')}
@@ -548,12 +544,15 @@ export function SalesReturnsSection() {
                   const serialTracked = Boolean(item?.serialTracked);
                   return (
                     <TableRow key={line.id}>
-                      <TableCell>{item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}</TableCell>
+                      <TableCell>
+                        {item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}
+                      </TableCell>
                       <TableCell className="num">
                         {line.receivedQuantity}/{line.quantity}
                       </TableCell>
                       <TableCell className="num">
-                        <Input name="srReceiveQtys"
+                        <Input
+                          name="srReceiveQtys"
                           value={srReceiveQtys[line.id] ?? '0'}
                           onChange={(e) =>
                             setSrReceiveQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
@@ -610,7 +609,6 @@ export function SalesReturnsSection() {
           onChange={(page) => void loadReturnsPage(page)}
         />
       </div>
-
     </>
   );
 }

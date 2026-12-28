@@ -21,21 +21,11 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
   }, [ready, session, router]);
 
   if (!ready) {
-    return (
-      <PageLoading
-        className="min-h-screen"
-        label={t('auth.login.restoringSession')}
-      />
-    );
+    return <PageLoading className="min-h-screen" label={t('auth.login.restoringSession')} />;
   }
 
   if (!session) {
-    return (
-      <PageLoading
-        className="min-h-screen"
-        label={t('shell.redirectingToLogin')}
-      />
-    );
+    return <PageLoading className="min-h-screen" label={t('shell.redirectingToLogin')} />;
   }
 
   return (

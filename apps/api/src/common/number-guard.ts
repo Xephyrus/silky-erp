@@ -7,11 +7,7 @@ import { BadRequestException } from '@nestjs/common';
  * false, which previously let NaN reach stock quantities.
  */
 export function requireFiniteNumber(value: unknown, message: string): number {
-  if (
-    value === null ||
-    value === undefined ||
-    (typeof value === 'string' && value.trim() === '')
-  ) {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
     throw new BadRequestException(message);
   }
   const parsed = Number(value);
@@ -29,10 +25,7 @@ export function requirePositiveNumber(value: unknown, message: string): number {
   return parsed;
 }
 
-export function requireNonNegativeNumber(
-  value: unknown,
-  message: string,
-): number {
+export function requireNonNegativeNumber(value: unknown, message: string): number {
   const parsed = requireFiniteNumber(value, message);
   if (parsed < 0) {
     throw new BadRequestException(message);

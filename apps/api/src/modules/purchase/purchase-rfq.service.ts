@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import {
@@ -122,9 +118,7 @@ export class PurchaseRfqService {
       }
     }
     const items = await Promise.all(
-      rows.map((row) =>
-        this.toPurchaseRfqDto(row, linesByRfqId.get(row.id) ?? []),
-      ),
+      rows.map((row) => this.toPurchaseRfqDto(row, linesByRfqId.get(row.id) ?? [])),
     );
     return {
       items,
@@ -350,10 +344,7 @@ export class PurchaseRfqService {
     if (!rfq) {
       throw new NotFoundException('purchase.rfq.notFound');
     }
-    if (
-      rfq.status !== PurchaseRfqStatus.DRAFT &&
-      rfq.status !== PurchaseRfqStatus.SENT
-    ) {
+    if (rfq.status !== PurchaseRfqStatus.DRAFT && rfq.status !== PurchaseRfqStatus.SENT) {
       throw new BadRequestException({
         message: 'purchase.rfq.cannotCancelStatus',
         args: { status: rfq.status },
@@ -364,10 +355,7 @@ export class PurchaseRfqService {
     return this.toPurchaseRfqDto(rfq);
   }
 
-  async convertPurchaseRfq(
-    tenantId: string,
-    rfqId: string,
-  ): Promise<ConvertPurchaseRfqResult> {
+  async convertPurchaseRfq(tenantId: string, rfqId: string): Promise<ConvertPurchaseRfqResult> {
     return this.dataSource.transaction(async (manager) => {
       const rfqs = manager.getRepository(PurchaseRfqEntity);
       const rfqLines = manager.getRepository(PurchaseRfqLineEntity);
@@ -469,10 +457,7 @@ export class PurchaseRfqService {
     return date;
   }
 
-  private normalizeOptionalText(
-    value: string | null | undefined,
-    maxLen: number,
-  ): string | null {
+  private normalizeOptionalText(value: string | null | undefined, maxLen: number): string | null {
     if (value == null) {
       return null;
     }

@@ -10,8 +10,7 @@ export function computeOrderTotal(
 ): number {
   return round4(
     lines.reduce(
-      (sum, line) =>
-        round4(sum + round4(Number(line.quantity) * Number(line.unitPrice))),
+      (sum, line) => round4(sum + round4(Number(line.quantity) * Number(line.unitPrice))),
       0,
     ),
   );

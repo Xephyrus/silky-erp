@@ -1,12 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  GlAccountBalanceDto,
-  GlAccountDto,
-  GlJournalDto,
-  PageMeta,
-} from '@silky/contracts';
+import type { GlAccountBalanceDto, GlAccountDto, GlJournalDto, PageMeta } from '@silky/contracts';
 import { PageContentLoading } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import { glAccountApi, glJournalApi } from '../../lib/api';
@@ -28,9 +23,7 @@ export function FinanceGlSection() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pageBusy, setPageBusy] = useState<'journals' | 'balances' | null>(
-    null,
-  );
+  const [pageBusy, setPageBusy] = useState<'journals' | 'balances' | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -93,11 +86,7 @@ export function FinanceGlSection() {
   if (!hasLoaded) {
     return (
       <>
-        <StatusBanner
-          error={error}
-          message={message}
-          loading={t('finance.loading')}
-        />
+        <StatusBanner error={error} message={message} loading={t('finance.loading')} />
         <PageContentLoading />
       </>
     );

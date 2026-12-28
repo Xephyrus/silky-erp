@@ -20,9 +20,7 @@ export function Pager({
   if (totalPages <= 1) return null;
   return (
     <div className="form-actions pager">
-      <span className="status-msg m-0">
-        {t('common.pageStatus', { page, totalPages, total })}
-      </span>
+      <span className="status-msg m-0">{t('common.pageStatus', { page, totalPages, total })}</span>
       <Button
         type="button"
         variant="secondary"

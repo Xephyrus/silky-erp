@@ -3,9 +3,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Piece-rate + production commission on employees and payroll lines.
  */
-export class EmployeePieceCommission1734020000000
-  implements MigrationInterface
-{
+export class EmployeePieceCommission1734020000000 implements MigrationInterface {
   name = 'EmployeePieceCommission1734020000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

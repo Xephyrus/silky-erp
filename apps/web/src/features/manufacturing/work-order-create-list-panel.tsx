@@ -1,10 +1,7 @@
 'use client';
 
 import { useMemo, useState, type SubmitEvent } from 'react';
-import {
-  WorkOrderOperationStatus,
-  WorkOrderStatus,
-} from '@silky/common';
+import { WorkOrderOperationStatus, WorkOrderStatus } from '@silky/common';
 import {
   Button,
   Input,
@@ -51,10 +48,7 @@ type WorkOrderCreateListPanelProps = {
   onError: (error: string | null) => void;
   onLoadPage: (page: number) => void;
   onManage: (id: string) => void;
-  onRequestConfirm: (pending: {
-    id: string;
-    action: WorkOrderConfirmAction;
-  }) => void;
+  onRequestConfirm: (pending: { id: string; action: WorkOrderConfirmAction }) => void;
   onSubmit: (id: string) => void;
 };
 
@@ -136,9 +130,7 @@ export function WorkOrderCreateListPanel({
         salesOrderId,
         salesOrderLineId,
       });
-      onMessage(
-        t('manufacturing.workOrder.created', { number: created.number }),
-      );
+      onMessage(t('manufacturing.workOrder.created', { number: created.number }));
       setWoBomId('');
       setWoPlannedQty('1');
       setWoNotes('');
@@ -161,7 +153,8 @@ export function WorkOrderCreateListPanel({
       <form className="form-grid mb-4" onSubmit={onSubmitWorkOrder}>
         <label>
           {t('manufacturing.bom.title')}
-          <NativeSelect className="w-full"
+          <NativeSelect
+            className="w-full"
             value={woBomId}
             onChange={(e) => {
               setWoBomId(e.target.value);
@@ -181,7 +174,8 @@ export function WorkOrderCreateListPanel({
         </label>
         <label>
           {t('inventory.warehouse')}
-          <NativeSelect className="w-full"
+          <NativeSelect
+            className="w-full"
             value={woWarehouseId}
             onChange={(e) => {
               setWoWarehouseId(e.target.value);
@@ -212,21 +206,16 @@ export function WorkOrderCreateListPanel({
         </label>
         <label>
           {t('manufacturing.workOrder.dueDate')}
-          <Input
-            type="date"
-            value={woDueDate}
-            onChange={(e) => setWoDueDate(e.target.value)}
-          />
+          <Input type="date" value={woDueDate} onChange={(e) => setWoDueDate(e.target.value)} />
         </label>
         <label>
           {t('manufacturing.workOrder.pegSoLine')}
-          <NativeSelect className="w-full"
+          <NativeSelect
+            className="w-full"
             value={woPegKey}
             onChange={(e) => setWoPegKey(e.target.value)}
           >
-            <NativeSelectOption value="">
-              {t('manufacturing.workOrder.pegNone')}
-            </NativeSelectOption>
+            <NativeSelectOption value="">{t('manufacturing.workOrder.pegNone')}</NativeSelectOption>
             {peggableSoLines.map((opt) => (
               <NativeSelectOption key={opt.key} value={opt.key}>
                 {opt.label}
@@ -236,10 +225,7 @@ export function WorkOrderCreateListPanel({
         </label>
         <label>
           {t('common.notes')}
-          <Input
-            value={woNotes}
-            onChange={(e) => setWoNotes(e.target.value)}
-          />
+          <Input value={woNotes} onChange={(e) => setWoNotes(e.target.value)} />
         </label>
         <div className="form-actions col-span-full">
           <Button type="submit" disabled={createBusy}>
@@ -261,18 +247,10 @@ export function WorkOrderCreateListPanel({
               <TableHead>{t('inventory.warehouse')}</TableHead>
               <TableHead>{t('manufacturing.workOrder.col.peg')}</TableHead>
               <TableHead>{t('common.status')}</TableHead>
-              <TableHead className="num">
-                {t('manufacturing.workOrder.col.planned')}
-              </TableHead>
-              <TableHead className="num">
-                {t('manufacturing.workOrder.col.completed')}
-              </TableHead>
-              <TableHead className="num">
-                {t('manufacturing.workOrder.col.scraped')}
-              </TableHead>
-              <TableHead className="num">
-                {t('manufacturing.workOrder.col.wip')}
-              </TableHead>
+              <TableHead className="num">{t('manufacturing.workOrder.col.planned')}</TableHead>
+              <TableHead className="num">{t('manufacturing.workOrder.col.completed')}</TableHead>
+              <TableHead className="num">{t('manufacturing.workOrder.col.scraped')}</TableHead>
+              <TableHead className="num">{t('manufacturing.workOrder.col.wip')}</TableHead>
               <TableHead>{t('manufacturing.workOrder.col.issue')}</TableHead>
               <TableHead>{t('manufacturing.workOrder.col.ops')}</TableHead>
               <TableHead>{t('common.actions')}</TableHead>
@@ -281,24 +259,19 @@ export function WorkOrderCreateListPanel({
           <TableBody>
             {workOrders.map((wo) => {
               const canIssue =
-                wo.status === WorkOrderStatus.RELEASED ||
-                wo.status === WorkOrderStatus.IN_PROGRESS;
+                wo.status === WorkOrderStatus.RELEASED || wo.status === WorkOrderStatus.IN_PROGRESS;
               const pendingOps = (wo.operations ?? []).filter(
                 (op) => op.status === WorkOrderOperationStatus.PENDING,
               ).length;
               return (
                 <TableRow key={wo.id}>
                   <TableCell>{wo.number}</TableCell>
-                  <TableCell>
-                    {itemMap.get(wo.itemId)?.sku ?? wo.itemId}
-                  </TableCell>
-                  <TableCell>
-                    {warehouseMap.get(wo.warehouseId)?.code ?? wo.warehouseId}
-                  </TableCell>
+                  <TableCell>{itemMap.get(wo.itemId)?.sku ?? wo.itemId}</TableCell>
+                  <TableCell>{warehouseMap.get(wo.warehouseId)?.code ?? wo.warehouseId}</TableCell>
                   <TableCell className="mono">
                     {wo.salesOrderId
-                      ? firmSalesOrders.find((so) => so.id === wo.salesOrderId)
-                          ?.number ?? wo.salesOrderId.slice(0, 8)
+                      ? (firmSalesOrders.find((so) => so.id === wo.salesOrderId)?.number ??
+                        wo.salesOrderId.slice(0, 8))
                       : '—'}
                   </TableCell>
                   <TableCell>
@@ -306,12 +279,8 @@ export function WorkOrderCreateListPanel({
                   </TableCell>
                   <TableCell className="num">{wo.plannedQuantity}</TableCell>
                   <TableCell className="num">{wo.completedQuantity}</TableCell>
-                  <TableCell className="num">
-                    {Number(wo.scrapedQuantity ?? 0)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {Number(wo.wipAmount ?? 0)}
-                  </TableCell>
+                  <TableCell className="num">{Number(wo.scrapedQuantity ?? 0)}</TableCell>
+                  <TableCell className="num">{Number(wo.wipAmount ?? 0)}</TableCell>
                   <TableCell>
                     {wo.lines.length === 0 ? (
                       '—'
@@ -333,8 +302,7 @@ export function WorkOrderCreateListPanel({
                       <div className="flex flex-col gap-0.5">
                         <span className="text-sm">
                           {t('manufacturing.workOrder.opsSummary', {
-                            done:
-                              (wo.operations ?? []).length - pendingOps,
+                            done: (wo.operations ?? []).length - pendingOps,
                             total: (wo.operations ?? []).length,
                           })}
                         </span>
@@ -406,11 +374,7 @@ export function WorkOrderCreateListPanel({
                       {canIssue ||
                       (wo.operations ?? []).length > 0 ||
                       wo.status === WorkOrderStatus.RELEASED ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => onManage(wo.id)}
-                        >
+                        <Button type="button" variant="secondary" onClick={() => onManage(wo.id)}>
                           {t('manufacturing.workOrder.openManage')}
                         </Button>
                       ) : null}

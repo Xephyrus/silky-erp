@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import type {
@@ -74,10 +70,7 @@ export class OrganizationService {
     return rows.map((row) => this.toTenantDto(row));
   }
 
-  async updateCurrentTenant(
-    tenantId: string,
-    input: UpdateTenantRequest,
-  ): Promise<TenantDto> {
+  async updateCurrentTenant(tenantId: string, input: UpdateTenantRequest): Promise<TenantDto> {
     const tenant = await this.tenants.findOne({ where: { id: tenantId } });
     if (!tenant) {
       throw new NotFoundException('org.tenantNotFound');
@@ -145,10 +138,7 @@ export class OrganizationService {
   }
 
   /** True when any AR/AP doc uses a currency other than the current base. */
-  private async hasForeignCurrencyDocs(
-    tenantId: string,
-    baseCurrency: string,
-  ): Promise<boolean> {
+  private async hasForeignCurrencyDocs(tenantId: string, baseCurrency: string): Promise<boolean> {
     const repos = [
       this.salesInvoices,
       this.purchaseInvoices,
@@ -175,14 +165,8 @@ export class OrganizationService {
     return count > 0;
   }
 
-  async listOrganizations(
-    tenantId: string,
-    type?: OrganizationType,
-  ): Promise<OrganizationDto[]> {
-    const where =
-      type && ORGANIZATION_TYPES.has(type)
-        ? { tenantId, type }
-        : { tenantId };
+  async listOrganizations(tenantId: string, type?: OrganizationType): Promise<OrganizationDto[]> {
+    const where = type && ORGANIZATION_TYPES.has(type) ? { tenantId, type } : { tenantId };
     const key = `organizations:${tenantId}:${type && ORGANIZATION_TYPES.has(type) ? type : 'all'}`;
     return this.referenceCache.getOrLoad(key, async () => {
       const rows = await this.organizations.find({ where });
@@ -301,10 +285,7 @@ export class OrganizationService {
       : 'ORGANIZATION';
   }
 
-  private assertDepartmentHasParent(
-    type: OrganizationType,
-    parentId: string | null,
-  ): void {
+  private assertDepartmentHasParent(type: OrganizationType, parentId: string | null): void {
     if (type === 'DEPARTMENT' && !parentId) {
       throw new BadRequestException('org.departmentRequiresParent');
     }
@@ -316,9 +297,7 @@ export class OrganizationService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await this.organizations.findOne({
-      where: excludeId
-        ? { tenantId, code, id: Not(excludeId) }
-        : { tenantId, code },
+      where: excludeId ? { tenantId, code, id: Not(excludeId) } : { tenantId, code },
     });
     if (existing) {
       throw new BadRequestException({

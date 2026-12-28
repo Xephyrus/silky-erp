@@ -20,9 +20,7 @@ export async function expectedIssuedSerialCount(
     where: { tenantId, id: In(itemIds) },
     select: ['id', 'serialTracked'],
   });
-  const tracked = new Set(
-    items.filter((item) => item.serialTracked).map((item) => item.id),
-  );
+  const tracked = new Set(items.filter((item) => item.serialTracked).map((item) => item.id));
   let expected = 0;
   for (const [itemId, qty] of issuedByItem) {
     if (!tracked.has(itemId)) continue;

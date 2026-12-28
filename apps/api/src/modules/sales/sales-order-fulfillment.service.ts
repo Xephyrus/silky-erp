@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, Not } from 'typeorm';
 import {
   SalesInvoiceStatus,
@@ -67,15 +63,13 @@ export class SalesOrderFulfillmentService {
       if (input.warehouseId !== order.warehouseId) {
         throw new BadRequestException('sales.order.shipWarehouseMismatch');
       }
-      const pendingInvoice = await manager
-        .getRepository(SalesInvoiceEntity)
-        .findOne({
-          where: {
-            tenantId,
-            salesOrderId: order.id,
-            status: SalesInvoiceStatus.PENDING_APPROVAL,
-          },
-        });
+      const pendingInvoice = await manager.getRepository(SalesInvoiceEntity).findOne({
+        where: {
+          tenantId,
+          salesOrderId: order.id,
+          status: SalesInvoiceStatus.PENDING_APPROVAL,
+        },
+      });
       if (pendingInvoice) {
         throw new BadRequestException('sales.invoice.pendingBlocksShip');
       }
@@ -97,10 +91,7 @@ export class SalesOrderFulfillmentService {
 
       let cogsTotal = 0;
       for (const plan of shipPlan) {
-        const qty = requireFiniteNumber(
-          plan.quantity,
-          'sales.order.shipQuantityPositive',
-        );
+        const qty = requireFiniteNumber(plan.quantity, 'sales.order.shipQuantityPositive');
         if (qty <= 0) {
           continue;
         }
@@ -132,19 +123,18 @@ export class SalesOrderFulfillmentService {
           manager,
         });
 
-        const serialAllocations =
-          await this.inventoryService.consumeSerialOutbound(tenantId, {
-            itemId: line.itemId,
-            warehouseId: input.warehouseId,
-            quantity: qty,
-            serialNumbers: plan.serialNumbers,
-            sourceType: SerialNumberSourceType.SALES_ORDER,
-            sourceId: order.id,
-            sourceLineId: line.id,
-            ...(sliceBin ? { binId: sliceBin } : {}),
-            ...(sliceLot !== undefined ? { lotCode: sliceLot } : {}),
-            manager,
-          });
+        const serialAllocations = await this.inventoryService.consumeSerialOutbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          sourceType: SerialNumberSourceType.SALES_ORDER,
+          sourceId: order.id,
+          sourceLineId: line.id,
+          ...(sliceBin ? { binId: sliceBin } : {}),
+          ...(sliceLot !== undefined ? { lotCode: sliceLot } : {}),
+          manager,
+        });
 
         if (serialAllocations.length > 0) {
           for (const allocation of serialAllocations) {
@@ -178,9 +168,7 @@ export class SalesOrderFulfillmentService {
 
         const unitCost = await this.itemUnitCost(tenantId, line.itemId, manager);
         const lineCogs = roundUnitCost(unitCost * qty);
-        line.cogsAmount = String(
-          roundUnitCost(Number(line.cogsAmount ?? 0) + lineCogs),
-        );
+        line.cogsAmount = String(roundUnitCost(Number(line.cogsAmount ?? 0) + lineCogs));
         line.shippedQuantity = String(Number(line.shippedQuantity) + qty);
         await linesRepo.save(line);
         cogsTotal = roundUnitCost(cogsTotal + lineCogs);
@@ -277,17 +265,16 @@ export class SalesOrderFulfillmentService {
           });
         }
 
-        const serialSlices =
-          await this.inventoryService.restoreSerialOutbound(tenantId, {
-            itemId: line.itemId,
-            warehouseId: input.warehouseId,
-            quantity: qty,
-            serialNumbers: plan.serialNumbers,
-            sourceType: SerialNumberSourceType.SALES_ORDER,
-            sourceId: order.id,
-            sourceLineId: line.id,
-            manager,
-          });
+        const serialSlices = await this.inventoryService.restoreSerialOutbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          sourceType: SerialNumberSourceType.SALES_ORDER,
+          sourceId: order.id,
+          sourceLineId: line.id,
+          manager,
+        });
 
         const restored: Array<{
           binId: string;
@@ -314,8 +301,7 @@ export class SalesOrderFulfillmentService {
         } else {
           const sliceBin = plan.binId ?? input.binId;
           const sliceLot = plan.lotCode ?? input.lotCode;
-          const sliceSpecified =
-            Boolean(sliceBin?.trim()) && sliceLot !== undefined;
+          const sliceSpecified = Boolean(sliceBin?.trim()) && sliceLot !== undefined;
           const part = await this.inventoryService.reversePriorOutbound({
             tenantId,
             itemId: line.itemId,
@@ -325,9 +311,7 @@ export class SalesOrderFulfillmentService {
             reverseReferenceType: 'sales_order_unship',
             referenceId: order.id,
             manager,
-            ...(sliceSpecified
-              ? { binId: sliceBin!.trim(), lotCode: sliceLot }
-              : {}),
+            ...(sliceSpecified ? { binId: sliceBin!.trim(), lotCode: sliceLot } : {}),
           });
           restored.push(...part);
         }
@@ -346,13 +330,8 @@ export class SalesOrderFulfillmentService {
         }
 
         const priorCogs = Number(line.cogsAmount ?? 0);
-        const cogs =
-          shipped > 0 && priorCogs > 0
-            ? roundUnitCost(priorCogs * (qty / shipped))
-            : 0;
-        line.cogsAmount = String(
-          roundUnitCost(Math.max(0, priorCogs - cogs)),
-        );
+        const cogs = shipped > 0 && priorCogs > 0 ? roundUnitCost(priorCogs * (qty / shipped)) : 0;
+        line.cogsAmount = String(roundUnitCost(Math.max(0, priorCogs - cogs)));
         line.shippedQuantity = String(shipped - qty);
         await linesRepo.save(line);
         unshipCogsTotal = roundUnitCost(unshipCogsTotal + cogs);

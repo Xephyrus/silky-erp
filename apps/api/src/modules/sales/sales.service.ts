@@ -78,10 +78,7 @@ export class SalesService {
   ): ReturnType<CustomerService['listCustomers']> {
     return this.customers.listCustomers(tenantId, query);
   }
-  getCustomer(
-    tenantId: string,
-    customerId: string,
-  ): ReturnType<CustomerService['getCustomer']> {
+  getCustomer(tenantId: string, customerId: string): ReturnType<CustomerService['getCustomer']> {
     return this.customers.getCustomer(tenantId, customerId);
   }
   createCustomer(
@@ -154,10 +151,7 @@ export class SalesService {
   ): ReturnType<SalesOrderService['listSalesOrders']> {
     return this.orders.listSalesOrders(tenantId, query);
   }
-  getSalesOrder(
-    tenantId: string,
-    orderId: string,
-  ): ReturnType<SalesOrderService['getSalesOrder']> {
+  getSalesOrder(tenantId: string, orderId: string): ReturnType<SalesOrderService['getSalesOrder']> {
     return this.orders.getSalesOrder(tenantId, orderId);
   }
   createSalesOrder(
@@ -218,22 +212,14 @@ export class SalesService {
     orderId: string,
     warehouseId: string,
   ): ReturnType<SalesOrderService['getSalesOrderPurchaseShortage']> {
-    return this.orders.getSalesOrderPurchaseShortage(
-      tenantId,
-      orderId,
-      warehouseId,
-    );
+    return this.orders.getSalesOrderPurchaseShortage(tenantId, orderId, warehouseId);
   }
   createPurchaseOrderFromSalesOrder(
     tenantId: string,
     orderId: string,
     input: CreateSalesOrderPurchaseRequest,
   ): ReturnType<SalesOrderService['createPurchaseOrderFromSalesOrder']> {
-    return this.orders.createPurchaseOrderFromSalesOrder(
-      tenantId,
-      orderId,
-      input,
-    );
+    return this.orders.createPurchaseOrderFromSalesOrder(tenantId, orderId, input);
   }
 
   listSalesReturns(
@@ -301,10 +287,7 @@ export class SalesService {
   ): ReturnType<SalesQuoteService['listSalesQuotes']> {
     return this.quotes.listSalesQuotes(tenantId, query);
   }
-  getSalesQuote(
-    tenantId: string,
-    quoteId: string,
-  ): ReturnType<SalesQuoteService['getSalesQuote']> {
+  getSalesQuote(tenantId: string, quoteId: string): ReturnType<SalesQuoteService['getSalesQuote']> {
     return this.quotes.getSalesQuote(tenantId, quoteId);
   }
   createSalesQuote(

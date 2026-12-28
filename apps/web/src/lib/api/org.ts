@@ -22,13 +22,7 @@ import type {
   ListApprovalRequestsQuery,
   UpsertApprovalFlowRequest,
 } from '@silky/contracts';
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  requestPaged,
-} from './client';
+import { apiDelete, apiGet, apiPost, apiPut, requestPaged } from './client';
 
 function approvalListQuery(params?: ListApprovalRequestsQuery): string {
   if (!params) return '';
@@ -82,9 +76,7 @@ export const organizationApi = {
 
 export const approvalApi = {
   list: (params?: ListApprovalRequestsQuery) =>
-    requestPaged<ApprovalRequestDto>(
-      `/approval-requests${approvalListQuery(params)}`,
-    ),
+    requestPaged<ApprovalRequestDto>(`/approval-requests${approvalListQuery(params)}`),
   get: (id: string) => apiGet<ApprovalRequestDto>(`/approval-requests/${id}`),
   approve: (id: string, body: DecideApprovalRequestRequest = {}) =>
     apiPost<ApprovalRequestDto>(`/approval-requests/${id}/approve`, body),
@@ -93,9 +85,7 @@ export const approvalApi = {
   cancel: (id: string, body: DecideApprovalRequestRequest = {}) =>
     apiPost<ApprovalRequestDto>(`/approval-requests/${id}/cancel`, body),
   listFlows: (documentType?: string) => {
-    const q = documentType
-      ? `?documentType=${encodeURIComponent(documentType)}`
-      : '';
+    const q = documentType ? `?documentType=${encodeURIComponent(documentType)}` : '';
     return apiGet<ApprovalFlowDto[]>(`/approval-flows${q}`);
   },
   getFlow: (documentType: string) =>
@@ -106,19 +96,16 @@ export const approvalApi = {
 
 export const rbacApi = {
   listPermissions: () => apiGet<PermissionDto[]>('/permissions'),
-  listRoles: (params?: ListRolesQuery) =>
-    requestPaged<RoleDto>(`/roles${rolesListQuery(params)}`),
+  listRoles: (params?: ListRolesQuery) => requestPaged<RoleDto>(`/roles${rolesListQuery(params)}`),
   createRole: (body: CreateRoleRequest) => apiPost<RoleDto>('/roles', body),
-  updateRole: (id: string, body: UpdateRoleRequest) =>
-    apiPut<RoleDto>(`/roles/${id}`, body),
+  updateRole: (id: string, body: UpdateRoleRequest) => apiPut<RoleDto>(`/roles/${id}`, body),
   setRolePermissions: (id: string, body: SetRolePermissionsRequest) =>
     apiPut<RoleDto>(`/roles/${id}/permissions`, body),
   deleteRole: (id: string) => apiDelete(`/roles/${id}`),
 };
 
 export const usersApi = {
-  listUsers: (params?: ListUsersQuery) =>
-    requestPaged<UserDto>(`/users${usersListQuery(params)}`),
+  listUsers: (params?: ListUsersQuery) => requestPaged<UserDto>(`/users${usersListQuery(params)}`),
   createUser: (body: CreateUserRequest) => apiPost<UserDto>('/users', body),
   updateUser: (userId: string, body: UpdateUserRequest) =>
     apiPut<UserDto>(`/users/${userId}`, body),

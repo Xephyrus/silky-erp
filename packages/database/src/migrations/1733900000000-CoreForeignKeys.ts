@@ -158,13 +158,8 @@ export class CoreForeignKeys1733900000000 implements MigrationInterface {
     }
   }
 
-  private async assertNoOrphans(
-    queryRunner: QueryRunner,
-    spec: ForeignKeySpec,
-  ): Promise<void> {
-    const nullFilter = spec.nullable
-      ? `AND child."${spec.column}" IS NOT NULL`
-      : '';
+  private async assertNoOrphans(queryRunner: QueryRunner, spec: ForeignKeySpec): Promise<void> {
+    const nullFilter = spec.nullable ? `AND child."${spec.column}" IS NOT NULL` : '';
     const rows: unknown[] = await queryRunner.query(
       `SELECT 1 FROM "${spec.table}" child LEFT JOIN "${spec.parent}" parent ON parent."id" = child."${spec.column}" WHERE parent."id" IS NULL ${nullFilter} LIMIT 1`,
     );

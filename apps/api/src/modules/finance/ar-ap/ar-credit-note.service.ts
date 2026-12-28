@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -85,7 +81,10 @@ export class ArCreditNoteService {
 
     if (query.status) {
       if (!Object.values(SalesCreditNoteStatus).includes(query.status)) {
-        throw new BadRequestException({ message: 'finance.journal.invalidStatus', args: { status: query.status } });
+        throw new BadRequestException({
+          message: 'finance.journal.invalidStatus',
+          args: { status: query.status },
+        });
       }
       qb.andWhere('cn.status = :status', { status: query.status });
     }
@@ -106,14 +105,20 @@ export class ArCreditNoteService {
     if (query.from) {
       const from = new Date(query.from);
       if (Number.isNaN(from.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidFromDatetime', args: { from: query.from } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidFromDatetime',
+          args: { from: query.from },
+        });
       }
       qb.andWhere('cn.createdAt >= :from', { from });
     }
     if (query.to) {
       const to = new Date(query.to);
       if (Number.isNaN(to.getTime())) {
-        throw new BadRequestException({ message: 'inventory.query.invalidToDatetime', args: { to: query.to } });
+        throw new BadRequestException({
+          message: 'inventory.query.invalidToDatetime',
+          args: { to: query.to },
+        });
       }
       qb.andWhere('cn.createdAt <= :to', { to });
     }
@@ -207,9 +212,7 @@ export class ArCreditNoteService {
         status: Not(SalesCreditNoteStatus.CANCELLED),
       });
       if (existing) {
-        throw new BadRequestException(
-          'sales.creditNote.activeAlreadyExists',
-        );
+        throw new BadRequestException('sales.creditNote.activeAlreadyExists');
       }
 
       const lines = await returnLines.find({
@@ -220,26 +223,14 @@ export class ArCreditNoteService {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
 
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        input.currency,
-        input.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
       const totalAmount =
-        fx.currency === fx.baseCurrency
-          ? totalBase
-          : round4(totalBase / fx.exchangeRate);
+        fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
 
-      const creditLimit = await this.resolveCreditNoteLimit(
-        manager,
-        tenantId,
-        doc,
-        totalBase,
-      );
+      const creditLimit = await this.resolveCreditNoteLimit(manager, tenantId, doc, totalBase);
 
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
@@ -291,7 +282,10 @@ export class ArCreditNoteService {
       throw new NotFoundException('sales.creditNote.notFound');
     }
     if (row.status !== SalesCreditNoteStatus.DRAFT) {
-      throw new BadRequestException({ message: 'sales.creditNote.cannotUpdateStatus', args: { status: row.status } });
+      throw new BadRequestException({
+        message: 'sales.creditNote.cannotUpdateStatus',
+        args: { status: row.status },
+      });
     }
     if (input.notes !== undefined) {
       row.notes = normalizeNotes(input.notes);
@@ -328,7 +322,10 @@ export class ArCreditNoteService {
         throw new NotFoundException('sales.creditNote.notFound');
       }
       if (row.status !== SalesCreditNoteStatus.DRAFT) {
-        throw new BadRequestException({ message: 'sales.creditNote.cannotDeleteStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.creditNote.cannotDeleteStatus',
+          args: { status: row.status },
+        });
       }
       await payments.delete({ salesCreditNoteId: row.id, tenantId });
       await notes.remove(row);
@@ -336,17 +333,11 @@ export class ArCreditNoteService {
   }
 
   /** Kept for API clarity — issue runs on final approval. */
-  async issueSalesCreditNote(
-    _tenantId: string,
-    _id: string,
-  ): Promise<SalesCreditNoteDto> {
+  async issueSalesCreditNote(_tenantId: string, _id: string): Promise<SalesCreditNoteDto> {
     throw new BadRequestException('sales.creditNote.mustSubmitForApproval');
   }
 
-  async submitSalesCreditNote(
-    tenantId: string,
-    id: string,
-  ): Promise<SalesCreditNoteDto> {
+  async submitSalesCreditNote(tenantId: string, id: string): Promise<SalesCreditNoteDto> {
     return this.dataSource.transaction(async (manager) => {
       const notes = manager.getRepository(SalesCreditNoteEntity);
       const returns = manager.getRepository(SalesReturnEntity);
@@ -380,16 +371,9 @@ export class ArCreditNoteService {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
 
-      const fx = await resolveDocFxForTenant(
-        manager,
-        tenantId,
-        row.currency,
-        row.exchangeRate,
-      );
+      const fx = await resolveDocFxForTenant(manager, tenantId, row.currency, row.exchangeRate);
       const totalAmount =
-        fx.currency === fx.baseCurrency
-          ? totalBase
-          : round4(totalBase / fx.exchangeRate);
+        fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('sales.creditNote.noReceivedAmount');
       }
@@ -465,16 +449,9 @@ export class ArCreditNoteService {
       throw new BadRequestException('sales.creditNote.noReceivedAmount');
     }
 
-    const fx = await resolveDocFxForTenant(
-      manager,
-      tenantId,
-      row.currency,
-      row.exchangeRate,
-    );
+    const fx = await resolveDocFxForTenant(manager, tenantId, row.currency, row.exchangeRate);
     const totalAmount =
-      fx.currency === fx.baseCurrency
-        ? totalBase
-        : round4(totalBase / fx.exchangeRate);
+      fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
     if (totalAmount <= 0) {
       throw new BadRequestException('sales.creditNote.noReceivedAmount');
     }
@@ -489,12 +466,7 @@ export class ArCreditNoteService {
     row.salesInvoiceId = creditLimit.salesInvoiceId;
 
     row.totalAmount = String(totalAmount);
-    const tax = await this.glService.resolveTaxSplit(
-      tenantId,
-      totalAmount,
-      row.taxRateId,
-      manager,
-    );
+    const tax = await this.glService.resolveTaxSplit(tenantId, totalAmount, row.taxRateId, manager);
     row.taxRateId = tax.taxRateId;
     row.taxAmount = String(tax.taxAmount);
     row.netAmount = String(tax.netAmount);
@@ -549,7 +521,10 @@ export class ArCreditNoteService {
         row.status !== SalesCreditNoteStatus.PENDING_APPROVAL &&
         row.status !== SalesCreditNoteStatus.ISSUED
       ) {
-        throw new BadRequestException({ message: 'sales.creditNote.cannotCancelStatus', args: { status: row.status } });
+        throw new BadRequestException({
+          message: 'sales.creditNote.cannotCancelStatus',
+          args: { status: row.status },
+        });
       }
       if (Number(row.paidAmount) > 0) {
         throw new BadRequestException('sales.creditNote.cannotCancelWithPayments');
@@ -563,12 +538,7 @@ export class ArCreditNoteService {
         );
       }
       if (row.status === SalesCreditNoteStatus.ISSUED) {
-        await this.glService.assertCancelAllowed(
-          tenantId,
-          'sales_credit_note',
-          row.id,
-          manager,
-        );
+        await this.glService.assertCancelAllowed(tenantId, 'sales_credit_note', row.id, manager);
       }
       row.status = SalesCreditNoteStatus.CANCELLED;
       row.activeSourceKey = null;
@@ -728,7 +698,10 @@ export class ArCreditNoteService {
       const paid = round4(Number(row.paidAmount));
       const nextPaid = round4(paid + amount);
       if (nextPaid > total + 1e-9) {
-        throw new BadRequestException({ message: 'sales.creditNote.paymentExceedsOpenBalance', args: { amount, openBalance: round4(total - paid) } });
+        throw new BadRequestException({
+          message: 'sales.creditNote.paymentExceedsOpenBalance',
+          args: { amount, openBalance: round4(total - paid) },
+        });
       }
 
       const bank = await resolvePaymentBankAccount(
@@ -752,7 +725,11 @@ export class ArCreditNoteService {
       );
 
       row.paidAmount = String(nextPaid);
-      applyIssuedDocPaidStatus(row, { paid: SalesCreditNoteStatus.PAID, partiallyPaid: SalesCreditNoteStatus.PARTIALLY_PAID, issued: SalesCreditNoteStatus.ISSUED });
+      applyIssuedDocPaidStatus(row, {
+        paid: SalesCreditNoteStatus.PAID,
+        partiallyPaid: SalesCreditNoteStatus.PARTIALLY_PAID,
+        issued: SalesCreditNoteStatus.ISSUED,
+      });
       const saved = await notes.save(row);
       await this.glService.postCreditNoteRefund(
         tenantId,
@@ -801,11 +778,7 @@ export class ArCreditNoteService {
       invoices.reduce(
         (sum, invoice) =>
           round4(
-            sum +
-              moneyProduct(
-                Number(invoice.totalAmount),
-                Number(invoice.exchangeRate ?? 1),
-              ),
+            sum + moneyProduct(Number(invoice.totalAmount), Number(invoice.exchangeRate ?? 1)),
           ),
         0,
       ),
@@ -822,13 +795,7 @@ export class ArCreditNoteService {
     const creditedTotal = round4(
       existingNotes.reduce(
         (sum, note) =>
-          round4(
-            sum +
-              moneyProduct(
-                Number(note.totalAmount),
-                Number(note.exchangeRate ?? 1),
-              ),
-          ),
+          round4(sum + moneyProduct(Number(note.totalAmount), Number(note.exchangeRate ?? 1))),
         0,
       ),
     );
@@ -848,7 +815,10 @@ export class ArCreditNoteService {
       doc.status !== SalesReturnStatus.PARTIALLY_RECEIVED &&
       doc.status !== SalesReturnStatus.RECEIVED
     ) {
-      throw new BadRequestException({ message: 'sales.creditNote.returnMustBeReceived', args: { status: doc.status } });
+      throw new BadRequestException({
+        message: 'sales.creditNote.returnMustBeReceived',
+        args: { status: doc.status },
+      });
     }
   }
 
@@ -856,13 +826,7 @@ export class ArCreditNoteService {
     return round4(
       lines.reduce(
         (sum, line) =>
-          round4(
-            sum +
-              moneyProduct(
-                Number(line.receivedQuantity),
-                Number(line.unitPrice),
-              ),
-          ),
+          round4(sum + moneyProduct(Number(line.receivedQuantity), Number(line.unitPrice))),
         0,
       ),
     );
@@ -902,12 +866,8 @@ export class ArCreditNoteService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
-      payments: resolvedPayments.map((payment) =>
-        this.toSalesCreditNotePaymentDto(payment),
-      ),
-      applications: resolvedApps.map((app) =>
-        this.toSalesCreditNoteApplicationDto(app),
-      ),
+      payments: resolvedPayments.map((payment) => this.toSalesCreditNotePaymentDto(payment)),
+      applications: resolvedApps.map((app) => this.toSalesCreditNoteApplicationDto(app)),
     };
   }
 

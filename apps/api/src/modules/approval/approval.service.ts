@@ -21,11 +21,7 @@ import type {
   ListApprovalRequestsQuery,
   PageMeta,
 } from '@silky/contracts';
-import {
-  ApprovalDecisionEntity,
-  ApprovalRequestEntity,
-  RoleEntity,
-} from '@silky/database';
+import { ApprovalDecisionEntity, ApprovalRequestEntity, RoleEntity } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { RequestContext } from '../../common/request-context.js';
 import { FinanceService } from '../finance/finance.service.js';
@@ -101,12 +97,7 @@ export class ApprovalService {
         this.toDto(
           row,
           decisionsByRequest.get(row.id) ?? [],
-          this.canActorDecide(
-            row,
-            decisionsByRequest.get(row.id) ?? [],
-            actorUserId,
-            actorRoleIds,
-          ),
+          this.canActorDecide(row, decisionsByRequest.get(row.id) ?? [], actorUserId, actorRoleIds),
         ),
       ),
       meta: {
@@ -175,15 +166,11 @@ export class ApprovalService {
         existing.some((d) => d.userId === uid),
       );
 
-      const actorRoleIds = await this.resolveActorRoleIds(
-        tenantId,
-        rolesRepo,
-      );
+      const actorRoleIds = await this.resolveActorRoleIds(tenantId, rolesRepo);
 
       const now = new Date();
       const newVotes: ApprovalDecisionEntity[] = [];
-      const unrestricted =
-        requiredRoleIds.length === 0 && requiredUserIds.length === 0;
+      const unrestricted = requiredRoleIds.length === 0 && requiredUserIds.length === 0;
 
       if (unrestricted) {
         if (existing.some((d) => d.userId === actorUserId && d.roleId == null)) {
@@ -201,12 +188,10 @@ export class ApprovalService {
         );
       } else {
         const pendingRoles = requiredRoleIds.filter(
-          (roleId) =>
-            actorRoleIds.includes(roleId) && !satisfiedRoleIds.includes(roleId),
+          (roleId) => actorRoleIds.includes(roleId) && !satisfiedRoleIds.includes(roleId),
         );
         const canVoteAsUser =
-          requiredUserIds.includes(actorUserId) &&
-          !satisfiedUserIds.includes(actorUserId);
+          requiredUserIds.includes(actorUserId) && !satisfiedUserIds.includes(actorUserId);
 
         if (mode === ApprovalStepDecisionMode.ANY) {
           if (pendingRoles.length > 0) {
@@ -312,12 +297,7 @@ export class ApprovalService {
         return this.toDto(row, allDecisions);
       }
 
-      await this.applyApproved(
-        tenantId,
-        row.documentType,
-        row.documentId,
-        manager,
-      );
+      await this.applyApproved(tenantId, row.documentType, row.documentId, manager);
       return this.toDto(row, allDecisions);
     });
   }
@@ -337,19 +317,9 @@ export class ApprovalService {
           args: { status: row.status },
         });
       }
-      await this.assertCanDecidePending(
-        tenantId,
-        row,
-        manager,
-        false,
-      );
+      await this.assertCanDecidePending(tenantId, row, manager, false);
 
-      await this.revertDocument(
-        tenantId,
-        row.documentType,
-        row.documentId,
-        manager,
-      );
+      await this.revertDocument(tenantId, row.documentType, row.documentId, manager);
 
       row.status = ApprovalRequestStatus.REJECTED;
       row.decidedByUserId = RequestContext.currentUserId();
@@ -379,19 +349,9 @@ export class ApprovalService {
           args: { status: row.status },
         });
       }
-      await this.assertCanDecidePending(
-        tenantId,
-        row,
-        manager,
-        true,
-      );
+      await this.assertCanDecidePending(tenantId, row, manager, true);
 
-      await this.revertDocument(
-        tenantId,
-        row.documentType,
-        row.documentId,
-        manager,
-      );
+      await this.revertDocument(tenantId, row.documentType, row.documentId, manager);
 
       row.status = ApprovalRequestStatus.CANCELLED;
       row.decidedByUserId = RequestContext.currentUserId();
@@ -459,9 +419,7 @@ export class ApprovalService {
     const pendingRoles = pendingRoleIds(requiredRoleIds, satisfiedRoleIds);
     const pendingUsers = pendingUserIds(
       requiredUserIds,
-      requiredUserIds.filter((userId) =>
-        decisions.some((decision) => decision.userId === userId),
-      ),
+      requiredUserIds.filter((userId) => decisions.some((decision) => decision.userId === userId)),
     );
     if (
       row.decisionMode === ApprovalStepDecisionMode.ALL &&
@@ -541,94 +499,46 @@ export class ApprovalService {
   ): Promise<void> {
     switch (documentType) {
       case ApprovalDocumentType.PURCHASE_ORDER:
-        await this.purchase().applyApprovedPurchaseOrder(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.purchase().applyApprovedPurchaseOrder(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.PURCHASE_RETURN:
-        await this.purchase().applyApprovedPurchaseReturn(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.purchase().applyApprovedPurchaseReturn(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_ORDER:
-        await this.sales().applyApprovedSalesOrder(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.sales().applyApprovedSalesOrder(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_RETURN:
-        await this.sales().applyApprovedSalesReturn(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.sales().applyApprovedSalesReturn(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.STOCK_TRANSFER:
-        await this.inventory().applyApprovedStockTransfer(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.inventory().applyApprovedStockTransfer(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.WORK_ORDER:
-        await this.manufacturing().applyApprovedWorkOrder(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.manufacturing().applyApprovedWorkOrder(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SUBCONTRACT_ORDER:
-        await this.manufacturing().applyApprovedSubcontractOrder(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.manufacturing().applyApprovedSubcontractOrder(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.LEAVE_REQUEST:
         await this.hr().applyApprovedLeaveRequest(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.OVERTIME_REQUEST:
-        await this.hr().applyApprovedOvertimeRequest(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.hr().applyApprovedOvertimeRequest(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.GL_JOURNAL:
         await this.gl().applyApprovedGlJournal(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_INVOICE:
-        await this.finance().applyApprovedSalesInvoice(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().applyApprovedSalesInvoice(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.PURCHASE_INVOICE:
-        await this.finance().applyApprovedPurchaseInvoice(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().applyApprovedPurchaseInvoice(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_CREDIT_NOTE:
-        await this.finance().applyApprovedSalesCreditNote(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().applyApprovedSalesCreditNote(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.PURCHASE_DEBIT_NOTE:
-        await this.finance().applyApprovedPurchaseDebitNote(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().applyApprovedPurchaseDebitNote(tenantId, documentId, manager);
         return;
       default:
         throw new BadRequestException({
@@ -646,98 +556,46 @@ export class ApprovalService {
   ): Promise<void> {
     switch (documentType) {
       case ApprovalDocumentType.PURCHASE_ORDER:
-        await this.purchase().revertPurchaseOrderApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.purchase().revertPurchaseOrderApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.PURCHASE_RETURN:
-        await this.purchase().revertPurchaseReturnApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.purchase().revertPurchaseReturnApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_ORDER:
-        await this.sales().revertSalesOrderApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.sales().revertSalesOrderApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_RETURN:
-        await this.sales().revertSalesReturnApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.sales().revertSalesReturnApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.STOCK_TRANSFER:
-        await this.inventory().revertStockTransferApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.inventory().revertStockTransferApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.WORK_ORDER:
-        await this.manufacturing().revertWorkOrderApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.manufacturing().revertWorkOrderApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SUBCONTRACT_ORDER:
-        await this.manufacturing().revertSubcontractOrderApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.manufacturing().revertSubcontractOrderApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.LEAVE_REQUEST:
-        await this.hr().revertLeaveRequestApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.hr().revertLeaveRequestApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.OVERTIME_REQUEST:
-        await this.hr().revertOvertimeRequestApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.hr().revertOvertimeRequestApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.GL_JOURNAL:
         await this.gl().revertGlJournalApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_INVOICE:
-        await this.finance().revertSalesInvoiceApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().revertSalesInvoiceApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.PURCHASE_INVOICE:
-        await this.finance().revertPurchaseInvoiceApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().revertPurchaseInvoiceApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.SALES_CREDIT_NOTE:
-        await this.finance().revertSalesCreditNoteApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().revertSalesCreditNoteApproval(tenantId, documentId, manager);
         return;
       case ApprovalDocumentType.PURCHASE_DEBIT_NOTE:
-        await this.finance().revertPurchaseDebitNoteApproval(
-          tenantId,
-          documentId,
-          manager,
-        );
+        await this.finance().revertPurchaseDebitNoteApproval(tenantId, documentId, manager);
         return;
       default:
         throw new BadRequestException({
@@ -791,9 +649,7 @@ export class ApprovalService {
     const satisfiedRoles = decisions
       .map((d) => d.roleId)
       .filter((rid): rid is string => Boolean(rid));
-    const satisfiedUsers = requiredUserIds.filter((uid) =>
-      decisions.some((d) => d.userId === uid),
-    );
+    const satisfiedUsers = requiredUserIds.filter((uid) => decisions.some((d) => d.userId === uid));
     const mode =
       row.decisionMode === ApprovalStepDecisionMode.ALL
         ? ApprovalStepDecisionMode.ALL

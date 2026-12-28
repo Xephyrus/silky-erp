@@ -12,15 +12,15 @@
 - 图形语言：流线几何、抽象 **S**（见 `apps/web/public/silky-logo.png`）
 - 视觉契约：根目录 [`DESIGN.md`](../DESIGN.md)（SAP-inspired）；改 UI 前先读并遵循
 
-| 项目 | 规范 |
-| --- | --- |
-| 页面底（浅） | White `#ffffff` |
-| Chrome / 侧栏 | `#f5f6f7` |
-| 主 CTA | SAP blue `#0057d2`（深色主题用 `#3b82f6` + 白字） |
-| Hover / deep | `#0040b0` |
-| 边框 | 实用 hairline（浅 `#d0d5da`；深 `#2c3a49`） |
-| 圆角 | 控件 `8px`；**禁止** button/nav 使用 pill |
-| 品牌字体 | UI：优先 **苹方 PingFang SC**（系统字体）；拉丁回退 Source Sans 3；SKU / 数字：**IBM Plex Mono** |
+| 项目          | 规范                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------ |
+| 页面底（浅）  | White `#ffffff`                                                                                  |
+| Chrome / 侧栏 | `#f5f6f7`                                                                                        |
+| 主 CTA        | SAP blue `#0057d2`（深色主题用 `#3b82f6` + 白字）                                                |
+| Hover / deep  | `#0040b0`                                                                                        |
+| 边框          | 实用 hairline（浅 `#d0d5da`；深 `#2c3a49`）                                                      |
+| 圆角          | 控件 `8px`；**禁止** button/nav 使用 pill                                                        |
+| 品牌字体      | UI：优先 **苹方 PingFang SC**（系统字体）；拉丁回退 Source Sans 3；SKU / 数字：**IBM Plex Mono** |
 
 ## 视觉系统
 
@@ -82,10 +82,10 @@
 
 真源：`@silky/ui` → `DIALOG_MASK`（对齐 EasyPost 约定）。`Dialog` 支持 `mask="form" | "view"`，映射 Base UI `disablePointerDismissal`。
 
-| 类型 | 用法 | 行为 |
-|------|------|------|
-| 含表单 / 可编辑 | `<Dialog mask="form">` / `DIALOG_MASK.form` | **不可**点遮罩关闭，只能关按钮 / 取消 |
-| 纯展示 / 预览 | `<Dialog mask="view">`（默认） / `DIALOG_MASK.view` | **可以**点遮罩关闭 |
+| 类型            | 用法                                                | 行为                                  |
+| --------------- | --------------------------------------------------- | ------------------------------------- |
+| 含表单 / 可编辑 | `<Dialog mask="form">` / `DIALOG_MASK.form`         | **不可**点遮罩关闭，只能关按钮 / 取消 |
+| 纯展示 / 预览   | `<Dialog mask="view">`（默认） / `DIALOG_MASK.view` | **可以**点遮罩关闭                    |
 
 - 混合弹窗（详情兼表单）：按当前模式切换，或整窗按「有表单」处理。
 - Esc / 右上角关闭 / Footer 取消仍可关闭；仅禁止点遮罩误关。

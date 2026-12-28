@@ -1,9 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import type {
-  SalesOrderStatus,
-  SalesQuoteStatus,
-  SalesReturnStatus,
-} from '@silky/common';
+import type { SalesOrderStatus, SalesQuoteStatus, SalesReturnStatus } from '@silky/common';
 import type {
   ApiSuccess,
   ConfirmSalesOrderRequest,
@@ -31,10 +27,7 @@ import type {
 } from '@silky/contracts';
 import { RequirePermissions } from '../../common/permissions.decorator.js';
 import { RequestContext } from '../../common/request-context.js';
-import {
-  CreatePriceListDto,
-  UpdatePriceListDto,
-} from './dto/price-list.dto.js';
+import { CreatePriceListDto, UpdatePriceListDto } from './dto/price-list.dto.js';
 import {
   ConfirmSalesReturnDto,
   CreateSalesReturnDto,
@@ -54,14 +47,11 @@ export class SalesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: CustomerDto[]; meta: PageMeta }> {
-    const result = await this.salesService.listCustomers(
-      RequestContext.currentTenantId(),
-      {
-        deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.salesService.listCustomers(RequestContext.currentTenantId(), {
+      deletedOnly: deletedOnly === 'true' || deletedOnly === '1',
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -75,9 +65,7 @@ export class SalesController {
 
   @Post('customers')
   @RequirePermissions('customer:create')
-  async createCustomer(
-    @Body() body: CreateCustomerRequest,
-  ): Promise<ApiSuccess<CustomerDto>> {
+  async createCustomer(@Body() body: CreateCustomerRequest): Promise<ApiSuccess<CustomerDto>> {
     return {
       data: await this.salesService.createCustomer(RequestContext.currentTenantId(), body),
     };
@@ -90,11 +78,7 @@ export class SalesController {
     @Body() body: UpdateCustomerRequest,
   ): Promise<ApiSuccess<CustomerDto>> {
     return {
-      data: await this.salesService.updateCustomer(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.updateCustomer(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -109,10 +93,7 @@ export class SalesController {
   @RequirePermissions('customer:update')
   async restoreCustomer(@Param('id') id: string): Promise<ApiSuccess<CustomerDto>> {
     return {
-      data: await this.salesService.restoreCustomer(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.restoreCustomer(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -122,13 +103,10 @@ export class SalesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<{ data: PriceListDto[]; meta: PageMeta }> {
-    const result = await this.salesService.listPriceLists(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-      },
-    );
+    const result = await this.salesService.listPriceLists(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -136,23 +114,15 @@ export class SalesController {
   @RequirePermissions('customer:read')
   async getPriceList(@Param('id') id: string): Promise<ApiSuccess<PriceListDto>> {
     return {
-      data: await this.salesService.getPriceList(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.getPriceList(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('price-lists')
   @RequirePermissions('customer:create')
-  async createPriceList(
-    @Body() body: CreatePriceListDto,
-  ): Promise<ApiSuccess<PriceListDto>> {
+  async createPriceList(@Body() body: CreatePriceListDto): Promise<ApiSuccess<PriceListDto>> {
     return {
-      data: await this.salesService.createPriceList(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.salesService.createPriceList(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -163,11 +133,7 @@ export class SalesController {
     @Body() body: UpdatePriceListDto,
   ): Promise<ApiSuccess<PriceListDto>> {
     return {
-      data: await this.salesService.updatePriceList(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.updatePriceList(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -184,10 +150,7 @@ export class SalesController {
     @Body() body: ResolveSalesPriceRequest,
   ): Promise<ApiSuccess<ResolveSalesPriceDto>> {
     return {
-      data: await this.salesService.resolveSalesPrice(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.salesService.resolveSalesPrice(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -202,18 +165,15 @@ export class SalesController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: SalesOrderDto[]; meta: PageMeta }> {
-    const result = await this.salesService.listSalesOrders(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as SalesOrderStatus) || undefined,
-        number: number || undefined,
-        customerId: customerId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.salesService.listSalesOrders(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as SalesOrderStatus) || undefined,
+      number: number || undefined,
+      customerId: customerId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -242,11 +202,7 @@ export class SalesController {
     @Body() body: UpdateSalesOrderRequest,
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
-      data: await this.salesService.updateSalesOrder(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.updateSalesOrder(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -264,11 +220,7 @@ export class SalesController {
     @Body() body: SubmitSalesOrderRequest,
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
-      data: await this.salesService.submitSalesOrder(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.submitSalesOrder(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -279,11 +231,7 @@ export class SalesController {
     @Body() body: ConfirmSalesOrderRequest,
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
-      data: await this.salesService.confirmSalesOrder(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.confirmSalesOrder(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -302,11 +250,7 @@ export class SalesController {
     @Body() body: ShipSalesOrderRequest,
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
-      data: await this.salesService.shipSalesOrder(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.shipSalesOrder(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -317,11 +261,7 @@ export class SalesController {
     @Body() body: UnshipSalesOrderRequest,
   ): Promise<ApiSuccess<SalesOrderDto>> {
     return {
-      data: await this.salesService.unshipSalesOrder(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.unshipSalesOrder(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -367,19 +307,16 @@ export class SalesController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: SalesReturnDto[]; meta: PageMeta }> {
-    const result = await this.salesService.listSalesReturns(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as SalesReturnStatus) || undefined,
-        number: number || undefined,
-        customerId: customerId || undefined,
-        salesOrderId: salesOrderId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.salesService.listSalesReturns(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as SalesReturnStatus) || undefined,
+      number: number || undefined,
+      customerId: customerId || undefined,
+      salesOrderId: salesOrderId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -393,14 +330,9 @@ export class SalesController {
 
   @Post('sales-returns')
   @RequirePermissions('sales_return:create')
-  async createSalesReturn(
-    @Body() body: CreateSalesReturnDto,
-  ): Promise<ApiSuccess<SalesReturnDto>> {
+  async createSalesReturn(@Body() body: CreateSalesReturnDto): Promise<ApiSuccess<SalesReturnDto>> {
     return {
-      data: await this.salesService.createSalesReturn(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.salesService.createSalesReturn(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -411,11 +343,7 @@ export class SalesController {
     @Body() body: UpdateSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
-      data: await this.salesService.updateSalesReturn(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.updateSalesReturn(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -433,11 +361,7 @@ export class SalesController {
     @Body() body: ConfirmSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
-      data: await this.salesService.submitSalesReturn(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.submitSalesReturn(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -448,11 +372,7 @@ export class SalesController {
     @Body() body: ConfirmSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
-      data: await this.salesService.confirmSalesReturn(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.confirmSalesReturn(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -460,10 +380,7 @@ export class SalesController {
   @RequirePermissions('sales_return:update')
   async cancelSalesReturn(@Param('id') id: string): Promise<ApiSuccess<SalesReturnDto>> {
     return {
-      data: await this.salesService.cancelSalesReturn(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.cancelSalesReturn(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -474,11 +391,7 @@ export class SalesController {
     @Body() body: ReceiveSalesReturnDto,
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
-      data: await this.salesService.receiveSalesReturn(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.receiveSalesReturn(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -493,18 +406,15 @@ export class SalesController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<{ data: SalesQuoteDto[]; meta: PageMeta }> {
-    const result = await this.salesService.listSalesQuotes(
-      RequestContext.currentTenantId(),
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        status: (status as SalesQuoteStatus) || undefined,
-        number: number || undefined,
-        customerId: customerId || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      },
-    );
+    const result = await this.salesService.listSalesQuotes(RequestContext.currentTenantId(), {
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      status: (status as SalesQuoteStatus) || undefined,
+      number: number || undefined,
+      customerId: customerId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
     return { data: result.items, meta: result.meta };
   }
 
@@ -522,10 +432,7 @@ export class SalesController {
     @Body() body: CreateSalesQuoteRequest,
   ): Promise<ApiSuccess<SalesQuoteDto>> {
     return {
-      data: await this.salesService.createSalesQuote(
-        RequestContext.currentTenantId(),
-        body,
-      ),
+      data: await this.salesService.createSalesQuote(RequestContext.currentTenantId(), body),
     };
   }
 
@@ -536,11 +443,7 @@ export class SalesController {
     @Body() body: UpdateSalesQuoteRequest,
   ): Promise<ApiSuccess<SalesQuoteDto>> {
     return {
-      data: await this.salesService.updateSalesQuote(
-        RequestContext.currentTenantId(),
-        id,
-        body,
-      ),
+      data: await this.salesService.updateSalesQuote(RequestContext.currentTenantId(), id, body),
     };
   }
 
@@ -563,10 +466,7 @@ export class SalesController {
   @RequirePermissions('sales_quote:update')
   async acceptSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
     return {
-      data: await this.salesService.acceptSalesQuote(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.acceptSalesQuote(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -574,10 +474,7 @@ export class SalesController {
   @RequirePermissions('sales_quote:update')
   async rejectSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
     return {
-      data: await this.salesService.rejectSalesQuote(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.rejectSalesQuote(RequestContext.currentTenantId(), id),
     };
   }
 
@@ -585,23 +482,15 @@ export class SalesController {
   @RequirePermissions('sales_quote:update')
   async cancelSalesQuote(@Param('id') id: string): Promise<ApiSuccess<SalesQuoteDto>> {
     return {
-      data: await this.salesService.cancelSalesQuote(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.cancelSalesQuote(RequestContext.currentTenantId(), id),
     };
   }
 
   @Post('sales-quotes/:id/convert')
   @RequirePermissions('sales_quote:update')
-  async convertSalesQuote(
-    @Param('id') id: string,
-  ): Promise<ApiSuccess<ConvertSalesQuoteResult>> {
+  async convertSalesQuote(@Param('id') id: string): Promise<ApiSuccess<ConvertSalesQuoteResult>> {
     return {
-      data: await this.salesService.convertSalesQuote(
-        RequestContext.currentTenantId(),
-        id,
-      ),
+      data: await this.salesService.convertSalesQuote(RequestContext.currentTenantId(), id),
     };
   }
 }

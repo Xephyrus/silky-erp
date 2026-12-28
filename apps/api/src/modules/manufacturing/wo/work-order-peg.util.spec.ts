@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applySalesDemandCover,
-  workOrderRemainingQty,
-} from './work-order-peg.util.js';
+import { applySalesDemandCover, workOrderRemainingQty } from './work-order-peg.util.js';
 
 describe('work-order-peg', () => {
   it('computes unfinished WO qty', () => {

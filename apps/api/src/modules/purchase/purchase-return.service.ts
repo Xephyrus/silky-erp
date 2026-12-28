@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -527,10 +523,7 @@ export class PurchaseReturnService {
         }));
 
       for (const plan of postPlan) {
-        const qty = requireFiniteNumber(
-          plan.quantity,
-          'purchase.return.postQuantityPositive',
-        );
+        const qty = requireFiniteNumber(plan.quantity, 'purchase.return.postQuantityPositive');
         if (qty <= 0) {
           continue;
         }
@@ -610,9 +603,7 @@ export class PurchaseReturnService {
     }>
   > {
     const manager = options?.manager;
-    const ordersRepo = manager
-      ? manager.getRepository(PurchaseOrderEntity)
-      : this.purchaseOrders;
+    const ordersRepo = manager ? manager.getRepository(PurchaseOrderEntity) : this.purchaseOrders;
     const poLinesRepo = manager
       ? manager.getRepository(PurchaseOrderLineEntity)
       : this.purchaseOrderLines;
@@ -660,10 +651,7 @@ export class PurchaseReturnService {
     for (const line of lines) {
       const sourceId = line.purchaseOrderLineId?.trim();
       if (!sourceId) continue;
-      requestBySource.set(
-        sourceId,
-        (requestBySource.get(sourceId) ?? 0) + Number(line.quantity),
-      );
+      requestBySource.set(sourceId, (requestBySource.get(sourceId) ?? 0) + Number(line.quantity));
     }
 
     const occupiedBySource = new Map<string, number>();
@@ -687,8 +675,7 @@ export class PurchaseReturnService {
         if (!row.purchaseOrderLineId) continue;
         occupiedBySource.set(
           row.purchaseOrderLineId,
-          (occupiedBySource.get(row.purchaseOrderLineId) ?? 0) +
-            Number(row.quantity),
+          (occupiedBySource.get(row.purchaseOrderLineId) ?? 0) + Number(row.quantity),
         );
       }
     }

@@ -1,16 +1,6 @@
-export async function runCashFlowSuite({
-  req,
-  results,
-  token,
-  submitAndApproveGlJournal,
-}) {
-  const cashFlow = await req(
-    '/gl/cash-flow?from=2026-01-01&to=2026-12-31',
-    { token },
-  );
-  const operating = (cashFlow.sections ?? []).find(
-    (row) => row.section === 'operating',
-  );
+export async function runCashFlowSuite({ req, results, token, submitAndApproveGlJournal }) {
+  const cashFlow = await req('/gl/cash-flow?from=2026-01-01&to=2026-12-31', { token });
+  const operating = (cashFlow.sections ?? []).find((row) => row.section === 'operating');
   results.push({
     step: 'gl-cash-flow-statement',
     ok:
@@ -22,10 +12,7 @@ export async function runCashFlowSuite({
       Number.isFinite(Number(cashFlow.closingCash)) &&
       Math.abs(
         Number(cashFlow.netChange) -
-          (cashFlow.sections ?? []).reduce(
-            (sum, row) => sum + Number(row.net),
-            0,
-          ),
+          (cashFlow.sections ?? []).reduce((sum, row) => sum + Number(row.net), 0),
       ) < 0.0001,
     openingCash: cashFlow?.openingCash,
     closingCash: cashFlow?.closingCash,
@@ -49,17 +36,12 @@ export async function runCashFlowSuite({
     ok:
       cashFlowIndirect.method === 'indirect' &&
       Array.isArray(cashFlowIndirect.operatingAdjustments) &&
-      cashFlowIndirect.operatingAdjustments.some(
-        (row) => row.key === 'netIncome',
-      ) &&
+      cashFlowIndirect.operatingAdjustments.some((row) => row.key === 'netIncome') &&
       Boolean(indirectOperating) &&
       Math.abs(Number(indirectOperating.net) - adjSum) < 0.0001 &&
       Math.abs(
         Number(cashFlowIndirect.netChange) -
-          (cashFlowIndirect.sections ?? []).reduce(
-            (sum, row) => sum + Number(row.net),
-            0,
-          ),
+          (cashFlowIndirect.sections ?? []).reduce((sum, row) => sum + Number(row.net), 0),
       ) < 0.0001,
     operatingNet: indirectOperating?.net,
     adjCount: cashFlowIndirect.operatingAdjustments?.length,
@@ -67,9 +49,7 @@ export async function runCashFlowSuite({
   });
 
   const cashFlowMappings = await req('/gl/cash-flow-mappings?pageSize=100', { token });
-  const mapping1122 = (cashFlowMappings ?? []).find(
-    (row) => row.accountCode === '1122',
-  );
+  const mapping1122 = (cashFlowMappings ?? []).find((row) => row.accountCode === '1122');
   results.push({
     step: 'gl-cash-flow-mappings-seed',
     ok:
@@ -123,28 +103,17 @@ export async function runCashFlowSuite({
     },
   });
   await submitAndApproveGlJournal(token, transferDraft.id);
-  const afterTransfer = await req(
-    '/gl/cash-flow?from=2026-01-01&to=2026-12-31',
-    { token },
-  );
+  const afterTransfer = await req('/gl/cash-flow?from=2026-01-01&to=2026-12-31', { token });
   const investingBefore = (beforeTransfer.sections ?? []).find(
     (row) => row.section === 'investing',
   );
-  const investingAfter = (afterTransfer.sections ?? []).find(
-    (row) => row.section === 'investing',
-  );
+  const investingAfter = (afterTransfer.sections ?? []).find((row) => row.section === 'investing');
   results.push({
     step: 'cash-flow-bank-transfer-not-investing',
     ok:
-      Math.abs(
-        Number(afterTransfer.netChange) - Number(beforeTransfer.netChange),
-      ) < 0.0001 &&
-      Math.abs(
-        Number(afterTransfer.closingCash) - Number(beforeTransfer.closingCash),
-      ) < 0.0001 &&
-      Math.abs(
-        Number(investingAfter?.net ?? 0) - Number(investingBefore?.net ?? 0),
-      ) < 0.0001,
+      Math.abs(Number(afterTransfer.netChange) - Number(beforeTransfer.netChange)) < 0.0001 &&
+      Math.abs(Number(afterTransfer.closingCash) - Number(beforeTransfer.closingCash)) < 0.0001 &&
+      Math.abs(Number(investingAfter?.net ?? 0) - Number(investingBefore?.net ?? 0)) < 0.0001,
     netChange: afterTransfer?.netChange,
     closingCash: afterTransfer?.closingCash,
     investingNet: investingAfter?.net,
@@ -164,5 +133,4 @@ export async function runCashFlowSuite({
     step: 'tenant-base-currency-blocked-after-posted-journals',
     ok: baseCurrencyChangeBlocked,
   });
-
 }

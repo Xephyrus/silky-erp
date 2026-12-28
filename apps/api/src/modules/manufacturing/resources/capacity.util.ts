@@ -1,11 +1,5 @@
-import {
-  CapacityScheduleMode,
-  CapacityScheduleObjective,
-} from '@silky/common';
-import {
-  resolveChangeoverMinutes,
-  type ChangeoverRuleInput,
-} from './changeover.util.js';
+import { CapacityScheduleMode, CapacityScheduleObjective } from '@silky/common';
+import { resolveChangeoverMinutes, type ChangeoverRuleInput } from './changeover.util.js';
 import { roundMinutes } from './routing-time.util.js';
 
 export const DEFAULT_CAPACITY_HORIZON_DAYS = 7;
@@ -33,11 +27,7 @@ export function requireIsoDate(value: unknown, field = 'startDate'): string {
   }
   const [y, m, d] = raw.split('-').map((part) => Number(part));
   const dt = new Date(Date.UTC(y, m - 1, d));
-  if (
-    dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() !== m - 1 ||
-    dt.getUTCDate() !== d
-  ) {
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
     throw new Error(`invalid:${field}`);
   }
   return raw;
@@ -73,10 +63,7 @@ export function capacityMinutesForHorizon(
 }
 
 /** load / capacity; 0 when capacity is 0. */
-export function capacityUtilization(
-  loadMinutes: number,
-  capacityMinutes: number,
-): number {
+export function capacityUtilization(loadMinutes: number, capacityMinutes: number): number {
   const load = Math.max(0, Number(loadMinutes) || 0);
   const capacity = Math.max(0, Number(capacityMinutes) || 0);
   if (!(capacity > 0)) {
@@ -93,9 +80,7 @@ export function operationCountsTowardCapacityLoad(input: {
   workOrderStatus: string;
   operationStatus: string;
 }): boolean {
-  const firm =
-    input.workOrderStatus === 'RELEASED' ||
-    input.workOrderStatus === 'IN_PROGRESS';
+  const firm = input.workOrderStatus === 'RELEASED' || input.workOrderStatus === 'IN_PROGRESS';
   return firm && input.operationStatus === 'PENDING';
 }
 
@@ -124,9 +109,7 @@ export type ScheduleOpResult = {
   changeoverMinutesApplied: number;
 };
 
-export function normalizeScheduleMode(
-  raw: string | null | undefined,
-): CapacityScheduleMode {
+export function normalizeScheduleMode(raw: string | null | undefined): CapacityScheduleMode {
   const value = String(raw ?? CapacityScheduleMode.FORWARD)
     .trim()
     .toUpperCase();
@@ -151,11 +134,7 @@ export function normalizeScheduleObjective(
   if (value === CapacityScheduleObjective.MIN_CHANGEOVER) {
     return CapacityScheduleObjective.MIN_CHANGEOVER;
   }
-  if (
-    value === CapacityScheduleObjective.SEQUENCE ||
-    value === '' ||
-    value === 'NONE'
-  ) {
+  if (value === CapacityScheduleObjective.SEQUENCE || value === '' || value === 'NONE') {
     return CapacityScheduleObjective.SEQUENCE;
   }
   throw new Error('manufacturing.capacity.invalidObjective');
@@ -175,8 +154,7 @@ export function orderWorkOrdersForSchedule(input: {
   objective?: CapacityScheduleObjective | string;
   changeoverByCenter?: Map<string, number> | Record<string, number>;
   changeoverRulesByCenter?:
-    | Map<string, ChangeoverRuleInput[]>
-    | Record<string, ChangeoverRuleInput[]>;
+    Map<string, ChangeoverRuleInput[]> | Record<string, ChangeoverRuleInput[]>;
   /** Representative workCenterId per WO (first PENDING op) for changeover. */
   primaryCenterByWorkOrder?: Map<string, string> | Record<string, string>;
 }): string[] {
@@ -242,9 +220,7 @@ export function orderWorkOrdersForSchedule(input: {
       let bestCost = Number.POSITIVE_INFINITY;
       for (const candidate of remaining.values()) {
         const centerId =
-          centerMap.get(candidate.workOrderId) ??
-          centerMap.get(current.workOrderId) ??
-          'default';
+          centerMap.get(candidate.workOrderId) ?? centerMap.get(current.workOrderId) ?? 'default';
         const cost = resolveChangeoverMinutes({
           previousWorkOrderId: current.workOrderId,
           nextWorkOrderId: candidate.workOrderId,
@@ -256,8 +232,7 @@ export function orderWorkOrdersForSchedule(input: {
         const tie = candidate.workOrderId.localeCompare(bestId ?? '');
         if (
           cost < bestCost - 1e-9 ||
-          (Math.abs(cost - bestCost) <= 1e-9 &&
-            (bestId == null || tie < 0))
+          (Math.abs(cost - bestCost) <= 1e-9 && (bestId == null || tie < 0))
         ) {
           bestCost = cost;
           bestId = candidate.workOrderId;
@@ -334,10 +309,7 @@ export function scoreCapacitySchedule(input: {
     tardinessDays += Math.max(0, isoDateDiffDays(end, due));
   }
 
-  const score =
-    unscheduledCount * 1_000_000 +
-    tardinessDays * 1_000 +
-    changeoverMinutes;
+  const score = unscheduledCount * 1_000_000 + tardinessDays * 1_000 + changeoverMinutes;
   return {
     unscheduledCount,
     tardinessDays: roundMinutes(tardinessDays),
@@ -358,9 +330,7 @@ export function serializeScheduledSegments(
   );
 }
 
-export function parseScheduledSegments(
-  raw: string | null | undefined,
-): ScheduleSegment[] | null {
+export function parseScheduledSegments(raw: string | null | undefined): ScheduleSegment[] | null {
   if (raw == null || String(raw).trim() === '') return null;
   try {
     const parsed = JSON.parse(String(raw)) as unknown;
@@ -403,9 +373,7 @@ function resultFromSegments(
     scheduledDate: ordered[0]!.date,
     scheduledEndDate: ordered[ordered.length - 1]!.date,
     segments: ordered,
-    changeoverMinutesApplied: roundMinutes(
-      Math.max(0, Number(changeoverMinutesApplied) || 0),
-    ),
+    changeoverMinutesApplied: roundMinutes(Math.max(0, Number(changeoverMinutesApplied) || 0)),
   };
 }
 
@@ -439,8 +407,7 @@ export function scheduleCapacityOperations(input: {
   changeoverByCenter?: Map<string, number> | Record<string, number>;
   /** workCenterId → FG→FG changeover rules (matrix lite) */
   changeoverRulesByCenter?:
-    | Map<string, ChangeoverRuleInput[]>
-    | Record<string, ChangeoverRuleInput[]>;
+    Map<string, ChangeoverRuleInput[]> | Record<string, ChangeoverRuleInput[]>;
   startDate: string;
   horizonDays: number;
   mode?: CapacityScheduleMode | string;
@@ -490,10 +457,7 @@ export function scheduleCapacityOperations(input: {
   /** BACKWARD: earliest start date per WO after packing higher sequences. */
   const woNextStart = new Map<string, string>();
   /** Last successfully packed WO + FG per work center (for changeover). */
-  const lastPackedByCenter = new Map<
-    string,
-    { workOrderId: string; itemId: string | null }
-  >();
+  const lastPackedByCenter = new Map<string, { workOrderId: string; itemId: string | null }>();
 
   const woRank = new Map<string, number>();
   if (input.workOrderOrder?.length) {
@@ -506,12 +470,8 @@ export function scheduleCapacityOperations(input: {
   const ordered = [...input.operations].sort((a, b) => {
     const woA = String(a.workOrderId ?? a.id);
     const woB = String(b.workOrderId ?? b.id);
-    const rankA = woRank.has(woA)
-      ? woRank.get(woA)!
-      : Number.MAX_SAFE_INTEGER;
-    const rankB = woRank.has(woB)
-      ? woRank.get(woB)!
-      : Number.MAX_SAFE_INTEGER;
+    const rankA = woRank.has(woA) ? woRank.get(woA)! : Number.MAX_SAFE_INTEGER;
+    const rankB = woRank.has(woB) ? woRank.get(woB)! : Number.MAX_SAFE_INTEGER;
     if (rankA !== rankB) return rankA - rankB;
     if (!woRank.size) {
       const byWo = woA.localeCompare(woB);
@@ -623,9 +583,7 @@ export function scheduleCapacityOperations(input: {
     resultsById.set(id, packed);
   }
 
-  return input.operations.map(
-    (op) => resultsById.get(op.id) ?? emptyResult(op.id),
-  );
+  return input.operations.map((op) => resultsById.get(op.id) ?? emptyResult(op.id));
 }
 
 function packForward(input: {
@@ -661,20 +619,12 @@ function packForward(input: {
       }
       if (slot < 0) slot = earliest;
       rem[slot] = roundMinutes(rem[slot]! - minutes);
-      return resultFromSegments(
-        id,
-        [{ date: dates[slot]!, minutes }],
-        changeoverMinutesApplied,
-      );
+      return resultFromSegments(id, [{ date: dates[slot]!, minutes }], changeoverMinutesApplied);
     }
     for (let i = earliest; i < dates.length; i += 1) {
       if (rem[i]! + 1e-9 >= minutes) {
         rem[i] = roundMinutes(rem[i]! - minutes);
-        return resultFromSegments(
-          id,
-          [{ date: dates[i]!, minutes }],
-          changeoverMinutesApplied,
-        );
+        return resultFromSegments(id, [{ date: dates[i]!, minutes }], changeoverMinutesApplied);
       }
     }
     return emptyResult(id);
@@ -734,20 +684,12 @@ function packBackward(input: {
       }
       if (slot < 0) slot = latest;
       rem[slot] = roundMinutes(rem[slot]! - minutes);
-      return resultFromSegments(
-        id,
-        [{ date: dates[slot]!, minutes }],
-        changeoverMinutesApplied,
-      );
+      return resultFromSegments(id, [{ date: dates[slot]!, minutes }], changeoverMinutesApplied);
     }
     for (let i = latest; i >= 0; i -= 1) {
       if (rem[i]! + 1e-9 >= minutes) {
         rem[i] = roundMinutes(rem[i]! - minutes);
-        return resultFromSegments(
-          id,
-          [{ date: dates[i]!, minutes }],
-          changeoverMinutesApplied,
-        );
+        return resultFromSegments(id, [{ date: dates[i]!, minutes }], changeoverMinutesApplied);
       }
     }
     return emptyResult(id);

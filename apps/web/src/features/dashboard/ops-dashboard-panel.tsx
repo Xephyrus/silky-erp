@@ -2,25 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  buttonVariants,
-  cn,
-} from '@silky/ui';
-import {
-  ConsoleNavIcon,
-  PageHeaderHeading,
-  PageTitleIcon,
-} from '../../components/console-icons';
+import { Button, Card, CardContent, CardHeader, CardTitle, buttonVariants, cn } from '@silky/ui';
+import { ConsoleNavIcon, PageHeaderHeading, PageTitleIcon } from '../../components/console-icons';
 import { RefreshIcon } from '../../components/ui-icons';
-import {
-  canAccessPath,
-  firstAllowedChildHref,
-} from '../../components/console-nav';
+import { canAccessPath, firstAllowedChildHref } from '../../components/console-nav';
 import { CardsSkeleton } from '../../components/page-loading';
 import { StatusBanner } from '../../components/status-banner';
 import type { DashboardSummaryDto } from '@silky/contracts';
@@ -71,12 +56,8 @@ function StatCard({
                   index > 0 && 'border-border/70 border-t pt-2.5',
                 )}
               >
-                <dt className="text-muted-foreground text-xs leading-none">
-                  {item.label}
-                </dt>
-                <dd className="num text-lg leading-none font-semibold">
-                  {item.value}
-                </dd>
+                <dt className="text-muted-foreground text-xs leading-none">{item.label}</dt>
+                <dd className="num text-lg leading-none font-semibold">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -182,8 +163,7 @@ export function OpsDashboardPanel() {
     : [];
 
   const quickLinkDefs: Array<
-    | { href: string; labelKey: MessageKey }
-    | { groupHref: string; labelKey: MessageKey }
+    { href: string; labelKey: MessageKey } | { groupHref: string; labelKey: MessageKey }
   > = [
     { groupHref: '/purchase', labelKey: 'shell.nav.purchase' },
     { groupHref: '/sales', labelKey: 'shell.nav.sales' },
@@ -204,16 +184,10 @@ export function OpsDashboardPanel() {
     <div className="page">
       <div className="page-header">
         <div>
-          <PageHeaderHeading href="/">
-            {t('dashboard.pageTitle')}
-          </PageHeaderHeading>
+          <PageHeaderHeading href="/">{t('dashboard.pageTitle')}</PageHeaderHeading>
           <p className="lede">{t('dashboard.pageLede', { name: displayName })}</p>
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => void refresh()}
-        >
+        <Button type="button" variant="secondary" onClick={() => void refresh()}>
           <RefreshIcon className="size-4" />
           {t('common.refresh')}
         </Button>
@@ -224,12 +198,7 @@ export function OpsDashboardPanel() {
       {!hasLoaded && loading && !summary ? (
         <CardsSkeleton />
       ) : summary && statCards.length > 0 ? (
-        <div
-          className={cn(
-            'grid gap-3 sm:grid-cols-2 xl:grid-cols-4',
-            loading && 'table-busy',
-          )}
-        >
+        <div className={cn('grid gap-3 sm:grid-cols-2 xl:grid-cols-4', loading && 'table-busy')}>
           {statCards.map((card) => (
             <StatCard
               key={card.groupHref}
@@ -283,14 +252,11 @@ export function OpsDashboardPanel() {
           >
             <RecentOrdersPanel items={summary.recentOrders} />
             <DashboardTodosPanel
-              items={summary.todos.filter((todo) =>
-                canAccessPath(todo.href, permissions),
-              )}
+              items={summary.todos.filter((todo) => canAccessPath(todo.href, permissions))}
             />
           </div>
         </>
       ) : null}
-
     </div>
   );
 }

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
@@ -19,10 +15,7 @@ import type {
   PageMeta,
   QualityInspectionDto,
 } from '@silky/contracts';
-import {
-  ItemEntity,
-  QualityInspectionEntity,
-} from '@silky/database';
+import { ItemEntity, QualityInspectionEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { round4 } from '../finance/gl/gl-math.util.js';
@@ -83,9 +76,7 @@ export class QualityInspectionService {
       qb.andWhere('qi.status = :status', { status: query.status });
     }
     if (query.sourceType) {
-      if (
-        !Object.values(QualityInspectionSourceType).includes(query.sourceType)
-      ) {
+      if (!Object.values(QualityInspectionSourceType).includes(query.sourceType)) {
         throw new BadRequestException({
           message: 'inventory.quality.invalidSourceType',
           args: { sourceType: query.sourceType },
@@ -159,13 +150,7 @@ export class QualityInspectionService {
 
     const binId =
       input.binId?.trim() ||
-      (
-        await this.locations.getDefaultBin(
-          tenantId,
-          input.warehouseId,
-          input.manager,
-        )
-      ).id;
+      (await this.locations.getDefaultBin(tenantId, input.warehouseId, input.manager)).id;
     const lotCode = this.lots.normalizeLotCode(input.lotCode);
 
     await this.engine.reserveStock({
@@ -210,9 +195,7 @@ export class QualityInspectionService {
     sourceId: string,
     manager?: EntityManager,
   ): Promise<void> {
-    const repo = manager
-      ? manager.getRepository(QualityInspectionEntity)
-      : this.inspections;
+    const repo = manager ? manager.getRepository(QualityInspectionEntity) : this.inspections;
     const pending = await repo.findOne({
       where: {
         tenantId,
@@ -351,9 +334,7 @@ export class QualityInspectionService {
     quantity: number,
     serialNumbers?: string[],
   ): string | null {
-    const codes = (serialNumbers ?? [])
-      .map((code) => String(code ?? '').trim())
-      .filter(Boolean);
+    const codes = (serialNumbers ?? []).map((code) => String(code ?? '').trim()).filter(Boolean);
     if (!serialTracked) {
       if (codes.length > 0) {
         throw new BadRequestException('inventory.serial.notTracked');
@@ -391,9 +372,7 @@ export class QualityInspectionService {
     try {
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return [];
-      return parsed
-        .map((code) => String(code ?? '').trim())
-        .filter(Boolean);
+      return parsed.map((code) => String(code ?? '').trim()).filter(Boolean);
     } catch {
       return [];
     }

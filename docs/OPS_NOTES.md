@@ -210,13 +210,13 @@ docker compose -f docker-compose.yml -f docker-compose.lite.yml \
 
 ### 4.2 本次遇到的真实故障模式
 
-| 现象 | 根因 | 修复 |
-| --- | --- | --- |
-| `set: pipefail` 非法选项 | Windows 上传的 `.sh` 是 CRLF | 仓库转 LF + 上传前统一文本规范化 |
-| `scp: optapp: No such file or directory` | `Split-Path` 把远端 `/opt/app` 转成 `\opt\app` | 使用 POSIX 路径拆分/拼接函数 |
-| `Cannot find package '@swc-node/register'` | Node 从 `/app` 运行，但 pnpm 依赖链接在 `/app/apps/api/node_modules` | 在 `apps/api` 目录运行迁移和启动，或改挂载修正入口 |
-| 日志提示变量未设置、密钥异常 | `.env` 值包含 `$`，Compose 进行插值 | 单引号保护、重新生成 env、强制重建容器 |
-| `/api/v1/health` 通过但登录 401 / 0 tenants | 生产默认不创建用户，需显式 bootstrap 或 demo seed | 配置 `BOOTSTRAP_ADMIN_*`，演示环境才用 `SEED_DEMO=true` |
+| 现象                                        | 根因                                                                 | 修复                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| `set: pipefail` 非法选项                    | Windows 上传的 `.sh` 是 CRLF                                         | 仓库转 LF + 上传前统一文本规范化                        |
+| `scp: optapp: No such file or directory`    | `Split-Path` 把远端 `/opt/app` 转成 `\opt\app`                       | 使用 POSIX 路径拆分/拼接函数                            |
+| `Cannot find package '@swc-node/register'`  | Node 从 `/app` 运行，但 pnpm 依赖链接在 `/app/apps/api/node_modules` | 在 `apps/api` 目录运行迁移和启动，或改挂载修正入口      |
+| 日志提示变量未设置、密钥异常                | `.env` 值包含 `$`，Compose 进行插值                                  | 单引号保护、重新生成 env、强制重建容器                  |
+| `/api/v1/health` 通过但登录 401 / 0 tenants | 生产默认不创建用户，需显式 bootstrap 或 demo seed                    | 配置 `BOOTSTRAP_ADMIN_*`，演示环境才用 `SEED_DEMO=true` |
 
 ### 4.3 日志脱敏
 
@@ -376,17 +376,17 @@ docker compose -f docker-compose.yml -f docker-compose.lite.yml \
 
 ## 8. 本项目相关文件
 
-| 文件 | 作用 |
-| --- | --- |
-| `scripts/aliyun-lite-upload.ps1` | Windows 开发机上传、路径修复、文本 LF 规范化、env 生成、可选跳过镜像 |
-| `scripts/api-entrypoint.sh` | API 容器入口：迁移 + 启动，修正 workspace 依赖解析 |
-| `docker-compose.yml` / `docker-compose.lite.yml` | 服务定义与轻量资源限制 |
-| `deploy/aliyun/up.sh` | 远端 `--no-build` 启动和健康检查 |
-| `deploy/aliyun/bootstrap-host.sh` | 远端 swap/目录准备 |
-| `deploy/api/Dockerfile` | API 镜像构建（生产入口应保持与入口脚本同步） |
-| `docs/DEPLOYMENT_ALIYUN_LITE.md` | 本项目阿里云轻量机完整部署步骤 |
-| `netlify.toml` / `apps/web/netlify.toml` | Netlify 同源 `/api/*` → 阿里云 Nginx 80 代理 |
-| `apps/web/src/lib/api/`（`client.ts` / `auth.ts`） | API base 解析与登录健康检查（最多 3 次） |
+| 文件                                               | 作用                                                                 |
+| -------------------------------------------------- | -------------------------------------------------------------------- |
+| `scripts/aliyun-lite-upload.ps1`                   | Windows 开发机上传、路径修复、文本 LF 规范化、env 生成、可选跳过镜像 |
+| `scripts/api-entrypoint.sh`                        | API 容器入口：迁移 + 启动，修正 workspace 依赖解析                   |
+| `docker-compose.yml` / `docker-compose.lite.yml`   | 服务定义与轻量资源限制                                               |
+| `deploy/aliyun/up.sh`                              | 远端 `--no-build` 启动和健康检查                                     |
+| `deploy/aliyun/bootstrap-host.sh`                  | 远端 swap/目录准备                                                   |
+| `deploy/api/Dockerfile`                            | API 镜像构建（生产入口应保持与入口脚本同步）                         |
+| `docs/DEPLOYMENT_ALIYUN_LITE.md`                   | 本项目阿里云轻量机完整部署步骤                                       |
+| `netlify.toml` / `apps/web/netlify.toml`           | Netlify 同源 `/api/*` → 阿里云 Nginx 80 代理                         |
+| `apps/web/src/lib/api/`（`client.ts` / `auth.ts`） | API base 解析与登录健康检查（最多 3 次）                             |
 
 ---
 
