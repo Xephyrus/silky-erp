@@ -17,6 +17,7 @@ import type {
   BankAccountDto,
   PageMeta,
   PurchaseDebitNoteDto,
+  PurchaseInvoiceDto,
   PurchaseReturnDto,
   VendorDto,
 } from '@silky/contracts';
@@ -27,12 +28,17 @@ import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { formatMoney } from './purchase-helpers';
 
+function sumNoteUsage(rows: { amount: number }[] | undefined): number {
+  return (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
 type PurchaseDebitNotesPanelProps = {
   debitNotes: PurchaseDebitNoteDto[];
   debitNotesPage: number;
   debitNotesMeta: PageMeta | null;
   pageBusy: boolean;
   debitableReturns: PurchaseReturnDto[];
+  openInvoices: PurchaseInvoiceDto[];
   bankAccounts: BankAccountDto[];
   vendorMap: Map<string, VendorDto>;
   returnNumberById: Map<string, string>;
@@ -48,6 +54,7 @@ export function PurchaseDebitNotesPanel({
   debitNotesMeta,
   pageBusy,
   debitableReturns,
+  openInvoices,
   bankAccounts,
   vendorMap,
   returnNumberById,
@@ -64,6 +71,8 @@ export function PurchaseDebitNotesPanel({
   const [dnExchangeRate, setDnExchangeRate] = useState('1');
   const [dnRefundAmounts, setDnRefundAmounts] = useState<Record<string, string>>({});
   const [dnPayBanks, setDnPayBanks] = useState<Record<string, string>>({});
+  const [dnApplyInvoiceById, setDnApplyInvoiceById] = useState<Record<string, string>>({});
+  const [dnApplyAmounts, setDnApplyAmounts] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setDnReturnId((value) => value || debitableReturns[0]?.id || '');
@@ -148,9 +157,11 @@ export function PurchaseDebitNotesPanel({
       onMessage(
         t('purchase.debitNote.refunded', {
           number: updated.number,
-          amount,
-          paid: updated.paidAmount,
-          total: updated.totalAmount,
+          amount: formatMoney(amount),
+          refunded: formatMoney(sumNoteUsage(updated.payments)),
+          applied: formatMoney(sumNoteUsage(updated.applications)),
+          paid: formatMoney(updated.paidAmount),
+          total: formatMoney(updated.totalAmount),
           status: updated.status,
         }),
       );
@@ -160,6 +171,54 @@ export function PurchaseDebitNotesPanel({
         return next;
       });
       setDnPayBanks((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onApplyPurchaseDebitNote(doc: PurchaseDebitNoteDto) {
+    onError(null);
+    onMessage(null);
+    const purchaseInvoiceId = dnApplyInvoiceById[doc.id]?.trim() || '';
+    const amount = Number(dnApplyAmounts[doc.id] ?? '');
+    if (!purchaseInvoiceId) {
+      onError(t('purchase.debitNote.applyInvoiceRequired'));
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      onError(t('purchase.debitNote.applyAmountInvalid'));
+      return;
+    }
+    setBusyId(`dn-apply-${doc.id}`);
+    try {
+      const updated = await purchaseDebitNoteApi.apply(doc.id, {
+        purchaseInvoiceId,
+        amount,
+      });
+      onMessage(
+        t('purchase.debitNote.applied', {
+          number: updated.number,
+          amount: formatMoney(amount),
+          refunded: formatMoney(sumNoteUsage(updated.payments)),
+          applied: formatMoney(sumNoteUsage(updated.applications)),
+          paid: formatMoney(updated.paidAmount),
+          total: formatMoney(updated.totalAmount),
+          status: updated.status,
+        }),
+      );
+      setDnApplyAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setDnApplyInvoiceById((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -243,6 +302,7 @@ export function PurchaseDebitNotesPanel({
               <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
               <TableHead className="num">{t('purchase.debitNote.colAmount')}</TableHead>
               <TableHead className="num">{t('purchase.debitNote.colRefunded')}</TableHead>
+              <TableHead className="num">{t('purchase.debitNote.colApplied')}</TableHead>
               <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
@@ -251,6 +311,8 @@ export function PurchaseDebitNotesPanel({
               const vendor = vendorMap.get(doc.vendorId);
               const canRefund =
                 doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+              const refundedAmount = sumNoteUsage(doc.payments);
+              const appliedAmount = sumNoteUsage(doc.applications);
               const openBalance = Math.max(
                 0,
                 Math.round(
@@ -272,7 +334,8 @@ export function PurchaseDebitNotesPanel({
                   <TableCell className="mono">{doc.currency}</TableCell>
                   <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
                   <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
+                  <TableCell className="num">{formatMoney(refundedAmount)}</TableCell>
+                  <TableCell className="num">{formatMoney(appliedAmount)}</TableCell>
                   <TableCell>
                     <div className="form-actions">
                       {doc.status === 'DRAFT' ? (
@@ -310,6 +373,55 @@ export function PurchaseDebitNotesPanel({
                       ) : null}
                       {canRefund ? (
                         <>
+                          <NativeSelect
+                            className="max-w-44"
+                            aria-label={t('purchase.debitNote.applyInvoice')}
+                            value={dnApplyInvoiceById[doc.id] ?? ''}
+                            onChange={(e) =>
+                              setDnApplyInvoiceById((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                          >
+                            <NativeSelectOption value="">
+                              {t('purchase.debitNote.applyInvoicePlaceholder')}
+                            </NativeSelectOption>
+                            {openInvoices
+                              .filter(
+                                (inv) =>
+                                  inv.vendorId === doc.vendorId &&
+                                  (inv.currency ?? 'CNY') ===
+                                    (doc.currency ?? 'CNY'),
+                              )
+                              .map((inv) => (
+                                <NativeSelectOption key={inv.id} value={inv.id}>
+                                  {inv.number} ·{' '}
+                                  {formatMoney(
+                                    Number(inv.totalAmount) -
+                                      Number(inv.paidAmount),
+                                  )}
+                                </NativeSelectOption>
+                              ))}
+                          </NativeSelect>
+                          <Input
+                            name="dnApplyAmounts"
+                            className="max-w-28"
+                            value={dnApplyAmounts[doc.id] ?? String(openBalance || '')}
+                            onChange={(e) =>
+                              setDnApplyAmounts((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('purchase.debitNote.applyAmountPlaceholder')}
+                          />
+                          <Button
+                            disabled={busyId === `dn-apply-${doc.id}`}
+                            onClick={() => void onApplyPurchaseDebitNote(doc)}
+                          >
+                            {t('purchase.debitNote.apply')}
+                          </Button>
                           <Input
                             name="dnRefundAmounts"
                             className="max-w-28"

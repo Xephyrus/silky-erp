@@ -5673,6 +5673,84 @@ try {
     totalOpenAmount: arAgingWithCreditNote.totalOpenAmount,
   });
 
+  const salesReturnInvoice = await req(
+    `/sales-invoices/${salesReturnInvoiceDraft.id}`,
+    { token },
+  );
+  const srInvoiceOpen = round4(
+    Number(salesReturnInvoice.totalAmount) - Number(salesReturnInvoice.paidAmount),
+  );
+  const cnApplyAmount = Number(
+    Math.min(expectedCreditNoteTotal / 2, srInvoiceOpen).toFixed(4),
+  );
+  const appliedCreditNote = await req(
+    `/sales-credit-notes/${issuedCreditNote.id}/apply`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        salesInvoiceId: salesReturnInvoice.id,
+        amount: cnApplyAmount,
+      },
+    },
+  );
+  const srInvoiceAfterCnApply = await req(
+    `/sales-invoices/${salesReturnInvoice.id}`,
+    { token },
+  );
+  results.push({
+    step: 'apply-sales-credit-note-to-invoice',
+    ok:
+      Number(appliedCreditNote.paidAmount) === cnApplyAmount &&
+      (appliedCreditNote.applications?.length ?? 0) >= 1 &&
+      Number(srInvoiceAfterCnApply.paidAmount) ===
+        round4(Number(salesReturnInvoice.paidAmount) + cnApplyAmount),
+    cnPaidAmount: appliedCreditNote.paidAmount,
+    invoicePaidAmount: srInvoiceAfterCnApply.paidAmount,
+  });
+
+  const arAgingAfterCnApply = await req('/finance/ar-aging', { token });
+  const cnAgingAfterApply = (arAgingAfterCnApply.lines ?? []).find(
+    (line) =>
+      line.docType === 'sales_credit_note' && line.id === issuedCreditNote.id,
+  );
+  const siAgingAfterCnApply = (arAgingAfterCnApply.lines ?? []).find(
+    (line) =>
+      line.docType === 'sales_invoice' && line.id === salesReturnInvoice.id,
+  );
+  const expectedCnOpenAfterApply = round4(expectedCreditNoteTotal - cnApplyAmount);
+  const expectedSiOpenAfterApply = round4(srInvoiceOpen - cnApplyAmount);
+  results.push({
+    step: 'finance-ar-aging-after-credit-note-apply',
+    ok:
+      Boolean(cnAgingAfterApply) &&
+      Number(cnAgingAfterApply.openAmount) === -expectedCnOpenAfterApply &&
+      (expectedSiOpenAfterApply < 1e-9
+        ? !siAgingAfterCnApply
+        : Boolean(siAgingAfterCnApply) &&
+          Number(siAgingAfterCnApply.openAmount) === expectedSiOpenAfterApply),
+    cnOpenAmount: cnAgingAfterApply?.openAmount,
+    siOpenAmount: siAgingAfterCnApply?.openAmount,
+  });
+
+  let cnOverApplyBlocked = false;
+  try {
+    await req(`/sales-credit-notes/${issuedCreditNote.id}/apply`, {
+      method: 'POST',
+      token,
+      body: {
+        salesInvoiceId: salesReturnInvoice.id,
+        amount: Number((expectedCnOpenAfterApply + 1).toFixed(4)),
+      },
+    });
+  } catch (error) {
+    cnOverApplyBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'sales-credit-note-over-apply-blocked',
+    ok: cnOverApplyBlocked,
+  });
+
   let duplicateCreditNoteBlocked = false;
   try {
     await req('/sales-credit-notes', {
@@ -5702,10 +5780,13 @@ try {
     ok: cancelIssuedCreditNoteWithJournalBlocked,
   });
 
-  const creditNote = issuedCreditNote;
-  const partialCnRefund = Number((expectedCreditNoteTotal / 2).toFixed(4));
+  const creditNote = appliedCreditNote;
+  const cnOpenAfterApply = round4(
+    expectedCreditNoteTotal - Number(creditNote.paidAmount),
+  );
+  const partialCnRefund = Number((cnOpenAfterApply / 2).toFixed(4));
   const remainderCnRefund = Number(
-    (expectedCreditNoteTotal - partialCnRefund).toFixed(4),
+    (cnOpenAfterApply - partialCnRefund).toFixed(4),
   );
   const partiallyRefundedCn = await req(`/sales-credit-notes/${creditNote.id}/payments`, {
     method: 'POST',
@@ -5715,9 +5796,9 @@ try {
   results.push({
     step: 'partial-refund-sales-credit-note',
     ok:
-      creditNote.status === 'ISSUED' &&
       partiallyRefundedCn.status === 'PARTIALLY_PAID' &&
-      Number(partiallyRefundedCn.paidAmount) === partialCnRefund,
+      Number(partiallyRefundedCn.paidAmount) ===
+        round4(Number(creditNote.paidAmount) + partialCnRefund),
     status: partiallyRefundedCn.status,
     paidAmount: partiallyRefundedCn.paidAmount,
   });
@@ -6100,6 +6181,108 @@ try {
     totalAmount: issuedDebitNote.totalAmount,
   });
 
+  // Open PI for DN apply (main smoke PI may already be settled).
+  const dnApplyPo = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [{ itemId: item.id, quantity: 2, unitPrice: 8 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, dnApplyPo.id);
+  await req(`/purchase-orders/${dnApplyPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: dnApplyPo.lines[0].id, quantity: 2 }],
+    },
+  });
+  const dnTargetInvoice = await submitAndApprovePurchaseInvoice(
+    token,
+    (
+      await req('/purchase-invoices', {
+        method: 'POST',
+        token,
+        body: { purchaseOrderId: dnApplyPo.id, notes: 'smoke DN apply target' },
+      })
+    ).id,
+  );
+  const dnTargetOpen = round4(
+    Number(dnTargetInvoice.totalAmount) - Number(dnTargetInvoice.paidAmount),
+  );
+  const dnApplyAmount = Number(
+    Math.min(expectedDebitNoteTotal / 2, dnTargetOpen).toFixed(4),
+  );
+  const appliedDebitNote = await req(
+    `/purchase-debit-notes/${issuedDebitNote.id}/apply`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        purchaseInvoiceId: dnTargetInvoice.id,
+        amount: dnApplyAmount,
+      },
+    },
+  );
+  const dnTargetAfterApply = await req(
+    `/purchase-invoices/${dnTargetInvoice.id}`,
+    { token },
+  );
+  results.push({
+    step: 'apply-purchase-debit-note-to-invoice',
+    ok:
+      Number(appliedDebitNote.paidAmount) === dnApplyAmount &&
+      (appliedDebitNote.applications?.length ?? 0) >= 1 &&
+      Number(dnTargetAfterApply.paidAmount) ===
+        round4(Number(dnTargetInvoice.paidAmount) + dnApplyAmount),
+    dnPaidAmount: appliedDebitNote.paidAmount,
+    invoicePaidAmount: dnTargetAfterApply.paidAmount,
+  });
+
+  const apAgingAfterDnApply = await req('/finance/ap-aging', { token });
+  const dnAgingAfterApply = (apAgingAfterDnApply.lines ?? []).find(
+    (line) =>
+      line.docType === 'purchase_debit_note' && line.id === issuedDebitNote.id,
+  );
+  const piAgingAfterDnApply = (apAgingAfterDnApply.lines ?? []).find(
+    (line) =>
+      line.docType === 'purchase_invoice' && line.id === dnTargetInvoice.id,
+  );
+  const expectedDnOpenAfterApply = round4(expectedDebitNoteTotal - dnApplyAmount);
+  const expectedPiOpenAfterApply = round4(dnTargetOpen - dnApplyAmount);
+  results.push({
+    step: 'finance-ap-aging-after-debit-note-apply',
+    ok:
+      Boolean(dnAgingAfterApply) &&
+      Number(dnAgingAfterApply.openAmount) === -expectedDnOpenAfterApply &&
+      (expectedPiOpenAfterApply < 1e-9
+        ? !piAgingAfterDnApply
+        : Boolean(piAgingAfterDnApply) &&
+          Number(piAgingAfterDnApply.openAmount) === expectedPiOpenAfterApply),
+    dnOpenAmount: dnAgingAfterApply?.openAmount,
+    piOpenAmount: piAgingAfterDnApply?.openAmount,
+  });
+
+  let dnOverApplyBlocked = false;
+  try {
+    await req(`/purchase-debit-notes/${issuedDebitNote.id}/apply`, {
+      method: 'POST',
+      token,
+      body: {
+        purchaseInvoiceId: dnTargetInvoice.id,
+        amount: Number((expectedDnOpenAfterApply + 1).toFixed(4)),
+      },
+    });
+  } catch (error) {
+    dnOverApplyBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'purchase-debit-note-over-apply-blocked',
+    ok: dnOverApplyBlocked,
+  });
+
   let duplicateDebitNoteBlocked = false;
   try {
     await req('/purchase-debit-notes', {
@@ -6118,7 +6301,7 @@ try {
   const paidDebitNote = await req(`/purchase-debit-notes/${debitNote.id}/payments`, {
     method: 'POST',
     token,
-    body: { amount: expectedDebitNoteTotal },
+    body: { amount: expectedDnOpenAfterApply },
   });
   results.push({
     step: 'pay-purchase-debit-note',

@@ -21,10 +21,12 @@ import type {
 } from '@silky/contracts';
 import {
   CustomerAdvanceApplicationEntity,
+  PurchaseDebitNoteApplicationEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
   PurchasePaymentEntity,
+  SalesCreditNoteApplicationEntity,
   SalesCreditNoteEntity,
   SalesCreditNotePaymentEntity,
   SalesInvoiceEntity,
@@ -49,10 +51,14 @@ export class AgingService {
     private readonly salesPayments: Repository<SalesPaymentEntity>,
     @InjectRepository(SalesCreditNotePaymentEntity)
     private readonly salesCreditNotePayments: Repository<SalesCreditNotePaymentEntity>,
+    @InjectRepository(SalesCreditNoteApplicationEntity)
+    private readonly salesCreditNoteApplications: Repository<SalesCreditNoteApplicationEntity>,
     @InjectRepository(PurchasePaymentEntity)
     private readonly purchasePayments: Repository<PurchasePaymentEntity>,
     @InjectRepository(PurchaseDebitNotePaymentEntity)
     private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
+    @InjectRepository(PurchaseDebitNoteApplicationEntity)
+    private readonly purchaseDebitNoteApplications: Repository<PurchaseDebitNoteApplicationEntity>,
     @InjectRepository(CustomerAdvanceApplicationEntity)
     private readonly customerAdvanceApplications: Repository<CustomerAdvanceApplicationEntity>,
     @InjectRepository(VendorAdvanceApplicationEntity)
@@ -203,45 +209,75 @@ export class AgingService {
     ]);
 
     const invoiceIds = invoices.map((row) => row.id);
-    const [invoicePayments, creditNotePayments, invoiceAdvanceApps] =
-      await Promise.all([
-        invoices.length === 0
-          ? Promise.resolve([])
-          : this.salesPayments.find({
-              where: {
-                tenantId,
-                salesInvoiceId: In(invoiceIds),
-                paidAt: LessThanOrEqual(asOfEnd),
-              },
-              select: ['salesInvoiceId', 'amount'],
-            }),
-        creditNotes.length === 0
-          ? Promise.resolve([])
-          : this.salesCreditNotePayments.find({
-              where: {
-                tenantId,
-                salesCreditNoteId: In(creditNotes.map((row) => row.id)),
-                paidAt: LessThanOrEqual(asOfEnd),
-              },
-              select: ['salesCreditNoteId', 'amount'],
-            }),
-        invoices.length === 0
-          ? Promise.resolve([])
-          : this.customerAdvanceApplications.find({
-              where: {
-                tenantId,
-                salesInvoiceId: In(invoiceIds),
-                appliedAt: LessThanOrEqual(asOfEnd),
-              },
-              select: ['salesInvoiceId', 'amount'],
-            }),
-      ]);
+    const creditNoteIds = creditNotes.map((row) => row.id);
+    const [
+      invoicePayments,
+      creditNotePayments,
+      invoiceAdvanceApps,
+      creditNoteApps,
+    ] = await Promise.all([
+      invoices.length === 0
+        ? Promise.resolve([])
+        : this.salesPayments.find({
+            where: {
+              tenantId,
+              salesInvoiceId: In(invoiceIds),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['salesInvoiceId', 'amount'],
+          }),
+      creditNotes.length === 0
+        ? Promise.resolve([])
+        : this.salesCreditNotePayments.find({
+            where: {
+              tenantId,
+              salesCreditNoteId: In(creditNoteIds),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['salesCreditNoteId', 'amount'],
+          }),
+      invoices.length === 0
+        ? Promise.resolve([])
+        : this.customerAdvanceApplications.find({
+            where: {
+              tenantId,
+              salesInvoiceId: In(invoiceIds),
+              appliedAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['salesInvoiceId', 'amount'],
+          }),
+      invoiceIds.length === 0 && creditNoteIds.length === 0
+        ? Promise.resolve([])
+        : this.salesCreditNoteApplications.find({
+            where: [
+              ...(invoiceIds.length > 0
+                ? [
+                    {
+                      tenantId,
+                      salesInvoiceId: In(invoiceIds),
+                      appliedAt: LessThanOrEqual(asOfEnd),
+                    } as const,
+                  ]
+                : []),
+              ...(creditNoteIds.length > 0
+                ? [
+                    {
+                      tenantId,
+                      salesCreditNoteId: In(creditNoteIds),
+                      appliedAt: LessThanOrEqual(asOfEnd),
+                    } as const,
+                  ]
+                : []),
+            ],
+            select: ['salesCreditNoteId', 'salesInvoiceId', 'amount'],
+          }),
+    ]);
     const paidInvoiceByInvoice = this.sumPayments(
-      [...invoicePayments, ...invoiceAdvanceApps],
+      [...invoicePayments, ...invoiceAdvanceApps, ...creditNoteApps],
       (row) => row.salesInvoiceId,
     );
     const paidCreditNoteById = this.sumPayments(
-      creditNotePayments,
+      [...creditNotePayments, ...creditNoteApps],
       (row) => row.salesCreditNoteId,
     );
 
@@ -316,45 +352,75 @@ export class AgingService {
     ]);
 
     const invoiceIds = invoices.map((row) => row.id);
-    const [invoicePayments, debitNotePayments, invoiceAdvanceApps] =
-      await Promise.all([
-        invoices.length === 0
-          ? Promise.resolve([])
-          : this.purchasePayments.find({
-              where: {
-                tenantId,
-                purchaseInvoiceId: In(invoiceIds),
-                paidAt: LessThanOrEqual(asOfEnd),
-              },
-              select: ['purchaseInvoiceId', 'amount'],
-            }),
-        debitNotes.length === 0
-          ? Promise.resolve([])
-          : this.purchaseDebitNotePayments.find({
-              where: {
-                tenantId,
-                purchaseDebitNoteId: In(debitNotes.map((row) => row.id)),
-                paidAt: LessThanOrEqual(asOfEnd),
-              },
-              select: ['purchaseDebitNoteId', 'amount'],
-            }),
-        invoices.length === 0
-          ? Promise.resolve([])
-          : this.vendorAdvanceApplications.find({
-              where: {
-                tenantId,
-                purchaseInvoiceId: In(invoiceIds),
-                appliedAt: LessThanOrEqual(asOfEnd),
-              },
-              select: ['purchaseInvoiceId', 'amount'],
-            }),
-      ]);
+    const debitNoteIds = debitNotes.map((row) => row.id);
+    const [
+      invoicePayments,
+      debitNotePayments,
+      invoiceAdvanceApps,
+      debitNoteApps,
+    ] = await Promise.all([
+      invoices.length === 0
+        ? Promise.resolve([])
+        : this.purchasePayments.find({
+            where: {
+              tenantId,
+              purchaseInvoiceId: In(invoiceIds),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['purchaseInvoiceId', 'amount'],
+          }),
+      debitNotes.length === 0
+        ? Promise.resolve([])
+        : this.purchaseDebitNotePayments.find({
+            where: {
+              tenantId,
+              purchaseDebitNoteId: In(debitNoteIds),
+              paidAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['purchaseDebitNoteId', 'amount'],
+          }),
+      invoices.length === 0
+        ? Promise.resolve([])
+        : this.vendorAdvanceApplications.find({
+            where: {
+              tenantId,
+              purchaseInvoiceId: In(invoiceIds),
+              appliedAt: LessThanOrEqual(asOfEnd),
+            },
+            select: ['purchaseInvoiceId', 'amount'],
+          }),
+      invoiceIds.length === 0 && debitNoteIds.length === 0
+        ? Promise.resolve([])
+        : this.purchaseDebitNoteApplications.find({
+            where: [
+              ...(invoiceIds.length > 0
+                ? [
+                    {
+                      tenantId,
+                      purchaseInvoiceId: In(invoiceIds),
+                      appliedAt: LessThanOrEqual(asOfEnd),
+                    } as const,
+                  ]
+                : []),
+              ...(debitNoteIds.length > 0
+                ? [
+                    {
+                      tenantId,
+                      purchaseDebitNoteId: In(debitNoteIds),
+                      appliedAt: LessThanOrEqual(asOfEnd),
+                    } as const,
+                  ]
+                : []),
+            ],
+            select: ['purchaseDebitNoteId', 'purchaseInvoiceId', 'amount'],
+          }),
+    ]);
     const paidInvoiceById = this.sumPayments(
-      [...invoicePayments, ...invoiceAdvanceApps],
+      [...invoicePayments, ...invoiceAdvanceApps, ...debitNoteApps],
       (row) => row.purchaseInvoiceId,
     );
     const paidDebitNoteById = this.sumPayments(
-      debitNotePayments,
+      [...debitNotePayments, ...debitNoteApps],
       (row) => row.purchaseDebitNoteId,
     );
 

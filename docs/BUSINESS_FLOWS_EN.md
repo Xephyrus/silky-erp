@@ -202,10 +202,11 @@ flowchart TD
   SR_Confirmed -->|receive_full| SR_Received
   SR_Received -->|create| CN_Draft[CreditNote_DRAFT]
   CN_Draft -->|submitApprove| CN_Issued[CreditNote_ISSUED]
+  CN_Issued -->|apply_to_SI| CN_Applied[PARTIALLY_PAID_or_PAID]
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Refunds may optionally select a bank account (default credit GL 1001).
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; no GL — issue already credited 1122). Refunds may optionally select a bank account (default credit GL 1001).
 
 ---
 

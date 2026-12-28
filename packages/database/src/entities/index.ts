@@ -95,10 +95,12 @@ import {
   PurchasePaymentEntity,
 } from './purchase-invoice.entity.js';
 import {
+  SalesCreditNoteApplicationEntity,
   SalesCreditNoteEntity,
   SalesCreditNotePaymentEntity,
 } from './sales-credit-note.entity.js';
 import {
+  PurchaseDebitNoteApplicationEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
 } from './purchase-debit-note.entity.js';
@@ -203,8 +205,10 @@ export const ALL_ENTITIES = [
   PurchasePaymentEntity,
   SalesCreditNoteEntity,
   SalesCreditNotePaymentEntity,
+  SalesCreditNoteApplicationEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
+  PurchaseDebitNoteApplicationEntity,
   CustomerAdvanceEntity,
   CustomerAdvanceApplicationEntity,
   VendorAdvanceEntity,

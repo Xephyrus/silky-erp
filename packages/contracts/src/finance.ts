@@ -158,6 +158,14 @@ export interface SalesCreditNotePaymentDto extends TenantScoped {
   bankAccountId: string | null;
 }
 
+export interface SalesCreditNoteApplicationDto extends TenantScoped {
+  id: string;
+  salesCreditNoteId: string;
+  salesInvoiceId: string;
+  amount: number;
+  appliedAt: string;
+}
+
 export interface SalesCreditNoteDto extends TenantScoped {
   id: string;
   number: string;
@@ -176,6 +184,7 @@ export interface SalesCreditNoteDto extends TenantScoped {
   notes: string | null;
   issuedAt: string | null;
   payments: SalesCreditNotePaymentDto[];
+  applications: SalesCreditNoteApplicationDto[];
 }
 
 export interface ListSalesCreditNotesQuery {
@@ -211,6 +220,12 @@ export interface RecordSalesCreditNotePaymentRequest {
   bankAccountId?: string;
 }
 
+/** Apply open credit-note balance onto an issued sales invoice (no GL). */
+export interface ApplySalesCreditNoteRequest {
+  salesInvoiceId: string;
+  amount: number;
+}
+
 export interface PurchaseDebitNotePaymentDto extends TenantScoped {
   id: string;
   purchaseDebitNoteId: string;
@@ -221,6 +236,14 @@ export interface PurchaseDebitNotePaymentDto extends TenantScoped {
   notes: string | null;
   /** Bank account used for GL debit; null means default cash 1001. */
   bankAccountId: string | null;
+}
+
+export interface PurchaseDebitNoteApplicationDto extends TenantScoped {
+  id: string;
+  purchaseDebitNoteId: string;
+  purchaseInvoiceId: string;
+  amount: number;
+  appliedAt: string;
 }
 
 export interface PurchaseDebitNoteDto extends TenantScoped {
@@ -241,6 +264,7 @@ export interface PurchaseDebitNoteDto extends TenantScoped {
   notes: string | null;
   issuedAt: string | null;
   payments: PurchaseDebitNotePaymentDto[];
+  applications: PurchaseDebitNoteApplicationDto[];
 }
 
 export interface ListPurchaseDebitNotesQuery {
@@ -274,6 +298,12 @@ export interface RecordPurchaseDebitNotePaymentRequest {
   notes?: string;
   /** Optional bank account; omit/null uses GL 1001. */
   bankAccountId?: string;
+}
+
+/** Apply open debit-note balance onto an issued purchase invoice (no GL). */
+export interface ApplyPurchaseDebitNoteRequest {
+  purchaseInvoiceId: string;
+  amount: number;
 }
 
 /** Days-past-due buckets for open AR/AP (dueDate; notes fall back to issuedAt). */

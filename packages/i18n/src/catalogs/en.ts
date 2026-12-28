@@ -1973,14 +1973,23 @@ export const en: Record<MessageKey, string> = {
 
   'purchase.debitNote.title': 'Debit notes',
   'purchase.debitNote.lede':
-    'Returned / partially returned PRs can open a debit note; amount = Σ(returned qty × unit price); at most one non-cancelled debit note per return; refund does not change stock or original invoice amounts. Submit for approval; final approve issues and posts GL.',
+    'Returned / partially returned PRs can open a debit note; amount = Σ(returned qty × unit price); at most one non-cancelled debit note per return; apply to open same-vendor same-currency bills (partial OK) or bank settle; stock unchanged. Submit for approval; final approve issues and posts GL.',
   'purchase.debitNote.selectReturn': 'Select return',
   'purchase.debitNote.createDraft': 'Create debit draft',
   'purchase.debitNote.empty': 'No debit notes yet',
   'purchase.debitNote.colAmount': 'Amount',
-  'purchase.debitNote.colRefunded': 'Refunded',
+  'purchase.debitNote.colRefunded': 'Settled',
+  'purchase.debitNote.colApplied': 'Applied',
   'purchase.debitNote.submit': 'Submit for approval',
   'purchase.debitNote.issue': 'Issue',
+  'purchase.debitNote.apply': 'Apply to bill',
+  'purchase.debitNote.applyInvoice': 'Apply bill',
+  'purchase.debitNote.applyInvoicePlaceholder': 'Select open bill',
+  'purchase.debitNote.applyAmountPlaceholder': 'Apply amount',
+  'purchase.debitNote.applyInvoiceRequired': 'Select a purchase invoice to apply',
+  'purchase.debitNote.applyAmountInvalid': 'Enter a positive apply amount',
+  'purchase.debitNote.applied':
+    '{number} applied {amount} (settled {refunded}, applied {applied}, total {paid}/{total}, {status})',
   'purchase.debitNote.refundPlaceholder': 'Refund',
   'purchase.debitNote.refund': 'Refund',
   'purchase.debitNote.returnRequired': 'Select a posted purchase return',
@@ -1991,7 +2000,7 @@ export const en: Record<MessageKey, string> = {
   'purchase.debitNote.refundAmountInvalid':
     'Enter a positive refund amount',
   'purchase.debitNote.refunded':
-    '{number} refunded {amount}, cumulative {paid}/{total} ({status})',
+    '{number} settled {amount} (settled {refunded}, applied {applied}, total {paid}/{total}, {status})',
 
   'purchase.vendor.notFound': 'Vendor not found',
   'purchase.vendor.cannotDeleteWithOpenOrders':
@@ -2284,16 +2293,25 @@ export const en: Record<MessageKey, string> = {
   'sales.return.received': "{number} received into stock",
   'sales.creditNote.title': "Credit notes",
   'sales.creditNote.lede':
-    "Received / partially received returns can open a credit note; amount = Σ(received qty × unit price); at most one non-cancelled credit note per return; refund does not change stock or original invoice amounts. Submit for approval; final approve issues and posts GL.",
+    "Received / partially received returns can open a credit note; amount = Σ(received qty × unit price); at most one non-cancelled credit note per return; apply to open same-customer same-currency invoices (partial OK) or bank refund; stock unchanged. Submit for approval; final approve issues and posts GL.",
   'sales.creditNote.selectReturn': "Select return",
   'sales.creditNote.returnLabel': "Sales return",
   'sales.creditNote.createDraft': "Create credit draft",
   'sales.creditNote.empty': "No credit notes yet",
   'sales.creditNote.colAmount': "Amount",
   'sales.creditNote.colRefunded': "Refunded",
+  'sales.creditNote.colApplied': "Applied",
   'sales.creditNote.colReturn': "Return",
   'sales.creditNote.submit': "Submit for approval",
   'sales.creditNote.issue': "Issue",
+  'sales.creditNote.apply': "Apply to invoice",
+  'sales.creditNote.applyInvoice': "Apply invoice",
+  'sales.creditNote.applyInvoicePlaceholder': "Select open invoice",
+  'sales.creditNote.applyAmountPlaceholder': "Apply amount",
+  'sales.creditNote.applyInvoiceRequired': "Select a sales invoice to apply",
+  'sales.creditNote.applyAmountInvalid': "Enter a positive apply amount",
+  'sales.creditNote.applied':
+    "{number} applied {amount} (refunded {refunded}, applied {applied}, total {paid}/{total}, {status})",
   'sales.creditNote.refundPlaceholder': "Refund",
   'sales.creditNote.refund': "Refund",
   'sales.creditNote.returnRequired': "Select a received sales return",
@@ -2301,7 +2319,8 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.submitted': "{number} submitted for approval, amount {amount}",
   'sales.creditNote.issued': "{number} issued, amount {amount}",
   'sales.creditNote.refundAmountInvalid': "Enter a positive refund amount",
-  'sales.creditNote.refunded': "{number} refunded {amount}, cumulative {paid}/{total} ({status})",
+  'sales.creditNote.refunded':
+    "{number} refunded {amount} (refunded {refunded}, applied {applied}, total {paid}/{total}, {status})",
   'common.tenantNotFound': "Tenant not found",
   'sales.customer.notFound': "Customer not found",
   'sales.customer.cannotDeleteWithOpenOrders': "Cannot delete customer with open sales orders",
@@ -2873,10 +2892,22 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.cannotRevertStatus':
     "Cannot revert credit note approval in status {status}",
   'sales.creditNote.cannotCancelStatus': "Cannot cancel credit note in status {status}",
-  'sales.creditNote.cannotCancelWithPayments': "Cannot cancel credit note with payments",
+  'sales.creditNote.cannotCancelWithPayments':
+    "Cannot cancel credit note with refunds or invoice applications",
   'sales.creditNote.paymentAmountMustBePositive': "Payment amount must be positive",
   'sales.creditNote.cannotRecordPaymentStatus': "Cannot record payment in status {status}",
   'sales.creditNote.paymentExceedsOpenBalance': "Payment {amount} exceeds open balance {openBalance}",
+  'sales.creditNote.applyAmountMustBePositive': "Apply amount must be positive",
+  'sales.creditNote.invoiceRequired': "Select a sales invoice to apply",
+  'sales.creditNote.cannotApplyStatus': "Cannot apply credit note in status {status}",
+  'sales.creditNote.invoiceCustomerMismatch':
+    "Invoice customer does not match credit note customer",
+  'sales.creditNote.currencyMismatch':
+    "Credit note and invoice currencies must match",
+  'sales.creditNote.applyExceedsOpen':
+    "Apply amount {amount} exceeds credit note open balance {openBalance}",
+  'sales.creditNote.applyExceedsInvoiceOpen':
+    "Apply amount {amount} exceeds invoice open balance {openBalance}",
   'sales.creditNote.returnMustBeReceived': "Sales return must be partially received or received (status {status})",
   'purchase.invoice.notFound': "Purchase invoice not found",
   'purchase.invoice.activeAlreadyExists': "Purchase order already has an active purchase invoice",
@@ -2914,10 +2945,22 @@ export const en: Record<MessageKey, string> = {
   'purchase.debitNote.cannotRevertStatus':
     "Cannot revert debit note approval in status {status}",
   'purchase.debitNote.cannotCancelStatus': "Cannot cancel debit note in status {status}",
-  'purchase.debitNote.cannotCancelWithPayments': "Cannot cancel debit note with payments",
+  'purchase.debitNote.cannotCancelWithPayments':
+    "Cannot cancel debit note with settlements or bill applications",
   'purchase.debitNote.paymentAmountMustBePositive': "Payment amount must be positive",
   'purchase.debitNote.cannotRecordPaymentStatus': "Cannot record payment in status {status}",
   'purchase.debitNote.paymentExceedsOpenBalance': "Payment {amount} exceeds open balance {openBalance}",
+  'purchase.debitNote.applyAmountMustBePositive': "Apply amount must be positive",
+  'purchase.debitNote.invoiceRequired': "Select a purchase invoice to apply",
+  'purchase.debitNote.cannotApplyStatus': "Cannot apply debit note in status {status}",
+  'purchase.debitNote.invoiceVendorMismatch':
+    "Bill vendor does not match debit note vendor",
+  'purchase.debitNote.currencyMismatch':
+    "Debit note and bill currencies must match",
+  'purchase.debitNote.applyExceedsOpen':
+    "Apply amount {amount} exceeds debit note open balance {openBalance}",
+  'purchase.debitNote.applyExceedsInvoiceOpen':
+    "Apply amount {amount} exceeds bill open balance {openBalance}",
   'purchase.debitNote.returnMustBeReturned': "Purchase return must be partially returned or returned (status {status})",
 
   'dashboard.pageTitle': 'Operations dashboard',

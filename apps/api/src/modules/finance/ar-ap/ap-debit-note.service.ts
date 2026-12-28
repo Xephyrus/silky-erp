@@ -14,15 +14,18 @@ import {
   PurchaseReturnStatus,
 } from '@silky/common';
 import type {
+  ApplyPurchaseDebitNoteRequest,
   CreatePurchaseDebitNoteRequest,
   ListPurchaseDebitNotesQuery,
   PageMeta,
+  PurchaseDebitNoteApplicationDto,
   PurchaseDebitNoteDto,
   PurchaseDebitNotePaymentDto,
   RecordPurchaseDebitNotePaymentRequest,
   UpdatePurchaseDebitNoteRequest,
 } from '@silky/contracts';
 import {
+  PurchaseDebitNoteApplicationEntity,
   PurchaseDebitNoteEntity,
   PurchaseDebitNotePaymentEntity,
   PurchaseInvoiceEntity,
@@ -55,6 +58,8 @@ export class ApDebitNoteService {
     private readonly purchaseDebitNotes: Repository<PurchaseDebitNoteEntity>,
     @InjectRepository(PurchaseDebitNotePaymentEntity)
     private readonly purchaseDebitNotePayments: Repository<PurchaseDebitNotePaymentEntity>,
+    @InjectRepository(PurchaseDebitNoteApplicationEntity)
+    private readonly purchaseDebitNoteApplications: Repository<PurchaseDebitNoteApplicationEntity>,
   ) {}
   async listPurchaseDebitNotes(
     tenantId: string,
@@ -111,13 +116,19 @@ export class ApDebitNoteService {
 
     const [rows, total] = await qb.getManyAndCount();
     const noteIds = rows.map((row) => row.id);
-    const allPayments =
+    const [allPayments, allApplications] =
       noteIds.length === 0
-        ? []
-        : await this.purchaseDebitNotePayments.find({
-            where: { tenantId, purchaseDebitNoteId: In(noteIds) },
-            order: { paidAt: 'ASC' },
-          });
+        ? [[], []]
+        : await Promise.all([
+            this.purchaseDebitNotePayments.find({
+              where: { tenantId, purchaseDebitNoteId: In(noteIds) },
+              order: { paidAt: 'ASC' },
+            }),
+            this.purchaseDebitNoteApplications.find({
+              where: { tenantId, purchaseDebitNoteId: In(noteIds) },
+              order: { appliedAt: 'ASC' },
+            }),
+          ]);
     const paymentsByNoteId = new Map<string, typeof allPayments>();
     for (const payment of allPayments) {
       const bucket = paymentsByNoteId.get(payment.purchaseDebitNoteId);
@@ -127,9 +138,22 @@ export class ApDebitNoteService {
         paymentsByNoteId.set(payment.purchaseDebitNoteId, [payment]);
       }
     }
+    const appsByNoteId = new Map<string, typeof allApplications>();
+    for (const app of allApplications) {
+      const bucket = appsByNoteId.get(app.purchaseDebitNoteId);
+      if (bucket) {
+        bucket.push(app);
+      } else {
+        appsByNoteId.set(app.purchaseDebitNoteId, [app]);
+      }
+    }
     const items = await Promise.all(
       rows.map((row) =>
-        this.toPurchaseDebitNoteDto(row, paymentsByNoteId.get(row.id) ?? []),
+        this.toPurchaseDebitNoteDto(
+          row,
+          paymentsByNoteId.get(row.id) ?? [],
+          appsByNoteId.get(row.id) ?? [],
+        ),
       ),
     );
     return {
@@ -509,6 +533,126 @@ export class ApDebitNoteService {
     });
   }
 
+  /**
+   * Apply open DN balance onto an issued PI (subledger only; issue already posted AP).
+   */
+  async applyPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+    input: ApplyPurchaseDebitNoteRequest,
+  ): Promise<PurchaseDebitNoteDto> {
+    const amount = round4(Number(input.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('purchase.debitNote.applyAmountMustBePositive');
+    }
+    const purchaseInvoiceId = String(input.purchaseInvoiceId ?? '').trim();
+    if (!purchaseInvoiceId) {
+      throw new BadRequestException('purchase.debitNote.invoiceRequired');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const apps = manager.getRepository(PurchaseDebitNoteApplicationEntity);
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
+
+      const note = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!note) {
+        throw new NotFoundException('purchase.debitNote.notFound');
+      }
+      if (
+        note.status !== PurchaseDebitNoteStatus.ISSUED &&
+        note.status !== PurchaseDebitNoteStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException({
+          message: 'purchase.debitNote.cannotApplyStatus',
+          args: { status: note.status },
+        });
+      }
+
+      const invoice = await findOneForUpdate(manager, invoices, {
+        id: purchaseInvoiceId,
+        tenantId,
+      });
+      if (!invoice) {
+        throw new NotFoundException('purchase.invoice.notFound');
+      }
+      if (invoice.vendorId !== note.vendorId) {
+        throw new BadRequestException('purchase.debitNote.invoiceVendorMismatch');
+      }
+      if (
+        invoice.status !== PurchaseInvoiceStatus.ISSUED &&
+        invoice.status !== PurchaseInvoiceStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotRecordPaymentStatus',
+          args: { status: invoice.status },
+        });
+      }
+      if ((invoice.currency ?? 'CNY') !== (note.currency ?? 'CNY')) {
+        throw new BadRequestException('purchase.debitNote.currencyMismatch');
+      }
+
+      const noteTotal = round4(Number(note.totalAmount));
+      const notePaid = round4(Number(note.paidAmount));
+      const noteOpen = round4(noteTotal - notePaid);
+      if (amount > noteOpen + 1e-9) {
+        throw new BadRequestException({
+          message: 'purchase.debitNote.applyExceedsOpen',
+          args: { amount, openBalance: noteOpen },
+        });
+      }
+      const invTotal = round4(Number(invoice.totalAmount));
+      const invPaid = round4(Number(invoice.paidAmount));
+      const invOpen = round4(invTotal - invPaid);
+      if (amount > invOpen + 1e-9) {
+        throw new BadRequestException({
+          message: 'purchase.debitNote.applyExceedsInvoiceOpen',
+          args: { amount, openBalance: invOpen },
+        });
+      }
+
+      const appliedAt = new Date();
+      await apps.save(
+        apps.create({
+          tenantId,
+          purchaseDebitNoteId: note.id,
+          purchaseInvoiceId: invoice.id,
+          amount: String(amount),
+          appliedAt,
+        }),
+      );
+
+      note.paidAmount = String(round4(notePaid + amount));
+      applyIssuedDocPaidStatus(note, {
+        paid: PurchaseDebitNoteStatus.PAID,
+        partiallyPaid: PurchaseDebitNoteStatus.PARTIALLY_PAID,
+        issued: PurchaseDebitNoteStatus.ISSUED,
+      });
+      const savedNote = await notes.save(note);
+
+      invoice.paidAmount = String(round4(invPaid + amount));
+      applyIssuedDocPaidStatus(invoice, {
+        paid: PurchaseInvoiceStatus.PAID,
+        partiallyPaid: PurchaseInvoiceStatus.PARTIALLY_PAID,
+        issued: PurchaseInvoiceStatus.ISSUED,
+      });
+      await invoices.save(invoice);
+
+      const [paymentRows, appRows] = await Promise.all([
+        payments.find({
+          where: { purchaseDebitNoteId: savedNote.id, tenantId },
+          order: { paidAt: 'ASC' },
+        }),
+        apps.find({
+          where: { purchaseDebitNoteId: savedNote.id, tenantId },
+          order: { appliedAt: 'ASC' },
+        }),
+      ]);
+      return this.toPurchaseDebitNoteDto(savedNote, paymentRows, appRows);
+    });
+  }
+
   async recordPurchaseDebitNotePayment(
     tenantId: string,
     id: string,
@@ -610,12 +754,19 @@ export class ApDebitNoteService {
   private async toPurchaseDebitNoteDto(
     row: PurchaseDebitNoteEntity,
     payments?: PurchaseDebitNotePaymentEntity[],
+    applications?: PurchaseDebitNoteApplicationEntity[],
   ): Promise<PurchaseDebitNoteDto> {
-    const resolved =
+    const resolvedPayments =
       payments ??
       (await this.purchaseDebitNotePayments.find({
         where: { purchaseDebitNoteId: row.id, tenantId: row.tenantId },
         order: { paidAt: 'ASC' },
+      }));
+    const resolvedApps =
+      applications ??
+      (await this.purchaseDebitNoteApplications.find({
+        where: { purchaseDebitNoteId: row.id, tenantId: row.tenantId },
+        order: { appliedAt: 'ASC' },
       }));
     return {
       id: row.id,
@@ -635,7 +786,12 @@ export class ApDebitNoteService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
-      payments: resolved.map((payment) => this.toPurchaseDebitNotePaymentDto(payment)),
+      payments: resolvedPayments.map((payment) =>
+        this.toPurchaseDebitNotePaymentDto(payment),
+      ),
+      applications: resolvedApps.map((app) =>
+        this.toPurchaseDebitNoteApplicationDto(app),
+      ),
     };
   }
 
@@ -652,6 +808,19 @@ export class ApDebitNoteService {
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
       bankAccountId: row.bankAccountId ?? null,
+    };
+  }
+
+  private toPurchaseDebitNoteApplicationDto(
+    row: PurchaseDebitNoteApplicationEntity,
+  ): PurchaseDebitNoteApplicationDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      purchaseDebitNoteId: row.purchaseDebitNoteId,
+      purchaseInvoiceId: row.purchaseInvoiceId,
+      amount: round4(Number(row.amount)),
+      appliedAt: row.appliedAt.toISOString(),
     };
   }
 }

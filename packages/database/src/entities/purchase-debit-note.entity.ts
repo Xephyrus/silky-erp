@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { PurchaseDebitNoteStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -99,4 +99,24 @@ export class PurchaseDebitNotePaymentEntity extends TenantBaseEntity {
   /** Optional bank account; null → GL posts debit 1001. */
   @Column({ name: 'bank_account_id', type: 'varchar', length: 36, nullable: true })
   bankAccountId!: string | null;
+}
+
+/** Partial apply of a debit note open amount onto a purchase invoice (no GL). */
+@Entity({ name: 'purchase_debit_note_applications' })
+export class PurchaseDebitNoteApplicationEntity extends TenantBaseEntity {
+  @Column({ name: 'purchase_debit_note_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => PurchaseDebitNoteEntity, {
+    name: 'FK_purchase_debit_note_applications_note',
+    onDelete: 'CASCADE',
+  })
+  purchaseDebitNoteId!: string;
+
+  @Column({ name: 'purchase_invoice_id', type: 'varchar', length: 36 })
+  purchaseInvoiceId!: string;
+
+  @Column({ type: 'decimal', precision: 18, scale: 4 })
+  amount!: string;
+
+  @Column({ name: 'applied_at', type: dateTimeType() })
+  appliedAt!: Date;
 }

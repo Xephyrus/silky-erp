@@ -18,6 +18,7 @@ import type {
   CustomerDto,
   PageMeta,
   SalesCreditNoteDto,
+  SalesInvoiceDto,
   SalesReturnDto,
 } from '@silky/contracts';
 import { Pager } from '../../components/pager';
@@ -27,12 +28,17 @@ import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { formatMoney } from './sales-helpers';
 
+function sumNoteUsage(rows: { amount: number }[] | undefined): number {
+  return (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
 type SalesCreditNotesPanelProps = {
   creditNotes: SalesCreditNoteDto[];
   creditNotesPage: number;
   creditNotesMeta: PageMeta | null;
   pageBusy: boolean;
   creditableReturns: SalesReturnDto[];
+  openInvoices: SalesInvoiceDto[];
   bankAccounts: BankAccountDto[];
   customerMap: Map<string, CustomerDto>;
   returnNumberById: Map<string, string>;
@@ -48,6 +54,7 @@ export function SalesCreditNotesPanel({
   creditNotesMeta,
   pageBusy,
   creditableReturns,
+  openInvoices,
   bankAccounts,
   customerMap,
   returnNumberById,
@@ -64,6 +71,8 @@ export function SalesCreditNotesPanel({
   const [cnExchangeRate, setCnExchangeRate] = useState('1');
   const [cnRefundAmounts, setCnRefundAmounts] = useState<Record<string, string>>({});
   const [cnPayBanks, setCnPayBanks] = useState<Record<string, string>>({});
+  const [cnApplyInvoiceById, setCnApplyInvoiceById] = useState<Record<string, string>>({});
+  const [cnApplyAmounts, setCnApplyAmounts] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setCnReturnId((value) => value || creditableReturns[0]?.id || '');
@@ -148,9 +157,11 @@ export function SalesCreditNotesPanel({
       onMessage(
         t('sales.creditNote.refunded', {
           number: updated.number,
-          amount,
-          paid: updated.paidAmount,
-          total: updated.totalAmount,
+          amount: formatMoney(amount),
+          refunded: formatMoney(sumNoteUsage(updated.payments)),
+          applied: formatMoney(sumNoteUsage(updated.applications)),
+          paid: formatMoney(updated.paidAmount),
+          total: formatMoney(updated.totalAmount),
           status: updated.status,
         }),
       );
@@ -160,6 +171,54 @@ export function SalesCreditNotesPanel({
         return next;
       });
       setCnPayBanks((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onApplySalesCreditNote(doc: SalesCreditNoteDto) {
+    onError(null);
+    onMessage(null);
+    const salesInvoiceId = cnApplyInvoiceById[doc.id]?.trim() || '';
+    const amount = Number(cnApplyAmounts[doc.id] ?? '');
+    if (!salesInvoiceId) {
+      onError(t('sales.creditNote.applyInvoiceRequired'));
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      onError(t('sales.creditNote.applyAmountInvalid'));
+      return;
+    }
+    setBusyId(`cn-apply-${doc.id}`);
+    try {
+      const updated = await salesCreditNoteApi.apply(doc.id, {
+        salesInvoiceId,
+        amount,
+      });
+      onMessage(
+        t('sales.creditNote.applied', {
+          number: updated.number,
+          amount: formatMoney(amount),
+          refunded: formatMoney(sumNoteUsage(updated.payments)),
+          applied: formatMoney(sumNoteUsage(updated.applications)),
+          paid: formatMoney(updated.paidAmount),
+          total: formatMoney(updated.totalAmount),
+          status: updated.status,
+        }),
+      );
+      setCnApplyAmounts((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      setCnApplyInvoiceById((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -243,6 +302,7 @@ export function SalesCreditNotesPanel({
               <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
               <TableHead className="num">{t('sales.creditNote.colAmount')}</TableHead>
               <TableHead className="num">{t('sales.creditNote.colRefunded')}</TableHead>
+              <TableHead className="num">{t('sales.creditNote.colApplied')}</TableHead>
               <TableHead>{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
@@ -251,6 +311,8 @@ export function SalesCreditNotesPanel({
               const customer = customerMap.get(doc.customerId);
               const canRefund =
                 doc.status === 'ISSUED' || doc.status === 'PARTIALLY_PAID';
+              const refundedAmount = sumNoteUsage(doc.payments);
+              const appliedAmount = sumNoteUsage(doc.applications);
               const openBalance = Math.max(
                 0,
                 Math.round(
@@ -276,7 +338,8 @@ export function SalesCreditNotesPanel({
                   <TableCell className="mono">{doc.currency}</TableCell>
                   <TableCell className="num">{formatMoney(doc.exchangeRate)}</TableCell>
                   <TableCell className="num">{formatMoney(doc.totalAmount)}</TableCell>
-                  <TableCell className="num">{formatMoney(doc.paidAmount)}</TableCell>
+                  <TableCell className="num">{formatMoney(refundedAmount)}</TableCell>
+                  <TableCell className="num">{formatMoney(appliedAmount)}</TableCell>
                   <TableCell>
                     <div className="form-actions">
                       {doc.status === 'DRAFT' ? (
@@ -314,6 +377,55 @@ export function SalesCreditNotesPanel({
                       ) : null}
                       {canRefund ? (
                         <>
+                          <NativeSelect
+                            className="max-w-44"
+                            aria-label={t('sales.creditNote.applyInvoice')}
+                            value={cnApplyInvoiceById[doc.id] ?? ''}
+                            onChange={(e) =>
+                              setCnApplyInvoiceById((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                          >
+                            <NativeSelectOption value="">
+                              {t('sales.creditNote.applyInvoicePlaceholder')}
+                            </NativeSelectOption>
+                            {openInvoices
+                              .filter(
+                                (inv) =>
+                                  inv.customerId === doc.customerId &&
+                                  (inv.currency ?? 'CNY') ===
+                                    (doc.currency ?? 'CNY'),
+                              )
+                              .map((inv) => (
+                                <NativeSelectOption key={inv.id} value={inv.id}>
+                                  {inv.number} ·{' '}
+                                  {formatMoney(
+                                    Number(inv.totalAmount) -
+                                      Number(inv.paidAmount),
+                                  )}
+                                </NativeSelectOption>
+                              ))}
+                          </NativeSelect>
+                          <Input
+                            name="cnApplyAmounts"
+                            className="max-w-28"
+                            value={cnApplyAmounts[doc.id] ?? String(openBalance || '')}
+                            onChange={(e) =>
+                              setCnApplyAmounts((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('sales.creditNote.applyAmountPlaceholder')}
+                          />
+                          <Button
+                            disabled={busyId === `cn-apply-${doc.id}`}
+                            onClick={() => void onApplySalesCreditNote(doc)}
+                          >
+                            {t('sales.creditNote.apply')}
+                          </Button>
                           <Input
                             name="cnRefundAmounts"
                             className="max-w-28"

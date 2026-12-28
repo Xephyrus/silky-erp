@@ -194,6 +194,11 @@ export function SalesBillingSection() {
         creditNotesMeta={creditNotesMeta}
         pageBusy={pageBusy === 'creditNotes'}
         creditableReturns={creditableReturns}
+        openInvoices={invoices.filter(
+          (inv) =>
+            (inv.status === 'ISSUED' || inv.status === 'PARTIALLY_PAID') &&
+            Number(inv.totalAmount) - Number(inv.paidAmount) > 1e-9,
+        )}
         bankAccounts={bankAccounts}
         customerMap={customerMap}
         returnNumberById={returnNumberById}

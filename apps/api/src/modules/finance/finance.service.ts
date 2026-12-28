@@ -3,6 +3,8 @@ import type {
   ApplyCustomerAdvanceRequest,
   ApplyVendorAdvanceRequest,
   CreateCustomerAdvanceRequest,
+  ApplyPurchaseDebitNoteRequest,
+  ApplySalesCreditNoteRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
   CreateSalesCreditNoteRequest,
@@ -212,6 +214,14 @@ export class FinanceService {
     return this.arCreditNotes.cancelSalesCreditNote(tenantId, id);
   }
 
+  applySalesCreditNote(
+    tenantId: string,
+    id: string,
+    input: ApplySalesCreditNoteRequest,
+  ): ReturnType<ArCreditNoteService['applySalesCreditNote']> {
+    return this.arCreditNotes.applySalesCreditNote(tenantId, id, input);
+  }
+
   recordSalesCreditNotePayment(
     tenantId: string,
     id: string,
@@ -395,6 +405,14 @@ export class FinanceService {
     id: string,
   ): ReturnType<ApDebitNoteService['cancelPurchaseDebitNote']> {
     return this.apDebitNotes.cancelPurchaseDebitNote(tenantId, id);
+  }
+
+  applyPurchaseDebitNote(
+    tenantId: string,
+    id: string,
+    input: ApplyPurchaseDebitNoteRequest,
+  ): ReturnType<ApDebitNoteService['applyPurchaseDebitNote']> {
+    return this.apDebitNotes.applyPurchaseDebitNote(tenantId, id, input);
   }
 
   recordPurchaseDebitNotePayment(

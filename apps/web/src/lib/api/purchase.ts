@@ -3,6 +3,7 @@ import type {
   CreatePurchaseOrderRequest,
   CreatePurchaseRfqRequest,
   CreatePurchaseReturnRequest,
+  ApplyPurchaseDebitNoteRequest,
   CreatePurchaseDebitNoteRequest,
   CreatePurchaseInvoiceRequest,
   ListPurchaseDebitNotesQuery,
@@ -207,6 +208,8 @@ export const purchaseDebitNoteApi = {
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/submit`, {}),
   cancel: (id: string) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
+  apply: (id: string, body: ApplyPurchaseDebitNoteRequest) =>
+    apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/apply`, body),
   recordPayment: (id: string, body: RecordPurchaseDebitNotePaymentRequest) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/payments`, body),
 };

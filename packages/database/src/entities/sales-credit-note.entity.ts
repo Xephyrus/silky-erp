@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
 import type { SalesCreditNoteStatus } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 import { dateTimeType } from '../column-types.js';
@@ -99,4 +99,24 @@ export class SalesCreditNotePaymentEntity extends TenantBaseEntity {
   /** Optional bank account; null → GL posts credit 1001. */
   @Column({ name: 'bank_account_id', type: 'varchar', length: 36, nullable: true })
   bankAccountId!: string | null;
+}
+
+/** Partial apply of a credit note open amount onto a sales invoice (no GL). */
+@Entity({ name: 'sales_credit_note_applications' })
+export class SalesCreditNoteApplicationEntity extends TenantBaseEntity {
+  @Column({ name: 'sales_credit_note_id', type: 'varchar', length: 36 })
+  @ForeignKey(() => SalesCreditNoteEntity, {
+    name: 'FK_sales_credit_note_applications_note',
+    onDelete: 'CASCADE',
+  })
+  salesCreditNoteId!: string;
+
+  @Column({ name: 'sales_invoice_id', type: 'varchar', length: 36 })
+  salesInvoiceId!: string;
+
+  @Column({ type: 'decimal', precision: 18, scale: 4 })
+  amount!: string;
+
+  @Column({ name: 'applied_at', type: dateTimeType() })
+  appliedAt!: Date;
 }

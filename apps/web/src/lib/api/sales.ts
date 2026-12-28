@@ -9,6 +9,7 @@ import type {
   CreateSalesOrderRequest,
   CreateSalesQuoteRequest,
   CreateSalesReturnRequest,
+  ApplySalesCreditNoteRequest,
   CreateSalesCreditNoteRequest,
   CreateSalesInvoiceRequest,
   ListSalesCreditNotesQuery,
@@ -202,6 +203,8 @@ export const salesCreditNoteApi = {
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/submit`, {}),
   cancel: (id: string) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/cancel`, {}),
+  apply: (id: string, body: ApplySalesCreditNoteRequest) =>
+    apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/apply`, body),
   recordPayment: (id: string, body: RecordSalesCreditNotePaymentRequest) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/payments`, body),
 };

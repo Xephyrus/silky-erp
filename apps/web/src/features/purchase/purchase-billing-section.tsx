@@ -194,6 +194,11 @@ export function PurchaseBillingSection() {
         debitNotesMeta={debitNotesMeta}
         pageBusy={pageBusy === 'debitNotes'}
         debitableReturns={debitableReturns}
+        openInvoices={invoices.filter(
+          (inv) =>
+            (inv.status === 'ISSUED' || inv.status === 'PARTIALLY_PAID') &&
+            Number(inv.totalAmount) - Number(inv.paidAmount) > 1e-9,
+        )}
         bankAccounts={bankAccounts}
         vendorMap={vendorMap}
         returnNumberById={returnNumberById}

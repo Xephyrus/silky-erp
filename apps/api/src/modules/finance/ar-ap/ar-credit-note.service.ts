@@ -14,15 +14,18 @@ import {
   SalesReturnStatus,
 } from '@silky/common';
 import type {
+  ApplySalesCreditNoteRequest,
   CreateSalesCreditNoteRequest,
   ListSalesCreditNotesQuery,
   PageMeta,
   RecordSalesCreditNotePaymentRequest,
+  SalesCreditNoteApplicationDto,
   SalesCreditNoteDto,
   SalesCreditNotePaymentDto,
   UpdateSalesCreditNoteRequest,
 } from '@silky/contracts';
 import {
+  SalesCreditNoteApplicationEntity,
   SalesCreditNoteEntity,
   SalesCreditNotePaymentEntity,
   SalesInvoiceEntity,
@@ -57,6 +60,8 @@ export class ArCreditNoteService {
     private readonly salesCreditNotes: Repository<SalesCreditNoteEntity>,
     @InjectRepository(SalesCreditNotePaymentEntity)
     private readonly salesCreditNotePayments: Repository<SalesCreditNotePaymentEntity>,
+    @InjectRepository(SalesCreditNoteApplicationEntity)
+    private readonly salesCreditNoteApplications: Repository<SalesCreditNoteApplicationEntity>,
   ) {}
 
   private readonly issuedInvoiceStatuses = [
@@ -119,13 +124,19 @@ export class ArCreditNoteService {
 
     const [rows, total] = await qb.getManyAndCount();
     const noteIds = rows.map((row) => row.id);
-    const allPayments =
+    const [allPayments, allApplications] =
       noteIds.length === 0
-        ? []
-        : await this.salesCreditNotePayments.find({
-            where: { tenantId, salesCreditNoteId: In(noteIds) },
-            order: { paidAt: 'ASC' },
-          });
+        ? [[], []]
+        : await Promise.all([
+            this.salesCreditNotePayments.find({
+              where: { tenantId, salesCreditNoteId: In(noteIds) },
+              order: { paidAt: 'ASC' },
+            }),
+            this.salesCreditNoteApplications.find({
+              where: { tenantId, salesCreditNoteId: In(noteIds) },
+              order: { appliedAt: 'ASC' },
+            }),
+          ]);
     const paymentsByNoteId = new Map<string, typeof allPayments>();
     for (const payment of allPayments) {
       const bucket = paymentsByNoteId.get(payment.salesCreditNoteId);
@@ -135,9 +146,22 @@ export class ArCreditNoteService {
         paymentsByNoteId.set(payment.salesCreditNoteId, [payment]);
       }
     }
+    const appsByNoteId = new Map<string, typeof allApplications>();
+    for (const app of allApplications) {
+      const bucket = appsByNoteId.get(app.salesCreditNoteId);
+      if (bucket) {
+        bucket.push(app);
+      } else {
+        appsByNoteId.set(app.salesCreditNoteId, [app]);
+      }
+    }
     const items = await Promise.all(
       rows.map((row) =>
-        this.toSalesCreditNoteDto(row, paymentsByNoteId.get(row.id) ?? []),
+        this.toSalesCreditNoteDto(
+          row,
+          paymentsByNoteId.get(row.id) ?? [],
+          appsByNoteId.get(row.id) ?? [],
+        ),
       ),
     );
     return {
@@ -552,6 +576,126 @@ export class ArCreditNoteService {
     });
   }
 
+  /**
+   * Apply open CN balance onto an issued SI (subledger only; issue already posted AR).
+   */
+  async applySalesCreditNote(
+    tenantId: string,
+    id: string,
+    input: ApplySalesCreditNoteRequest,
+  ): Promise<SalesCreditNoteDto> {
+    const amount = round4(Number(input.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('sales.creditNote.applyAmountMustBePositive');
+    }
+    const salesInvoiceId = String(input.salesInvoiceId ?? '').trim();
+    if (!salesInvoiceId) {
+      throw new BadRequestException('sales.creditNote.invoiceRequired');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const apps = manager.getRepository(SalesCreditNoteApplicationEntity);
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const payments = manager.getRepository(SalesCreditNotePaymentEntity);
+
+      const note = await findOneForUpdate(manager, notes, { id, tenantId });
+      if (!note) {
+        throw new NotFoundException('sales.creditNote.notFound');
+      }
+      if (
+        note.status !== SalesCreditNoteStatus.ISSUED &&
+        note.status !== SalesCreditNoteStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException({
+          message: 'sales.creditNote.cannotApplyStatus',
+          args: { status: note.status },
+        });
+      }
+
+      const invoice = await findOneForUpdate(manager, invoices, {
+        id: salesInvoiceId,
+        tenantId,
+      });
+      if (!invoice) {
+        throw new NotFoundException('sales.invoice.notFound');
+      }
+      if (invoice.customerId !== note.customerId) {
+        throw new BadRequestException('sales.creditNote.invoiceCustomerMismatch');
+      }
+      if (
+        invoice.status !== SalesInvoiceStatus.ISSUED &&
+        invoice.status !== SalesInvoiceStatus.PARTIALLY_PAID
+      ) {
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotRecordPaymentStatus',
+          args: { status: invoice.status },
+        });
+      }
+      if ((invoice.currency ?? 'CNY') !== (note.currency ?? 'CNY')) {
+        throw new BadRequestException('sales.creditNote.currencyMismatch');
+      }
+
+      const noteTotal = round4(Number(note.totalAmount));
+      const notePaid = round4(Number(note.paidAmount));
+      const noteOpen = round4(noteTotal - notePaid);
+      if (amount > noteOpen + 1e-9) {
+        throw new BadRequestException({
+          message: 'sales.creditNote.applyExceedsOpen',
+          args: { amount, openBalance: noteOpen },
+        });
+      }
+      const invTotal = round4(Number(invoice.totalAmount));
+      const invPaid = round4(Number(invoice.paidAmount));
+      const invOpen = round4(invTotal - invPaid);
+      if (amount > invOpen + 1e-9) {
+        throw new BadRequestException({
+          message: 'sales.creditNote.applyExceedsInvoiceOpen',
+          args: { amount, openBalance: invOpen },
+        });
+      }
+
+      const appliedAt = new Date();
+      await apps.save(
+        apps.create({
+          tenantId,
+          salesCreditNoteId: note.id,
+          salesInvoiceId: invoice.id,
+          amount: String(amount),
+          appliedAt,
+        }),
+      );
+
+      note.paidAmount = String(round4(notePaid + amount));
+      applyIssuedDocPaidStatus(note, {
+        paid: SalesCreditNoteStatus.PAID,
+        partiallyPaid: SalesCreditNoteStatus.PARTIALLY_PAID,
+        issued: SalesCreditNoteStatus.ISSUED,
+      });
+      const savedNote = await notes.save(note);
+
+      invoice.paidAmount = String(round4(invPaid + amount));
+      applyIssuedDocPaidStatus(invoice, {
+        paid: SalesInvoiceStatus.PAID,
+        partiallyPaid: SalesInvoiceStatus.PARTIALLY_PAID,
+        issued: SalesInvoiceStatus.ISSUED,
+      });
+      await invoices.save(invoice);
+
+      const [paymentRows, appRows] = await Promise.all([
+        payments.find({
+          where: { salesCreditNoteId: savedNote.id, tenantId },
+          order: { paidAt: 'ASC' },
+        }),
+        apps.find({
+          where: { salesCreditNoteId: savedNote.id, tenantId },
+          order: { appliedAt: 'ASC' },
+        }),
+      ]);
+      return this.toSalesCreditNoteDto(savedNote, paymentRows, appRows);
+    });
+  }
+
   async recordSalesCreditNotePayment(
     tenantId: string,
     id: string,
@@ -726,12 +870,19 @@ export class ArCreditNoteService {
   private async toSalesCreditNoteDto(
     row: SalesCreditNoteEntity,
     payments?: SalesCreditNotePaymentEntity[],
+    applications?: SalesCreditNoteApplicationEntity[],
   ): Promise<SalesCreditNoteDto> {
-    const resolved =
+    const resolvedPayments =
       payments ??
       (await this.salesCreditNotePayments.find({
         where: { salesCreditNoteId: row.id, tenantId: row.tenantId },
         order: { paidAt: 'ASC' },
+      }));
+    const resolvedApps =
+      applications ??
+      (await this.salesCreditNoteApplications.find({
+        where: { salesCreditNoteId: row.id, tenantId: row.tenantId },
+        order: { appliedAt: 'ASC' },
       }));
     return {
       id: row.id,
@@ -751,7 +902,12 @@ export class ArCreditNoteService {
       exchangeRate: round4(Number(row.exchangeRate ?? 1)),
       notes: row.notes ?? null,
       issuedAt: row.issuedAt?.toISOString() ?? null,
-      payments: resolved.map((payment) => this.toSalesCreditNotePaymentDto(payment)),
+      payments: resolvedPayments.map((payment) =>
+        this.toSalesCreditNotePaymentDto(payment),
+      ),
+      applications: resolvedApps.map((app) =>
+        this.toSalesCreditNoteApplicationDto(app),
+      ),
     };
   }
 
@@ -768,6 +924,19 @@ export class ArCreditNoteService {
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
       bankAccountId: row.bankAccountId ?? null,
+    };
+  }
+
+  private toSalesCreditNoteApplicationDto(
+    row: SalesCreditNoteApplicationEntity,
+  ): SalesCreditNoteApplicationDto {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      salesCreditNoteId: row.salesCreditNoteId,
+      salesInvoiceId: row.salesInvoiceId,
+      amount: round4(Number(row.amount)),
+      appliedAt: row.appliedAt.toISOString(),
     };
   }
 }

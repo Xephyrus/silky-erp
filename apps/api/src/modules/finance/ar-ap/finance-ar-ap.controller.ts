@@ -19,6 +19,8 @@ import type {
 import type {
   ApiSuccess,
   ApplyCustomerAdvanceRequest,
+  ApplyPurchaseDebitNoteRequest,
+  ApplySalesCreditNoteRequest,
   ApplyVendorAdvanceRequest,
   CreateCustomerAdvanceRequest,
   CreateVendorAdvanceRequest,
@@ -640,6 +642,21 @@ export class FinanceArApController {
     };
   }
 
+  @Post('sales-credit-notes/:id/apply')
+  @RequirePermissions('sales_credit_note:update')
+  async applySalesCreditNote(
+    @Param('id') id: string,
+    @Body() body: ApplySalesCreditNoteRequest,
+  ): Promise<ApiSuccess<SalesCreditNoteDto>> {
+    return {
+      data: await this.financeService.applySalesCreditNote(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
   @Post('sales-credit-notes/:id/payments')
   @RequirePermissions('sales_credit_note:update')
   async recordSalesCreditNotePayment(
@@ -771,6 +788,21 @@ export class FinanceArApController {
       data: await this.financeService.cancelPurchaseDebitNote(
         RequestContext.currentTenantId(),
         id,
+      ),
+    };
+  }
+
+  @Post('purchase-debit-notes/:id/apply')
+  @RequirePermissions('purchase_debit_note:update')
+  async applyPurchaseDebitNote(
+    @Param('id') id: string,
+    @Body() body: ApplyPurchaseDebitNoteRequest,
+  ): Promise<ApiSuccess<PurchaseDebitNoteDto>> {
+    return {
+      data: await this.financeService.applyPurchaseDebitNote(
+        RequestContext.currentTenantId(),
+        id,
+        body,
       ),
     };
   }
