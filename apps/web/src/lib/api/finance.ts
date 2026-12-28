@@ -3,13 +3,16 @@ import type {
   AccountingPeriodDto,
   BankAccountDto,
   BankReconCandidateDto,
+  BankReconMatchSuggestionDto,
   BankStatementDto,
+  ConfirmBankReconMatchesRequest,
   CreateBankAccountRequest,
   CreateBankStatementRequest,
   CreateGlAccountRequest,
   CreateGlJournalRequest,
   EnsureAccountingPeriodsYearRequest,
   ImportBankStatementRequest,
+  ListBankReconMatchSuggestionsQuery,
   MatchBankStatementLineRequest,
   ReverseGlJournalRequest,
   MonthEndPlCloseRequest,
@@ -319,6 +322,21 @@ export const bankStatementApi = {
   delete: (id: string) => apiDelete(`/bank-statements/${id}`),
   import: (id: string, body: ImportBankStatementRequest) =>
     apiPost<BankStatementDto>(`/bank-statements/${id}/import`, body),
+  matchSuggestions: (
+    id: string,
+    params?: ListBankReconMatchSuggestionsQuery,
+  ) => {
+    const q = new URLSearchParams();
+    if (params?.dateWindowDays != null) {
+      q.set('dateWindowDays', String(params.dateWindowDays));
+    }
+    const s = q.toString();
+    return apiGet<BankReconMatchSuggestionDto[]>(
+      `/bank-statements/${id}/match-suggestions${s ? `?${s}` : ''}`,
+    );
+  },
+  confirmMatches: (id: string, body: ConfirmBankReconMatchesRequest) =>
+    apiPost<BankStatementDto>(`/bank-statements/${id}/confirm-matches`, body),
   match: (id: string, body: MatchBankStatementLineRequest) =>
     apiPost<BankStatementDto>(`/bank-statements/${id}/match`, body),
   unmatch: (id: string, lineId: string) =>

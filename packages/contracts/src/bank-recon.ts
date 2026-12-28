@@ -125,3 +125,28 @@ export interface ListBankReconCandidatesQuery {
   from?: string;
   to?: string;
 }
+
+export interface BankReconMatchSuggestionDto {
+  lineId: string;
+  journalLineId: string;
+  journalNumber: string;
+  entryDate: string;
+  /** Signed match amount (equals bank line amount for exact suggestions). */
+  amount: number;
+  /** Absolute |txnDate − entryDate| in calendar days. */
+  dayDelta: number;
+}
+
+export interface ListBankReconMatchSuggestionsQuery {
+  /** Inclusive date window; default 3. */
+  dateWindowDays?: number;
+}
+
+export interface ConfirmBankReconMatchItem {
+  lineId: string;
+  journalLineId: string;
+}
+
+export interface ConfirmBankReconMatchesRequest {
+  matches: ConfirmBankReconMatchItem[];
+}

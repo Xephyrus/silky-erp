@@ -2,12 +2,15 @@ import { Injectable } from '@nestjs/common';
 import type {
   BankAccountDto,
   BankReconCandidateDto,
+  BankReconMatchSuggestionDto,
   BankStatementDto,
+  ConfirmBankReconMatchesRequest,
   CreateBankAccountRequest,
   CreateBankStatementRequest,
   ImportBankStatementRequest,
   ListBankAccountsQuery,
   ListBankReconCandidatesQuery,
+  ListBankReconMatchSuggestionsQuery,
   ListBankStatementsQuery,
   MatchBankStatementLineRequest,
   Paginated,
@@ -94,6 +97,22 @@ export class BankReconService {
     query: ListBankReconCandidatesQuery = {},
   ): Promise<BankReconCandidateDto[]> {
     return this.statements.listCandidates(tenantId, bankAccountId, query);
+  }
+
+  listMatchSuggestions(
+    tenantId: string,
+    statementId: string,
+    query: ListBankReconMatchSuggestionsQuery = {},
+  ): Promise<BankReconMatchSuggestionDto[]> {
+    return this.statements.listMatchSuggestions(tenantId, statementId, query);
+  }
+
+  confirmMatches(
+    tenantId: string,
+    statementId: string,
+    input: ConfirmBankReconMatchesRequest,
+  ): Promise<BankStatementDto> {
+    return this.statements.confirmMatches(tenantId, statementId, input);
   }
 
   matchLine(

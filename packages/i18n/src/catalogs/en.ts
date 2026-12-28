@@ -2743,7 +2743,7 @@ export const en: Record<MessageKey, string> = {
   'finance.balances.invalidAsOf': "Invalid asOf datetime",
   'finance.bank.title': "Bank reconciliation",
   'finance.bank.lede':
-    "Bank accounts link to GL assets; statement lines (inflow positive) import via file or paste CSV; matching supports partial amounts both ways; unmatch anytime; complete when all lines match.",
+    "Bank accounts link to GL assets; statement lines (inflow positive) import via file or paste CSV; matching supports partial amounts both ways; exact amount + date-window suggestions can be confirmed in one click; unmatch anytime; complete when all lines match.",
   'finance.bank.accountCode': "Account code",
   'finance.bank.glAccount': "GL account",
   'finance.bank.createAccount': "Create bank account",
@@ -2783,6 +2783,20 @@ export const en: Record<MessageKey, string> = {
   'finance.bank.matchAmount': "Match amount",
   'finance.bank.matchAmountPlaceholder': "Default full line {amount}",
   'finance.bank.unmatch': "Unmatch",
+  'finance.bank.suggestMatches': "Refresh suggestions",
+  'finance.bank.confirmSuggestions': "Confirm suggestions",
+  'finance.bank.suggestedBadge': "Suggested · {days}d apart",
+  'finance.bank.suggestionsLoaded':
+    "Generated {count} match suggestions (exact amount within date window)",
+  'finance.bank.suggestionsEmpty':
+    "No unique exact-amount suggestions; match manually or widen the date window",
+  'finance.bank.suggestionsConfirmed': "Confirmed {count} suggested matches",
+  'finance.bank.noSuggestionsToConfirm': "No suggestions to confirm",
+  'finance.bank.confirmMatchesRequired': "Submit at least one suggested match pair",
+  'finance.bank.confirmMatchesDuplicateLine':
+    "Confirm list has duplicate statement lines",
+  'finance.bank.confirmMatchesDuplicateJournalLine':
+    "Confirm list has duplicate journal lines",
   'finance.bank.accountFieldsRequired': "Enter bank account code, name, and GL account",
   'finance.bank.accountCreated': "Bank account {code} created",
   'finance.bank.statementLineRequired': "Select a bank account and a non-zero line amount (inflow positive)",

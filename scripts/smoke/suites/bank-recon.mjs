@@ -73,16 +73,42 @@ export async function runBankReconSuite({
     openAmount: candidateHit?.openAmount,
   });
 
-  const matchedStatement = await req(`/bank-statements/${bankStatement.id}/match`, {
-    method: 'POST',
-    token,
-    body: {
-      lineId: bankStatement.lines[0].id,
-      journalLineId: cashDebitLine.id,
-    },
-  });
+  const matchSuggestions = await req(
+    `/bank-statements/${bankStatement.id}/match-suggestions?dateWindowDays=3`,
+    { token },
+  );
+  const suggestionHit = (Array.isArray(matchSuggestions) ? matchSuggestions : []).find(
+    (row) =>
+      row.lineId === bankStatement.lines[0].id &&
+      row.journalLineId === cashDebitLine.id,
+  );
   results.push({
-    step: 'bank-statement-match',
+    step: 'bank-statement-match-suggestions',
+    ok:
+      Boolean(suggestionHit) &&
+      Number(suggestionHit.amount) === 1 &&
+      Number(suggestionHit.dayDelta) === 0,
+    journalLineId: suggestionHit?.journalLineId,
+    dayDelta: suggestionHit?.dayDelta,
+  });
+
+  const matchedStatement = await req(
+    `/bank-statements/${bankStatement.id}/confirm-matches`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        matches: [
+          {
+            lineId: bankStatement.lines[0].id,
+            journalLineId: cashDebitLine.id,
+          },
+        ],
+      },
+    },
+  );
+  results.push({
+    step: 'bank-statement-confirm-matches',
     ok: matchedStatement.lines?.[0]?.matchedJournalLineId === cashDebitLine.id,
     matchedJournalLineId: matchedStatement.lines?.[0]?.matchedJournalLineId,
   });

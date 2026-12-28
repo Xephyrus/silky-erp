@@ -12,7 +12,9 @@ import type {
   ApiSuccess,
   BankAccountDto,
   BankReconCandidateDto,
+  BankReconMatchSuggestionDto,
   BankStatementDto,
+  ConfirmBankReconMatchesRequest,
   CreateBankAccountRequest,
   CreateBankStatementRequest,
   ImportBankStatementRequest,
@@ -180,6 +182,41 @@ export class FinanceBankController {
   ): Promise<ApiSuccess<BankStatementDto>> {
     return {
       data: await this.bankRecon.importLines(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Get('bank-statements/:id/match-suggestions')
+  @RequirePermissions('bank_statement:read')
+  async listBankReconMatchSuggestions(
+    @Param('id') id: string,
+    @Query('dateWindowDays') dateWindowDays?: string,
+  ): Promise<ApiSuccess<BankReconMatchSuggestionDto[]>> {
+    return {
+      data: await this.bankRecon.listMatchSuggestions(
+        RequestContext.currentTenantId(),
+        id,
+        {
+          dateWindowDays:
+            dateWindowDays === undefined || dateWindowDays === ''
+              ? undefined
+              : Number(dateWindowDays),
+        },
+      ),
+    };
+  }
+
+  @Post('bank-statements/:id/confirm-matches')
+  @RequirePermissions('bank_statement:update')
+  async confirmBankReconMatches(
+    @Param('id') id: string,
+    @Body() body: ConfirmBankReconMatchesRequest,
+  ): Promise<ApiSuccess<BankStatementDto>> {
+    return {
+      data: await this.bankRecon.confirmMatches(
         RequestContext.currentTenantId(),
         id,
         body,

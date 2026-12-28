@@ -375,10 +375,14 @@ flowchart TD
 ```mermaid
 flowchart TD
   Stmt[BankStatement_DRAFT] -->|import_CSV_TSV| Lines[Statement_lines]
-  Lines -->|match_partial| Matched[Matched_open_amounts]
+  Lines -->|suggest_exact_amount_date| Suggestions[Match_suggestions]
+  Suggestions -->|confirm_matches| Matched[Matched_open_amounts]
+  Lines -->|match_partial| Matched
   Matched -->|complete| Recon[RECONCILED]
   Recon -->|reopen| Stmt
 ```
+
+- 建议勾对：未匹配行与候选按**金额精确** + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；歧义跳过；一键 `confirm-matches` 全额勾对（不自动拆分）。
 
 ### 8.3 汇兑与现金流
 

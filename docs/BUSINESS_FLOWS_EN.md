@@ -356,10 +356,14 @@ flowchart TD
 ```mermaid
 flowchart TD
   Stmt[BankStatement_DRAFT] -->|import_CSV_TSV| Lines[Statement_lines]
-  Lines -->|match_partial| Matched[Matched_open_amounts]
+  Lines -->|suggest_exact_amount_date| Suggestions[Match_suggestions]
+  Suggestions -->|confirm_matches| Matched[Matched_open_amounts]
+  Lines -->|match_partial| Matched
   Matched -->|complete| Recon[RECONCILED]
   Recon -->|reopen| Stmt
 ```
+
+- Suggestions: unmatched lines ↔ candidates by **exact amount** + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1 only; ambiguous skipped; one-click `confirm-matches` full-amount match (no auto split).
 
 ### 8.3 FX and cash flow
 

@@ -23,6 +23,7 @@ import { GlAccountType } from '@silky/common';
 import type {
   BankAccountDto,
   BankReconCandidateDto,
+  BankReconMatchSuggestionDto,
   BankStatementDto,
   BankStatementImportFormat,
   GlAccountDto,
@@ -93,6 +94,9 @@ export function BankReconPanel({
   const selectedStatementIdRef = useRef(selectedStatementId);
   selectedStatementIdRef.current = selectedStatementId;
   const [candidates, setCandidates] = useState<BankReconCandidateDto[]>([]);
+  const [suggestions, setSuggestions] = useState<
+    BankReconMatchSuggestionDto[]
+  >([]);
   const [matchCandidateByLine, setMatchCandidateByLine] = useState<
     Record<string, string>
   >({});
@@ -104,6 +108,36 @@ export function BankReconPanel({
   );
   const [importCsvFormat, setImportCsvFormat] =
     useState<BankStatementImportFormat>('auto');
+
+  function applySuggestionsToForm(rows: BankReconMatchSuggestionDto[]) {
+    setSuggestions(rows);
+    setMatchCandidateByLine((prev) => {
+      const next = { ...prev };
+      for (const row of rows) {
+        next[row.lineId] = row.journalLineId;
+      }
+      return next;
+    });
+  }
+
+  async function loadMatchSuggestions(
+    statement: BankStatementDto,
+    opts?: { announce?: boolean },
+  ) {
+    if (statement.status !== 'DRAFT') {
+      setSuggestions([]);
+      return;
+    }
+    const rows = await bankStatementApi.matchSuggestions(statement.id);
+    applySuggestionsToForm(rows);
+    if (opts?.announce) {
+      onMessage(
+        rows.length === 0
+          ? t('finance.bank.suggestionsEmpty')
+          : t('finance.bank.suggestionsLoaded', { count: rows.length }),
+      );
+    }
+  }
 
   useEffect(() => {
     if (!bankGlAccountId) {
@@ -199,9 +233,12 @@ export function BankReconPanel({
       onMessage(t('finance.bank.statementCreated'));
       setStmtLineAmount('');
       setStmtLineMemo('');
+      setMatchCandidateByLine({});
+      setMatchAmountByLine({});
       const nextCandidates = await bankAccountApi.candidates(stmtBankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
+      await loadMatchSuggestions(created);
     } catch (err) {
       onError(formatPanelError(err, t));
     } finally {
@@ -213,14 +250,71 @@ export function BankReconPanel({
     setSelectedStatementId(statement.id);
     setSelectedStatement(statement);
     setStmtBankAccountId(statement.bankAccountId);
+    setMatchCandidateByLine({});
+    setMatchAmountByLine({});
+    setSuggestions([]);
     onError(null);
+    onMessage(null);
     try {
       const nextCandidates = await bankAccountApi.candidates(
         statement.bankAccountId,
       );
       setCandidates(nextCandidates);
+      await loadMatchSuggestions(statement, { announce: true });
     } catch (err) {
       onError(formatPanelError(err, t));
+    }
+  }
+
+  async function onRefreshSuggestions(statement: BankStatementDto) {
+    setBusyId(`suggest-${statement.id}`);
+    onError(null);
+    onMessage(null);
+    try {
+      const nextCandidates = await bankAccountApi.candidates(
+        statement.bankAccountId,
+      );
+      setCandidates(nextCandidates);
+      await loadMatchSuggestions(statement, { announce: true });
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onConfirmSuggestions(statement: BankStatementDto) {
+    if (suggestions.length === 0) {
+      onError(t('finance.bank.noSuggestionsToConfirm'));
+      return;
+    }
+    setBusyId(`confirm-suggest-${statement.id}`);
+    onError(null);
+    onMessage(null);
+    try {
+      const updated = await bankStatementApi.confirmMatches(statement.id, {
+        matches: suggestions.map((row) => ({
+          lineId: row.lineId,
+          journalLineId: row.journalLineId,
+        })),
+      });
+      onMessage(
+        t('finance.bank.suggestionsConfirmed', { count: suggestions.length }),
+      );
+      setSelectedStatement(updated);
+      setMatchCandidateByLine({});
+      setMatchAmountByLine({});
+      setSuggestions([]);
+      const nextCandidates = await bankAccountApi.candidates(
+        statement.bankAccountId,
+      );
+      setCandidates(nextCandidates);
+      await onRefresh();
+      await loadMatchSuggestions(updated);
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -243,7 +337,12 @@ export function BankReconPanel({
       onMessage(t('finance.bank.imported', { count: updated.lines.length }));
       setImportCsvText('txnDate,amount,memo\n');
       setSelectedStatement(updated);
+      const nextCandidates = await bankAccountApi.candidates(
+        updated.bankAccountId,
+      );
+      setCandidates(nextCandidates);
       await onRefresh();
+      await loadMatchSuggestions(updated, { announce: true });
     } catch (err) {
       onError(formatPanelError(err, t));
     } finally {
@@ -307,6 +406,9 @@ export function BankReconPanel({
       );
       setCandidates(nextCandidates);
       await onRefresh();
+      const refreshed = await bankStatementApi.get(statement.id);
+      setSelectedStatement(refreshed);
+      await loadMatchSuggestions(refreshed);
     } catch (err) {
       onError(formatPanelError(err, t));
     } finally {
@@ -330,6 +432,9 @@ export function BankReconPanel({
       );
       setCandidates(nextCandidates);
       await onRefresh();
+      const refreshed = await bankStatementApi.get(statement.id);
+      setSelectedStatement(refreshed);
+      await loadMatchSuggestions(refreshed);
     } catch (err) {
       onError(formatPanelError(err, t));
     } finally {
@@ -591,6 +696,31 @@ export function BankReconPanel({
                   })}
                 </h3>
                 {statement.status === 'DRAFT' ? (
+                  <div className="form-actions">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busyId === `suggest-${statement.id}`}
+                      onClick={() => void onRefreshSuggestions(statement)}
+                    >
+                      {t('finance.bank.suggestMatches')}
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={
+                        suggestions.length === 0 ||
+                        busyId === `confirm-suggest-${statement.id}`
+                      }
+                      onClick={() => void onConfirmSuggestions(statement)}
+                    >
+                      {t('finance.bank.confirmSuggestions')}
+                      {suggestions.length > 0
+                        ? ` (${suggestions.length})`
+                        : ''}
+                    </Button>
+                  </div>
+                ) : null}
+                {statement.status === 'DRAFT' ? (
                   <div className="grid gap-2 border-t pt-3">
                     <p className="status-msg m-0 text-xs">
                       {t('finance.bank.csvFormatsHint')}
@@ -655,7 +785,11 @@ export function BankReconPanel({
                     </div>
                   </div>
                 ) : null}
-                {statement.lines.map((line) => (
+                {statement.lines.map((line) => {
+                  const suggestion = suggestions.find(
+                    (row) => row.lineId === line.id,
+                  );
+                  return (
                   <div
                     key={line.id}
                     className="form-grid items-end border-t pt-3"
@@ -673,7 +807,11 @@ export function BankReconPanel({
                           ? t('finance.bank.matchedShort', {
                               id: line.matchedJournalLineId.slice(0, 8),
                             })
-                          : t('finance.bank.unmatched')}
+                          : suggestion
+                            ? t('finance.bank.suggestedBadge', {
+                                days: suggestion.dayDelta,
+                              })
+                            : t('finance.bank.unmatched')}
                       </div>
                     </div>
                     {statement.status === 'DRAFT' &&
@@ -757,7 +895,8 @@ export function BankReconPanel({
                       </Button>
                     ) : null}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })()
