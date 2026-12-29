@@ -304,6 +304,20 @@ export class FinanceArApController {
     };
   }
 
+  /** Smoke-only when `SILKY_SMOKE_HOOKS=1`; otherwise 404. */
+  @Post('purchase-invoices/:id/smoke-clear-lines')
+  @RequirePermissions('purchase_invoice:update')
+  async smokeClearIssuedInvoiceLines(
+    @Param('id') id: string,
+  ): Promise<ApiSuccess<{ cleared: number }>> {
+    return {
+      data: await this.financeService.smokeClearIssuedInvoiceLines(
+        RequestContext.currentTenantId(),
+        id,
+      ),
+    };
+  }
+
   @Post('purchase-invoices')
   @RequirePermissions('purchase_invoice:create')
   async createPurchaseInvoice(

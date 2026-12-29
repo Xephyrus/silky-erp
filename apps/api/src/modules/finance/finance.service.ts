@@ -238,6 +238,13 @@ export class FinanceService {
     return this.apInvoices.getPurchaseInvoice(tenantId, id);
   }
 
+  smokeClearIssuedInvoiceLines(
+    tenantId: string,
+    id: string,
+  ): ReturnType<ApInvoiceService['smokeClearIssuedInvoiceLines']> {
+    return this.apInvoices.smokeClearIssuedInvoiceLines(tenantId, id);
+  }
+
   createPurchaseInvoice(
     tenantId: string,
     input: CreatePurchaseInvoiceRequest,

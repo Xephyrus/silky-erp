@@ -11,6 +11,7 @@ import { runAuthRbacSuite } from './smoke/suites/auth-rbac.mjs';
 import { runBankReconSuite } from './smoke/suites/bank-recon.mjs';
 import { runShiftAnomalyPayrollSuite } from './smoke/suites/shift-anomaly-payroll.mjs';
 import { runNoteApplicationFxSuite } from './smoke/suites/note-application-fx.mjs';
+import { runIssuedApLinesBackfillSuite } from './smoke/suites/issued-ap-lines-backfill.mjs';
 
 const API = process.env.SILKY_API_URL ?? 'http://127.0.0.1:3333/api/v1';
 const REQUEST_TIMEOUT_MS = Number(process.env.SMOKE_REQUEST_TIMEOUT_MS ?? 60_000);
@@ -6960,6 +6961,17 @@ try {
     submitAndApprovePurchaseInvoice,
     submitAndApprovePurchaseReturn,
     submitAndApprovePurchaseDebitNote,
+  });
+
+  await runIssuedApLinesBackfillSuite({
+    req,
+    results,
+    token,
+    item,
+    warehouse,
+    submitAndApprovePurchaseOrder,
+    submitAndApprovePurchaseInvoice,
+    apiErrorMessage,
   });
 
   await req(`/employees/${smokeEmployee.id}`, { method: 'DELETE', token });

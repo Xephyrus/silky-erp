@@ -12,6 +12,11 @@ export type ApMatchInvoiceLine = {
   purchaseOrderLineId: string;
   quantity: number;
   unitPrice: number;
+  /**
+   * Optional persisted amount override (historical issued backfill anchors
+   * Σ(amount) to the header total; may differ from qty×unitPrice by ≤1e-4).
+   */
+  amount?: number;
 };
 
 export type ApThreeWayMatchOptions = {
@@ -185,9 +190,107 @@ export function assertApThreeWayMatch(
 
 export function sumInvoiceLineAmounts(lines: ApMatchInvoiceLine[]): number {
   return round4(
-    lines.reduce(
-      (sum, line) => round4(sum + moneyProduct(Number(line.quantity), Number(line.unitPrice))),
-      0,
-    ),
+    lines.reduce((sum, line) => {
+      const amount =
+        line.amount != null && Number.isFinite(Number(line.amount))
+          ? round4(Number(line.amount))
+          : moneyProduct(Number(line.quantity), Number(line.unitPrice));
+      return round4(sum + amount);
+    }, 0),
   );
+}
+
+/**
+ * Rebuild issued-family purchase invoice lines anchored to the header
+ * `totalAmount` (document currency). Allocates within PO remaining capacity
+ * (received − already invoiced) by remaining line-value share; last line
+ * absorbs the residual so Σ(amount) = header. Returns [] when allocation is
+ * impossible (no capacity, zero-value pool, or header above remaining value).
+ * Does not run three-way match.
+ */
+export function reconstructIssuedApInvoiceLines(input: {
+  poLines: Array<{
+    id: string;
+    receivedQuantity: number;
+    unitPrice: number;
+  }>;
+  alreadyInvoicedByPoLineId: Map<string, number>;
+  headerTotalAmount: number;
+  currency: string;
+  baseCurrency: string;
+  exchangeRate: number;
+}): ApMatchInvoiceLine[] {
+  const header = round4(Number(input.headerTotalAmount));
+  if (!(header > 0)) return [];
+
+  type Candidate = {
+    purchaseOrderLineId: string;
+    remaining: number;
+    unitPrice: number;
+    value: number;
+  };
+  const candidates: Candidate[] = [];
+  for (const poLine of input.poLines) {
+    const received = round4(Number(poLine.receivedQuantity));
+    const already = round4(input.alreadyInvoicedByPoLineId.get(poLine.id) ?? 0);
+    const remaining = round4(Math.max(0, received - already));
+    if (remaining < 1e-9) continue;
+    let unitPrice: number;
+    try {
+      unitPrice = poUnitPriceToDoc(
+        Number(poLine.unitPrice),
+        input.currency,
+        input.baseCurrency,
+        input.exchangeRate,
+      );
+    } catch {
+      return [];
+    }
+    candidates.push({
+      purchaseOrderLineId: poLine.id,
+      remaining,
+      unitPrice,
+      value: moneyProduct(remaining, unitPrice),
+    });
+  }
+  if (candidates.length === 0) return [];
+
+  const totalValue = round4(candidates.reduce((sum, row) => round4(sum + row.value), 0));
+  if (totalValue < 1e-9) return [];
+  // Header must fit inside remaining PO value capacity.
+  if (header - totalValue > 1e-9) return [];
+
+  const out: ApMatchInvoiceLine[] = [];
+  let allocated = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i]!;
+    const isLast = i === candidates.length - 1;
+    const targetAmount = isLast
+      ? round4(header - allocated)
+      : round4(header * (cand.value / totalValue));
+
+    if (cand.unitPrice < 1e-9) {
+      if (Math.abs(targetAmount) > 1e-9) return [];
+      continue;
+    }
+
+    const qty = round4(targetAmount / cand.unitPrice);
+    if (qty > cand.remaining + 1e-9) return [];
+    if (qty < 1e-9) {
+      if (Math.abs(targetAmount) > 1e-9) return [];
+      continue;
+    }
+
+    out.push({
+      purchaseOrderLineId: cand.purchaseOrderLineId,
+      quantity: qty,
+      unitPrice: cand.unitPrice,
+      amount: targetAmount,
+    });
+    allocated = round4(allocated + targetAmount);
+  }
+
+  if (out.length === 0) return [];
+  if (Math.abs(sumInvoiceLineAmounts(out) - header) > 1e-9) return [];
+  return out;
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertApThreeWayMatch,
   poUnitPriceToDoc,
+  reconstructIssuedApInvoiceLines,
   resolveLegacyInvoiceLines,
   seedApInvoiceLinesFromPo,
   sumInvoiceLineAmounts,
@@ -178,5 +179,102 @@ describe('assertApThreeWayMatch', () => {
         { qtyTolerancePct: 0, priceTolerancePct: 2 },
       ),
     ).not.toThrow();
+  });
+});
+
+describe('reconstructIssuedApInvoiceLines', () => {
+  it('rebuilds a single-line issued bill anchored to the header total', () => {
+    const lines = reconstructIssuedApInvoiceLines({
+      poLines: [{ id: 'L1', receivedQuantity: 10, unitPrice: 100 }],
+      alreadyInvoicedByPoLineId: new Map(),
+      headerTotalAmount: 1000,
+      currency: 'CNY',
+      baseCurrency: 'CNY',
+      exchangeRate: 1,
+    });
+    expect(lines).toEqual([
+      { purchaseOrderLineId: 'L1', quantity: 10, unitPrice: 100, amount: 1000 },
+    ]);
+    expect(sumInvoiceLineAmounts(lines)).toBe(1000);
+  });
+
+  it('allocates multi-line amounts by remaining value share and anchors the last line', () => {
+    const lines = reconstructIssuedApInvoiceLines({
+      poLines: [
+        { id: 'L1', receivedQuantity: 10, unitPrice: 100 },
+        { id: 'L2', receivedQuantity: 5, unitPrice: 40 },
+      ],
+      alreadyInvoicedByPoLineId: new Map(),
+      headerTotalAmount: 1200,
+      currency: 'CNY',
+      baseCurrency: 'CNY',
+      exchangeRate: 1,
+    });
+    // L1 value 1000, L2 value 200 → 5:1 of 1200 → 1000 + 200
+    expect(lines).toEqual([
+      { purchaseOrderLineId: 'L1', quantity: 10, unitPrice: 100, amount: 1000 },
+      { purchaseOrderLineId: 'L2', quantity: 5, unitPrice: 40, amount: 200 },
+    ]);
+    expect(sumInvoiceLineAmounts(lines)).toBe(1200);
+  });
+
+  it('respects already-invoiced qty on other bills when sizing capacity', () => {
+    const lines = reconstructIssuedApInvoiceLines({
+      poLines: [
+        { id: 'L1', receivedQuantity: 10, unitPrice: 100 },
+        { id: 'L2', receivedQuantity: 5, unitPrice: 40 },
+      ],
+      alreadyInvoicedByPoLineId: new Map([['L1', 4]]),
+      headerTotalAmount: 800,
+      currency: 'CNY',
+      baseCurrency: 'CNY',
+      exchangeRate: 1,
+    });
+    // Remaining: L1 6×100=600, L2 5×40=200 → header 800
+    expect(lines).toEqual([
+      { purchaseOrderLineId: 'L1', quantity: 6, unitPrice: 100, amount: 600 },
+      { purchaseOrderLineId: 'L2', quantity: 5, unitPrice: 40, amount: 200 },
+    ]);
+    expect(sumInvoiceLineAmounts(lines)).toBe(800);
+  });
+
+  it('returns [] when header exceeds remaining PO value capacity', () => {
+    expect(
+      reconstructIssuedApInvoiceLines({
+        poLines: [{ id: 'L1', receivedQuantity: 2, unitPrice: 100 }],
+        alreadyInvoicedByPoLineId: new Map(),
+        headerTotalAmount: 500,
+        currency: 'CNY',
+        baseCurrency: 'CNY',
+        exchangeRate: 1,
+      }),
+    ).toEqual([]);
+  });
+
+  it('returns [] when nothing remains to allocate', () => {
+    expect(
+      reconstructIssuedApInvoiceLines({
+        poLines: [{ id: 'L1', receivedQuantity: 10, unitPrice: 100 }],
+        alreadyInvoicedByPoLineId: new Map([['L1', 10]]),
+        headerTotalAmount: 100,
+        currency: 'CNY',
+        baseCurrency: 'CNY',
+        exchangeRate: 1,
+      }),
+    ).toEqual([]);
+  });
+
+  it('converts PO unit prices into document currency before allocating', () => {
+    const lines = reconstructIssuedApInvoiceLines({
+      poLines: [{ id: 'L1', receivedQuantity: 10, unitPrice: 100 }],
+      alreadyInvoicedByPoLineId: new Map(),
+      headerTotalAmount: 200,
+      currency: 'USD',
+      baseCurrency: 'CNY',
+      exchangeRate: 5,
+    });
+    expect(lines).toEqual([
+      { purchaseOrderLineId: 'L1', quantity: 10, unitPrice: 20, amount: 200 },
+    ]);
   });
 });

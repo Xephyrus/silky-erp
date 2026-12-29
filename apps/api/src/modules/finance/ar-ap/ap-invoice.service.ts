@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
@@ -45,6 +50,7 @@ import { GlService } from '../gl/gl.service.js';
 import {
   assertApThreeWayMatch,
   poUnitPriceToDoc,
+  reconstructIssuedApInvoiceLines,
   resolveLegacyInvoiceLines,
   seedApInvoiceLinesFromPo,
   sumInvoiceLineAmounts,
@@ -52,8 +58,16 @@ import {
   type ApMatchPoLine,
 } from './ap-three-way-match.util.js';
 
+const ISSUED_FAMILY_STATUSES: PurchaseInvoiceStatus[] = [
+  PurchaseInvoiceStatus.ISSUED,
+  PurchaseInvoiceStatus.PARTIALLY_PAID,
+  PurchaseInvoiceStatus.PAID,
+];
+
 @Injectable()
 export class ApInvoiceService {
+  private readonly logger = new Logger(ApInvoiceService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly glService: GlService,
@@ -170,6 +184,7 @@ export class ApInvoiceService {
         linesByInvoiceId.set(line.purchaseInvoiceId, [line]);
       }
     }
+    await this.ensureHistoricalIssuedLinesForRows(tenantId, rows, linesByInvoiceId);
     const items = await Promise.all(
       rows.map((row) =>
         this.toPurchaseInvoiceDto(
@@ -195,7 +210,12 @@ export class ApInvoiceService {
     if (!row) {
       throw new NotFoundException('purchase.invoice.notFound');
     }
-    return this.toPurchaseInvoiceDto(row);
+    const lines = await this.purchaseInvoiceLines.find({
+      where: { purchaseInvoiceId: row.id, tenantId: row.tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    const ensured = await this.ensureHistoricalIssuedLines(row, lines);
+    return this.toPurchaseInvoiceDto(row, undefined, ensured);
   }
 
   async createPurchaseInvoice(
@@ -952,6 +972,183 @@ export class ApInvoiceService {
     return map;
   }
 
+  private isIssuedFamilyStatus(status: PurchaseInvoiceStatus): boolean {
+    return ISSUED_FAMILY_STATUSES.includes(status);
+  }
+
+  /**
+   * Persist reconstructed lines for lineless issued-family bills (pre-173438).
+   * Failure leaves lines empty and does not throw (read paths stay available).
+   */
+  private async ensureHistoricalIssuedLines(
+    invoice: PurchaseInvoiceEntity,
+    existingLines: PurchaseInvoiceLineEntity[],
+  ): Promise<PurchaseInvoiceLineEntity[]> {
+    if (!this.isIssuedFamilyStatus(invoice.status) || existingLines.length > 0) {
+      return existingLines;
+    }
+    try {
+      await this.backfillOlderLinelessIssuedOnPo(invoice);
+      return await this.dataSource.transaction(async (manager) => {
+        const invoiceLines = manager.getRepository(PurchaseInvoiceLineEntity);
+        const current = await invoiceLines.find({
+          where: { tenantId: invoice.tenantId, purchaseInvoiceId: invoice.id },
+          order: { createdAt: 'ASC' },
+        });
+        if (current.length > 0) return current;
+
+        const rebuilt = await this.reconstructAndPersistIssuedLines(manager, invoice);
+        return rebuilt;
+      });
+    } catch (error) {
+      // Keep empty lines; avoid 500 on get/list for unrecoverable history.
+      this.logger.warn(
+        `Historical issued AP line backfill failed for ${invoice.id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return existingLines;
+    }
+  }
+
+  /**
+   * Smoke-only: hard-delete lines on an issued-family bill so lazy backfill
+   * can be exercised. Requires `SILKY_SMOKE_HOOKS=1`.
+   */
+  async smokeClearIssuedInvoiceLines(
+    tenantId: string,
+    id: string,
+  ): Promise<{ cleared: number }> {
+    if (process.env.SILKY_SMOKE_HOOKS !== '1') {
+      throw new NotFoundException('purchase.invoice.notFound');
+    }
+    const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });
+    if (!row) {
+      throw new NotFoundException('purchase.invoice.notFound');
+    }
+    if (!this.isIssuedFamilyStatus(row.status)) {
+      throw new BadRequestException({
+        message: 'purchase.invoice.cannotUpdateStatus',
+        args: { status: row.status },
+      });
+    }
+    const result = await this.purchaseInvoiceLines.delete({
+      tenantId,
+      purchaseInvoiceId: id,
+    });
+    return { cleared: result.affected ?? 0 };
+  }
+
+  /** List path: backfill empty issued-family rows chronologically per PO. */
+  private async ensureHistoricalIssuedLinesForRows(
+    tenantId: string,
+    rows: PurchaseInvoiceEntity[],
+    linesByInvoiceId: Map<string, PurchaseInvoiceLineEntity[]>,
+  ): Promise<void> {
+    const needing = rows.filter(
+      (row) =>
+        this.isIssuedFamilyStatus(row.status) &&
+        (linesByInvoiceId.get(row.id)?.length ?? 0) === 0,
+    );
+    if (needing.length === 0) return;
+
+    needing.sort((a, b) => {
+      const byPo = a.purchaseOrderId.localeCompare(b.purchaseOrderId);
+      if (byPo !== 0) return byPo;
+      const byTime = a.createdAt.getTime() - b.createdAt.getTime();
+      if (byTime !== 0) return byTime;
+      return a.number.localeCompare(b.number);
+    });
+
+    for (const invoice of needing) {
+      const ensured = await this.ensureHistoricalIssuedLines(
+        invoice,
+        linesByInvoiceId.get(invoice.id) ?? [],
+      );
+      linesByInvoiceId.set(invoice.id, ensured);
+    }
+  }
+
+  /**
+   * Ensure older lineless issued bills on the same PO are written first so
+   * already-invoiced qty reflects chronological consumption.
+   */
+  private async backfillOlderLinelessIssuedOnPo(
+    invoice: PurchaseInvoiceEntity,
+  ): Promise<void> {
+    const siblings = await this.purchaseInvoices.find({
+      where: {
+        tenantId: invoice.tenantId,
+        purchaseOrderId: invoice.purchaseOrderId,
+        status: In(ISSUED_FAMILY_STATUSES),
+      },
+      order: { createdAt: 'ASC', number: 'ASC' },
+    });
+    for (const sibling of siblings) {
+      if (sibling.id === invoice.id) break;
+      const lines = await this.purchaseInvoiceLines.find({
+        where: { tenantId: sibling.tenantId, purchaseInvoiceId: sibling.id },
+      });
+      if (lines.length > 0) continue;
+      try {
+        await this.dataSource.transaction(async (manager) => {
+          const invoiceLines = manager.getRepository(PurchaseInvoiceLineEntity);
+          const current = await invoiceLines.find({
+            where: { tenantId: sibling.tenantId, purchaseInvoiceId: sibling.id },
+          });
+          if (current.length > 0) return;
+          await this.reconstructAndPersistIssuedLines(manager, sibling);
+        });
+      } catch {
+        // Leave sibling empty; continue with the target invoice.
+      }
+    }
+  }
+
+  private async reconstructAndPersistIssuedLines(
+    manager: EntityManager,
+    invoice: PurchaseInvoiceEntity,
+  ): Promise<PurchaseInvoiceLineEntity[]> {
+    const orderLines = await manager.getRepository(PurchaseOrderLineEntity).find({
+      where: { tenantId: invoice.tenantId, purchaseOrderId: invoice.purchaseOrderId },
+      order: { createdAt: 'ASC' },
+    });
+    const alreadyInvoiced = await this.sumConsumedQtyByPoLine(
+      manager,
+      invoice.tenantId,
+      invoice.purchaseOrderId,
+      invoice.id,
+    );
+    const tenant = await manager.getRepository(TenantEntity).findOne({
+      where: { id: invoice.tenantId },
+    });
+    const baseCurrency = tenant?.baseCurrency?.trim().toUpperCase() || 'CNY';
+    const currency = (invoice.currency ?? 'CNY').trim().toUpperCase() || 'CNY';
+    const exchangeRate = Number(invoice.exchangeRate ?? 1);
+
+    const matchLines = reconstructIssuedApInvoiceLines({
+      poLines: orderLines.map((line) => ({
+        id: line.id,
+        receivedQuantity: Number(line.receivedQuantity),
+        unitPrice: Number(line.unitPrice),
+      })),
+      alreadyInvoicedByPoLineId: alreadyInvoiced,
+      headerTotalAmount: Number(invoice.totalAmount),
+      currency,
+      baseCurrency,
+      exchangeRate,
+    });
+    if (matchLines.length === 0) {
+      return [];
+    }
+    return this.replaceInvoiceLines(
+      manager.getRepository(PurchaseInvoiceLineEntity),
+      invoice.tenantId,
+      invoice.id,
+      matchLines,
+    );
+  }
+
   private async replaceInvoiceLines(
     invoiceLines: Repository<PurchaseInvoiceLineEntity>,
     tenantId: string,
@@ -967,7 +1164,11 @@ export class ApInvoiceService {
           purchaseOrderLineId: line.purchaseOrderLineId,
           quantity: String(round4(line.quantity)),
           unitPrice: String(round4(line.unitPrice)),
-          amount: String(moneyProduct(Number(line.quantity), Number(line.unitPrice))),
+          amount: String(
+            line.amount != null && Number.isFinite(Number(line.amount))
+              ? round4(Number(line.amount))
+              : moneyProduct(Number(line.quantity), Number(line.unitPrice)),
+          ),
         }),
       ),
     );
