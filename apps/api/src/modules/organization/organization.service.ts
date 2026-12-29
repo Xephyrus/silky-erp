@@ -118,6 +118,10 @@ export class OrganizationService {
       tenant.apMatchPriceTolerancePct = String(price);
       dirty = true;
     }
+    if (input.cnDnRequireSameSource !== undefined) {
+      tenant.cnDnRequireSameSource = Boolean(input.cnDnRequireSameSource);
+      dirty = true;
+    }
     if (!dirty) {
       return this.toTenantDto(tenant);
     }
@@ -133,6 +137,7 @@ export class OrganizationService {
       baseCurrency: row.baseCurrency || 'CNY',
       apMatchQtyTolerancePct: Number(row.apMatchQtyTolerancePct ?? 0),
       apMatchPriceTolerancePct: Number(row.apMatchPriceTolerancePct ?? 2),
+      cnDnRequireSameSource: Boolean(row.cnDnRequireSameSource),
       createdAt: row.createdAt.toISOString(),
     };
   }

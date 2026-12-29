@@ -27,6 +27,7 @@ import {
   PurchaseInvoiceEntity,
   PurchaseReturnEntity,
   PurchaseReturnLineEntity,
+  TenantEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
@@ -600,6 +601,20 @@ export class ApDebitNoteService {
       }
       if ((invoice.currency ?? 'CNY') !== (note.currency ?? 'CNY')) {
         throw new BadRequestException('purchase.debitNote.currencyMismatch');
+      }
+
+      const tenant = await manager.getRepository(TenantEntity).findOne({
+        where: { id: tenantId },
+      });
+      const noteOrderId = note.purchaseOrderId?.trim() || null;
+      const invoiceOrderId = invoice.purchaseOrderId?.trim() || null;
+      if (
+        tenant?.cnDnRequireSameSource &&
+        noteOrderId &&
+        invoiceOrderId &&
+        noteOrderId !== invoiceOrderId
+      ) {
+        throw new BadRequestException('purchase.debitNote.sourceOrderMismatch');
       }
 
       const noteTotal = round4(Number(note.totalAmount));

@@ -62,6 +62,7 @@ export const organizationApi = {
     baseCurrency: string;
     apMatchQtyTolerancePct?: number;
     apMatchPriceTolerancePct?: number;
+    cnDnRequireSameSource?: boolean;
   }) => apiPut<TenantDto>('/tenants/current', body),
   listOrganizations: (type?: 'ORGANIZATION' | 'DEPARTMENT') =>
     apiGet<OrganizationDto[]>(

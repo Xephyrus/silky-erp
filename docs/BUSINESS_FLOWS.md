@@ -166,7 +166,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
+采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后 API 硬拦跨源（两侧订单 id 均非空且不等）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
 
 ---
 
@@ -213,7 +213,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
+销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。目标发票与贷项销售单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后 API 硬拦跨源（两侧订单 id 均非空且不等）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
 
 ---
 

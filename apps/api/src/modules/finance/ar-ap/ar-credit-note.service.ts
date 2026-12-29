@@ -27,6 +27,7 @@ import {
   SalesInvoiceEntity,
   SalesReturnEntity,
   SalesReturnLineEntity,
+  TenantEntity,
 } from '@silky/database';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
@@ -604,6 +605,20 @@ export class ArCreditNoteService {
       }
       if ((invoice.currency ?? 'CNY') !== (note.currency ?? 'CNY')) {
         throw new BadRequestException('sales.creditNote.currencyMismatch');
+      }
+
+      const tenant = await manager.getRepository(TenantEntity).findOne({
+        where: { id: tenantId },
+      });
+      const noteOrderId = note.salesOrderId?.trim() || null;
+      const invoiceOrderId = invoice.salesOrderId?.trim() || null;
+      if (
+        tenant?.cnDnRequireSameSource &&
+        noteOrderId &&
+        invoiceOrderId &&
+        noteOrderId !== invoiceOrderId
+      ) {
+        throw new BadRequestException('sales.creditNote.sourceOrderMismatch');
       }
 
       const noteTotal = round4(Number(note.totalAmount));

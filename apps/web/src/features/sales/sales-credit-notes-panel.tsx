@@ -23,7 +23,7 @@ import type {
 } from '@silky/contracts';
 import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
-import { salesCreditNoteApi } from '../../lib/api';
+import { organizationApi, salesCreditNoteApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { formatMoney } from './sales-helpers';
@@ -75,10 +75,26 @@ export function SalesCreditNotesPanel({
   const [cnPayBanks, setCnPayBanks] = useState<Record<string, string>>({});
   const [cnApplyInvoiceById, setCnApplyInvoiceById] = useState<Record<string, string>>({});
   const [cnApplyAmounts, setCnApplyAmounts] = useState<Record<string, string>>({});
+  const [requireSameSource, setRequireSameSource] = useState(false);
 
   useEffect(() => {
     setCnReturnId((value) => value || creditableReturns[0]?.id || '');
   }, [creditableReturns]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void organizationApi
+      .currentTenant()
+      .then((tenant) => {
+        if (!cancelled) setRequireSameSource(Boolean(tenant?.cnDnRequireSameSource));
+      })
+      .catch(() => {
+        if (!cancelled) setRequireSameSource(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function onCreateSalesCreditNote(event: SubmitEvent) {
     event.preventDefault();
@@ -200,6 +216,7 @@ export function SalesCreditNotesPanel({
     }
     const targetInvoice = openInvoices.find((inv) => inv.id === salesInvoiceId);
     if (
+      !requireSameSource &&
       doc.salesOrderId &&
       targetInvoice?.salesOrderId &&
       doc.salesOrderId !== targetInvoice.salesOrderId
@@ -422,13 +439,20 @@ export function SalesCreditNotesPanel({
                               .filter(
                                 (inv) =>
                                   inv.customerId === doc.customerId &&
-                                  (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY'),
+                                  (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY') &&
+                                  !(
+                                    requireSameSource &&
+                                    doc.salesOrderId &&
+                                    inv.salesOrderId &&
+                                    doc.salesOrderId !== inv.salesOrderId
+                                  ),
                               )
                               .map((inv) => (
                                 <NativeSelectOption key={inv.id} value={inv.id}>
                                   {inv.number} ·{' '}
                                   {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
-                                  {doc.salesOrderId &&
+                                  {!requireSameSource &&
+                                  doc.salesOrderId &&
                                   inv.salesOrderId &&
                                   doc.salesOrderId !== inv.salesOrderId
                                     ? ` · ${t('sales.creditNote.sourceMismatchShort')}`
@@ -436,7 +460,12 @@ export function SalesCreditNotesPanel({
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>
-                          {sourceMismatch ? (
+                          {requireSameSource && doc.salesOrderId ? (
+                            <span className="status-msg m-0 w-full text-xs">
+                              {t('sales.creditNote.sourceMismatchHintLocked')}
+                            </span>
+                          ) : null}
+                          {!requireSameSource && sourceMismatch ? (
                             <span className="status-msg m-0 w-full text-xs">
                               {t('sales.creditNote.sourceMismatchHint')}
                             </span>

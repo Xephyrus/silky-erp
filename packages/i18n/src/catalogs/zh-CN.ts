@@ -141,6 +141,9 @@ export const zhCN = {
   'org.baseCurrency.current': '当前租户 {name} · 本位币 {currency}',
   'org.apMatch.qtyTolerance': 'AP 数量容差 %',
   'org.apMatch.priceTolerance': 'AP 单价容差 %',
+  'org.cnDnRequireSameSource': '贷借项核销须同源订单',
+  'org.cnDnRequireSameSource.hint':
+    '开启后，销售贷项/采购借项只能核销到同源销售单/采购单的发票；任一侧无订单号时仍允许。关闭时仅控制台提示确认。',
   'org.apMatch.hint':
     '默认数量 0%、单价 2%。开账数量不得超过已收×(1+数量容差)；单价相对 PO 偏离不得超过单价容差。',
   'org.baseCurrency.blockedByForeignDocs': '已有外币应收/应付单据，无法更改本位币',
@@ -1810,9 +1813,12 @@ export const zhCN = {
   'purchase.debitNote.applyAmountPlaceholder': '核销金额',
   'purchase.debitNote.sourceMismatchHint':
     '所选账单关联的采购单与原借项来源采购单不同，系统允许跨单核销，请确认。',
+  'purchase.debitNote.sourceMismatchHintLocked':
+    '租户已开启同源限制：只能核销到同源采购单的账单。',
   'purchase.debitNote.sourceMismatchShort': '⚠ 不同源单',
   'purchase.debitNote.sourceMismatchConfirm':
     '所选账单关联的采购单与原借项来源采购单不同，仍要核销吗？',
+  'purchase.debitNote.sourceOrderMismatch': '租户要求同源核销：借项与目标账单的采购单不一致',
   'purchase.debitNote.applyInvoiceRequired': '请选择要核销的采购账单',
   'purchase.debitNote.applyAmountInvalid': '请填写正数核销金额',
   'purchase.debitNote.applied':
@@ -2086,9 +2092,12 @@ export const zhCN = {
   'sales.creditNote.applyAmountPlaceholder': '核销金额',
   'sales.creditNote.sourceMismatchHint':
     '所选发票关联的销售单与原贷项来源销售单不同，系统允许跨单核销，请确认。',
+  'sales.creditNote.sourceMismatchHintLocked':
+    '租户已开启同源限制：只能核销到同源销售单的发票。',
   'sales.creditNote.sourceMismatchShort': '⚠ 不同源单',
   'sales.creditNote.sourceMismatchConfirm':
     '所选发票关联的销售单与原贷项来源销售单不同，仍要核销吗？',
+  'sales.creditNote.sourceOrderMismatch': '租户要求同源核销：贷项与目标发票的销售单不一致',
   'sales.creditNote.applyInvoiceRequired': '请选择要核销的销售发票',
   'sales.creditNote.applyAmountInvalid': '请填写正数核销金额',
   'sales.creditNote.applied':

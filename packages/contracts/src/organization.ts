@@ -12,6 +12,11 @@ export interface TenantDto {
   apMatchQtyTolerancePct: number;
   /** AP three-way match unit-price variance tolerance percent (default 2). */
   apMatchPriceTolerancePct: number;
+  /**
+   * When true, credit/debit note apply onto invoices requires the same
+   * sales/purchase order when both sides have an order id (default false).
+   */
+  cnDnRequireSameSource: boolean;
   createdAt: string;
 }
 
@@ -20,6 +25,7 @@ export interface UpdateTenantRequest {
   baseCurrency: string;
   apMatchQtyTolerancePct?: number;
   apMatchPriceTolerancePct?: number;
+  cnDnRequireSameSource?: boolean;
 }
 
 export interface OrganizationDto extends TenantScoped {

@@ -23,7 +23,7 @@ import type {
 } from '@silky/contracts';
 import { Pager } from '../../components/pager';
 import { StatusBadge } from '../../components/status-badge';
-import { purchaseDebitNoteApi } from '../../lib/api';
+import { organizationApi, purchaseDebitNoteApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { formatMoney } from './purchase-helpers';
@@ -75,10 +75,26 @@ export function PurchaseDebitNotesPanel({
   const [dnPayBanks, setDnPayBanks] = useState<Record<string, string>>({});
   const [dnApplyInvoiceById, setDnApplyInvoiceById] = useState<Record<string, string>>({});
   const [dnApplyAmounts, setDnApplyAmounts] = useState<Record<string, string>>({});
+  const [requireSameSource, setRequireSameSource] = useState(false);
 
   useEffect(() => {
     setDnReturnId((value) => value || debitableReturns[0]?.id || '');
   }, [debitableReturns]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void organizationApi
+      .currentTenant()
+      .then((tenant) => {
+        if (!cancelled) setRequireSameSource(Boolean(tenant?.cnDnRequireSameSource));
+      })
+      .catch(() => {
+        if (!cancelled) setRequireSameSource(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function onCreatePurchaseDebitNote(event: SubmitEvent) {
     event.preventDefault();
@@ -200,6 +216,7 @@ export function PurchaseDebitNotesPanel({
     }
     const targetInvoice = openInvoices.find((inv) => inv.id === purchaseInvoiceId);
     if (
+      !requireSameSource &&
       doc.purchaseOrderId &&
       targetInvoice?.purchaseOrderId &&
       doc.purchaseOrderId !== targetInvoice.purchaseOrderId
@@ -425,13 +442,20 @@ export function PurchaseDebitNotesPanel({
                               .filter(
                                 (inv) =>
                                   inv.vendorId === doc.vendorId &&
-                                  (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY'),
+                                  (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY') &&
+                                  !(
+                                    requireSameSource &&
+                                    doc.purchaseOrderId &&
+                                    inv.purchaseOrderId &&
+                                    doc.purchaseOrderId !== inv.purchaseOrderId
+                                  ),
                               )
                               .map((inv) => (
                                 <NativeSelectOption key={inv.id} value={inv.id}>
                                   {inv.number} ·{' '}
                                   {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
-                                  {doc.purchaseOrderId &&
+                                  {!requireSameSource &&
+                                  doc.purchaseOrderId &&
                                   inv.purchaseOrderId &&
                                   doc.purchaseOrderId !== inv.purchaseOrderId
                                     ? ` · ${t('purchase.debitNote.sourceMismatchShort')}`
@@ -439,7 +463,12 @@ export function PurchaseDebitNotesPanel({
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>
-                          {sourceMismatch ? (
+                          {requireSameSource && doc.purchaseOrderId ? (
+                            <span className="status-msg m-0 w-full text-xs">
+                              {t('purchase.debitNote.sourceMismatchHintLocked')}
+                            </span>
+                          ) : null}
+                          {!requireSameSource && sourceMismatch ? (
                             <span className="status-msg m-0 w-full text-xs">
                               {t('purchase.debitNote.sourceMismatchHint')}
                             </span>

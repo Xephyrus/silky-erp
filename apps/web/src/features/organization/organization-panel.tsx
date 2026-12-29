@@ -1,9 +1,17 @@
 'use client';
 
-import { Input, Table, TableBody, TableCell, TableHead, TableRow } from '@silky/ui';
+import {
+  Button,
+  Checkbox,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+} from '@silky/ui';
 
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
-import { Button } from '@silky/ui';
 import type { AuthUserDto, TenantDto } from '@silky/contracts';
 import { ApiError, fetchMe, organizationApi } from '../../lib/api';
 import { PageHeaderHeading } from '../../components/console-icons';
@@ -23,6 +31,7 @@ export function OrganizationPanel() {
   const [baseCurrencyDraft, setBaseCurrencyDraft] = useState('CNY');
   const [qtyTolDraft, setQtyTolDraft] = useState('0');
   const [priceTolDraft, setPriceTolDraft] = useState('2');
+  const [cnDnSameSourceDraft, setCnDnSameSourceDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,6 +53,7 @@ export function OrganizationPanel() {
       setBaseCurrencyDraft(current?.baseCurrency ?? 'CNY');
       setQtyTolDraft(String(current?.apMatchQtyTolerancePct ?? 0));
       setPriceTolDraft(String(current?.apMatchPriceTolerancePct ?? 2));
+      setCnDnSameSourceDraft(Boolean(current?.cnDnRequireSameSource));
     } catch (err) {
       setError(formatPanelError(err, t) || t('common.loadFailed'));
     }
@@ -85,11 +95,13 @@ export function OrganizationPanel() {
         baseCurrency: baseCurrencyDraft.trim().toUpperCase(),
         apMatchQtyTolerancePct: Number.isFinite(qtyTol) ? qtyTol : 0,
         apMatchPriceTolerancePct: Number.isFinite(priceTol) ? priceTol : 2,
+        cnDnRequireSameSource: cnDnSameSourceDraft,
       });
       setTenant(updated);
       setBaseCurrencyDraft(updated.baseCurrency);
       setQtyTolDraft(String(updated.apMatchQtyTolerancePct));
       setPriceTolDraft(String(updated.apMatchPriceTolerancePct));
+      setCnDnSameSourceDraft(Boolean(updated.cnDnRequireSameSource));
       setMessage(t('org.baseCurrency.saved', { currency: updated.baseCurrency }));
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -141,6 +153,14 @@ export function OrganizationPanel() {
               onChange={(e) => setPriceTolDraft(e.target.value)}
             />
           </label>
+          <label className="flex items-center gap-2 self-end pb-2">
+            <Checkbox
+              id="org-cn-dn-same-source"
+              checked={cnDnSameSourceDraft}
+              onCheckedChange={(v) => setCnDnSameSourceDraft(v === true)}
+            />
+            <span>{t('org.cnDnRequireSameSource')}</span>
+          </label>
           <div className="form-actions">
             <Button type="submit" disabled={currencyBusy || !tenant}>
               {t('org.baseCurrency.save')}
@@ -148,6 +168,7 @@ export function OrganizationPanel() {
           </div>
         </form>
         <p className="status-msg mt-0">{t('org.apMatch.hint')}</p>
+        <p className="status-msg mt-0">{t('org.cnDnRequireSameSource.hint')}</p>
         {tenant ? (
           <p className="status-msg m-0">
             {t('org.baseCurrency.current', {

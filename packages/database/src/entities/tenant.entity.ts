@@ -47,6 +47,13 @@ export class TenantEntity {
   })
   apMatchPriceTolerancePct!: string;
 
+  /**
+   * When true, CN→SI / DN→PI apply rejects cross-order targets when both
+   * sides have a sales/purchase order id.
+   */
+  @Column({ name: 'cn_dn_require_same_source', type: 'boolean', default: false })
+  cnDnRequireSameSource!: boolean;
+
   @CreateDateColumn({ name: 'created_at', type: dateTimeType() })
   createdAt!: Date;
 

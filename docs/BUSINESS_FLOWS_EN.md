@@ -166,7 +166,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). Applications can be reversed with `reversed_at` and GL reversal.
+Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; tenant `cnDnRequireSameSource` hard-blocks cross-order apply when both order ids are set. Applications can be reversed with `reversed_at` and GL reversal.
 
 ---
 
@@ -207,7 +207,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). A different SO on the target invoice is confirmed in the console; tenant `cnDnRequireSameSource` hard-blocks cross-order apply when both order ids are set. Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
 
 ---
 

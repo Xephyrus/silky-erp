@@ -6450,6 +6450,137 @@ try {
     ok: dnOverApplyBlocked,
   });
 
+  const lockTenant = await req('/tenants/current', { token });
+  const tenantAfterSameSourceOn = await req('/tenants/current', {
+    method: 'PUT',
+    token,
+    body: {
+      baseCurrency: lockTenant.baseCurrency || 'CNY',
+      cnDnRequireSameSource: true,
+    },
+  });
+  results.push({
+    step: 'tenant-cn-dn-require-same-source-on',
+    ok: tenantAfterSameSourceOn?.cnDnRequireSameSource === true,
+    flag: tenantAfterSameSourceOn?.cnDnRequireSameSource,
+  });
+
+  let dnCrossSourceBlocked = false;
+  try {
+    await req(`/purchase-debit-notes/${issuedDebitNote.id}/apply`, {
+      method: 'POST',
+      token,
+      body: {
+        purchaseInvoiceId: dnTargetInvoice.id,
+        amount: Number(Math.min(expectedDnOpenAfterApply, 0.01).toFixed(4)),
+      },
+    });
+  } catch (error) {
+    dnCrossSourceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'purchase-debit-note-cross-source-blocked-when-required',
+    ok: dnCrossSourceBlocked && expectedDnOpenAfterApply > 1e-9,
+    remaining: expectedDnOpenAfterApply,
+  });
+
+  // Same-source apply under lock: dedicated PO → receive → PI → PR → DN → apply onto that PI.
+  const sameSourcePo = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      lines: [{ itemId: item.id, quantity: 1, unitPrice: 12 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, sameSourcePo.id);
+  await req(`/purchase-orders/${sameSourcePo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: sameSourcePo.lines[0].id, quantity: 1 }],
+    },
+  });
+  const sameSourcePi = await submitAndApprovePurchaseInvoice(
+    token,
+    (
+      await req('/purchase-invoices', {
+        method: 'POST',
+        token,
+        body: { purchaseOrderId: sameSourcePo.id, notes: 'smoke DN same-source PI' },
+      })
+    ).id,
+  );
+  const sameSourcePr = await req('/purchase-returns', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      purchaseOrderId: sameSourcePo.id,
+      reason: 'smoke DN same-source return',
+      lines: [
+        {
+          itemId: item.id,
+          quantity: 1,
+          unitPrice: 12,
+          purchaseOrderLineId: sameSourcePo.lines[0].id,
+        },
+      ],
+    },
+  });
+  await submitAndApprovePurchaseReturn(token, sameSourcePr.id);
+  await req(`/purchase-returns/${sameSourcePr.id}/return`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ lineId: sameSourcePr.lines[0].id, quantity: 1 }],
+    },
+  });
+  const sameSourceDn = await submitAndApprovePurchaseDebitNote(
+    token,
+    (
+      await req('/purchase-debit-notes', {
+        method: 'POST',
+        token,
+        body: { purchaseReturnId: sameSourcePr.id, notes: 'smoke DN same-source' },
+      })
+    ).id,
+  );
+  const sameSourceApplied = await req(`/purchase-debit-notes/${sameSourceDn.id}/apply`, {
+    method: 'POST',
+    token,
+    body: {
+      purchaseInvoiceId: sameSourcePi.id,
+      amount: Number(sameSourceDn.totalAmount),
+    },
+  });
+  results.push({
+    step: 'purchase-debit-note-same-source-allowed-when-required',
+    ok:
+      sameSourceDn.purchaseOrderId === sameSourcePo.id &&
+      sameSourcePi.purchaseOrderId === sameSourcePo.id &&
+      Number(sameSourceApplied.paidAmount) === Number(sameSourceDn.totalAmount) &&
+      (sameSourceApplied.applications?.length ?? 0) >= 1,
+    notePo: sameSourceDn.purchaseOrderId,
+    invoicePo: sameSourcePi.purchaseOrderId,
+    paidAmount: sameSourceApplied.paidAmount,
+  });
+
+  const tenantAfterSameSourceOff = await req('/tenants/current', {
+    method: 'PUT',
+    token,
+    body: {
+      baseCurrency: lockTenant.baseCurrency || 'CNY',
+      cnDnRequireSameSource: false,
+    },
+  });
+  results.push({
+    step: 'tenant-cn-dn-require-same-source-off',
+    ok: tenantAfterSameSourceOff?.cnDnRequireSameSource === false,
+    flag: tenantAfterSameSourceOff?.cnDnRequireSameSource,
+  });
+
   let duplicateDebitNoteBlocked = false;
   try {
     await req('/purchase-debit-notes', {

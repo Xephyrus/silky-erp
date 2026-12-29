@@ -144,6 +144,9 @@ export const en: Record<MessageKey, string> = {
   'org.baseCurrency.current': 'Tenant {name} · base {currency}',
   'org.apMatch.qtyTolerance': 'AP qty tolerance %',
   'org.apMatch.priceTolerance': 'AP price tolerance %',
+  'org.cnDnRequireSameSource': 'CN/DN apply must match source order',
+  'org.cnDnRequireSameSource.hint':
+    'When on, sales credit / purchase debit notes may only apply onto invoices sharing the same sales/purchase order (when both sides have an order id). When off, the console only warns before confirm.',
   'org.apMatch.hint':
     'Defaults: qty 0%, price 2%. Billed qty cannot exceed received×(1+qty tol); unit price variance vs PO cannot exceed price tol.',
   'org.baseCurrency.blockedByForeignDocs':
@@ -1891,6 +1894,10 @@ export const en: Record<MessageKey, string> = {
   'purchase.debitNote.applyAmountPlaceholder': 'Apply amount',
   'purchase.debitNote.sourceMismatchHint':
     'The selected bill belongs to a different purchase order than the debit note source; cross-order application is allowed, please confirm.',
+  'purchase.debitNote.sourceMismatchHintLocked':
+    'Tenant same-source lock is on: only bills from the same purchase order can be applied.',
+  'purchase.debitNote.sourceOrderMismatch':
+    'Tenant requires same-source apply: debit note and target bill purchase orders differ',
   'purchase.debitNote.sourceMismatchShort': '⚠ different order',
   'purchase.debitNote.sourceMismatchConfirm':
     'The selected bill is linked to a different purchase order than the debit note source. Apply anyway?',
@@ -2188,6 +2195,10 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.applyAmountPlaceholder': 'Apply amount',
   'sales.creditNote.sourceMismatchHint':
     'The selected invoice belongs to a different sales order than the credit note source; cross-order application is allowed, please confirm.',
+  'sales.creditNote.sourceMismatchHintLocked':
+    'Tenant same-source lock is on: only invoices from the same sales order can be applied.',
+  'sales.creditNote.sourceOrderMismatch':
+    'Tenant requires same-source apply: credit note and target invoice sales orders differ',
   'sales.creditNote.sourceMismatchShort': '⚠ different order',
   'sales.creditNote.sourceMismatchConfirm':
     'The selected invoice is linked to a different sales order than the credit note source. Apply anyway?',
