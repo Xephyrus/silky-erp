@@ -166,7 +166,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后 API 硬拦跨源（两侧订单 id 均非空且不等）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
+采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
 
 ---
 
@@ -213,7 +213,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。目标发票与贷项销售单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后 API 硬拦跨源（两侧订单 id 均非空且不等）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
+销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。目标发票与贷项销售单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
 
 ---
 
@@ -388,7 +388,7 @@ flowchart TD
   Recon -->|reopen| Stmt
 ```
 
-- 建议勾对：未匹配行与候选按同号 + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；优先精确金额，可选 `feeTolerance` 绝对容差（UNDER：银行净额小于凭证开放额；OVER：银行含费大于开放额，确认时传 `amount` 拆分行）；歧义跳过；控制台可调日期窗口与容差并逐条勾选后 `confirm-matches`；OVER 拆分后的手续费余行需手挂凭证或不匹配（不自动过账手续费）。
+- 建议勾对：未匹配行与候选按同号 + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；分两阶段建议：先为所有流水保留全局唯一精确匹配，再对剩余流水用剩余候选按可选 `feeTolerance` 绝对容差匹配（UNDER：银行净额小于凭证开放额；OVER：银行含费大于开放额，确认时传 `amount` 拆分行），早期容差建议不抢占后续精确匹配；歧义跳过（精确候选并列时不回退容差）；控制台可调日期窗口与容差并逐条勾选后 `confirm-matches`；OVER 拆分后的手续费余行需手挂凭证或不匹配（不自动过账手续费）。
 
 ### 8.3 汇兑与现金流
 
@@ -438,7 +438,7 @@ flowchart LR
   Report -->|payrollDeductAnomalies| Payroll[Payroll_gross_deduct]
 ```
 
-班次主档 `payrollDeductAnomalies`（新建默认关；既有班次迁移关闭；启用需控制台确认）：迟到/早退按分钟、缺卡/`MISSING_OUT` 按应勤分钟，× `base/21.75/8/60` 扣应发；全额批准请假日和已登记节假日跳过；请假 `daySession=AM|PM`（同日且 `days=0.5`）分别豁免迟到或早退，缺卡/缺下班卡按半班计；`FULL` 且不足整日的等比半日仍只折缺卡分钟、迟到/早退照计。班次规则按生效日期保留历史版本（修改规则字段时从 `ruleEffectiveFrom` 起追加，历史日期按旧版本）；薪资只在员工在职区间内、且截至业务昨日计算，未来/当日未完成不计缺卡。
+班次主档 `payrollDeductAnomalies`（新建默认关；既有班次迁移关闭；启用需控制台确认）：迟到/早退按分钟、缺卡/`MISSING_OUT` 按应勤分钟，× `base/21.75/8/60` 扣应发；全额批准请假日和已登记节假日跳过；请假 `daySession=AM|PM`（同日且 `days=0.5`）的迟到/早退最多豁免半天应勤分钟（超出部分仍计异常），缺卡/缺下班卡按半班计；`FULL` 且不足整日的等比半日仍只折缺卡分钟、迟到/早退照计。班次规则按生效日期保留历史版本（修改规则字段时从 `ruleEffectiveFrom` 起追加，历史日期按旧版本）；薪资只在员工在职区间内、且截至业务昨日计算，未来/当日未完成不计缺卡。
 
 ### 9.3 月薪
 

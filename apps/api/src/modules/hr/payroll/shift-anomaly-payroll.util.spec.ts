@@ -108,18 +108,30 @@ describe('shift-anomaly-payroll', () => {
       },
     ]);
     expect(am).toEqual({ fraction: 0.5, session: LeaveDaySession.AM });
-    expect(
-      anomalyMinutesForRow(
-        { kind: 'LATE', lateMinutes: 15, earlyLeaveMinutes: 0, expectedMinutes: 480 },
-        am,
-      ),
-    ).toBe(0);
-    expect(
-      anomalyMinutesForRow(
-        { kind: 'EARLY_LEAVE', lateMinutes: 0, earlyLeaveMinutes: 20, expectedMinutes: 480 },
-        am,
-      ),
-    ).toBe(20);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'LATE', lateMinutes: 15, earlyLeaveMinutes: 0, expectedMinutes: 480 },
+      am,
+    ),
+  ).toBe(0);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'LATE', lateMinutes: 300, earlyLeaveMinutes: 0, expectedMinutes: 480 },
+      am,
+    ),
+  ).toBe(60);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'EARLY_LEAVE', lateMinutes: 0, earlyLeaveMinutes: 20, expectedMinutes: 480 },
+      am,
+    ),
+  ).toBe(20);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'LATE_AND_EARLY', lateMinutes: 300, earlyLeaveMinutes: 500, expectedMinutes: 480 },
+      am,
+    ),
+  ).toBe(560);
     expect(
       anomalyMinutesForRow(
         { kind: 'LATE_AND_EARLY', lateMinutes: 15, earlyLeaveMinutes: 20, expectedMinutes: 480 },
@@ -142,24 +154,42 @@ describe('shift-anomaly-payroll', () => {
       },
     ]);
     expect(pm).toEqual({ fraction: 0.5, session: LeaveDaySession.PM });
-    expect(
-      anomalyMinutesForRow(
-        { kind: 'LATE', lateMinutes: 15, earlyLeaveMinutes: 0, expectedMinutes: 480 },
-        pm,
-      ),
-    ).toBe(15);
-    expect(
-      anomalyMinutesForRow(
-        { kind: 'EARLY_LEAVE', lateMinutes: 0, earlyLeaveMinutes: 20, expectedMinutes: 480 },
-        pm,
-      ),
-    ).toBe(0);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'LATE', lateMinutes: 15, earlyLeaveMinutes: 0, expectedMinutes: 480 },
+      pm,
+    ),
+  ).toBe(15);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'LATE', lateMinutes: 300, earlyLeaveMinutes: 0, expectedMinutes: 480 },
+      pm,
+    ),
+  ).toBe(300);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'EARLY_LEAVE', lateMinutes: 0, earlyLeaveMinutes: 20, expectedMinutes: 480 },
+      pm,
+    ),
+  ).toBe(0);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'EARLY_LEAVE', lateMinutes: 0, earlyLeaveMinutes: 300, expectedMinutes: 480 },
+      pm,
+    ),
+  ).toBe(60);
     expect(
       anomalyMinutesForRow(
         { kind: 'LATE_AND_EARLY', lateMinutes: 15, earlyLeaveMinutes: 20, expectedMinutes: 480 },
-        pm,
-      ),
-    ).toBe(15);
+      pm,
+    ),
+  ).toBe(15);
+  expect(
+    anomalyMinutesForRow(
+      { kind: 'LATE_AND_EARLY', lateMinutes: 300, earlyLeaveMinutes: 300, expectedMinutes: 480 },
+      pm,
+    ),
+  ).toBe(360);
   });
 
   it('treats AM+PM on the same day as a full waive', () => {

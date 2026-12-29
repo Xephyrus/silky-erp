@@ -215,8 +215,16 @@ export function SalesCreditNotesPanel({
       return;
     }
     const targetInvoice = openInvoices.find((inv) => inv.id === salesInvoiceId);
-    if (
-      !requireSameSource &&
+    if (requireSameSource) {
+      if (!doc.salesOrderId || !targetInvoice?.salesOrderId) {
+        onError(t('sales.creditNote.sourceOrderRequired'));
+        return;
+      }
+      if (doc.salesOrderId !== targetInvoice.salesOrderId) {
+        onError(t('sales.creditNote.sourceOrderMismatch'));
+        return;
+      }
+    } else if (
       doc.salesOrderId &&
       targetInvoice?.salesOrderId &&
       doc.salesOrderId !== targetInvoice.salesOrderId
@@ -440,12 +448,12 @@ export function SalesCreditNotesPanel({
                                 (inv) =>
                                   inv.customerId === doc.customerId &&
                                   (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY') &&
-                                  !(
-                                    requireSameSource &&
-                                    doc.salesOrderId &&
-                                    inv.salesOrderId &&
-                                    doc.salesOrderId !== inv.salesOrderId
-                                  ),
+                                  (!requireSameSource ||
+                                    Boolean(
+                                      doc.salesOrderId &&
+                                        inv.salesOrderId &&
+                                        doc.salesOrderId === inv.salesOrderId,
+                                    )),
                               )
                               .map((inv) => (
                                 <NativeSelectOption key={inv.id} value={inv.id}>
@@ -460,6 +468,11 @@ export function SalesCreditNotesPanel({
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>
+                          {requireSameSource && !doc.salesOrderId ? (
+                            <span className="status-msg m-0 w-full text-xs">
+                              {t('sales.creditNote.sourceMismatchHintLockedMissing')}
+                            </span>
+                          ) : null}
                           {requireSameSource && doc.salesOrderId ? (
                             <span className="status-msg m-0 w-full text-xs">
                               {t('sales.creditNote.sourceMismatchHintLocked')}

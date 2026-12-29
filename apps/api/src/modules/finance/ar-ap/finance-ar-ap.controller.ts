@@ -304,7 +304,7 @@ export class FinanceArApController {
     };
   }
 
-  /** Smoke-only when `SILKY_SMOKE_HOOKS=1`; otherwise 404. */
+  /** Smoke-only on non-production with `SILKY_SMOKE_HOOKS=1`; otherwise 404. */
   @Post('purchase-invoices/:id/smoke-clear-lines')
   @RequirePermissions('purchase_invoice:update')
   async smokeClearIssuedInvoiceLines(

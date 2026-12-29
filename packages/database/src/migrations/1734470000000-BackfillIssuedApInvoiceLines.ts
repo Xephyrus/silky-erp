@@ -170,10 +170,10 @@ export class BackfillIssuedApInvoiceLines1734470000000 implements MigrationInter
       const poLines: Array<{
         id: string;
         received_quantity: string;
-        unit_price: string;
+        unitPrice: string;
       }> = await queryRunner.query(
         `
-          SELECT "id", "received_quantity", "unit_price"
+          SELECT "id", "received_quantity", "unitPrice"
           FROM "purchase_order_lines"
           WHERE "tenant_id" = $1
             AND "purchase_order_id" = $2
@@ -212,7 +212,7 @@ export class BackfillIssuedApInvoiceLines1734470000000 implements MigrationInter
         poLines: poLines.map((line) => ({
           id: line.id,
           receivedQuantity: Number(line.received_quantity),
-          unitPrice: Number(line.unit_price),
+          unitPrice: Number(line.unitPrice),
         })),
         alreadyInvoicedByPoLineId: alreadyInvoiced,
         headerTotalAmount: Number(invoice.total_amount),

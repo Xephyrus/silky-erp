@@ -115,8 +115,12 @@ function normalizeCoverage(
 /**
  * Billable anomaly minutes for one compare row.
  * - Full leave (fraction ≥ 1): waive all.
- * - AM: waive late; keep early; missing punches at half expected.
- * - PM: waive early; keep late; missing punches at half expected.
+ * - AM: waive up to half of expected minutes of lateness; keep early;
+ *   missing punches at half expected.
+ * - PM: waive up to half of expected minutes of early leave; keep late;
+ *   missing punches at half expected.
+ * The half-expected cap approximates the leave-covered half of a standard
+ * shift; lateness/early leave beyond that half still reduces pay.
  * - FULL with fraction &lt; 1: only reduce NO_PUNCH / MISSING_OUT proportionally.
  */
 export function anomalyMinutesForRow(
@@ -134,15 +138,16 @@ export function anomalyMinutesForRow(
   const late = Math.max(0, Number(row.lateMinutes) || 0);
   const early = Math.max(0, Number(row.earlyLeaveMinutes) || 0);
   const expected = Math.max(0, Number(row.expectedMinutes) || 0);
+  const halfExpected = expected * 0.5;
 
   if (session === LeaveDaySession.AM) {
     switch (row.kind) {
       case 'LATE':
-        return 0;
+        return Math.max(0, late - halfExpected);
       case 'EARLY_LEAVE':
         return early;
       case 'LATE_AND_EARLY':
-        return early;
+        return Math.max(0, late - halfExpected) + early;
       case 'NO_PUNCH':
       case 'MISSING_OUT':
         return expected * 0.5;
@@ -156,9 +161,9 @@ export function anomalyMinutesForRow(
       case 'LATE':
         return late;
       case 'EARLY_LEAVE':
-        return 0;
+        return Math.max(0, early - halfExpected);
       case 'LATE_AND_EARLY':
-        return late;
+        return late + Math.max(0, early - halfExpected);
       case 'NO_PUNCH':
       case 'MISSING_OUT':
         return expected * 0.5;

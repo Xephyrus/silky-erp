@@ -1013,13 +1013,16 @@ export class ApInvoiceService {
 
   /**
    * Smoke-only: hard-delete lines on an issued-family bill so lazy backfill
-   * can be exercised. Requires `SILKY_SMOKE_HOOKS=1`.
+   * can be exercised. Requires non-production NODE_ENV and `SILKY_SMOKE_HOOKS=1`.
    */
   async smokeClearIssuedInvoiceLines(
     tenantId: string,
     id: string,
   ): Promise<{ cleared: number }> {
-    if (process.env.SILKY_SMOKE_HOOKS !== '1') {
+    if (
+      process.env.NODE_ENV === 'production' ||
+      process.env.SILKY_SMOKE_HOOKS !== '1'
+    ) {
       throw new NotFoundException('purchase.invoice.notFound');
     }
     const row = await this.purchaseInvoices.findOne({ where: { id, tenantId } });

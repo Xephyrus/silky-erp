@@ -418,4 +418,73 @@ describe('suggestBankReconMatches', () => {
     );
     expect(suggestions).toEqual([]);
   });
+
+  it('reserves an exact match for a later line before offering a tolerance match', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'A',
+          txnDate: '2026-01-01',
+          amount: 100,
+          matchedJournalLineId: null,
+        },
+        {
+          id: 'B',
+          txnDate: '2026-01-02',
+          amount: 98,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'J1',
+          entryDate: '2026-01-02',
+          openAmount: 98,
+        },
+      ],
+      { dateWindowDays: 3, feeTolerance: 5 },
+    );
+    expect(suggestions).toEqual([
+      {
+        lineId: 'B',
+        journalLineId: 'J1',
+        amount: 98,
+        dayDelta: 0,
+        kind: 'EXACT',
+        feeDelta: 0,
+      },
+    ]);
+  });
+
+  it('does not fall back to a tolerance suggestion when exact candidates are ambiguous', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'A',
+          txnDate: '2026-01-02',
+          amount: 100,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'J1',
+          entryDate: '2026-01-01',
+          openAmount: 100,
+        },
+        {
+          journalLineId: 'J2',
+          entryDate: '2026-01-03',
+          openAmount: 100,
+        },
+        {
+          journalLineId: 'J3',
+          entryDate: '2026-01-02',
+          openAmount: 101,
+        },
+      ],
+      { dateWindowDays: 3, feeTolerance: 5 },
+    );
+    expect(suggestions).toEqual([]);
+  });
 });

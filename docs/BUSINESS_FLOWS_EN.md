@@ -166,7 +166,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; tenant `cnDnRequireSameSource` hard-blocks cross-order apply when both order ids are set. Applications can be reversed with `reversed_at` and GL reversal.
+Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal.
 
 ---
 
@@ -207,7 +207,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). A different SO on the target invoice is confirmed in the console; tenant `cnDnRequireSameSource` hard-blocks cross-order apply when both order ids are set. Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). A different SO on the target invoice is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
 
 ---
 
@@ -369,7 +369,7 @@ flowchart TD
   Recon -->|reopen| Stmt
 ```
 
-- Suggestions: unmatched lines ↔ candidates by same sign + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1; exact amounts preferred, optional absolute `feeTolerance` (UNDER: bank less than open; OVER: bank exceeds open — confirm passes `amount` and splits the bank line); ambiguous skipped; the console can adjust the date window and fee tolerance and pick suggestions individually (all preselected) before `confirm-matches`. OVER fee remainders need a manual fee journal or stay unmatched (no auto fee GL).
+- Suggestions: unmatched lines ↔ candidates by same sign + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1; two-phase suggestions: globally unique exact matches are reserved for all lines first, then remaining lines try remaining candidates with optional absolute `feeTolerance` (UNDER: bank less than open; OVER: bank exceeds open — confirm passes `amount` and splits the bank line), so an earlier tolerance suggestion never takes a later exact match; ambiguous skipped (ties on exact candidates do not fall back to tolerance); the console can adjust the date window and fee tolerance and pick suggestions individually (all preselected) before `confirm-matches`. OVER fee remainders need a manual fee journal or stay unmatched (no auto fee GL).
 
 ### 8.3 FX and cash flow
 
@@ -417,7 +417,7 @@ flowchart LR
   Report -->|payrollDeductAnomalies| Payroll[Payroll_gross_deduct]
 ```
 
-Work-shift `payrollDeductAnomalies` (new shifts default off; existing shifts migrate off; enabling requires console confirmation): late/early by minutes, `NO_PUNCH`/`MISSING_OUT` by expected minutes, × `base/21.75/8/60` off gross; fully approved leave days and registered holidays are skipped; leave `daySession=AM|PM` (same day and `days=0.5`) waives late or early respectively and bills missing punches at half expected; `FULL` proportional half-days still only prorate missing-punch minutes and keep late/early billable. Penalty rules are effective-dated: changing rule fields appends a version from `ruleEffectiveFrom` and historical dates keep the old version. Payroll compares only within employment dates and through business yesterday, so future/incomplete days do not deduct.
+Work-shift `payrollDeductAnomalies` (new shifts default off; existing shifts migrate off; enabling requires console confirmation): late/early by minutes, `NO_PUNCH`/`MISSING_OUT` by expected minutes, × `base/21.75/8/60` off gross; fully approved leave days and registered holidays are skipped; leave `daySession=AM|PM` (same day and `days=0.5`) waives late/early only up to half of expected minutes (any excess remains billable) and bills missing punches at half expected; `FULL` proportional half-days still only prorate missing-punch minutes and keep late/early billable. Penalty rules are effective-dated: changing rule fields appends a version from `ruleEffectiveFrom` and historical dates keep the old version. Payroll compares only within employment dates and through business yesterday, so future/incomplete days do not deduct.
 
 ### 9.3 Monthly payroll
 

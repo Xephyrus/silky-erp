@@ -604,7 +604,7 @@ export const en: Record<MessageKey, string> = {
   'hr.shift.ruleEffectiveBeforePrevious':
     'Rule effective date cannot be earlier than the latest rule version ({date})',
   'hr.shift.anomalyRulesHint':
-    'Half-day leave is prorated at 0.5 day: only missing-punch minutes (no punch / missing out) are reduced proportionally; late/early minutes are not automatically waived. Registered holidays are excluded from anomalies.',
+    'Half-day leave is prorated at 0.5 day: AM leave waives lateness only up to half of expected minutes; PM leave waives early-leave minutes only up to half of expected minutes; any excess remains anomalous. Missing punches use half of expected minutes. Registered holidays are excluded.',
   'hr.shift.save': 'Save shift',
   'hr.shift.empty': 'No shifts',
   'hr.shift.created': 'Shift {code} created',
@@ -1896,8 +1896,12 @@ export const en: Record<MessageKey, string> = {
     'The selected bill belongs to a different purchase order than the debit note source; cross-order application is allowed, please confirm.',
   'purchase.debitNote.sourceMismatchHintLocked':
     'Tenant same-source lock is on: only bills from the same purchase order can be applied.',
+  'purchase.debitNote.sourceMismatchHintLockedMissing':
+    'Tenant same-source lock is on, but this debit note has no purchase order, so it cannot be applied.',
   'purchase.debitNote.sourceOrderMismatch':
     'Tenant requires same-source apply: debit note and target bill purchase orders differ',
+  'purchase.debitNote.sourceOrderRequired':
+    'Tenant requires same-source apply: both the debit note and target bill must reference the same purchase order',
   'purchase.debitNote.sourceMismatchShort': '⚠ different order',
   'purchase.debitNote.sourceMismatchConfirm':
     'The selected bill is linked to a different purchase order than the debit note source. Apply anyway?',
@@ -2197,8 +2201,12 @@ export const en: Record<MessageKey, string> = {
     'The selected invoice belongs to a different sales order than the credit note source; cross-order application is allowed, please confirm.',
   'sales.creditNote.sourceMismatchHintLocked':
     'Tenant same-source lock is on: only invoices from the same sales order can be applied.',
+  'sales.creditNote.sourceMismatchHintLockedMissing':
+    'Tenant same-source lock is on, but this credit note has no sales order, so it cannot be applied.',
   'sales.creditNote.sourceOrderMismatch':
     'Tenant requires same-source apply: credit note and target invoice sales orders differ',
+  'sales.creditNote.sourceOrderRequired':
+    'Tenant requires same-source apply: both the credit note and target invoice must reference the same sales order',
   'sales.creditNote.sourceMismatchShort': '⚠ different order',
   'sales.creditNote.sourceMismatchConfirm':
     'The selected invoice is linked to a different sales order than the credit note source. Apply anyway?',

@@ -584,7 +584,7 @@ export const zhCN = {
     '修改班次时间/休息/宽限/工作日或扣薪开关时，从生效日追加新规则；该日期之前按旧规则计算。留空表示今天。',
   'hr.shift.ruleEffectiveBeforePrevious': '规则生效日不能早于当前最新规则的生效日 {date}',
   'hr.shift.anomalyRulesHint':
-    '半天假按 0.5 天折算，仅按比例减少缺卡（无打卡/缺下班卡）分钟，迟到/早退分钟不自动豁免；已登记的节假日不计异常。',
+    '半天假按 0.5 天折算：AM 半日假最多豁免半天应勤分钟内的迟到分钟，PM 半日假最多豁免半天应勤分钟内的早退分钟，超出部分仍计异常；无打卡/缺下班卡按半天应勤扣减；已登记的节假日不计异常。',
   'hr.shift.save': '保存班次',
   'hr.shift.empty': '暂无班次',
   'hr.shift.created': '班次 {code} 已创建',
@@ -1815,10 +1815,14 @@ export const zhCN = {
     '所选账单关联的采购单与原借项来源采购单不同，系统允许跨单核销，请确认。',
   'purchase.debitNote.sourceMismatchHintLocked':
     '租户已开启同源限制：只能核销到同源采购单的账单。',
+  'purchase.debitNote.sourceMismatchHintLockedMissing':
+    '租户已开启同源限制，但该借项未关联采购单，无法核销。',
   'purchase.debitNote.sourceMismatchShort': '⚠ 不同源单',
   'purchase.debitNote.sourceMismatchConfirm':
     '所选账单关联的采购单与原借项来源采购单不同，仍要核销吗？',
   'purchase.debitNote.sourceOrderMismatch': '租户要求同源核销：借项与目标账单的采购单不一致',
+  'purchase.debitNote.sourceOrderRequired':
+    '租户要求同源核销：借项及其目标账单必须关联同一采购单',
   'purchase.debitNote.applyInvoiceRequired': '请选择要核销的采购账单',
   'purchase.debitNote.applyAmountInvalid': '请填写正数核销金额',
   'purchase.debitNote.applied':
@@ -2094,10 +2098,14 @@ export const zhCN = {
     '所选发票关联的销售单与原贷项来源销售单不同，系统允许跨单核销，请确认。',
   'sales.creditNote.sourceMismatchHintLocked':
     '租户已开启同源限制：只能核销到同源销售单的发票。',
+  'sales.creditNote.sourceMismatchHintLockedMissing':
+    '租户已开启同源限制，但该贷项未关联销售单，无法核销。',
   'sales.creditNote.sourceMismatchShort': '⚠ 不同源单',
   'sales.creditNote.sourceMismatchConfirm':
     '所选发票关联的销售单与原贷项来源销售单不同，仍要核销吗？',
   'sales.creditNote.sourceOrderMismatch': '租户要求同源核销：贷项与目标发票的销售单不一致',
+  'sales.creditNote.sourceOrderRequired':
+    '租户要求同源核销：贷项及其目标发票必须关联同一销售单',
   'sales.creditNote.applyInvoiceRequired': '请选择要核销的销售发票',
   'sales.creditNote.applyAmountInvalid': '请填写正数核销金额',
   'sales.creditNote.applied':

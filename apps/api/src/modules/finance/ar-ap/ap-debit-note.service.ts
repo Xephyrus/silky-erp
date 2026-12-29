@@ -608,13 +608,13 @@ export class ApDebitNoteService {
       });
       const noteOrderId = note.purchaseOrderId?.trim() || null;
       const invoiceOrderId = invoice.purchaseOrderId?.trim() || null;
-      if (
-        tenant?.cnDnRequireSameSource &&
-        noteOrderId &&
-        invoiceOrderId &&
-        noteOrderId !== invoiceOrderId
-      ) {
-        throw new BadRequestException('purchase.debitNote.sourceOrderMismatch');
+      if (tenant?.cnDnRequireSameSource) {
+        if (!noteOrderId || !invoiceOrderId) {
+          throw new BadRequestException('purchase.debitNote.sourceOrderRequired');
+        }
+        if (noteOrderId !== invoiceOrderId) {
+          throw new BadRequestException('purchase.debitNote.sourceOrderMismatch');
+        }
       }
 
       const noteTotal = round4(Number(note.totalAmount));

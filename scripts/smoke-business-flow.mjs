@@ -6535,6 +6535,7 @@ try {
     method: 'POST',
     token,
     body: {
+      warehouseId: warehouse.id,
       lines: [{ lineId: sameSourcePr.lines[0].id, quantity: 1 }],
     },
   });

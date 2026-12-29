@@ -612,13 +612,13 @@ export class ArCreditNoteService {
       });
       const noteOrderId = note.salesOrderId?.trim() || null;
       const invoiceOrderId = invoice.salesOrderId?.trim() || null;
-      if (
-        tenant?.cnDnRequireSameSource &&
-        noteOrderId &&
-        invoiceOrderId &&
-        noteOrderId !== invoiceOrderId
-      ) {
-        throw new BadRequestException('sales.creditNote.sourceOrderMismatch');
+      if (tenant?.cnDnRequireSameSource) {
+        if (!noteOrderId || !invoiceOrderId) {
+          throw new BadRequestException('sales.creditNote.sourceOrderRequired');
+        }
+        if (noteOrderId !== invoiceOrderId) {
+          throw new BadRequestException('sales.creditNote.sourceOrderMismatch');
+        }
       }
 
       const noteTotal = round4(Number(note.totalAmount));

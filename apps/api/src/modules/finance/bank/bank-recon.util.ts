@@ -153,9 +153,9 @@ export function suggestBankReconMatches(
     }));
 
   const usedJournalLineIds = new Set<string>();
-  const suggestions: SuggestedBankReconMatch[] = [];
+  const suggestionByLineId = new Map<string, SuggestedBankReconMatch>();
 
-  for (const line of unmatched) {
+  const collectEligible = (line: (typeof unmatched)[number]): RankedCandidate[] => {
     const eligible: RankedCandidate[] = [];
     for (const cand of openCandidates) {
       if (usedJournalLineIds.has(cand.journalLineId)) continue;
@@ -170,7 +170,10 @@ export function suggestBankReconMatches(
         ...classified,
       });
     }
+    return eligible;
+  };
 
+  const sortEligible = (eligible: RankedCandidate[]): void => {
     eligible.sort((a, b) => {
       if (a.tier !== b.tier) return a.tier - b.tier;
       if (a.dayDelta !== b.dayDelta) return a.dayDelta - b.dayDelta;
@@ -180,16 +183,25 @@ export function suggestBankReconMatches(
       }
       return a.journalLineId < b.journalLineId ? -1 : a.journalLineId > b.journalLineId ? 1 : 0;
     });
+  };
 
-    if (eligible.length === 0) continue;
-    const best = eligible[0]!;
-    const tied = eligible.filter(
-      (cand) => cand.tier === best.tier && cand.dayDelta === best.dayDelta,
-    );
+  // Pass 1: reserve globally unique exact matches first. Only after every
+  // line has had its chance at an exact candidate may tolerance matches use
+  // the remaining candidates. This prevents an earlier UNDER/OVER suggestion
+  // from consuming a candidate that exactly matches a later bank line.
+  const pendingTolerance: typeof unmatched = [];
+  for (const line of unmatched) {
+    const exact = collectEligible(line).filter((cand) => cand.tier === 0);
+    if (exact.length === 0) {
+      pendingTolerance.push(line);
+      continue;
+    }
+    sortEligible(exact);
+    const best = exact[0]!;
+    const tied = exact.filter((cand) => cand.dayDelta === best.dayDelta);
     if (tied.length > 1) continue;
-
     usedJournalLineIds.add(best.journalLineId);
-    suggestions.push({
+    suggestionByLineId.set(line.id, {
       lineId: line.id,
       journalLineId: best.journalLineId,
       amount: best.matchAmount,
@@ -199,5 +211,29 @@ export function suggestBankReconMatches(
     });
   }
 
-  return suggestions;
+  // Pass 2: tolerance suggestions for lines without any exact candidate.
+  for (const line of pendingTolerance) {
+    const eligible = collectEligible(line);
+    if (eligible.length === 0) continue;
+    sortEligible(eligible);
+    const best = eligible[0]!;
+    const tied = eligible.filter(
+      (cand) => cand.tier === best.tier && cand.dayDelta === best.dayDelta,
+    );
+    if (tied.length > 1) continue;
+
+    usedJournalLineIds.add(best.journalLineId);
+    suggestionByLineId.set(line.id, {
+      lineId: line.id,
+      journalLineId: best.journalLineId,
+      amount: best.matchAmount,
+      dayDelta: best.dayDelta,
+      kind: best.kind,
+      feeDelta: best.feeDelta,
+    });
+  }
+
+  return unmatched
+    .map((line) => suggestionByLineId.get(line.id))
+    .filter((row): row is SuggestedBankReconMatch => Boolean(row));
 }

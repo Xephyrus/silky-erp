@@ -95,6 +95,7 @@ export function BankReconPanel({
   );
   const [matchCandidateByLine, setMatchCandidateByLine] = useState<Record<string, string>>({});
   const [matchAmountByLine, setMatchAmountByLine] = useState<Record<string, string>>({});
+  const autoSuggestionAmountLineIdsRef = useRef<Set<string>>(new Set());
   const [importCsvText, setImportCsvText] = useState('txnDate,amount,memo\n');
   const [importCsvFormat, setImportCsvFormat] = useState<BankStatementImportFormat>('auto');
 
@@ -110,11 +111,17 @@ export function BankReconPanel({
     });
     setMatchAmountByLine((prev) => {
       const next = { ...prev };
+      for (const lineId of autoSuggestionAmountLineIdsRef.current) {
+        delete next[lineId];
+      }
+      const nextAutoLineIds = new Set<string>();
       for (const row of rows) {
         if (row.kind === 'OVER') {
           next[row.lineId] = String(row.amount);
+          nextAutoLineIds.add(row.lineId);
         }
       }
+      autoSuggestionAmountLineIdsRef.current = nextAutoLineIds;
       return next;
     });
   }
@@ -122,6 +129,17 @@ export function BankReconPanel({
   function clearSuggestions() {
     setSuggestions([]);
     setSelectedSuggestionLines({});
+    if (autoSuggestionAmountLineIdsRef.current.size > 0) {
+      const autoLineIds = [...autoSuggestionAmountLineIdsRef.current];
+      autoSuggestionAmountLineIdsRef.current = new Set();
+      setMatchAmountByLine((prev) => {
+        const next = { ...prev };
+        for (const lineId of autoLineIds) {
+          delete next[lineId];
+        }
+        return next;
+      });
+    }
   }
 
   function suggestionWindowDaysValue(): number | null {

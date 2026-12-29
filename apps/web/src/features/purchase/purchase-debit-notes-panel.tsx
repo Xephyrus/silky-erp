@@ -215,8 +215,16 @@ export function PurchaseDebitNotesPanel({
       return;
     }
     const targetInvoice = openInvoices.find((inv) => inv.id === purchaseInvoiceId);
-    if (
-      !requireSameSource &&
+    if (requireSameSource) {
+      if (!doc.purchaseOrderId || !targetInvoice?.purchaseOrderId) {
+        onError(t('purchase.debitNote.sourceOrderRequired'));
+        return;
+      }
+      if (doc.purchaseOrderId !== targetInvoice.purchaseOrderId) {
+        onError(t('purchase.debitNote.sourceOrderMismatch'));
+        return;
+      }
+    } else if (
       doc.purchaseOrderId &&
       targetInvoice?.purchaseOrderId &&
       doc.purchaseOrderId !== targetInvoice.purchaseOrderId
@@ -443,12 +451,12 @@ export function PurchaseDebitNotesPanel({
                                 (inv) =>
                                   inv.vendorId === doc.vendorId &&
                                   (inv.currency ?? 'CNY') === (doc.currency ?? 'CNY') &&
-                                  !(
-                                    requireSameSource &&
-                                    doc.purchaseOrderId &&
-                                    inv.purchaseOrderId &&
-                                    doc.purchaseOrderId !== inv.purchaseOrderId
-                                  ),
+                                  (!requireSameSource ||
+                                    Boolean(
+                                      doc.purchaseOrderId &&
+                                        inv.purchaseOrderId &&
+                                        doc.purchaseOrderId === inv.purchaseOrderId,
+                                    )),
                               )
                               .map((inv) => (
                                 <NativeSelectOption key={inv.id} value={inv.id}>
@@ -463,6 +471,11 @@ export function PurchaseDebitNotesPanel({
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>
+                          {requireSameSource && !doc.purchaseOrderId ? (
+                            <span className="status-msg m-0 w-full text-xs">
+                              {t('purchase.debitNote.sourceMismatchHintLockedMissing')}
+                            </span>
+                          ) : null}
                           {requireSameSource && doc.purchaseOrderId ? (
                             <span className="status-msg m-0 w-full text-xs">
                               {t('purchase.debitNote.sourceMismatchHintLocked')}
