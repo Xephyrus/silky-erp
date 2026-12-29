@@ -6652,6 +6652,7 @@ try {
     results,
     token,
     organizationId: hrOrg.id,
+    approveDocument,
   });
   const expenseAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
     (row) => row.code === '6401',

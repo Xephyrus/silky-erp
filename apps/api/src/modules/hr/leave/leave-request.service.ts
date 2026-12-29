@@ -6,6 +6,7 @@ import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
   DEFAULT_PAGE_SIZE,
+  LeaveDaySession,
   LeaveRequestStatus,
   LeaveType,
   MAX_PAGE_SIZE,
@@ -111,6 +112,8 @@ export class LeaveRequestService {
     assertSameCalendarMonth(startDate, endDate);
     const days = this.requirePositiveDays(input.days);
     this.assertDaysWithinRange(startDate, endDate, days);
+    const daySession = this.parseDaySession(input.daySession);
+    this.assertDaySessionRules(daySession, startDate, endDate, days);
     const saved = await this.leaveRequests.save(
       this.leaveRequests.create({
         tenantId,
@@ -120,6 +123,7 @@ export class LeaveRequestService {
         startDate,
         endDate,
         days: String(days),
+        daySession,
         reason: this.normalizeReason(input.reason),
         status: LeaveRequestStatus.DRAFT,
       }),
@@ -137,6 +141,7 @@ export class LeaveRequestService {
       input.startDate === undefined &&
       input.endDate === undefined &&
       input.days === undefined &&
+      input.daySession === undefined &&
       input.reason === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
@@ -164,6 +169,12 @@ export class LeaveRequestService {
         input.days !== undefined ? this.requirePositiveDays(input.days) : Number(row.days);
       this.assertDaysWithinRange(startDate, endDate, days);
       row.days = String(days);
+      const daySession =
+        input.daySession !== undefined
+          ? this.parseDaySession(input.daySession)
+          : (row.daySession ?? LeaveDaySession.FULL);
+      this.assertDaySessionRules(daySession, startDate, endDate, days);
+      row.daySession = daySession;
       if (input.reason !== undefined) {
         row.reason = this.normalizeReason(input.reason);
       }
@@ -371,6 +382,34 @@ export class LeaveRequestService {
     return value as LeaveType;
   }
 
+  private parseDaySession(value: LeaveDaySession | string | undefined): LeaveDaySession {
+    if (value === undefined || value === null || value === '') {
+      return LeaveDaySession.FULL;
+    }
+    if (!Object.values(LeaveDaySession).includes(value as LeaveDaySession)) {
+      throw new BadRequestException({
+        message: 'hr.leave.invalidDaySession',
+        args: { daySession: value },
+      });
+    }
+    return value as LeaveDaySession;
+  }
+
+  private assertDaySessionRules(
+    daySession: LeaveDaySession,
+    startDate: string,
+    endDate: string,
+    days: number,
+  ): void {
+    if (daySession === LeaveDaySession.FULL) return;
+    if (startDate !== endDate) {
+      throw new BadRequestException('hr.leave.halfDayRequiresSameDate');
+    }
+    if (Math.abs(days - 0.5) > 1e-9) {
+      throw new BadRequestException('hr.leave.halfDayRequiresHalfDay');
+    }
+  }
+
   private requirePositiveDays(value: unknown): number {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) {
@@ -413,6 +452,7 @@ export class LeaveRequestService {
       startDate: row.startDate,
       endDate: row.endDate,
       days: Number(row.days),
+      daySession: row.daySession ?? LeaveDaySession.FULL,
       reason: row.reason ?? null,
       status: row.status,
     };

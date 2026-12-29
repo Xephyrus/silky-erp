@@ -702,8 +702,12 @@ export const zhCN = {
 
   'hr.leaveTitle': '请假单',
   'hr.leaveLede':
-    'DRAFT→SUBMITTED（挂 PENDING 审批）→APPROVED；拒绝/取消待审回 DRAFT；起止须同自然月；末步批准有额度类型时扣减余额；UNPAID 计入薪资扣款。',
+    'DRAFT→SUBMITTED（挂 PENDING 审批）→APPROVED；拒绝/取消待审回 DRAFT；起止须同自然月；可选全天/上午/下午（半日须同日且 0.5 天）；末步批准有额度类型时扣减余额；UNPAID 计入薪资扣款。',
   'hr.days': '天数',
+  'hr.daySession': '时段',
+  'hr.daySession.FULL': '全天',
+  'hr.daySession.AM': '上午',
+  'hr.daySession.PM': '下午',
   'hr.createLeave': '新建请假',
   'hr.emptyLeave': '暂无请假单',
   'hr.number': '单号',
@@ -831,6 +835,9 @@ export const zhCN = {
   'hr.leave.noPendingApproval': '该请假单没有 PENDING 审批单',
   'hr.leave.postedMonthLock': '不能变更已过账薪资月 {year}-{month} 内的已批准请假',
   'hr.leave.invalidType': '无效的请假类型：{leaveType}',
+  'hr.leave.invalidDaySession': '无效的请假时段：{daySession}',
+  'hr.leave.halfDayRequiresSameDate': '上午/下午请假须起止为同一天',
+  'hr.leave.halfDayRequiresHalfDay': '上午/下午请假天数须为 0.5',
   'hr.leave.daysPositive': 'days 必须为正数',
   'hr.leave.daysExceedSpan': 'days 不能超过起止日的日历跨度（{span}）',
   'hr.leave.reasonTooLong': 'reason 最多 500 个字符',

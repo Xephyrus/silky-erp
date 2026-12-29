@@ -1,3 +1,4 @@
+import { LeaveDaySession } from '@silky/common';
 import type { ShiftAttendanceKind } from '@silky/contracts';
 import { round4 } from '../hr-date.util.js';
 
@@ -21,6 +22,13 @@ export type LeaveDateRange = {
    * fully covered; 0.5 on a one-day range = half-day leave.
    */
   days?: number;
+  /** AM/PM half-day session; omit/FULL keeps legacy proportional behavior. */
+  session?: LeaveDaySession;
+};
+
+export type LeaveCoverage = {
+  fraction: number;
+  session: LeaveDaySession;
 };
 
 function inclusiveDayCount(startDate: string, endDate: string): number {
@@ -31,31 +39,85 @@ function inclusiveDayCount(startDate: string, endDate: string): number {
 }
 
 /**
- * Fraction of a work date covered by approved leave (0..1). Without AM/PM
- * leave metadata, a 0.5-day leave on a one-day range covers half the day.
+ * Leave coverage for a work date. AM/PM takes priority over a pure FULL
+ * fraction; AM+PM on the same day is treated as a full-day waive.
  */
-export function leaveFractionForWorkDate(
+export function leaveCoverageForWorkDate(
   workDate: string,
   ranges: LeaveDateRange[] | undefined,
-): number {
-  if (!ranges || ranges.length === 0) return 0;
+): LeaveCoverage {
+  if (!ranges || ranges.length === 0) {
+    return { fraction: 0, session: LeaveDaySession.FULL };
+  }
   let fraction = 0;
+  let hasAm = false;
+  let hasPm = false;
   for (const range of ranges) {
     if (workDate < range.startDate || workDate > range.endDate) continue;
     const span = inclusiveDayCount(range.startDate, range.endDate);
     if (span <= 0) continue;
     const totalDays = range.days === undefined ? span : Number(range.days);
     if (!Number.isFinite(totalDays) || totalDays <= 0) continue;
+    const session = range.session ?? LeaveDaySession.FULL;
+    if (session === LeaveDaySession.AM) {
+      hasAm = true;
+      fraction = Math.max(fraction, 0.5);
+      continue;
+    }
+    if (session === LeaveDaySession.PM) {
+      hasPm = true;
+      fraction = Math.max(fraction, 0.5);
+      continue;
+    }
     fraction = Math.max(fraction, Math.min(1, totalDays / span));
   }
-  return Math.min(1, fraction);
+  fraction = Math.min(1, fraction);
+  if (hasAm && hasPm) {
+    return { fraction: 1, session: LeaveDaySession.FULL };
+  }
+  if (hasAm) {
+    return { fraction: Math.max(fraction, 0.5), session: LeaveDaySession.AM };
+  }
+  if (hasPm) {
+    return { fraction: Math.max(fraction, 0.5), session: LeaveDaySession.PM };
+  }
+  return { fraction, session: LeaveDaySession.FULL };
 }
 
 /**
- * Billable anomaly minutes for one compare row. A fully approved leave day
- * waives the row; a partial-day leave only reduces missing-punch minutes
- * (NO_PUNCH / MISSING_OUT) proportionally. Late/early minutes stay billable
- * because leave has no half-day (AM/PM) metadata to know which half was off.
+ * Fraction of a work date covered by approved leave (0..1).
+ */
+export function leaveFractionForWorkDate(
+  workDate: string,
+  ranges: LeaveDateRange[] | undefined,
+): number {
+  return leaveCoverageForWorkDate(workDate, ranges).fraction;
+}
+
+function normalizeCoverage(
+  coverage: number | LeaveCoverage | undefined,
+): LeaveCoverage {
+  if (coverage == null) {
+    return { fraction: 0, session: LeaveDaySession.FULL };
+  }
+  if (typeof coverage === 'number') {
+    return {
+      fraction: Math.min(1, Math.max(0, Number(coverage) || 0)),
+      session: LeaveDaySession.FULL,
+    };
+  }
+  return {
+    fraction: Math.min(1, Math.max(0, Number(coverage.fraction) || 0)),
+    session: coverage.session ?? LeaveDaySession.FULL,
+  };
+}
+
+/**
+ * Billable anomaly minutes for one compare row.
+ * - Full leave (fraction ≥ 1): waive all.
+ * - AM: waive late; keep early; missing punches at half expected.
+ * - PM: waive early; keep late; missing punches at half expected.
+ * - FULL with fraction &lt; 1: only reduce NO_PUNCH / MISSING_OUT proportionally.
  */
 export function anomalyMinutesForRow(
   row: {
@@ -64,20 +126,55 @@ export function anomalyMinutesForRow(
     earlyLeaveMinutes: number;
     expectedMinutes: number;
   },
-  leaveFraction = 0,
+  coverage: number | LeaveCoverage = 0,
 ): number {
-  const fraction = Math.min(1, Math.max(0, Number(leaveFraction) || 0));
+  const { fraction, session } = normalizeCoverage(coverage);
   if (fraction >= 1) return 0;
+
+  const late = Math.max(0, Number(row.lateMinutes) || 0);
+  const early = Math.max(0, Number(row.earlyLeaveMinutes) || 0);
+  const expected = Math.max(0, Number(row.expectedMinutes) || 0);
+
+  if (session === LeaveDaySession.AM) {
+    switch (row.kind) {
+      case 'LATE':
+        return 0;
+      case 'EARLY_LEAVE':
+        return early;
+      case 'LATE_AND_EARLY':
+        return early;
+      case 'NO_PUNCH':
+      case 'MISSING_OUT':
+        return expected * 0.5;
+      default:
+        return 0;
+    }
+  }
+
+  if (session === LeaveDaySession.PM) {
+    switch (row.kind) {
+      case 'LATE':
+        return late;
+      case 'EARLY_LEAVE':
+        return 0;
+      case 'LATE_AND_EARLY':
+        return late;
+      case 'NO_PUNCH':
+      case 'MISSING_OUT':
+        return expected * 0.5;
+      default:
+        return 0;
+    }
+  }
+
   switch (row.kind) {
     case 'LATE':
     case 'EARLY_LEAVE':
     case 'LATE_AND_EARLY':
-      return (
-        Math.max(0, Number(row.lateMinutes) || 0) + Math.max(0, Number(row.earlyLeaveMinutes) || 0)
-      );
+      return late + early;
     case 'NO_PUNCH':
     case 'MISSING_OUT':
-      return Math.max(0, (Number(row.expectedMinutes) || 0) * (1 - fraction));
+      return expected * (1 - fraction);
     default:
       return 0;
   }
@@ -102,11 +199,11 @@ export function aggregateShiftAnomalyMinutes(input: {
   for (const row of input.rows) {
     if (!row.shiftId) continue;
     if (row.payrollDeductAnomalies === false) continue;
-    const leaveFraction = leaveFractionForWorkDate(
+    const coverage = leaveCoverageForWorkDate(
       row.workDate,
       input.leaveRangesByEmployee.get(row.employeeId),
     );
-    const minutes = anomalyMinutesForRow(row, leaveFraction);
+    const minutes = anomalyMinutesForRow(row, coverage);
     if (minutes <= 0) continue;
     totals.set(row.employeeId, round4((totals.get(row.employeeId) ?? 0) + minutes));
   }

@@ -287,6 +287,16 @@ export enum LeaveType {
 }
 
 /**
+ * Which part of a single calendar day a leave covers.
+ * AM/PM require startDate === endDate and days === 0.5.
+ */
+export enum LeaveDaySession {
+  FULL = 'FULL',
+  AM = 'AM',
+  PM = 'PM',
+}
+
+/**
  * How annual entitlement is granted into a natural-year balance:
  * - FULL: grant all annualDays when the year balance is first ensured
  * - MONTHLY: grant annualDays/12 per calendar month (last month catches remainder)

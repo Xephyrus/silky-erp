@@ -5,6 +5,7 @@ import {
   AttendanceStatus,
   EmployeeStatus,
   LeaveAccrualMode,
+  LeaveDaySession,
   LeaveType,
   PunchVendorFormat,
 } from '@silky/common';
@@ -18,6 +19,13 @@ export const POLICY_LEAVE_TYPES = [LeaveType.ANNUAL, LeaveType.SICK, LeaveType.P
 export const EMPLOYEE_STATUSES = Object.values(EmployeeStatus);
 export const ATTENDANCE_STATUSES = Object.values(AttendanceStatus);
 export const LEAVE_TYPES = Object.values(LeaveType);
+export const LEAVE_DAY_SESSIONS = Object.values(LeaveDaySession);
+
+export const LEAVE_DAY_SESSION_KEYS: Record<LeaveDaySession, MessageKey> = {
+  [LeaveDaySession.FULL]: 'hr.daySession.FULL',
+  [LeaveDaySession.AM]: 'hr.daySession.AM',
+  [LeaveDaySession.PM]: 'hr.daySession.PM',
+};
 
 export const ATTENDANCE_STATUS_KEYS: Record<AttendanceStatus, MessageKey> = {
   [AttendanceStatus.PRESENT]: 'hr.attendance.PRESENT',

@@ -1,5 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import type { LeaveRequestStatus, LeaveType } from '@silky/common';
+import type { LeaveDaySession, LeaveRequestStatus, LeaveType } from '@silky/common';
 import { TenantBaseEntity } from '../base/tenant-base.entity.js';
 
 @Entity({ name: 'leave_requests' })
@@ -23,6 +23,10 @@ export class LeaveRequestEntity extends TenantBaseEntity {
 
   @Column({ type: 'decimal', precision: 18, scale: 4 })
   days!: string;
+
+  /** FULL | AM | PM — AM/PM only valid for same-day half leave. */
+  @Column({ name: 'day_session', type: 'varchar', length: 8, default: 'FULL' })
+  daySession!: LeaveDaySession;
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   reason!: string | null;

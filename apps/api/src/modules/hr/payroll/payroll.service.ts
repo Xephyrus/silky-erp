@@ -507,6 +507,7 @@ export class PayrollService {
         startDate: row.startDate,
         endDate: row.endDate,
         days: Number(row.days),
+        session: row.daySession,
       });
       leaveRangesByEmployee.set(row.employeeId, list);
     }

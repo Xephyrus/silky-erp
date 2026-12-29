@@ -4,6 +4,7 @@ export async function runShiftAnomalyPayrollSuite({
   results,
   token,
   organizationId,
+  approveDocument,
 }) {
   const stamp = Date.now().toString(36);
   const shift = await req('/work-shifts', {
@@ -315,4 +316,97 @@ export async function runShiftAnomalyPayrollSuite({
     debit: closedLoopDebit,
     expectedExpense,
   });
+
+  // Half-day AM leave waives late minutes on that work date.
+  const amShift = await req('/work-shifts', {
+    method: 'POST',
+    token,
+    body: {
+      code: `SH-ANOM-AM-${stamp}`,
+      name: 'Smoke Shift Anomaly AM Leave',
+      startTime: '09:00',
+      endTime: '18:00',
+      breakMinutes: 60,
+      lateGraceMinutes: 0,
+      earlyLeaveGraceMinutes: 0,
+      workWeekdays: 1,
+      isActive: true,
+      payrollDeductAnomalies: true,
+    },
+  });
+  const amEmployee = await req('/employees', {
+    method: 'POST',
+    token,
+    body: {
+      code: `EMP-ANOM-AM-${stamp}`,
+      name: 'Smoke Shift Anomaly AM Leave Employee',
+      organizationId,
+      status: 'ACTIVE',
+      hireDate: '2024-04-01',
+      baseSalary: 2175,
+      defaultShiftId: amShift.id,
+    },
+  });
+  // April 2024 Mondays: 1, 8, 15, 22, 29. Leave AM on Apr 8; punch late that day.
+  const amLeaveDraft = await req('/leave-requests', {
+    method: 'POST',
+    token,
+    body: {
+      employeeId: amEmployee.id,
+      leaveType: 'UNPAID',
+      startDate: '2024-04-08',
+      endDate: '2024-04-08',
+      days: 0.5,
+      daySession: 'AM',
+      reason: 'smoke half-day AM leave',
+    },
+  });
+  results.push({
+    step: 'leave-half-day-am-create',
+    ok:
+      amLeaveDraft?.daySession === 'AM' &&
+      Number(amLeaveDraft?.days) === 0.5 &&
+      amLeaveDraft?.startDate === '2024-04-08',
+    daySession: amLeaveDraft?.daySession,
+    days: amLeaveDraft?.days,
+  });
+  await req(`/leave-requests/${amLeaveDraft.id}/submit`, { method: 'POST', token });
+  await approveDocument(token, 'LEAVE_REQUEST', amLeaveDraft.id);
+
+  await req('/attendance/punches/import', {
+    method: 'POST',
+    token,
+    body: {
+      rows: [
+        {
+          employeeCode: amEmployee.code,
+          punchedAt: '2024-04-08T01:30:00.000Z',
+          externalKey: `smoke-anom-am-${stamp}-in`,
+        },
+        {
+          employeeCode: amEmployee.code,
+          punchedAt: '2024-04-08T10:00:00.000Z',
+          externalKey: `smoke-anom-am-${stamp}-out`,
+        },
+      ],
+    },
+  });
+
+  const amRun = await req('/payroll-runs', {
+    method: 'POST',
+    token,
+    body: { year: 2024, month: 4 },
+  });
+  const amLine = lineFor(amRun, amEmployee.id);
+  results.push({
+    step: 'shift-anomaly-half-day-am-waives-late',
+    ok:
+      Boolean(amLine) &&
+      // Apr 1/15/22/29 NO_PUNCH = 1920; Apr 8 LATE waived by AM leave = 0.
+      Number(amLine.shiftAnomalyMinutes) === 1920 &&
+      Number(amLine.shiftAnomalyDeduction) > 0,
+    minutes: amLine?.shiftAnomalyMinutes,
+    deduction: amLine?.shiftAnomalyDeduction,
+  });
+  await req(`/payroll-runs/${amRun.id}/cancel`, { method: 'POST', token });
 }

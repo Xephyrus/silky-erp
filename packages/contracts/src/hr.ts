@@ -2,6 +2,7 @@ import type {
   AttendanceStatus,
   EmployeeStatus,
   LeaveAccrualMode,
+  LeaveDaySession,
   LeaveRequestStatus,
   LeaveType,
   OvertimeRequestStatus,
@@ -360,6 +361,8 @@ export interface LeaveRequestDto extends TenantScoped {
   startDate: string;
   endDate: string;
   days: number;
+  /** FULL | AM | PM — AM/PM require same-day days=0.5. */
+  daySession: LeaveDaySession;
   reason: string | null;
   status: LeaveRequestStatus;
 }
@@ -370,6 +373,8 @@ export interface CreateLeaveRequestRequest {
   startDate: string;
   endDate: string;
   days: number;
+  /** Defaults to FULL when omitted. */
+  daySession?: LeaveDaySession;
   reason?: string;
 }
 
@@ -379,6 +384,7 @@ export interface UpdateLeaveRequestRequest {
   startDate?: string;
   endDate?: string;
   days?: number;
+  daySession?: LeaveDaySession;
   reason?: string | null;
 }
 

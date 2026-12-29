@@ -723,8 +723,12 @@ export const en: Record<MessageKey, string> = {
 
   'hr.leaveTitle': 'Leave requests',
   'hr.leaveLede':
-    'DRAFT→SUBMITTED (PENDING approval)→APPROVED; reject/cancel pending returns to DRAFT; start/end must share a calendar month; final approve consumes balance types; UNPAID feeds payroll deduction.',
+    'DRAFT→SUBMITTED (PENDING approval)→APPROVED; reject/cancel pending returns to DRAFT; start/end must share a calendar month; optional full/AM/PM session (half-day requires same day and 0.5 days); final approve consumes balance types; UNPAID feeds payroll deduction.',
   'hr.days': 'Days',
+  'hr.daySession': 'Session',
+  'hr.daySession.FULL': 'Full day',
+  'hr.daySession.AM': 'Morning',
+  'hr.daySession.PM': 'Afternoon',
   'hr.createLeave': 'Create leave',
   'hr.emptyLeave': 'No leave requests',
   'hr.number': 'Number',
@@ -852,6 +856,9 @@ export const en: Record<MessageKey, string> = {
   'hr.leave.noPendingApproval': 'No PENDING approval request for this leave request',
   'hr.leave.postedMonthLock': 'Cannot change approved leave in posted payroll month {year}-{month}',
   'hr.leave.invalidType': 'Invalid leave type: {leaveType}',
+  'hr.leave.invalidDaySession': 'Invalid leave day session: {daySession}',
+  'hr.leave.halfDayRequiresSameDate': 'AM/PM leave requires startDate and endDate to be the same day',
+  'hr.leave.halfDayRequiresHalfDay': 'AM/PM leave requires days to be 0.5',
   'hr.leave.daysPositive': 'days must be a positive number',
   'hr.leave.daysExceedSpan':
     'days cannot exceed the calendar span ({span}) between startDate and endDate',

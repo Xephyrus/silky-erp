@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
-import { LeaveRequestStatus, LeaveType } from '@silky/common';
+import { LeaveDaySession, LeaveRequestStatus, LeaveType } from '@silky/common';
 import {
   Button,
   Input,
@@ -21,7 +21,13 @@ import { StatusBadge } from '../../components/status-badge';
 import { leaveRequestApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
-import { LEAVE_TYPE_KEYS, LEAVE_TYPES, todayIsoDate } from './hr-constants';
+import {
+  LEAVE_DAY_SESSION_KEYS,
+  LEAVE_DAY_SESSIONS,
+  LEAVE_TYPE_KEYS,
+  LEAVE_TYPES,
+  todayIsoDate,
+} from './hr-constants';
 
 type LeaveRequestsPanelProps = {
   leaveRequests: LeaveRequestDto[];
@@ -52,6 +58,10 @@ export function LeaveRequestsPanel({
 }: LeaveRequestsPanelProps) {
   const t = useT();
   const leaveTypeLabel = useCallback((type: LeaveType) => t(LEAVE_TYPE_KEYS[type]), [t]);
+  const daySessionLabel = useCallback(
+    (session: LeaveDaySession) => t(LEAVE_DAY_SESSION_KEYS[session]),
+    [t],
+  );
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [leaveEmployeeId, setLeaveEmployeeId] = useState('');
@@ -59,11 +69,20 @@ export function LeaveRequestsPanel({
   const [leaveStart, setLeaveStart] = useState(() => todayIsoDate());
   const [leaveEnd, setLeaveEnd] = useState(() => todayIsoDate());
   const [leaveDays, setLeaveDays] = useState('1');
+  const [leaveDaySession, setLeaveDaySession] = useState<LeaveDaySession>(LeaveDaySession.FULL);
   const [leaveReason, setLeaveReason] = useState('');
+  const halfDaySession =
+    leaveDaySession === LeaveDaySession.AM || leaveDaySession === LeaveDaySession.PM;
 
   useEffect(() => {
     setLeaveEmployeeId((value) => value || activeEmployees[0]?.id || '');
   }, [activeEmployees]);
+
+  useEffect(() => {
+    if (!halfDaySession) return;
+    setLeaveEnd(leaveStart);
+    setLeaveDays('0.5');
+  }, [halfDaySession, leaveStart]);
 
   async function onCreateLeave(event: SubmitEvent) {
     event.preventDefault();
@@ -73,7 +92,8 @@ export function LeaveRequestsPanel({
       onError(t('hr.leaveEmployeeDatesRequired'));
       return;
     }
-    const days = Number(leaveDays);
+    const endDate = halfDaySession ? leaveStart : leaveEnd;
+    const days = halfDaySession ? 0.5 : Number(leaveDays);
     if (!Number.isFinite(days) || days <= 0) {
       onError(t('hr.leaveDaysPositive'));
       return;
@@ -84,8 +104,9 @@ export function LeaveRequestsPanel({
         employeeId: leaveEmployeeId,
         leaveType,
         startDate: leaveStart,
-        endDate: leaveEnd,
+        endDate,
         days,
+        daySession: leaveDaySession,
         reason: leaveReason.trim() || undefined,
       });
       onMessage(t('hr.leaveCreated', { number: created.number }));
@@ -177,10 +198,25 @@ export function LeaveRequestsPanel({
           {t('common.end')}
           <Input
             type="date"
-            value={leaveEnd}
+            value={halfDaySession ? leaveStart : leaveEnd}
             onChange={(e) => setLeaveEnd(e.target.value)}
             required
+            disabled={halfDaySession}
           />
+        </label>
+        <label>
+          {t('hr.daySession')}
+          <NativeSelect
+            className="w-full"
+            value={leaveDaySession}
+            onChange={(e) => setLeaveDaySession(e.target.value as LeaveDaySession)}
+          >
+            {LEAVE_DAY_SESSIONS.map((session) => (
+              <NativeSelectOption key={session} value={session}>
+                {daySessionLabel(session)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         </label>
         <label>
           {t('hr.days')}
@@ -189,9 +225,10 @@ export function LeaveRequestsPanel({
             type="number"
             min="0.5"
             step="0.5"
-            value={leaveDays}
+            value={halfDaySession ? '0.5' : leaveDays}
             onChange={(e) => setLeaveDays(e.target.value)}
             required
+            disabled={halfDaySession}
           />
         </label>
         <label>
@@ -221,6 +258,7 @@ export function LeaveRequestsPanel({
               <TableHead>{t('common.employee')}</TableHead>
               <TableHead>{t('common.type')}</TableHead>
               <TableHead>{t('hr.range')}</TableHead>
+              <TableHead>{t('hr.daySession')}</TableHead>
               <TableHead className="num">{t('hr.days')}</TableHead>
               <TableHead>{t('common.status')}</TableHead>
               <TableHead>{t('common.actions')}</TableHead>
@@ -239,6 +277,7 @@ export function LeaveRequestsPanel({
                   <TableCell className="mono">
                     {row.startDate} → {row.endDate}
                   </TableCell>
+                  <TableCell>{daySessionLabel(row.daySession ?? LeaveDaySession.FULL)}</TableCell>
                   <TableCell className="num">{row.days}</TableCell>
                   <TableCell>
                     <StatusBadge status={row.status} />

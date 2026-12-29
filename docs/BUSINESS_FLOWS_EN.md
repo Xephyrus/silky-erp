@@ -417,7 +417,7 @@ flowchart LR
   Report -->|payrollDeductAnomalies| Payroll[Payroll_gross_deduct]
 ```
 
-Work-shift `payrollDeductAnomalies` (new shifts default off; existing shifts migrate off; enabling requires console confirmation): late/early by minutes, `NO_PUNCH`/`MISSING_OUT` by expected minutes, × `base/21.75/8/60` off gross; fully approved leave days and registered holidays are skipped; half-day leave (e.g. 0.5 day) only prorates missing-punch minutes, not late/early minutes. Penalty rules are effective-dated: changing rule fields appends a version from `ruleEffectiveFrom` and historical dates keep the old version. Payroll compares only within employment dates and through business yesterday, so future/incomplete days do not deduct.
+Work-shift `payrollDeductAnomalies` (new shifts default off; existing shifts migrate off; enabling requires console confirmation): late/early by minutes, `NO_PUNCH`/`MISSING_OUT` by expected minutes, × `base/21.75/8/60` off gross; fully approved leave days and registered holidays are skipped; leave `daySession=AM|PM` (same day and `days=0.5`) waives late or early respectively and bills missing punches at half expected; `FULL` proportional half-days still only prorate missing-punch minutes and keep late/early billable. Penalty rules are effective-dated: changing rule fields appends a version from `ruleEffectiveFrom` and historical dates keep the old version. Payroll compares only within employment dates and through business yesterday, so future/incomplete days do not deduct.
 
 ### 9.3 Monthly payroll
 
