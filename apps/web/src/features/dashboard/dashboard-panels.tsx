@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   DashboardApprovalStatsDto,
   DashboardRecentOrderDto,
@@ -234,9 +234,9 @@ const APPROVAL_SEGMENTS: Array<{
   color: string;
 }> = [
   { key: 'pending', color: 'var(--approval-pending)' },
-  { key: 'approved', color: 'var(--primary)' },
-  { key: 'rejected', color: 'var(--destructive)' },
-  { key: 'cancelled', color: 'var(--muted-foreground)' },
+  { key: 'approved', color: 'var(--approval-approved)' },
+  { key: 'rejected', color: 'var(--approval-rejected)' },
+  { key: 'cancelled', color: 'var(--approval-cancelled)' },
 ];
 
 const APPROVAL_LABEL_KEYS: Record<(typeof APPROVAL_SEGMENTS)[number]['key'], MessageKey> = {
@@ -248,9 +248,39 @@ const APPROVAL_LABEL_KEYS: Record<(typeof APPROVAL_SEGMENTS)[number]['key'], Mes
 
 type ApprovalKey = (typeof APPROVAL_SEGMENTS)[number]['key'];
 
+/** Soften hover flicker when the pointer crosses segment gaps or legend cells. */
+function useApprovalHover() {
+  const [hoveredKey, setHoveredKey] = useState<ApprovalKey | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    };
+  }, []);
+
+  const enter = (key: ApprovalKey) => {
+    if (leaveTimer.current) {
+      clearTimeout(leaveTimer.current);
+      leaveTimer.current = null;
+    }
+    setHoveredKey(key);
+  };
+
+  const leave = () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    leaveTimer.current = setTimeout(() => {
+      setHoveredKey(null);
+      leaveTimer.current = null;
+    }, 120);
+  };
+
+  return { hoveredKey, enter, leave };
+}
+
 export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStatsDto }) {
   const t = useT();
-  const [hoveredKey, setHoveredKey] = useState<ApprovalKey | null>(null);
+  const { hoveredKey, enter, leave } = useApprovalHover();
   const [pinnedKey, setPinnedKey] = useState<ApprovalKey | null>(null);
   const activeKey = hoveredKey ?? pinnedKey;
   const radius = 52;
@@ -263,8 +293,15 @@ export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStats
     offset += length;
     return result;
   });
-  const gap = segments.filter((segment) => segment.value > 0).length > 1 ? 2.5 : 0;
+  const gap = segments.filter((segment) => segment.value > 0).length > 1 ? 3 : 0;
   const activeSegment = activeKey ? segments.find((segment) => segment.key === activeKey) : null;
+  const centerKey = activeSegment?.key ?? 'total';
+  const centerValue = activeSegment ? activeSegment.value : stats.total;
+  const centerLabel = activeSegment
+    ? t(APPROVAL_LABEL_KEYS[activeSegment.key])
+    : t('dashboard.approvals.total');
+  const centerPercent =
+    activeSegment && stats.total > 0 ? Math.round((activeSegment.value / stats.total) * 100) : null;
 
   return (
     <section className="panel mt-0 min-w-0">
@@ -273,7 +310,7 @@ export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStats
         {stats.total === 0 ? (
           <p className="status-msg text-center">{t('dashboard.approvals.empty')}</p>
         ) : (
-          <div className="relative size-36 shrink-0">
+          <div className="relative size-36 shrink-0" onMouseLeave={leave}>
             <svg
               viewBox="0 0 140 140"
               className="block size-full -rotate-90"
@@ -297,15 +334,16 @@ export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStats
                     r={radius}
                     fill="none"
                     stroke={segment.color}
-                    strokeWidth={activeKey === segment.key ? 14 : 12}
-                    strokeDasharray={`${Math.max(1.2, segment.length - gap)} ${circumference - Math.max(1.2, segment.length - gap)}`}
+                    strokeLinecap="butt"
+                    strokeDasharray={`${Math.max(1.5, segment.length - gap)} ${circumference - Math.max(1.5, segment.length - gap)}`}
                     strokeDashoffset={-(segment.offset + gap / 2)}
                     className={cn(
-                      'cursor-pointer transition-[opacity,stroke-width] duration-300 ease-in-out motion-reduce:transition-none',
-                      activeKey && activeKey !== segment.key ? 'opacity-25' : 'opacity-100',
+                      'cursor-pointer stroke-[12px] transition-[stroke-width,opacity,filter] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                      activeKey === segment.key &&
+                        'stroke-[15.5px] drop-shadow-[0_0_0.5px_rgba(0,0,0,0.12)]',
+                      activeKey && activeKey !== segment.key ? 'opacity-40' : 'opacity-100',
                     )}
-                    onMouseEnter={() => setHoveredKey(segment.key)}
-                    onMouseLeave={() => setHoveredKey(null)}
+                    onMouseEnter={() => enter(segment.key)}
                     onClick={() =>
                       setPinnedKey((current) => (current === segment.key ? null : segment.key))
                     }
@@ -321,23 +359,25 @@ export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStats
               className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
               aria-live="polite"
             >
-              <span className="num text-2xl leading-none font-semibold">
-                {activeSegment ? activeSegment.value : stats.total}
-              </span>
-              <span className="text-muted-foreground mt-1.5 text-[11px]">
-                {activeSegment
-                  ? t(APPROVAL_LABEL_KEYS[activeSegment.key])
-                  : t('dashboard.approvals.total')}
-              </span>
-              {activeSegment && stats.total > 0 ? (
-                <span className="text-primary mt-0.5 text-[10px] font-medium">
-                  {Math.round((activeSegment.value / stats.total) * 100)}%
-                </span>
-              ) : null}
+              <div
+                key={centerKey}
+                className="flex flex-col items-center justify-center motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:duration-200 motion-reduce:animate-none"
+              >
+                <span className="num text-2xl leading-none font-semibold">{centerValue}</span>
+                <span className="text-muted-foreground mt-1.5 text-[11px]">{centerLabel}</span>
+                {centerPercent != null ? (
+                  <span
+                    className="mt-0.5 text-[10px] font-medium"
+                    style={{ color: activeSegment?.color }}
+                  >
+                    {centerPercent}%
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
         )}
-        <div className="grid w-full grid-cols-2 gap-x-2 gap-y-1.5">
+        <div className="grid w-full grid-cols-2 gap-x-2 gap-y-1.5" onMouseLeave={leave}>
           {APPROVAL_SEGMENTS.map((segment) => {
             const active = activeKey === segment.key;
             const percent =
@@ -348,20 +388,23 @@ export function ApprovalOverviewPanel({ stats }: { stats: DashboardApprovalStats
                 type="button"
                 aria-pressed={pinnedKey === segment.key}
                 className={cn(
-                  'focus-visible:ring-ring/50 hover:bg-muted/70 grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] cursor-pointer items-center gap-2 rounded-md px-1.5 py-2 text-left text-xs leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2',
-                  active && 'bg-muted/80',
+                  'focus-visible:ring-ring/50 hover:bg-muted/70 grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] cursor-pointer items-center gap-2 rounded-md px-1.5 py-2 text-left text-xs leading-snug transition-[background-color,box-shadow,opacity] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2',
+                  active && 'bg-muted/80 ring-1 ring-border/60',
+                  activeKey && !active && 'opacity-70',
                 )}
-                onMouseEnter={() => setHoveredKey(segment.key)}
-                onMouseLeave={() => setHoveredKey(null)}
-                onFocus={() => setHoveredKey(segment.key)}
-                onBlur={() => setHoveredKey(null)}
+                onMouseEnter={() => enter(segment.key)}
+                onFocus={() => enter(segment.key)}
+                onBlur={leave}
                 onClick={() =>
                   setPinnedKey((current) => (current === segment.key ? null : segment.key))
                 }
               >
                 <span
                   aria-hidden
-                  className="block size-2 -translate-y-px self-center rounded-full"
+                  className={cn(
+                    'block size-2.5 -translate-y-px self-center rounded-2xs transition-transform duration-200 ease-out',
+                    active && 'scale-110',
+                  )}
                   style={{ backgroundColor: segment.color }}
                 />
                 <span className="text-muted-foreground min-w-0 truncate leading-snug">

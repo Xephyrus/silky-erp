@@ -43,6 +43,8 @@
   --color-background: var(--background);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  /* 3px chip/swatch corners — distinct from radius-md (0.375rem / 6px). */
+  --radius-2xs: 3px;
   --radius-sm: calc(var(--radius) * 0.5);
   --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
@@ -96,7 +98,11 @@
   --ring: #0057d2;
   --success: #256f3a;
   --warning: #b54708;
-  --approval-pending: #a66a00;
+  /* Approval donut: amber / green / red / slate — four clearly separated hues */
+  --approval-pending: #c47d0e;
+  --approval-approved: #256f3a;
+  --approval-rejected: #c10000;
+  --approval-cancelled: #5b6b7c;
   --chart-1: #0057d2;
   --chart-2: #022879;
   --chart-3: #6bc0ff;
@@ -148,6 +154,9 @@
   --success: #4ade80;
   --warning: #fbbf24;
   --approval-pending: #fbbf24;
+  --approval-approved: #4ade80;
+  --approval-rejected: #f87171;
+  --approval-cancelled: #94a3b8;
   --chart-1: #3b82f6;
   --chart-2: #93c5fd;
   --chart-3: #9aa8b5;
