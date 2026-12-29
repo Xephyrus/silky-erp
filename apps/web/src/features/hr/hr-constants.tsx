@@ -53,6 +53,7 @@ export const EMPLOYEE_STATUS_KEYS: Record<EmployeeStatus, MessageKey> = {
 
 export const SHIFT_KIND_KEYS: Record<ShiftAttendanceKind, MessageKey> = {
   OFF: 'hr.shift.kind.OFF',
+  HOLIDAY: 'hr.shift.kind.HOLIDAY',
   NO_PUNCH: 'hr.shift.kind.NO_PUNCH',
   OK: 'hr.shift.kind.OK',
   LATE: 'hr.shift.kind.LATE',
@@ -67,6 +68,7 @@ export const SHIFT_SOURCE_KEYS: Record<ShiftResolveSource, MessageKey> = {
   DEFAULT: 'hr.roster.source.DEFAULT',
   OFF: 'hr.roster.source.OFF',
   NO_SHIFT: 'hr.roster.source.NO_SHIFT',
+  HOLIDAY: 'hr.roster.source.HOLIDAY',
 };
 
 export const WEEKDAY_KEYS = [

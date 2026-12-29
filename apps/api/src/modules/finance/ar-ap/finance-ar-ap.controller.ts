@@ -245,6 +245,21 @@ export class FinanceArApController {
     };
   }
 
+  @Post('customer-advances/:id/applications/:applicationId/reverse')
+  @RequirePermissions('customer_advance:update')
+  async reverseCustomerAdvanceApplication(
+    @Param('id') id: string,
+    @Param('applicationId') applicationId: string,
+  ): Promise<ApiSuccess<CustomerAdvanceDto>> {
+    return {
+      data: await this.financeService.reverseCustomerAdvanceApplication(
+        RequestContext.currentTenantId(),
+        id,
+        applicationId,
+      ),
+    };
+  }
+
   @Post('customer-advances/:id/cancel')
   @RequirePermissions('customer_advance:update')
   async cancelCustomerAdvance(@Param('id') id: string): Promise<ApiSuccess<CustomerAdvanceDto>> {
@@ -422,6 +437,21 @@ export class FinanceArApController {
     };
   }
 
+  @Post('vendor-advances/:id/applications/:applicationId/reverse')
+  @RequirePermissions('vendor_advance:update')
+  async reverseVendorAdvanceApplication(
+    @Param('id') id: string,
+    @Param('applicationId') applicationId: string,
+  ): Promise<ApiSuccess<VendorAdvanceDto>> {
+    return {
+      data: await this.financeService.reverseVendorAdvanceApplication(
+        RequestContext.currentTenantId(),
+        id,
+        applicationId,
+      ),
+    };
+  }
+
   @Post('vendor-advances/:id/cancel')
   @RequirePermissions('vendor_advance:update')
   async cancelVendorAdvance(@Param('id') id: string): Promise<ApiSuccess<VendorAdvanceDto>> {
@@ -533,6 +563,21 @@ export class FinanceArApController {
         RequestContext.currentTenantId(),
         id,
         body,
+      ),
+    };
+  }
+
+  @Post('sales-credit-notes/:id/applications/:applicationId/reverse')
+  @RequirePermissions('sales_credit_note:update')
+  async reverseSalesCreditNoteApplication(
+    @Param('id') id: string,
+    @Param('applicationId') applicationId: string,
+  ): Promise<ApiSuccess<SalesCreditNoteDto>> {
+    return {
+      data: await this.financeService.reverseSalesCreditNoteApplication(
+        RequestContext.currentTenantId(),
+        id,
+        applicationId,
       ),
     };
   }
@@ -662,6 +707,21 @@ export class FinanceArApController {
         RequestContext.currentTenantId(),
         id,
         body,
+      ),
+    };
+  }
+
+  @Post('purchase-debit-notes/:id/applications/:applicationId/reverse')
+  @RequirePermissions('purchase_debit_note:update')
+  async reversePurchaseDebitNoteApplication(
+    @Param('id') id: string,
+    @Param('applicationId') applicationId: string,
+  ): Promise<ApiSuccess<PurchaseDebitNoteDto>> {
+    return {
+      data: await this.financeService.reversePurchaseDebitNoteApplication(
+        RequestContext.currentTenantId(),
+        id,
+        applicationId,
       ),
     };
   }

@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { QualityInspectionSourceType, QualityInspectionStatus } from '@silky/common';
 import {
   Button,
+  Checkbox,
   Field,
   FieldLabel,
+  Input,
   NativeSelect,
   NativeSelectOption,
   Table,
@@ -23,6 +25,7 @@ import { StatusBadge } from '../../components/status-badge';
 import { inventoryApi } from '../../lib/api';
 import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
+import { parseSerialCodesInput } from './serial-codes';
 
 const QI_STATUSES = Object.values(QualityInspectionStatus);
 const QI_SOURCES = Object.values(QualityInspectionSourceType);
@@ -42,6 +45,9 @@ export function InventoryQualitySection() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>(QualityInspectionStatus.PENDING);
   const [sourceFilter, setSourceFilter] = useState('');
+  const [decisionQtyByRow, setDecisionQtyByRow] = useState<Record<string, string>>({});
+  const [decisionSerialsByRow, setDecisionSerialsByRow] = useState<Record<string, string>>({});
+  const [concessionByRow, setConcessionByRow] = useState<Record<string, boolean>>({});
 
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const warehouseMap = useMemo(() => new Map(warehouses.map((wh) => [wh.id, wh])), [warehouses]);
@@ -98,19 +104,99 @@ export function InventoryQualitySection() {
   }, [refresh]);
 
   async function decide(row: QualityInspectionDto, action: 'pass' | 'fail') {
+    const item = itemMap.get(row.itemId);
+    const pending = row.pendingQuantity;
+    const quantityRaw = (decisionQtyByRow[row.id] ?? '').trim();
+    const quantity = quantityRaw ? Number(quantityRaw) : pending;
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setError(t('inventory.quality.quantityMustBePositive'));
+      return;
+    }
+    if (quantity > pending + 1e-9) {
+      setError(t('inventory.quality.quantityExceedsPending', { quantity, pending }));
+      return;
+    }
+    if (item?.serialTracked && Math.abs(quantity - Math.round(quantity)) > 1e-9) {
+      setError(t('inventory.serial.qtyMustBeInteger'));
+      return;
+    }
+    const serialNumbers = item?.serialTracked
+      ? parseSerialCodesInput(decisionSerialsByRow[row.id])
+      : [];
+    if (
+      item?.serialTracked &&
+      ((serialNumbers.length > 0 && serialNumbers.length !== quantity) ||
+        (quantity < pending && serialNumbers.length !== quantity))
+    ) {
+      setError(t('inventory.serial.codesRequired'));
+      return;
+    }
+    if (action === 'fail') {
+      const confirmMessage =
+        serialNumbers.length > 0
+          ? t('inventory.quality.confirmFailSerial', { codes: serialNumbers.join(', ') })
+          : t('inventory.quality.confirmFail');
+      if (!window.confirm(confirmMessage)) return;
+    }
     setBusyId(row.id);
     setError(null);
     setMessage(null);
     try {
       const updated =
         action === 'pass'
-          ? await inventoryApi.passQualityInspection(row.id, {})
-          : await inventoryApi.failQualityInspection(row.id, {});
-      setMessage(
-        t(action === 'pass' ? 'inventory.quality.passed' : 'inventory.quality.failed', {
-          number: updated.number,
-        }),
-      );
+          ? await inventoryApi.passQualityInspection(row.id, {
+              quantity,
+              ...(concessionByRow[row.id] ? { concession: true } : {}),
+              ...(serialNumbers.length > 0 ? { serialNumbers } : {}),
+            })
+          : await inventoryApi.failQualityInspection(row.id, {
+              quantity,
+              ...(serialNumbers.length > 0 ? { serialNumbers } : {}),
+            });
+      if (updated.status === QualityInspectionStatus.PENDING) {
+        setMessage(
+          action === 'pass'
+            ? t('inventory.quality.partialPassed', {
+                number: updated.number,
+                accepted: updated.acceptedQuantity,
+                pending: updated.pendingQuantity,
+              })
+            : t('inventory.quality.partialFailed', {
+                number: updated.number,
+                rejected: updated.rejectedQuantity,
+                pending: updated.pendingQuantity,
+              }),
+        );
+      } else if (updated.status === QualityInspectionStatus.PARTIALLY_PASSED) {
+        setMessage(
+          t('inventory.quality.partiallyPassed', {
+            number: updated.number,
+            accepted: updated.acceptedQuantity,
+            rejected: updated.rejectedQuantity,
+          }),
+        );
+      } else {
+        setMessage(
+          t(action === 'pass' ? 'inventory.quality.passed' : 'inventory.quality.failed', {
+            number: updated.number,
+          }),
+        );
+      }
+      setDecisionQtyByRow((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+      setDecisionSerialsByRow((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+      setConcessionByRow((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
       await loadPage(page);
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -203,7 +289,10 @@ export function InventoryQualitySection() {
               ) : (
                 rows.map((row) => {
                   const pending = row.status === QualityInspectionStatus.PENDING;
-                  const serials = row.serialNumbers ?? [];
+                  const item = itemMap.get(row.itemId);
+                  const serials = pending
+                    ? (row.pendingSerialNumbers ?? [])
+                    : (row.serialNumbers ?? []);
                   return (
                     <TableRow key={row.id}>
                       <TableCell>{row.number}</TableCell>
@@ -214,44 +303,93 @@ export function InventoryQualitySection() {
                       <TableCell>
                         {warehouseMap.get(row.warehouseId)?.code ?? row.warehouseId}
                       </TableCell>
-                      <TableCell className="num">{row.quantity}</TableCell>
+                      <TableCell className="num">
+                        <div>{row.quantity}</div>
+                        {row.acceptedQuantity + row.rejectedQuantity > 0 ? (
+                          <div className="text-muted-foreground text-xs">
+                            {t('inventory.quality.accepted')} {row.acceptedQuantity} ·{' '}
+                            {t('inventory.quality.rejected')} {row.rejectedQuantity}
+                            {row.pendingQuantity > 0
+                              ? ` · ${t('inventory.quality.pending')} ${row.pendingQuantity}`
+                              : ''}
+                            {row.concessionQuantity > 0
+                              ? ` · ${t('inventory.quality.concession')} ${row.concessionQuantity}`
+                              : ''}
+                          </div>
+                        ) : null}
+                      </TableCell>
                       <TableCell>{t(`inventory.quality.source.${row.sourceType}`)}</TableCell>
                       <TableCell className="font-mono text-xs">
                         {serials.length > 0 ? serials.join(', ') : '—'}
                       </TableCell>
                       <TableCell>
                         {pending ? (
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={busyId === row.id}
-                              onClick={() => void decide(row, 'pass')}
-                            >
-                              {t('inventory.quality.pass')}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="destructive"
-                              disabled={busyId === row.id}
-                              onClick={() => {
-                                if (
-                                  !window.confirm(
-                                    serials.length > 0
-                                      ? t('inventory.quality.confirmFailSerial', {
-                                          codes: serials.join(', '),
-                                        })
-                                      : t('inventory.quality.confirmFail'),
-                                  )
-                                ) {
-                                  return;
-                                }
-                                void decide(row, 'fail');
-                              }}
-                            >
-                              {t('inventory.quality.fail')}
-                            </Button>
+                          <div className="grid gap-2">
+                            <div className="flex flex-wrap items-end gap-2">
+                              <Field className="w-24">
+                                <FieldLabel>{t('inventory.quality.decisionQty')}</FieldLabel>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step={item?.serialTracked ? '1' : 'any'}
+                                  value={decisionQtyByRow[row.id] ?? String(row.pendingQuantity)}
+                                  onChange={(e) =>
+                                    setDecisionQtyByRow((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                  disabled={busyId === row.id}
+                                />
+                              </Field>
+                              {item?.serialTracked ? (
+                                <Field className="min-w-48">
+                                  <FieldLabel>{t('inventory.quality.decisionSerials')}</FieldLabel>
+                                  <Input
+                                    value={decisionSerialsByRow[row.id] ?? ''}
+                                    onChange={(e) =>
+                                      setDecisionSerialsByRow((prev) => ({
+                                        ...prev,
+                                        [row.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={t('inventory.quality.decisionSerialsPlaceholder')}
+                                    disabled={busyId === row.id}
+                                  />
+                                </Field>
+                              ) : null}
+                              <label className="flex h-9 items-center gap-2 text-xs">
+                                <Checkbox
+                                  checked={Boolean(concessionByRow[row.id])}
+                                  onCheckedChange={(value) =>
+                                    setConcessionByRow((prev) => ({
+                                      ...prev,
+                                      [row.id]: value === true,
+                                    }))
+                                  }
+                                />
+                                {t('inventory.quality.concession')}
+                              </label>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={busyId === row.id}
+                                onClick={() => void decide(row, 'pass')}
+                              >
+                                {t('inventory.quality.pass')}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={busyId === row.id}
+                                onClick={() => void decide(row, 'fail')}
+                              >
+                                {t('inventory.quality.fail')}
+                              </Button>
+                            </div>
                           </div>
                         ) : (
                           '—'

@@ -174,6 +174,103 @@ export class GlDocumentPostingService {
     );
   }
 
+  /**
+   * Revalue the AR leg when a credit note is applied to an invoice at a
+   * different historical rate. The note issue already posted 1122 at the note
+   * rate; the subledger now clears the invoice at the invoice rate.
+   */
+  async postSalesCreditNoteApply(
+    tenantId: string,
+    application: {
+      id: string;
+      noteNumber: string;
+      invoiceNumber: string;
+      amount: number;
+      noteExchangeRate?: number;
+      invoiceExchangeRate?: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const { fxDifference } = advanceApplicationBaseAmounts({
+      amount: application.amount,
+      advanceExchangeRate: application.noteExchangeRate ?? 1,
+      invoiceExchangeRate: application.invoiceExchangeRate ?? application.noteExchangeRate ?? 1,
+    });
+    if (Math.abs(fxDifference) <= 1e-9) return;
+    const ar = await this.coa.requireAccountByCode(tenantId, '1122', manager);
+    const fx = await this.coa.requireAccountByCode(tenantId, '6603', manager);
+    const lines: JournalLineInput[] =
+      fxDifference > 0
+        ? [
+            { accountId: fx.id, debit: fxDifference },
+            { accountId: ar.id, credit: fxDifference },
+          ]
+        : [
+            { accountId: ar.id, debit: -fxDifference },
+            { accountId: fx.id, credit: -fxDifference },
+          ];
+    await this.journals.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'sales_credit_note_application',
+        sourceId: application.id,
+        memo: `Apply credit note ${application.noteNumber} to ${application.invoiceNumber} (FX)`,
+        entryDate: application.entryDate,
+        lines,
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Revalue the AP leg when a debit note is applied to a bill at a different
+   * historical rate. The debit note issue already posted 2202 at its own rate.
+   */
+  async postPurchaseDebitNoteApply(
+    tenantId: string,
+    application: {
+      id: string;
+      noteNumber: string;
+      invoiceNumber: string;
+      amount: number;
+      noteExchangeRate?: number;
+      invoiceExchangeRate?: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const { fxDifference } = advanceApplicationBaseAmounts({
+      amount: application.amount,
+      advanceExchangeRate: application.noteExchangeRate ?? 1,
+      invoiceExchangeRate: application.invoiceExchangeRate ?? application.noteExchangeRate ?? 1,
+    });
+    if (Math.abs(fxDifference) <= 1e-9) return;
+    const ap = await this.coa.requireAccountByCode(tenantId, '2202', manager);
+    const fx = await this.coa.requireAccountByCode(tenantId, '6603', manager);
+    const lines: JournalLineInput[] =
+      fxDifference > 0
+        ? [
+            { accountId: ap.id, debit: fxDifference },
+            { accountId: fx.id, credit: fxDifference },
+          ]
+        : [
+            { accountId: fx.id, debit: -fxDifference },
+            { accountId: ap.id, credit: -fxDifference },
+          ];
+    await this.journals.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'purchase_debit_note_application',
+        sourceId: application.id,
+        memo: `Apply debit note ${application.noteNumber} to ${application.invoiceNumber} (FX)`,
+        entryDate: application.entryDate,
+        lines,
+      },
+      manager,
+    );
+  }
+
   async postArReceipt(
     tenantId: string,
     payment: {

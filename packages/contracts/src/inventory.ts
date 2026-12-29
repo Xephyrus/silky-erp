@@ -387,6 +387,16 @@ export interface QualityInspectionDto extends TenantScoped {
   notes: string | null;
   /** Serial codes locked at inbound hold when item is serialTracked. */
   serialNumbers: string[];
+  /** Cumulative accepted quantity (may be below quantity while still PENDING). */
+  acceptedQuantity: number;
+  /** Cumulative rejected/scrapped quantity. */
+  rejectedQuantity: number;
+  /** Remaining quantity still held for a decision. */
+  pendingQuantity: number;
+  /** Accepted quantity classified as concession acceptance. */
+  concessionQuantity: number;
+  /** Serial codes still awaiting a quality decision. */
+  pendingSerialNumbers: string[];
 }
 
 export interface ListQualityInspectionsQuery extends PageQuery {
@@ -399,6 +409,16 @@ export interface ListQualityInspectionsQuery extends PageQuery {
 
 export interface DecideQualityInspectionRequest {
   notes?: string;
+  /** Quantity of the remaining held qty decided by this call; defaults to all remaining. */
+  quantity?: number;
+  /** Pass only: classify this call's accepted quantity as concession acceptance. */
+  concession?: boolean;
+  /**
+   * Serial codes covered by this decision for serialTracked items. Required for
+   * partial decisions; when omitted for the full remaining quantity, all
+   * pending codes are decided.
+   */
+  serialNumbers?: string[];
 }
 
 export interface SerialNumberDto extends TenantScoped {

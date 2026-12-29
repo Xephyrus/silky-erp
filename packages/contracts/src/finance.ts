@@ -187,6 +187,7 @@ export interface SalesCreditNoteApplicationDto extends TenantScoped {
   salesInvoiceId: string;
   amount: number;
   appliedAt: string;
+  reversedAt: string | null;
 }
 
 export interface SalesCreditNoteDto extends TenantScoped {
@@ -267,6 +268,7 @@ export interface PurchaseDebitNoteApplicationDto extends TenantScoped {
   purchaseInvoiceId: string;
   amount: number;
   appliedAt: string;
+  reversedAt: string | null;
 }
 
 export interface PurchaseDebitNoteDto extends TenantScoped {
@@ -378,7 +380,7 @@ export interface FinanceAgingSummaryDto {
 }
 
 export interface FinanceAgingQuery {
-  /** ISO datetime; defaults to now. */
+  /** ISO datetime, or a date-only string treated as that business date; defaults to now. */
   asOf?: string;
   /** 1-based page for `lines` (buckets/totals ignore paging). */
   page?: number;
@@ -391,6 +393,7 @@ export interface CustomerAdvanceApplicationDto extends TenantScoped {
   salesInvoiceId: string;
   amount: number;
   appliedAt: string;
+  reversedAt: string | null;
 }
 
 export interface CustomerAdvanceDto extends TenantScoped {
@@ -440,6 +443,7 @@ export interface VendorAdvanceApplicationDto extends TenantScoped {
   purchaseInvoiceId: string;
   amount: number;
   appliedAt: string;
+  reversedAt: string | null;
 }
 
 export interface VendorAdvanceDto extends TenantScoped {

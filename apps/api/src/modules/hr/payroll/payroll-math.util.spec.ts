@@ -9,6 +9,7 @@ import {
   inclusiveCalendarDays,
   isEmployedInMonth,
   isPayrollEligible,
+  minuteRate,
   minutesToPayrollHours,
   netPay,
   overtimePay,
@@ -16,13 +17,23 @@ import {
   productionPay,
   prorateBaseSalaryForMonth,
   resolveContributionBase,
+  shiftAnomalyDeduction,
   unpaidLeaveDeduction,
 } from './payroll-math.util.js';
 
 describe('payroll-math', () => {
-  it('computes day/hour rates from monthly base', () => {
+  it('computes day/hour/minute rates from monthly base', () => {
     expect(dailyRate(2175)).toBe(100);
     expect(hourlyRate(2175)).toBe(12.5);
+    // 12.5 / 60
+    expect(minuteRate(2175)).toBe(0.2083);
+  });
+
+  it('deducts shift anomalies by minute rate', () => {
+    expect(shiftAnomalyDeduction(2175, 0)).toBe(0);
+    // 60 min × 0.2083 = 12.498 → round4
+    expect(shiftAnomalyDeduction(2175, 60)).toBe(12.498);
+    expect(shiftAnomalyDeduction(2175, 480)).toBe(99.984);
   });
 
   it('computes overtime at 1.5x', () => {
@@ -42,6 +53,8 @@ describe('payroll-math', () => {
     expect(grossPay(2175, 150, 200)).toBe(2125);
     expect(grossPay(2175, 150, 200, 100)).toBe(2225);
     expect(grossPay(2175, 150, 200, 100, 50, 10)).toBe(2285);
+    expect(grossPay(2175, 150, 200, 100, 50, 10, 50)).toBe(2235);
+    expect(grossPay(100, 0, 0, 0, 0, 0, 200)).toBe(0);
   });
 
   it('productionPay is regular hourly rate', () => {

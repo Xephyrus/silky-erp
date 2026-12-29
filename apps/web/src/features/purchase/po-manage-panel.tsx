@@ -88,6 +88,11 @@ export function PoManagePanel({
   const [receiveWarehouseId, setReceiveWarehouseId] = useState('');
   const [receiveBinId, setReceiveBinId] = useState('');
   const [receiveLotCode, setReceiveLotCode] = useState('');
+  const [receiveFreightAmount, setReceiveFreightAmount] = useState('0');
+  const [receiveOtherCostAmount, setReceiveOtherCostAmount] = useState('0');
+  const [receiveAllocationBasis, setReceiveAllocationBasis] = useState<'VALUE' | 'QUANTITY'>(
+    'VALUE',
+  );
   const [receiveBins, setReceiveBins] = useState<WarehouseBinDto[]>([]);
 
   const [receivingOrderId, setReceivingOrderId] = useState<string | null>(null);
@@ -144,6 +149,9 @@ export function PoManagePanel({
     setReceivingOrderId(order.id);
     setReceiveQtys(qtys);
     setReceiveSerials({});
+    setReceiveFreightAmount('0');
+    setReceiveOtherCostAmount('0');
+    setReceiveAllocationBasis('VALUE');
     setUnreceivingOrderId(null);
     setEditingOrderId(null);
     onError(null);
@@ -294,6 +302,20 @@ export function PoManagePanel({
       onError(t('purchase.receive.warehouseRequired'));
       return;
     }
+    const freightAmount = Number(receiveFreightAmount.trim() || '0');
+    const otherCostAmount = Number(receiveOtherCostAmount.trim() || '0');
+    if (!Number.isFinite(freightAmount) || freightAmount < 0) {
+      onError(
+        t('purchase.receive.landedCostInvalid', { field: t('purchase.receive.freightAmount') }),
+      );
+      return;
+    }
+    if (!Number.isFinite(otherCostAmount) || otherCostAmount < 0) {
+      onError(
+        t('purchase.receive.landedCostInvalid', { field: t('purchase.receive.otherCostAmount') }),
+      );
+      return;
+    }
 
     setBusyId(order.id);
     onError(null);
@@ -303,11 +325,17 @@ export function PoManagePanel({
         warehouseId: receiveWarehouseId,
         binId: receiveBinId || undefined,
         lotCode: receiveLotCode.trim() || undefined,
+        freightAmount,
+        otherCostAmount,
+        landedCostAllocation: receiveAllocationBasis,
         lines,
       });
       setReceivingOrderId(null);
       setReceiveQtys({});
       setReceiveSerials({});
+      setReceiveFreightAmount('0');
+      setReceiveOtherCostAmount('0');
+      setReceiveAllocationBasis('VALUE');
       onMessage(
         updated.status === 'PARTIALLY_RECEIVED'
           ? t('purchase.receive.partial', { number: order.number })
@@ -815,6 +843,47 @@ export function PoManagePanel({
               })}
             </TableBody>
           </Table>
+          <div className="form-grid mt-3">
+            <label>
+              {t('purchase.receive.freightAmount')}
+              <Input
+                name="receiveFreightAmount"
+                type="number"
+                min="0"
+                step="any"
+                value={receiveFreightAmount}
+                onChange={(e) => setReceiveFreightAmount(e.target.value)}
+              />
+            </label>
+            <label>
+              {t('purchase.receive.otherCostAmount')}
+              <Input
+                name="receiveOtherCostAmount"
+                type="number"
+                min="0"
+                step="any"
+                value={receiveOtherCostAmount}
+                onChange={(e) => setReceiveOtherCostAmount(e.target.value)}
+              />
+            </label>
+            <label>
+              {t('purchase.receive.allocationBasis')}
+              <NativeSelect
+                name="receiveAllocationBasis"
+                className="w-full"
+                value={receiveAllocationBasis}
+                onChange={(e) => setReceiveAllocationBasis(e.target.value as 'VALUE' | 'QUANTITY')}
+              >
+                <NativeSelectOption value="VALUE">
+                  {t('purchase.receive.basis.value')}
+                </NativeSelectOption>
+                <NativeSelectOption value="QUANTITY">
+                  {t('purchase.receive.basis.quantity')}
+                </NativeSelectOption>
+              </NativeSelect>
+            </label>
+          </div>
+          <p className="status-msg">{t('purchase.receive.landedHint')}</p>
           <div className="form-actions">
             <Button type="submit" disabled={busyId === receivingOrder.id}>
               {busyId === receivingOrder.id
@@ -829,6 +898,9 @@ export function PoManagePanel({
                 setReceivingOrderId(null);
                 setReceiveQtys({});
                 setReceiveSerials({});
+                setReceiveFreightAmount('0');
+                setReceiveOtherCostAmount('0');
+                setReceiveAllocationBasis('VALUE');
               }}
             >
               {t('common.cancel')}

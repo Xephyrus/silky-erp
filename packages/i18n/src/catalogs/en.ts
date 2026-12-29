@@ -570,7 +570,7 @@ export const en: Record<MessageKey, string> = {
 
   'hr.shift.title': 'Work shifts',
   'hr.shift.lede':
-    'Shift templates; assign a default shift on the employee, then compare first/last punches for late/early/missing (no payroll impact).',
+    'Shift templates; assign a default shift on the employee, then compare first/last punches for late/early/missing; with “Deduct anomalies in payroll” on, minutes reduce gross pay.',
   'hr.shift.code': 'Shift code',
   'hr.shift.name': 'Shift name',
   'hr.shift.startTime': 'Start time',
@@ -589,6 +589,19 @@ export const en: Record<MessageKey, string> = {
   'hr.shift.workWeekdaysHint':
     'Click a day to toggle it. Drag to select or clear a range; reverse direction to switch modes.',
   'hr.shift.active': 'Active',
+  'hr.shift.payrollDeductAnomalies': 'Deduct anomalies in payroll',
+  'hr.shift.payrollDeductAnomaliesShort': 'Payroll deduct',
+  'hr.shift.deductEnableConfirm':
+    'Enable "Deduct anomalies in payroll"?\n\nWhen enabled, each scheduled workday without complete punches reduces gross pay (missing punches use the full expected shift). Make sure punch data is complete and holidays are registered or rostered as rest first.',
+  'hr.shift.deductEnabledHint':
+    'Anomaly deduction is on: keep punch data complete and register holidays (or mark them as rest in the roster), otherwise missing punches will reduce pay.',
+  'hr.shift.ruleEffectiveFrom': 'Rule effective date',
+  'hr.shift.ruleEffectiveHint':
+    'Changing shift times/break/grace/workdays or the deduction switch appends a new rule version effective on this date; earlier dates keep the old rule. Leave blank for today.',
+  'hr.shift.ruleEffectiveBeforePrevious':
+    'Rule effective date cannot be earlier than the latest rule version ({date})',
+  'hr.shift.anomalyRulesHint':
+    'Half-day leave is prorated at 0.5 day: only missing-punch minutes (no punch / missing out) are reduced proportionally; late/early minutes are not automatically waived. Registered holidays are excluded from anomalies.',
   'hr.shift.save': 'Save shift',
   'hr.shift.empty': 'No shifts',
   'hr.shift.created': 'Shift {code} created',
@@ -617,6 +630,7 @@ export const en: Record<MessageKey, string> = {
   'hr.roster.source.DEFAULT': 'Default shift',
   'hr.roster.source.OFF': 'Rest',
   'hr.roster.source.NO_SHIFT': 'No shift',
+  'hr.roster.source.HOLIDAY': 'Holiday',
   'hr.roster.fromOnOrBeforeTo': 'from must be on or before to',
   'hr.roster.entriesRequired': 'Provide at least one roster entry',
   'hr.roster.entriesTooMany': 'At most 500 roster entries per request',
@@ -626,7 +640,7 @@ export const en: Record<MessageKey, string> = {
 
   'hr.shift.reportTitle': 'Shift compare',
   'hr.shift.reportLede':
-    'Prefer daily roster, else default shift; compare first/last punch for OFF / missing / late / early.',
+    'Prefer daily roster, else default shift; compare first/last punch for OFF / missing / late / early; deduct-enabled shifts feed anomaly minutes into payroll gross.',
   'hr.shift.reportQuery': 'Run compare',
   'hr.shift.reportEmpty': 'No compare rows',
   'hr.shift.reportRangeRequired': 'Select from/to dates',
@@ -645,6 +659,7 @@ export const en: Record<MessageKey, string> = {
   'hr.shift.kind.LATE_AND_EARLY': 'Late and early',
   'hr.shift.kind.MISSING_OUT': 'Missing out punch',
   'hr.shift.kind.NO_SHIFT': 'No shift',
+  'hr.shift.kind.HOLIDAY': 'Holiday',
   'hr.shift.codeRequired': 'Shift code is required',
   'hr.shift.nameRequired': 'Shift name is required',
   'hr.shift.codeTooLong': 'Shift code is too long',
@@ -657,6 +672,24 @@ export const en: Record<MessageKey, string> = {
   'hr.shift.notFound': 'Shift not found',
   'hr.shift.inUse': '{count} reference(s) still use this shift (employee default or roster)',
   'hr.shift.reportFromOnOrBeforeTo': 'From date must be on or before to date',
+
+  'hr.holiday.title': 'Holidays',
+  'hr.holiday.lede':
+    'Maintain tenant holidays; holidays are excluded from shift compare and never produce missing-punch deductions.',
+  'hr.holiday.date': 'Date',
+  'hr.holiday.name': 'Name',
+  'hr.holiday.namePlaceholder': 'Optional; defaults to the date',
+  'hr.holiday.add': 'Add holiday',
+  'hr.holiday.empty': 'No holidays',
+  'hr.holiday.created': 'Holiday {date} added',
+  'hr.holiday.deleted': 'Holiday {date} deleted',
+  'hr.holiday.exists': 'This date is already registered as a holiday',
+  'hr.holiday.notFound': 'Holiday not found',
+  'hr.holiday.invalidRange': 'Invalid holiday date range',
+  'hr.holiday.invalidDate': 'Enter a valid date',
+  'hr.holiday.dateRequired': 'Select a holiday date',
+  'hr.holiday.nameTooLong': 'Holiday name must be at most 120 characters',
+  'hr.holiday.deleteConfirm': 'Delete holiday {date}?',
 
   'hr.balanceTitle': 'Leave balances',
   'hr.balanceLede':
@@ -719,7 +752,7 @@ export const en: Record<MessageKey, string> = {
 
   'hr.payrollTitle': 'Payroll runs',
   'hr.payrollLede':
-    'Builds lines for employees with base/piece (incl. WO production/piece/commission and SI/HF); DRAFT can recalculate/post/cancel; post uses mapped expense/wages/social payable accounts; payout clears open net on mapped wages payable; after post, approved leave/OT that month cannot be cancelled.',
+    'Builds lines for employees with base/piece (incl. WO production/piece/commission, shift late/early/missing deductions, and SI/HF); DRAFT can recalculate/post/cancel; post uses mapped expense/wages/social payable accounts; payout clears open net on mapped wages payable; after post, approved leave/OT that month cannot be cancelled.',
   'hr.payrollMappingTitle': 'Payroll GL mapping',
   'hr.payrollMappingLede':
     'Defaults 6602 / 2211 / 2241; pick other postable expense/liability accounts. Post and payout use this mapping.',
@@ -758,6 +791,8 @@ export const en: Record<MessageKey, string> = {
   'hr.lineOtPay': 'OT pay',
   'hr.lineUnpaidDays': 'Unpaid days',
   'hr.lineUnpaidDeduction': 'Unpaid deduction',
+  'hr.lineShiftAnomalyMinutes': 'Shift anomaly min',
+  'hr.lineShiftAnomalyDeduction': 'Shift anomaly deduct',
   'hr.lineProdHours': 'Prod hours',
   'hr.lineProdPay': 'Prod pay',
   'hr.linePieceQty': 'Piece qty',
@@ -884,7 +919,7 @@ export const en: Record<MessageKey, string> = {
   'inventory.serialTracked': 'Serial tracked',
   'inventory.quality.title': 'Quality inspection',
   'inventory.quality.lede':
-    'Inbound for inspection-required items holds ATP until pass (release) or fail (scrap outbound).',
+    'Inbound for inspection-required items holds ATP; pass/fail can be decided per quantity: passed qty releases ATP, failed qty scraps outbound, and the remainder stays pending; pass can be marked as concession acceptance.',
   'inventory.quality.empty': 'No quality inspections yet',
   'inventory.quality.colNumber': 'Number',
   'inventory.quality.sourceType': 'Source',
@@ -893,6 +928,26 @@ export const en: Record<MessageKey, string> = {
   'inventory.quality.source.subcontract_order': 'Subcontract receive',
   'inventory.quality.pass': 'Pass',
   'inventory.quality.fail': 'Fail',
+  'inventory.quality.accepted': 'Accepted',
+  'inventory.quality.rejected': 'Rejected',
+  'inventory.quality.pending': 'Pending',
+  'inventory.quality.concession': 'Concession acceptance',
+  'inventory.quality.decisionQty': 'Decision qty',
+  'inventory.quality.decisionSerials': 'Decision serials',
+  'inventory.quality.decisionSerialsPlaceholder':
+    'For a partial decision enter serials; blank = all remaining',
+  'inventory.quality.partialPassed':
+    'Quality inspection {number}: released {accepted}, pending {pending}',
+  'inventory.quality.partialFailed':
+    'Quality inspection {number}: rejected {rejected}, pending {pending}',
+  'inventory.quality.partiallyPassed':
+    'Quality inspection {number} partially passed: accepted {accepted}, rejected {rejected}',
+  'inventory.quality.quantityMustBePositive': 'Decision quantity must be greater than 0',
+  'inventory.quality.quantityExceedsPending':
+    'Decision quantity {quantity} exceeds pending quantity {pending}',
+  'inventory.quality.noPendingQuantity': 'This quality inspection has no pending quantity',
+  'inventory.quality.concessionOnlyOnPass': 'Concession acceptance is only valid for pass',
+  'inventory.quality.serialNotPending': 'Serial {code} is not in the pending set',
   'inventory.quality.confirmFail': 'Fail this qty and scrap outbound?',
   'inventory.quality.confirmFailSerial': 'Fail and scrap? Will consume serials: {codes}',
   'inventory.quality.passed': 'Quality inspection {number} passed',
@@ -903,6 +958,7 @@ export const en: Record<MessageKey, string> = {
   'inventory.quality.pendingBlocksAction': 'Source still has pending quality inspection {number}',
   'inventory.quality.cannotDecideStatus': 'Cannot decide quality in status: {status}',
   'inventory.quality.notesMax': 'notes max 200 characters',
+  'inventory.unitCost': 'Unit cost',
   'inventory.serial.title': 'Serial numbers',
   'inventory.serial.lede':
     'Serial-tracked items register on PO receive / positive adjust / WO·SCO FG inbound / stocktake plus and consume on SO ship / negative adjust / stocktake minus / QI fail. Purchase return voids AVAILABLE codes (reusable on later inbound). Sales return restores AVAILABLE. Warehouse transfer relocates AVAILABLE codes.',
@@ -1677,6 +1733,10 @@ export const en: Record<MessageKey, string> = {
   'purchase.vendors.paymentTermsPlaceholder': 'Blank/0 = due on issue',
   'purchase.vendor.paymentTermsDaysInvalid': 'Payment terms days must be an integer ≥ 0',
   'purchase.invoice.colDueDate': 'Due date',
+  'purchase.invoice.dueDateOverrideHint':
+    'Leave blank to auto-compute from vendor payment terms on issue.',
+  'purchase.invoice.saveDueDate': 'Save due date',
+  'purchase.invoice.dueDateSaved': '{number} due date updated to {dueDate}',
   'purchase.invoice.invalidDueDate': 'Invalid due date (use YYYY-MM-DD)',
 
   'purchase.rfq.title': 'Purchase RFQs',
@@ -1725,6 +1785,17 @@ export const en: Record<MessageKey, string> = {
   'purchase.receive.warehouseRequired': 'Select a receive warehouse',
   'purchase.receive.partial': '{number} partially received',
   'purchase.receive.done': '{number} received',
+  'purchase.receive.freightAmount': 'Freight (base currency)',
+  'purchase.receive.otherCostAmount': 'Other charges (base currency)',
+  'purchase.receive.allocationBasis': 'Allocation basis',
+  'purchase.receive.basis.value': 'By received value',
+  'purchase.receive.basis.quantity': 'By received quantity',
+  'purchase.receive.landedHint':
+    'Freight/other charges are allocated only into this receipt’s item unit cost; PO prices and AP amounts are unchanged.',
+  'purchase.receive.landedCostInvalid': '{field} must be non-negative',
+  'purchase.receive.landedCostBasisInvalid': 'Invalid allocation basis',
+  'purchase.receive.landedCostRequiresLines':
+    'Freight/other charges require at least one received quantity',
 
   'purchase.unreceive.action': 'Unreceive',
   'purchase.unreceive.title': 'Unreceive — {number}',
@@ -1811,6 +1882,11 @@ export const en: Record<MessageKey, string> = {
   'purchase.debitNote.applyInvoice': 'Apply bill',
   'purchase.debitNote.applyInvoicePlaceholder': 'Select open bill',
   'purchase.debitNote.applyAmountPlaceholder': 'Apply amount',
+  'purchase.debitNote.sourceMismatchHint':
+    'The selected bill belongs to a different purchase order than the debit note source; cross-order application is allowed, please confirm.',
+  'purchase.debitNote.sourceMismatchShort': '⚠ different order',
+  'purchase.debitNote.sourceMismatchConfirm':
+    'The selected bill is linked to a different purchase order than the debit note source. Apply anyway?',
   'purchase.debitNote.applyInvoiceRequired': 'Select a purchase invoice to apply',
   'purchase.debitNote.applyAmountInvalid': 'Enter a positive apply amount',
   'purchase.debitNote.applied':
@@ -1935,6 +2011,10 @@ export const en: Record<MessageKey, string> = {
   'sales.customers.paymentTermsPlaceholder': 'Blank/0 = due on issue',
   'sales.customer.paymentTermsDaysInvalid': 'Payment terms days must be an integer ≥ 0',
   'sales.invoice.colDueDate': 'Due date',
+  'sales.invoice.dueDateOverrideHint':
+    'Leave blank to auto-compute from customer payment terms on issue.',
+  'sales.invoice.saveDueDate': 'Save due date',
+  'sales.invoice.dueDateSaved': '{number} due date updated to {dueDate}',
   'sales.invoice.invalidDueDate': 'Invalid due date (use YYYY-MM-DD)',
   'sales.customers.creditUnlimited': 'Unlimited',
   'sales.customers.creditLimitPlaceholder': 'Empty = unlimited',
@@ -2099,6 +2179,11 @@ export const en: Record<MessageKey, string> = {
   'sales.creditNote.applyInvoice': 'Apply invoice',
   'sales.creditNote.applyInvoicePlaceholder': 'Select open invoice',
   'sales.creditNote.applyAmountPlaceholder': 'Apply amount',
+  'sales.creditNote.sourceMismatchHint':
+    'The selected invoice belongs to a different sales order than the credit note source; cross-order application is allowed, please confirm.',
+  'sales.creditNote.sourceMismatchShort': '⚠ different order',
+  'sales.creditNote.sourceMismatchConfirm':
+    'The selected invoice is linked to a different sales order than the credit note source. Apply anyway?',
   'sales.creditNote.applyInvoiceRequired': 'Select a sales invoice to apply',
   'sales.creditNote.applyAmountInvalid': 'Enter a positive apply amount',
   'sales.creditNote.applied':
@@ -2247,6 +2332,10 @@ export const en: Record<MessageKey, string> = {
     'Net open {total} · invoices {invoice} · credit/debit notes {note} · asOf {asOf}',
   'finance.aging.count': '{count} docs',
   'finance.aging.invalidAsOf': 'Invalid asOf datetime: {asOf}',
+  'finance.aging.asOfLabel': 'Aging as of',
+  'finance.aging.asOfHint':
+    'Blank uses the current business time; a historical date is evaluated at the end of that business day.',
+  'finance.aging.asOfClear': 'Clear as-of',
   'finance.openDocs.arTitle': 'Open AR documents',
   'finance.openDocs.apTitle': 'Open AP documents',
   'finance.openDocs.empty': 'No open documents',
@@ -2304,6 +2393,13 @@ export const en: Record<MessageKey, string> = {
     'Sales order customer does not match advance customer',
   'finance.advance.purchaseOrderVendorMismatch':
     'Purchase order vendor does not match advance vendor',
+  'finance.application.reverse': 'Reverse application',
+  'finance.application.reversed': 'Reversed',
+  'finance.application.reverseConfirm': 'Reverse this application?',
+  'finance.application.reversedSuccess': 'Application reversed',
+  'finance.application.notFound': 'Application not found or already reversed',
+  'finance.application.inconsistent': 'Application data is inconsistent and cannot be reversed',
+  'finance.application.entry': 'Application {id} · {amount}',
   'finance.tax.title': 'Tax rates',
   'finance.tax.lede': 'Tax-inclusive totals split into net/tax by rate; unbound rates yield tax 0.',
   'finance.tax.rate': 'Rate',
@@ -2592,6 +2688,16 @@ export const en: Record<MessageKey, string> = {
     'No unique exact-amount suggestions; match manually or widen the date window',
   'finance.bank.suggestionsConfirmed': 'Confirmed {count} suggested matches',
   'finance.bank.noSuggestionsToConfirm': 'No suggestions to confirm',
+  'finance.bank.windowDays': 'Date window (days)',
+  'finance.bank.windowHint':
+    'Suggestions only match journal candidates within this many days of the bank line (default 3).',
+  'finance.bank.suggestionRulesHint':
+    'Only unmatched DRAFT bank lines get suggestions: the bank amount must exactly equal an unmatched journal line and the closest candidate must be unique within the window. Partial amounts/bank fees, tied candidates and already matched lines get no suggestion.',
+  'finance.bank.acceptSuggestion': 'Accept this suggestion',
+  'finance.bank.confirmSelectedSuggestions': 'Confirm selected suggestions',
+  'finance.bank.selectedSuggestions': '{selected}/{total} selected',
+  'finance.bank.noSelectedSuggestions': 'Select at least one suggestion',
+  'finance.bank.invalidWindow': 'Date window must be an integer between 0 and 365',
   'finance.bank.confirmMatchesRequired': 'Submit at least one suggested match pair',
   'finance.bank.confirmMatchesDuplicateLine': 'Confirm list has duplicate statement lines',
   'finance.bank.confirmMatchesDuplicateJournalLine': 'Confirm list has duplicate journal lines',

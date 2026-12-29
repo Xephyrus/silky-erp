@@ -78,6 +78,33 @@ export function seedApInvoiceLinesFromPo(input: {
 }
 
 /**
+ * Resolve billed lines for a draft that may predate the invoice-line table.
+ * Existing rows always win; only a legacy invoice with zero rows is lazily
+ * seeded from the PO's still-uninvoiced received quantity.
+ */
+export function resolveLegacyInvoiceLines(input: {
+  existingLines: ApMatchInvoiceLine[];
+  poLines: Array<{
+    id: string;
+    receivedQuantity: number;
+    unitPrice: number;
+  }>;
+  alreadyInvoicedByPoLineId: Map<string, number>;
+  currency: string;
+  baseCurrency: string;
+  exchangeRate: number;
+}): ApMatchInvoiceLine[] {
+  if (input.existingLines.length > 0) return input.existingLines;
+  return seedApInvoiceLinesFromPo({
+    poLines: input.poLines,
+    alreadyInvoicedByPoLineId: input.alreadyInvoicedByPoLineId,
+    currency: input.currency,
+    baseCurrency: input.baseCurrency,
+    exchangeRate: input.exchangeRate,
+  });
+}
+
+/**
  * Hard-block three-way match: billed qty vs received (+ qty tol) and unit price
  * vs PO (+ price tol). Already-invoiced qty excludes the current invoice.
  */

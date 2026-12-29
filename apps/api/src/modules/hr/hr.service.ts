@@ -8,6 +8,7 @@ import type {
   CarryoverLeaveBalancesResult,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
+  CreateHrHolidayRequest,
   CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
@@ -16,6 +17,7 @@ import type {
   ClearShiftRosterRequest,
   CreateWorkShiftRequest,
   EmployeeDto,
+  HrHolidayDto,
   ImportPunchEventsRequest,
   ImportPunchEventsResult,
   LeaveBalanceDto,
@@ -27,6 +29,7 @@ import type {
   ListLeaveBalancesQuery,
   ListLeaveEntitlementsQuery,
   ListLeaveRequestsQuery,
+  ListHrHolidaysQuery,
   ListOvertimeRequestsQuery,
   ListPayrollRunsQuery,
   ListPunchEventsQuery,
@@ -65,6 +68,7 @@ import { PunchDeviceService } from './punch/punch-device.service.js';
 import { PunchIngestService } from './punch/punch-ingest.service.js';
 import { ShiftRosterService } from './shifts/shift-roster.service.js';
 import { WorkShiftService } from './shifts/work-shift.service.js';
+import { HrHolidayService } from './shifts/hr-holiday.service.js';
 
 @Injectable()
 export class HrService {
@@ -74,6 +78,7 @@ export class HrService {
     private readonly punchDevices: PunchDeviceService,
     private readonly workShifts: WorkShiftService,
     private readonly shiftRoster: ShiftRosterService,
+    private readonly holidays: HrHolidayService,
     private readonly leaveRequests: LeaveRequestService,
     private readonly leaveBalances: LeaveBalanceService,
     private readonly overtimeRequests: OvertimeRequestService,
@@ -183,6 +188,15 @@ export class HrService {
   }
   deleteWorkShift(tenantId: string, id: string): Promise<void> {
     return this.workShifts.delete(tenantId, id);
+  }
+  listHolidays(tenantId: string, query: ListHrHolidaysQuery = {}): Promise<HrHolidayDto[]> {
+    return this.holidays.list(tenantId, query);
+  }
+  createHoliday(tenantId: string, input: CreateHrHolidayRequest): Promise<HrHolidayDto> {
+    return this.holidays.create(tenantId, input);
+  }
+  deleteHoliday(tenantId: string, id: string): Promise<void> {
+    return this.holidays.delete(tenantId, id);
   }
   shiftAttendanceReport(
     tenantId: string,

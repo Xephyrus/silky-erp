@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import {
   CustomerAdvanceStatus,
   DEFAULT_PAGE_SIZE,
@@ -363,6 +363,83 @@ export class AdvanceService {
     });
   }
 
+  async reverseCustomerAdvanceApplication(
+    tenantId: string,
+    advanceId: string,
+    applicationId: string,
+  ): Promise<CustomerAdvanceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const advances = manager.getRepository(CustomerAdvanceEntity);
+      const apps = manager.getRepository(CustomerAdvanceApplicationEntity);
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const advance = await findOneForUpdate(manager, advances, {
+        id: advanceId,
+        tenantId,
+      });
+      if (!advance) {
+        throw new NotFoundException('finance.advance.customerNotFound');
+      }
+      const application = await findOneForUpdate(manager, apps, {
+        id: applicationId,
+        advanceId: advance.id,
+        tenantId,
+        reversedAt: IsNull(),
+      });
+      if (!application) {
+        throw new NotFoundException('finance.application.notFound');
+      }
+      const invoice = await findOneForUpdate(manager, invoices, {
+        id: application.salesInvoiceId,
+        tenantId,
+      });
+      if (!invoice) {
+        throw new NotFoundException('sales.invoice.notFound');
+      }
+      if (
+        invoice.status !== SalesInvoiceStatus.ISSUED &&
+        invoice.status !== SalesInvoiceStatus.PARTIALLY_PAID &&
+        invoice.status !== SalesInvoiceStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotRecordPaymentStatus',
+          args: { status: invoice.status },
+        });
+      }
+      const amount = round4(Number(application.amount));
+      const applied = round4(Number(advance.appliedAmount));
+      const invoicePaid = round4(Number(invoice.paidAmount));
+      if (amount > applied + 1e-9 || amount > invoicePaid + 1e-9) {
+        throw new BadRequestException('finance.application.inconsistent');
+      }
+      advance.appliedAmount = String(round4(applied - amount));
+      this.applyCustomerAdvanceStatus(advance);
+      await advances.save(advance);
+
+      invoice.paidAmount = String(round4(invoicePaid - amount));
+      applyIssuedDocPaidStatus(invoice, {
+        paid: SalesInvoiceStatus.PAID,
+        partiallyPaid: SalesInvoiceStatus.PARTIALLY_PAID,
+        issued: SalesInvoiceStatus.ISSUED,
+      });
+      await invoices.save(invoice);
+
+      application.reversedAt = new Date();
+      await apps.save(application);
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'customer_advance_application',
+        application.id,
+        manager,
+      );
+
+      const allApps = await apps.find({
+        where: { tenantId, advanceId: advance.id },
+        order: { appliedAt: 'ASC' },
+      });
+      return this.toCustomerAdvanceDto(advance, allApps);
+    });
+  }
+
   async listVendorAdvances(
     tenantId: string,
     query: ListVendorAdvancesQuery = {},
@@ -663,6 +740,83 @@ export class AdvanceService {
     });
   }
 
+  async reverseVendorAdvanceApplication(
+    tenantId: string,
+    advanceId: string,
+    applicationId: string,
+  ): Promise<VendorAdvanceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const advances = manager.getRepository(VendorAdvanceEntity);
+      const apps = manager.getRepository(VendorAdvanceApplicationEntity);
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const advance = await findOneForUpdate(manager, advances, {
+        id: advanceId,
+        tenantId,
+      });
+      if (!advance) {
+        throw new NotFoundException('finance.advance.vendorNotFound');
+      }
+      const application = await findOneForUpdate(manager, apps, {
+        id: applicationId,
+        advanceId: advance.id,
+        tenantId,
+        reversedAt: IsNull(),
+      });
+      if (!application) {
+        throw new NotFoundException('finance.application.notFound');
+      }
+      const invoice = await findOneForUpdate(manager, invoices, {
+        id: application.purchaseInvoiceId,
+        tenantId,
+      });
+      if (!invoice) {
+        throw new NotFoundException('purchase.invoice.notFound');
+      }
+      if (
+        invoice.status !== PurchaseInvoiceStatus.ISSUED &&
+        invoice.status !== PurchaseInvoiceStatus.PARTIALLY_PAID &&
+        invoice.status !== PurchaseInvoiceStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotRecordPaymentStatus',
+          args: { status: invoice.status },
+        });
+      }
+      const amount = round4(Number(application.amount));
+      const applied = round4(Number(advance.appliedAmount));
+      const invoicePaid = round4(Number(invoice.paidAmount));
+      if (amount > applied + 1e-9 || amount > invoicePaid + 1e-9) {
+        throw new BadRequestException('finance.application.inconsistent');
+      }
+      advance.appliedAmount = String(round4(applied - amount));
+      this.applyVendorAdvanceStatus(advance);
+      await advances.save(advance);
+
+      invoice.paidAmount = String(round4(invoicePaid - amount));
+      applyIssuedDocPaidStatus(invoice, {
+        paid: PurchaseInvoiceStatus.PAID,
+        partiallyPaid: PurchaseInvoiceStatus.PARTIALLY_PAID,
+        issued: PurchaseInvoiceStatus.ISSUED,
+      });
+      await invoices.save(invoice);
+
+      application.reversedAt = new Date();
+      await apps.save(application);
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'vendor_advance_application',
+        application.id,
+        manager,
+      );
+
+      const allApps = await apps.find({
+        where: { tenantId, advanceId: advance.id },
+        order: { appliedAt: 'ASC' },
+      });
+      return this.toVendorAdvanceDto(advance, allApps);
+    });
+  }
+
   /** Unapplied customer advances in base currency (credit net reduction). */
   async getCustomerUnappliedAdvanceNet(tenantId: string, customerId: string): Promise<number> {
     const rows = await this.customerAdvances.find({
@@ -786,6 +940,7 @@ export class AdvanceService {
       salesInvoiceId: row.salesInvoiceId,
       amount: Number(row.amount),
       appliedAt: row.appliedAt.toISOString(),
+      reversedAt: row.reversedAt?.toISOString() ?? null,
     };
   }
 
@@ -821,6 +976,7 @@ export class AdvanceService {
       purchaseInvoiceId: row.purchaseInvoiceId,
       amount: Number(row.amount),
       appliedAt: row.appliedAt.toISOString(),
+      reversedAt: row.reversedAt?.toISOString() ?? null,
     };
   }
 }

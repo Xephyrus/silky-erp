@@ -36,6 +36,7 @@ import {
   WorkdayMaskPicker,
   todayIsoDate,
 } from './hr-constants';
+import { HrHolidaysPanel } from './hr-holidays-panel';
 
 export function HrShiftsSection() {
   const t = useT();
@@ -63,6 +64,8 @@ export function HrShiftsSection() {
   const [shiftEarlyGrace, setShiftEarlyGrace] = useState('0');
   const [shiftWeekdays, setShiftWeekdays] = useState('31');
   const [shiftActive, setShiftActive] = useState(true);
+  const [shiftDeductAnomalies, setShiftDeductAnomalies] = useState(false);
+  const [shiftRuleEffectiveFrom, setShiftRuleEffectiveFrom] = useState('');
   const [shiftReportFrom, setShiftReportFrom] = useState(() => todayIsoDate());
   const [shiftReportTo, setShiftReportTo] = useState(() => todayIsoDate());
   const [shiftReportEmployeeId, setShiftReportEmployeeId] = useState('');
@@ -141,6 +144,8 @@ export function HrShiftsSection() {
     setShiftEarlyGrace('0');
     setShiftWeekdays('31');
     setShiftActive(true);
+    setShiftDeductAnomalies(false);
+    setShiftRuleEffectiveFrom('');
   }
 
   function startEditShift(row: WorkShiftDto) {
@@ -154,6 +159,8 @@ export function HrShiftsSection() {
     setShiftEarlyGrace(String(row.earlyLeaveGraceMinutes));
     setShiftWeekdays(String(row.workWeekdays));
     setShiftActive(row.isActive);
+    setShiftDeductAnomalies(row.payrollDeductAnomalies === true);
+    setShiftRuleEffectiveFrom('');
   }
 
   async function onSubmitShift(event: SubmitEvent) {
@@ -189,9 +196,13 @@ export function HrShiftsSection() {
         earlyLeaveGraceMinutes,
         workWeekdays,
         isActive: shiftActive,
+        payrollDeductAnomalies: shiftDeductAnomalies,
       };
       if (editingShiftId) {
-        const updated = await workShiftApi.update(editingShiftId, body);
+        const updated = await workShiftApi.update(editingShiftId, {
+          ...body,
+          ruleEffectiveFrom: shiftRuleEffectiveFrom.trim() || undefined,
+        });
         setMessage(t('hr.shift.updated', { code: updated.code }));
       } else {
         const created = await workShiftApi.create(body);
@@ -408,6 +419,38 @@ export function HrShiftsSection() {
             <Checkbox checked={shiftActive} onCheckedChange={(v) => setShiftActive(v === true)} />
             {t('hr.shift.active')}
           </label>
+          <label className="flex h-9 items-center gap-2">
+            <Checkbox
+              checked={shiftDeductAnomalies}
+              onCheckedChange={(v) => {
+                if (v === true) {
+                  if (!window.confirm(t('hr.shift.deductEnableConfirm'))) {
+                    return;
+                  }
+                  setShiftDeductAnomalies(true);
+                } else {
+                  setShiftDeductAnomalies(false);
+                }
+              }}
+            />
+            {t('hr.shift.payrollDeductAnomalies')}
+          </label>
+          {shiftDeductAnomalies ? (
+            <p className="status-msg mt-0 w-full">{t('hr.shift.deductEnabledHint')}</p>
+          ) : null}
+          {editingShiftId ? (
+            <>
+              <label>
+                {t('hr.shift.ruleEffectiveFrom')}
+                <Input
+                  type="date"
+                  value={shiftRuleEffectiveFrom}
+                  onChange={(e) => setShiftRuleEffectiveFrom(e.target.value)}
+                />
+              </label>
+              <p className="status-msg mt-0 w-full">{t('hr.shift.ruleEffectiveHint')}</p>
+            </>
+          ) : null}
           <div className="form-actions">
             <Button
               type="submit"
@@ -440,6 +483,7 @@ export function HrShiftsSection() {
                 <TableHead>{t('hr.shift.startTime')}</TableHead>
                 <TableHead>{t('hr.shift.endTime')}</TableHead>
                 <TableHead className="num">{t('hr.shift.lateGrace')}</TableHead>
+                <TableHead>{t('hr.shift.payrollDeductAnomaliesShort')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('common.actions')}</TableHead>
               </TableRow>
@@ -452,6 +496,9 @@ export function HrShiftsSection() {
                   <TableCell className="mono">{row.startTime}</TableCell>
                   <TableCell className="mono">{row.endTime}</TableCell>
                   <TableCell className="num">{row.lateGraceMinutes}</TableCell>
+                  <TableCell>
+                    {row.payrollDeductAnomalies !== false ? t('common.yes') : t('common.no')}
+                  </TableCell>
                   <TableCell>{row.isActive ? t('common.active') : t('common.inactive')}</TableCell>
                   <TableCell>
                     <div className="flex gap-2">
@@ -481,6 +528,8 @@ export function HrShiftsSection() {
           onChange={(page) => void loadWorkShiftsPage(page)}
         />
       </div>
+
+      <HrHolidaysPanel />
 
       <div className="panel">
         <h2>{t('hr.roster.title')}</h2>
@@ -618,6 +667,7 @@ export function HrShiftsSection() {
       <div className="panel">
         <h2>{t('hr.shift.reportTitle')}</h2>
         <p className="status-msg mt-0">{t('hr.shift.reportLede')}</p>
+        <p className="status-msg mt-0">{t('hr.shift.anomalyRulesHint')}</p>
         <form className="form-grid mb-4" onSubmit={(e) => void onQueryShiftReport(e)}>
           <label>
             {t('common.from')}

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertApThreeWayMatch,
   poUnitPriceToDoc,
+  resolveLegacyInvoiceLines,
   seedApInvoiceLinesFromPo,
   sumInvoiceLineAmounts,
 } from './ap-three-way-match.util.js';
@@ -29,6 +30,48 @@ describe('poUnitPriceToDoc / seed / sum', () => {
       { purchaseOrderLineId: 'L2', quantity: 5, unitPrice: 40 },
     ]);
     expect(sumInvoiceLineAmounts(lines)).toBe(800);
+  });
+
+  it('seeds lines for a legacy draft whose invoice-line rows are missing', () => {
+    const resolved = resolveLegacyInvoiceLines({
+      existingLines: [],
+      poLines: [
+        { id: 'L1', receivedQuantity: 10, unitPrice: 100 },
+        { id: 'L2', receivedQuantity: 5, unitPrice: 40 },
+      ],
+      alreadyInvoicedByPoLineId: new Map([['L1', 4]]),
+      currency: 'CNY',
+      baseCurrency: 'CNY',
+      exchangeRate: 1,
+    });
+    expect(resolved).toEqual([
+      { purchaseOrderLineId: 'L1', quantity: 6, unitPrice: 100 },
+      { purchaseOrderLineId: 'L2', quantity: 5, unitPrice: 40 },
+    ]);
+  });
+
+  it('keeps existing invoice lines untouched for non-legacy drafts', () => {
+    const resolved = resolveLegacyInvoiceLines({
+      existingLines: [{ purchaseOrderLineId: 'L1', quantity: 2, unitPrice: 99 }],
+      poLines: [{ id: 'L1', receivedQuantity: 10, unitPrice: 100 }],
+      alreadyInvoicedByPoLineId: new Map(),
+      currency: 'USD',
+      baseCurrency: 'CNY',
+      exchangeRate: 5,
+    });
+    expect(resolved).toEqual([{ purchaseOrderLineId: 'L1', quantity: 2, unitPrice: 99 }]);
+  });
+
+  it('returns no lines when a legacy draft has nothing left to bill', () => {
+    const resolved = resolveLegacyInvoiceLines({
+      existingLines: [],
+      poLines: [{ id: 'L1', receivedQuantity: 10, unitPrice: 100 }],
+      alreadyInvoicedByPoLineId: new Map([['L1', 10]]),
+      currency: 'CNY',
+      baseCurrency: 'CNY',
+      exchangeRate: 1,
+    });
+    expect(resolved).toEqual([]);
   });
 });
 

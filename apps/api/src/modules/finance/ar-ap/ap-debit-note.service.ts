@@ -211,8 +211,8 @@ export class ApDebitNoteService {
       const lines = await returnLines.find({
         where: { purchaseReturnId: doc.id, tenantId },
       });
-      const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
-      if (totalAmount <= 0) {
+      const totalBase = this.sumPurchaseReturnReturnedAmount(lines);
+      if (totalBase <= 0) {
         throw new BadRequestException('purchase.debitNote.noReturnedAmount');
       }
 
@@ -228,13 +228,18 @@ export class ApDebitNoteService {
         purchaseInvoiceId = invoice?.id ?? null;
       }
 
+      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
+      const totalAmount =
+        fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('purchase.debitNote.noReturnedAmount');
+      }
       const tax = await this.glService.resolveTaxSplit(
         tenantId,
         totalAmount,
         input.taxRateId,
         manager,
       );
-      const fx = await resolveDocFxForTenant(manager, tenantId, input.currency, input.exchangeRate);
 
       const saved = await notes.save(
         notes.create({
@@ -367,7 +372,18 @@ export class ApDebitNoteService {
       const lines = await returnLines.find({
         where: { purchaseReturnId: doc.id, tenantId },
       });
-      const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+      const totalBase = this.sumPurchaseReturnReturnedAmount(lines);
+      if (totalBase <= 0) {
+        throw new BadRequestException('purchase.debitNote.noReturnedAmount');
+      }
+      const fx = await resolveDocFxForTenant(
+        manager,
+        tenantId,
+        row.currency,
+        Number(row.exchangeRate),
+      );
+      const totalAmount =
+        fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
       if (totalAmount <= 0) {
         throw new BadRequestException('purchase.debitNote.noReturnedAmount');
       }
@@ -429,7 +445,18 @@ export class ApDebitNoteService {
     const lines = await returnLines.find({
       where: { purchaseReturnId: doc.id, tenantId },
     });
-    const totalAmount = this.sumPurchaseReturnReturnedAmount(lines);
+    const totalBase = this.sumPurchaseReturnReturnedAmount(lines);
+    if (totalBase <= 0) {
+      throw new BadRequestException('purchase.debitNote.noReturnedAmount');
+    }
+    const fx = await resolveDocFxForTenant(
+      manager,
+      tenantId,
+      row.currency,
+      Number(row.exchangeRate),
+    );
+    const totalAmount =
+      fx.currency === fx.baseCurrency ? totalBase : round4(totalBase / fx.exchangeRate);
     if (totalAmount <= 0) {
       throw new BadRequestException('purchase.debitNote.noReturnedAmount');
     }
@@ -595,7 +622,7 @@ export class ApDebitNoteService {
       }
 
       const appliedAt = new Date();
-      await apps.save(
+      const application = await apps.save(
         apps.create({
           tenantId,
           purchaseDebitNoteId: note.id,
@@ -620,6 +647,106 @@ export class ApDebitNoteService {
         issued: PurchaseInvoiceStatus.ISSUED,
       });
       await invoices.save(invoice);
+
+      await this.glService.postPurchaseDebitNoteApply(
+        tenantId,
+        {
+          id: application.id,
+          noteNumber: note.number,
+          invoiceNumber: invoice.number,
+          amount,
+          noteExchangeRate: Number(note.exchangeRate ?? 1),
+          invoiceExchangeRate: Number(invoice.exchangeRate ?? 1),
+          entryDate: toIsoDateOnly(appliedAt),
+        },
+        manager,
+      );
+
+      const [paymentRows, appRows] = await Promise.all([
+        payments.find({
+          where: { purchaseDebitNoteId: savedNote.id, tenantId },
+          order: { paidAt: 'ASC' },
+        }),
+        apps.find({
+          where: { purchaseDebitNoteId: savedNote.id, tenantId },
+          order: { appliedAt: 'ASC' },
+        }),
+      ]);
+      return this.toPurchaseDebitNoteDto(savedNote, paymentRows, appRows);
+    });
+  }
+
+  async reversePurchaseDebitNoteApplication(
+    tenantId: string,
+    noteId: string,
+    applicationId: string,
+  ): Promise<PurchaseDebitNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(PurchaseDebitNoteEntity);
+      const apps = manager.getRepository(PurchaseDebitNoteApplicationEntity);
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchaseDebitNotePaymentEntity);
+
+      const note = await findOneForUpdate(manager, notes, { id: noteId, tenantId });
+      if (!note) {
+        throw new NotFoundException('purchase.debitNote.notFound');
+      }
+      const application = await findOneForUpdate(manager, apps, {
+        id: applicationId,
+        purchaseDebitNoteId: note.id,
+        tenantId,
+        reversedAt: IsNull(),
+      });
+      if (!application) {
+        throw new NotFoundException('finance.application.notFound');
+      }
+      const invoice = await findOneForUpdate(manager, invoices, {
+        id: application.purchaseInvoiceId,
+        tenantId,
+      });
+      if (!invoice) {
+        throw new NotFoundException('purchase.invoice.notFound');
+      }
+      if (
+        invoice.status !== PurchaseInvoiceStatus.ISSUED &&
+        invoice.status !== PurchaseInvoiceStatus.PARTIALLY_PAID &&
+        invoice.status !== PurchaseInvoiceStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotRecordPaymentStatus',
+          args: { status: invoice.status },
+        });
+      }
+      const amount = round4(Number(application.amount));
+      const notePaid = round4(Number(note.paidAmount));
+      const invoicePaid = round4(Number(invoice.paidAmount));
+      if (amount > notePaid + 1e-9 || amount > invoicePaid + 1e-9) {
+        throw new BadRequestException('finance.application.inconsistent');
+      }
+      note.paidAmount = String(round4(notePaid - amount));
+      applyIssuedDocPaidStatus(note, {
+        paid: PurchaseDebitNoteStatus.PAID,
+        partiallyPaid: PurchaseDebitNoteStatus.PARTIALLY_PAID,
+        issued: PurchaseDebitNoteStatus.ISSUED,
+      });
+      const savedNote = await notes.save(note);
+
+      invoice.paidAmount = String(round4(invoicePaid - amount));
+      applyIssuedDocPaidStatus(invoice, {
+        paid: PurchaseInvoiceStatus.PAID,
+        partiallyPaid: PurchaseInvoiceStatus.PARTIALLY_PAID,
+        issued: PurchaseInvoiceStatus.ISSUED,
+      });
+      await invoices.save(invoice);
+
+      application.reversedAt = new Date();
+      await apps.save(application);
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'purchase_debit_note_application',
+        application.id,
+        manager,
+      );
 
       const [paymentRows, appRows] = await Promise.all([
         payments.find({
@@ -806,6 +933,7 @@ export class ApDebitNoteService {
       purchaseInvoiceId: row.purchaseInvoiceId,
       amount: round4(Number(row.amount)),
       appliedAt: row.appliedAt.toISOString(),
+      reversedAt: row.reversedAt?.toISOString() ?? null,
     };
   }
 }

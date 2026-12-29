@@ -195,6 +195,7 @@ export function ItemsPanel({
             <TableHead>{t('common.name')}</TableHead>
             <TableHead>{t('inventory.unit')}</TableHead>
             <TableHead>{t('inventory.category')}</TableHead>
+            <TableHead className="num">{t('inventory.unitCost')}</TableHead>
             <TableHead className="num">{t('inventory.safetyStock')}</TableHead>
             <TableHead className="num">{t('inventory.reorderPoint')}</TableHead>
             <TableHead>{t('inventory.inspectionRequired')}</TableHead>
@@ -210,6 +211,7 @@ export function ItemsPanel({
               <TableCell>{item.name}</TableCell>
               <TableCell>{item.unit}</TableCell>
               <TableCell>{item.category ?? '—'}</TableCell>
+              <TableCell className="num">{item.unitCost}</TableCell>
               <TableCell className="num">{item.safetyStock ?? '—'}</TableCell>
               <TableCell className="num">{item.reorderPoint ?? '—'}</TableCell>
               <TableCell>{item.inspectionRequired ? t('common.yes') : t('common.no')}</TableCell>

@@ -148,6 +148,7 @@ flowchart TD
 Notes:
 
 - First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
+- Receive may include optional base-currency freight/other charges allocated across the lines actually received (`VALUE` default = received qty × PO unitPrice weight; `QUANTITY` = received qty weight) and blended only into the items' moving-average `unitCost`; PO prices/amounts and AP amounts are unchanged, landed costs are not saved as a separate ledger, and existing `unreceive` does not roll back `unitCost`.
 - Invoices have lines (billed qty/price); default seed = remaining receivable (received − already billed) × PO unit price; **three-way match lite** hard-checks vs PO received qty/price using tenant qty%/price% tolerances on submit and approve; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING); issue posts in base currency.
 - Payments may optionally select a bank account (default credit GL 1001).
 - Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
@@ -165,7 +166,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL.
+Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). Applications can be reversed with `reversed_at` and GL reversal.
 
 ---
 
@@ -206,7 +207,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; no GL — issue already credited 1122). Refunds may optionally select a bank account (default credit GL 1001).
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
 
 ---
 
@@ -255,15 +256,20 @@ flowchart LR
 
 ### 6.1 Quality lite
 
-For `inspectionRequired`: after PO receive / WO complete / SCO receive → PENDING + ATP hold.
+For `inspectionRequired`: after PO receive / WO complete / SCO receive → PENDING + ATP hold; decisions can be made in partial quantities while the undecided quantity stays PENDING.
 
 ```mermaid
 flowchart TD
   Inbound[Inbound_stock] --> Hold[QI_PENDING_plus_ATP_reserve]
-  Hold --> Pass["pass release_reserve"]
-  Hold --> Fail["fail release_then_OUTBOUND_scrap"]
-  Fail -->|serialTracked| ConsumeSN[SN_CONSUMED]
+  Hold -->|partial_pass_release_ATP| Hold
+  Hold -->|partial_fail_release_ATP_and_OUTBOUND_scrap| Hold
+  Hold -->|all_decided_no_rejects| Passed[QI_PASSED]
+  Hold -->|all_decided_no_accepts| Failed[QI_FAILED]
+  Hold -->|accepted_and_rejected| Partial[QI_PARTIALLY_PASSED]
+  Hold -->|serialTracked_fail| ConsumeSN[SN_CONSUMED]
 ```
+
+Pass releases the reserve for the decided quantity and accumulates `acceptedQuantity`; passing with concession also accumulates `concessionQuantity`. Fail releases that reserve, consumes the selected serials (CONSUMED) and scraps OUTBOUND from the QI's original bin/lot, accumulating `rejectedQuantity`. Once fully decided: no rejects → PASSED; no accepts → FAILED; both → PARTIALLY_PASSED. For serial items each decision supplies codes matching its quantity; `serial_decisions_json` records ACCEPTED/REJECTED while original `serialNumbers` keeps all held codes.
 
 PENDING QI blocks PO `unreceive`.
 
@@ -363,7 +369,7 @@ flowchart TD
   Recon -->|reopen| Stmt
 ```
 
-- Suggestions: unmatched lines ↔ candidates by **exact amount** + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1 only; ambiguous skipped; one-click `confirm-matches` full-amount match (no auto split).
+- Suggestions: unmatched lines ↔ candidates by **exact amount** + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1 only; ambiguous skipped; the console can adjust the date window and pick suggestions individually (all preselected) before `confirm-matches` full-amount matching (no auto split), and explains that only exact/unique candidates are suggested (no partial split or bank-fee tolerance).
 
 ### 8.3 FX and cash flow
 
@@ -408,17 +414,23 @@ flowchart LR
   Roster[Shift_roster] --> Report[Shift_report]
   DefaultShift[Employee_defaultShift] --> Report
   Events --> Report
+  Report -->|payrollDeductAnomalies| Payroll[Payroll_gross_deduct]
 ```
+
+Work-shift `payrollDeductAnomalies` (new shifts default off; existing shifts migrate off; enabling requires console confirmation): late/early by minutes, `NO_PUNCH`/`MISSING_OUT` by expected minutes, × `base/21.75/8/60` off gross; fully approved leave days and registered holidays are skipped; half-day leave (e.g. 0.5 day) only prorates missing-punch minutes, not late/early minutes. Penalty rules are effective-dated: changing rule fields appends a version from `ruleEffectiveFrom` and historical dates keep the old version. Payroll compares only within employment dates and through business yesterday, so future/incomplete days do not deduct.
 
 ### 9.3 Monthly payroll
 
 ```mermaid
 flowchart TD
   Accrue[Ensure_leave_balances] --> Calc[Payroll_recalculate]
+  ShiftAnomaly[Shift_anomaly_minutes] --> Calc
   Calc --> Post[post_GL_mapped]
   Post --> Partial[payout_partial_net]
   Partial --> Paid[PARTIALLY_PAID_or_PAID]
 ```
+
+Gross includes base, OT, WO production, piece, commission; deduct unpaid leave and shift anomalies (deduct-enabled shifts); then employee SI/HF → net; `post` Dr expense / Cr wages+social; `payout` partial net.
 
 ---
 

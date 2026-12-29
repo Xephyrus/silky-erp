@@ -189,6 +189,11 @@ export const salesCreditNoteApi = {
   cancel: (id: string) => apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/cancel`, {}),
   apply: (id: string, body: ApplySalesCreditNoteRequest) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/apply`, body),
+  reverseApplication: (id: string, applicationId: string) =>
+    apiPost<SalesCreditNoteDto>(
+      `/sales-credit-notes/${id}/applications/${applicationId}/reverse`,
+      {},
+    ),
   recordPayment: (id: string, body: RecordSalesCreditNotePaymentRequest) =>
     apiPost<SalesCreditNoteDto>(`/sales-credit-notes/${id}/payments`, body),
 };

@@ -2,6 +2,11 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
 import {
+  businessIsoDate,
+  businessTimeZone,
+  zonedWallClockToUtc,
+} from '../../../common/business-date.js';
+import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   PurchaseDebitNoteStatus,
@@ -31,7 +36,7 @@ import {
   VendorAdvanceApplicationEntity,
 } from '@silky/database';
 import { openAmountInBase, round4 } from '../gl/gl-math.util.js';
-import { daysPastDueIsoDate } from './aging.util.js';
+import { daysPastDueIsoDate, endOfBusinessDay } from './aging.util.js';
 
 @Injectable()
 export class AgingService {
@@ -173,7 +178,7 @@ export class AgingService {
     visit: (line: FinanceAgingLineDto) => void,
   ): Promise<Date> {
     const asOf = this.parseAsOf(query.asOf);
-    const asOfEnd = this.endOfDay(asOf);
+    const asOfEnd = endOfBusinessDay(asOf);
     const openStatuses = [
       SalesInvoiceStatus.ISSUED,
       SalesInvoiceStatus.PARTIALLY_PAID,
@@ -234,7 +239,7 @@ export class AgingService {
                 salesInvoiceId: In(invoiceIds),
                 appliedAt: LessThanOrEqual(asOfEnd),
               },
-              select: ['salesInvoiceId', 'amount'],
+              select: ['salesInvoiceId', 'amount', 'reversedAt'],
             }),
         invoiceIds.length === 0 && creditNoteIds.length === 0
           ? Promise.resolve([])
@@ -259,15 +264,21 @@ export class AgingService {
                     ]
                   : []),
               ],
-              select: ['salesCreditNoteId', 'salesInvoiceId', 'amount'],
+              select: ['salesCreditNoteId', 'salesInvoiceId', 'amount', 'reversedAt'],
             }),
       ]);
+    const activeInvoiceAdvanceApps = invoiceAdvanceApps.filter(
+      (row) => !row.reversedAt || row.reversedAt > asOfEnd,
+    );
+    const activeCreditNoteApps = creditNoteApps.filter(
+      (row) => !row.reversedAt || row.reversedAt > asOfEnd,
+    );
     const paidInvoiceByInvoice = this.sumPayments(
-      [...invoicePayments, ...invoiceAdvanceApps, ...creditNoteApps],
+      [...invoicePayments, ...activeInvoiceAdvanceApps, ...activeCreditNoteApps],
       (row) => row.salesInvoiceId,
     );
     const paidCreditNoteById = this.sumPayments(
-      [...creditNotePayments, ...creditNoteApps],
+      [...creditNotePayments, ...activeCreditNoteApps],
       (row) => row.salesCreditNoteId,
     );
 
@@ -312,7 +323,7 @@ export class AgingService {
     visit: (line: FinanceAgingLineDto) => void,
   ): Promise<Date> {
     const asOf = this.parseAsOf(query.asOf);
-    const asOfEnd = this.endOfDay(asOf);
+    const asOfEnd = endOfBusinessDay(asOf);
     const openStatuses = [
       PurchaseInvoiceStatus.ISSUED,
       PurchaseInvoiceStatus.PARTIALLY_PAID,
@@ -373,7 +384,7 @@ export class AgingService {
                 purchaseInvoiceId: In(invoiceIds),
                 appliedAt: LessThanOrEqual(asOfEnd),
               },
-              select: ['purchaseInvoiceId', 'amount'],
+              select: ['purchaseInvoiceId', 'amount', 'reversedAt'],
             }),
         invoiceIds.length === 0 && debitNoteIds.length === 0
           ? Promise.resolve([])
@@ -398,15 +409,21 @@ export class AgingService {
                     ]
                   : []),
               ],
-              select: ['purchaseDebitNoteId', 'purchaseInvoiceId', 'amount'],
+              select: ['purchaseDebitNoteId', 'purchaseInvoiceId', 'amount', 'reversedAt'],
             }),
       ]);
+    const activeInvoiceAdvanceApps = invoiceAdvanceApps.filter(
+      (row) => !row.reversedAt || row.reversedAt > asOfEnd,
+    );
+    const activeDebitNoteApps = debitNoteApps.filter(
+      (row) => !row.reversedAt || row.reversedAt > asOfEnd,
+    );
     const paidInvoiceById = this.sumPayments(
-      [...invoicePayments, ...invoiceAdvanceApps, ...debitNoteApps],
+      [...invoicePayments, ...activeInvoiceAdvanceApps, ...activeDebitNoteApps],
       (row) => row.purchaseInvoiceId,
     );
     const paidDebitNoteById = this.sumPayments(
-      [...debitNotePayments, ...debitNoteApps],
+      [...debitNotePayments, ...activeDebitNoteApps],
       (row) => row.purchaseDebitNoteId,
     );
 
@@ -447,6 +464,16 @@ export class AgingService {
 
   private parseAsOf(value?: string): Date {
     if (!value) return new Date();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+      const businessNoon = zonedWallClockToUtc(value.trim(), '12:00', businessTimeZone());
+      if (!businessNoon) {
+        throw new BadRequestException({
+          message: 'finance.aging.invalidAsOf',
+          args: { asOf: value },
+        });
+      }
+      return businessNoon;
+    }
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
       throw new BadRequestException({
@@ -455,12 +482,6 @@ export class AgingService {
       });
     }
     return date;
-  }
-
-  private endOfDay(date: Date): Date {
-    const end = new Date(date);
-    end.setUTCHours(23, 59, 59, 999);
-    return end;
   }
 
   private sumPayments<T>(rows: T[], keyOf: (row: T) => string): Map<string, number> {
@@ -495,7 +516,7 @@ export class AgingService {
     const daysOutstanding =
       dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
         ? daysPastDueIsoDate(input.asOf, dueDate)
-        : Math.max(0, Math.floor((input.asOf.getTime() - input.issuedAt.getTime()) / 86_400_000));
+        : daysPastDueIsoDate(input.asOf, businessIsoDate(input.issuedAt));
     return {
       docType: input.docType,
       id: input.id,

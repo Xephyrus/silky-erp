@@ -23,7 +23,9 @@ import type {
   CustomerAdvanceDto,
   CustomerDto,
   PageMeta,
+  PurchaseOrderDto,
   PurchaseInvoiceDto,
+  SalesOrderDto,
   SalesInvoiceDto,
   VendorAdvanceDto,
   VendorDto,
@@ -61,6 +63,8 @@ export function FinanceAdvanceSection() {
   const [customers, setCustomers] = useState<CustomerDto[]>([]);
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccountDto[]>([]);
+  const [salesOrders, setSalesOrders] = useState<SalesOrderDto[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderDto[]>([]);
   const [customerAdvances, setCustomerAdvances] = useState<CustomerAdvanceDto[]>([]);
   const [vendorAdvances, setVendorAdvances] = useState<VendorAdvanceDto[]>([]);
   const [customerMeta, setCustomerMeta] = useState<PageMeta | null>(null);
@@ -78,12 +82,18 @@ export function FinanceAdvanceSection() {
   const [pageBusy, setPageBusy] = useState<string | null>(null);
 
   const [custCustomerId, setCustCustomerId] = useState('');
+  const [custOrderId, setCustOrderId] = useState('');
   const [custAmount, setCustAmount] = useState('');
+  const [custCurrency, setCustCurrency] = useState('CNY');
+  const [custExchangeRate, setCustExchangeRate] = useState('1');
   const [custBankId, setCustBankId] = useState('');
   const [custNotes, setCustNotes] = useState('');
 
   const [vendVendorId, setVendVendorId] = useState('');
+  const [vendOrderId, setVendOrderId] = useState('');
   const [vendAmount, setVendAmount] = useState('');
+  const [vendCurrency, setVendCurrency] = useState('CNY');
+  const [vendExchangeRate, setVendExchangeRate] = useState('1');
   const [vendBankId, setVendBankId] = useState('');
   const [vendNotes, setVendNotes] = useState('');
 
@@ -92,27 +102,50 @@ export function FinanceAdvanceSection() {
 
   const customerMap = useMemo(() => new Map(customers.map((row) => [row.id, row])), [customers]);
   const vendorMap = useMemo(() => new Map(vendors.map((row) => [row.id, row])), [vendors]);
+  const salesOrderMap = useMemo(
+    () => new Map(salesOrders.map((row) => [row.id, row])),
+    [salesOrders],
+  );
+  const purchaseOrderMap = useMemo(
+    () => new Map(purchaseOrders.map((row) => [row.id, row])),
+    [purchaseOrders],
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [nextCustomers, nextVendors, nextBanks, nextCustAdv, nextVendAdv, nextSi, nextPi] =
-        await Promise.all([
-          salesApi.listCustomers({ pageSize: 100 }),
-          purchaseApi.listVendors({ pageSize: 100 }),
-          bankAccountApi.list({ pageSize: 100 }),
-          customerAdvanceApi.list({ page: customerPage, pageSize: 20 }),
-          vendorAdvanceApi.list({ page: vendorPage, pageSize: 20 }),
-          salesInvoiceApi.list({
-            pageSize: 100,
-            status: SalesInvoiceStatus.ISSUED,
-          }),
-          purchaseInvoiceApi.list({
-            pageSize: 100,
-            status: PurchaseInvoiceStatus.ISSUED,
-          }),
-        ]);
+      const [
+        nextCustomers,
+        nextVendors,
+        nextBanks,
+        nextSalesOrders,
+        nextPurchaseOrders,
+        nextCustAdv,
+        nextVendAdv,
+        nextSi,
+        nextPi,
+      ] = await Promise.all([
+        salesApi.listCustomers({ pageSize: 100 }),
+        purchaseApi.listVendors({ pageSize: 100 }),
+        bankAccountApi.list({ pageSize: 100 }),
+        salesApi
+          .listOrders({ pageSize: 100 })
+          .catch(() => ({ items: [] as SalesOrderDto[], meta: null as PageMeta | null })),
+        purchaseApi
+          .listOrders({ pageSize: 100 })
+          .catch(() => ({ items: [] as PurchaseOrderDto[], meta: null as PageMeta | null })),
+        customerAdvanceApi.list({ page: customerPage, pageSize: 20 }),
+        vendorAdvanceApi.list({ page: vendorPage, pageSize: 20 }),
+        salesInvoiceApi.list({
+          pageSize: 100,
+          status: SalesInvoiceStatus.ISSUED,
+        }),
+        purchaseInvoiceApi.list({
+          pageSize: 100,
+          status: PurchaseInvoiceStatus.ISSUED,
+        }),
+      ]);
       const [partialSi, partialPi] = await Promise.all([
         salesInvoiceApi.list({
           pageSize: 100,
@@ -126,6 +159,8 @@ export function FinanceAdvanceSection() {
       setCustomers(nextCustomers.items);
       setVendors(nextVendors.items);
       setBankAccounts(nextBanks.items);
+      setSalesOrders(nextSalesOrders.items);
+      setPurchaseOrders(nextPurchaseOrders.items);
       setCustomerAdvances(nextCustAdv.items);
       setCustomerMeta(nextCustAdv.meta);
       setVendorAdvances(nextVendAdv.items);
@@ -155,6 +190,8 @@ export function FinanceAdvanceSection() {
   async function onCreateCustomerAdvance(event: SubmitEvent) {
     event.preventDefault();
     const amount = Number(custAmount);
+    const rateRaw = custExchangeRate.trim();
+    const rate = rateRaw ? Number(rateRaw) : undefined;
     if (!custCustomerId) {
       setError(t('finance.advance.customerRequired'));
       return;
@@ -169,7 +206,10 @@ export function FinanceAdvanceSection() {
     try {
       const created = await customerAdvanceApi.create({
         customerId: custCustomerId,
+        salesOrderId: custOrderId || undefined,
         amount,
+        currency: custCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
         notes: custNotes.trim() || undefined,
         bankAccountId: custBankId || undefined,
       });
@@ -181,6 +221,9 @@ export function FinanceAdvanceSection() {
       );
       setCustAmount('');
       setCustNotes('');
+      setCustOrderId('');
+      setCustCurrency('CNY');
+      setCustExchangeRate('1');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -192,6 +235,8 @@ export function FinanceAdvanceSection() {
   async function onCreateVendorAdvance(event: SubmitEvent) {
     event.preventDefault();
     const amount = Number(vendAmount);
+    const rateRaw = vendExchangeRate.trim();
+    const rate = rateRaw ? Number(rateRaw) : undefined;
     if (!vendVendorId) {
       setError(t('finance.advance.vendorRequired'));
       return;
@@ -206,7 +251,10 @@ export function FinanceAdvanceSection() {
     try {
       const created = await vendorAdvanceApi.create({
         vendorId: vendVendorId,
+        purchaseOrderId: vendOrderId || undefined,
         amount,
+        currency: vendCurrency.trim().toUpperCase() || undefined,
+        exchangeRate: Number.isFinite(rate) ? rate : undefined,
         notes: vendNotes.trim() || undefined,
         bankAccountId: vendBankId || undefined,
       });
@@ -218,6 +266,9 @@ export function FinanceAdvanceSection() {
       );
       setVendAmount('');
       setVendNotes('');
+      setVendOrderId('');
+      setVendCurrency('CNY');
+      setVendExchangeRate('1');
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -332,6 +383,38 @@ export function FinanceAdvanceSection() {
     }
   }
 
+  async function onReverseCustomerApplication(advance: CustomerAdvanceDto, applicationId: string) {
+    if (!window.confirm(t('finance.application.reverseConfirm'))) return;
+    setBusyId(`reverse-cust-${applicationId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await customerAdvanceApi.reverseApplication(advance.id, applicationId);
+      setMessage(t('finance.application.reversedSuccess'));
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReverseVendorApplication(advance: VendorAdvanceDto, applicationId: string) {
+    if (!window.confirm(t('finance.application.reverseConfirm'))) return;
+    setBusyId(`reverse-vend-${applicationId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await vendorAdvanceApi.reverseApplication(advance.id, applicationId);
+      setMessage(t('finance.application.reversedSuccess'));
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (!hasLoaded) {
     return (
       <>
@@ -361,7 +444,10 @@ export function FinanceAdvanceSection() {
               <NativeSelect
                 className="w-full"
                 value={custCustomerId}
-                onChange={(e) => setCustCustomerId(e.target.value)}
+                onChange={(e) => {
+                  setCustCustomerId(e.target.value);
+                  setCustOrderId('');
+                }}
                 required
               >
                 <NativeSelectOption value="">
@@ -375,6 +461,23 @@ export function FinanceAdvanceSection() {
               </NativeSelect>
             </label>
             <label>
+              {t('sales.tab.orders')}
+              <NativeSelect
+                className="w-full"
+                value={custOrderId}
+                onChange={(e) => setCustOrderId(e.target.value)}
+              >
+                <NativeSelectOption value="">{t('common.optional')}</NativeSelectOption>
+                {salesOrders
+                  .filter((row) => row.customerId === custCustomerId)
+                  .map((row) => (
+                    <NativeSelectOption key={row.id} value={row.id}>
+                      {row.number} · {row.status}
+                    </NativeSelectOption>
+                  ))}
+              </NativeSelect>
+            </label>
+            <label>
               {t('finance.advance.amount')}
               <Input
                 type="number"
@@ -383,6 +486,25 @@ export function FinanceAdvanceSection() {
                 value={custAmount}
                 onChange={(e) => setCustAmount(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              {t('finance.fx.currency')}
+              <Input
+                value={custCurrency}
+                onChange={(e) => setCustCurrency(e.target.value.toUpperCase())}
+                maxLength={3}
+                placeholder="CNY"
+              />
+            </label>
+            <label>
+              {t('finance.fx.exchangeRate')}
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                value={custExchangeRate}
+                onChange={(e) => setCustExchangeRate(e.target.value)}
               />
             </label>
             <label>
@@ -422,6 +544,9 @@ export function FinanceAdvanceSection() {
                   <TableRow>
                     <TableHead>{t('inventory.docNumber')}</TableHead>
                     <TableHead>{t('sales.customers.title')}</TableHead>
+                    <TableHead>{t('sales.tab.orders')}</TableHead>
+                    <TableHead>{t('finance.fx.currency')}</TableHead>
+                    <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
                     <TableHead>{t('common.status')}</TableHead>
                     <TableHead className="num">{t('finance.advance.amount')}</TableHead>
                     <TableHead className="num">{t('finance.advance.colApplied')}</TableHead>
@@ -442,6 +567,13 @@ export function FinanceAdvanceSection() {
                         <TableCell>
                           {customerMap.get(row.customerId)?.code ?? row.customerId.slice(0, 8)}
                         </TableCell>
+                        <TableCell className="mono">
+                          {row.salesOrderId
+                            ? (salesOrderMap.get(row.salesOrderId)?.number ?? row.salesOrderId)
+                            : '—'}
+                        </TableCell>
+                        <TableCell className="mono">{row.currency}</TableCell>
+                        <TableCell className="num">{formatMoney(row.exchangeRate)}</TableCell>
                         <TableCell>
                           <StatusBadge status={row.status} />
                         </TableCell>
@@ -449,64 +581,104 @@ export function FinanceAdvanceSection() {
                         <TableCell className="num">{formatMoney(row.appliedAmount)}</TableCell>
                         <TableCell className="num">{formatMoney(open)}</TableCell>
                         <TableCell>
-                          {canApply ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <NativeSelect
-                                value={applyInvoiceByAdvance[row.id] ?? ''}
-                                onChange={(e) =>
-                                  setApplyInvoiceByAdvance((prev) => ({
-                                    ...prev,
-                                    [row.id]: e.target.value,
-                                  }))
-                                }
-                              >
-                                <NativeSelectOption value="">
-                                  {t('finance.advance.selectInvoice')}
-                                </NativeSelectOption>
-                                {invoicesForCustomer.map((inv) => (
-                                  <NativeSelectOption key={inv.id} value={inv.id}>
-                                    {inv.number} ·{' '}
-                                    {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
+                          <div className="grid gap-2">
+                            {canApply ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <NativeSelect
+                                  value={applyInvoiceByAdvance[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setApplyInvoiceByAdvance((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  <NativeSelectOption value="">
+                                    {t('finance.advance.selectInvoice')}
                                   </NativeSelectOption>
-                                ))}
-                              </NativeSelect>
-                              <Input
-                                type="number"
-                                min="0"
-                                step="any"
-                                className="w-28"
-                                value={applyAmountByAdvance[row.id] ?? ''}
-                                onChange={(e) =>
-                                  setApplyAmountByAdvance((prev) => ({
-                                    ...prev,
-                                    [row.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder={formatMoney(open)}
-                              />
-                              <Button
-                                type="button"
-                                disabled={busyId === `apply-cust-${row.id}`}
-                                onClick={() => void onApplyCustomer(row)}
-                              >
-                                {busyId === `apply-cust-${row.id}`
-                                  ? '…'
-                                  : t('finance.advance.apply')}
-                              </Button>
-                              {row.status === 'POSTED' ? (
+                                  {invoicesForCustomer.map((inv) => (
+                                    <NativeSelectOption key={inv.id} value={inv.id}>
+                                      {inv.number} ·{' '}
+                                      {formatMoney(
+                                        Number(inv.totalAmount) - Number(inv.paidAmount),
+                                      )}
+                                    </NativeSelectOption>
+                                  ))}
+                                </NativeSelect>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="w-28"
+                                  value={applyAmountByAdvance[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setApplyAmountByAdvance((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={formatMoney(open)}
+                                />
                                 <Button
                                   type="button"
-                                  variant="secondary"
-                                  disabled={busyId === `cancel-cust-${row.id}`}
-                                  onClick={() => void onCancelCustomer(row)}
+                                  disabled={busyId === `apply-cust-${row.id}`}
+                                  onClick={() => void onApplyCustomer(row)}
                                 >
-                                  {busyId === `cancel-cust-${row.id}` ? '…' : t('common.cancel')}
+                                  {busyId === `apply-cust-${row.id}`
+                                    ? '…'
+                                    : t('finance.advance.apply')}
                                 </Button>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <StatusBadge status={row.status} />
-                          )}
+                                {row.status === 'POSTED' ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={busyId === `cancel-cust-${row.id}`}
+                                    onClick={() => void onCancelCustomer(row)}
+                                  >
+                                    {busyId === `cancel-cust-${row.id}` ? '…' : t('common.cancel')}
+                                  </Button>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <StatusBadge status={row.status} />
+                            )}
+                            {(row.applications ?? []).length > 0 ? (
+                              <div className="grid gap-1">
+                                {row.applications.map((application) => (
+                                  <div
+                                    key={application.id}
+                                    className={
+                                      application.reversedAt
+                                        ? 'text-muted-foreground flex flex-wrap items-center gap-2 text-xs line-through'
+                                        : 'flex flex-wrap items-center gap-2 text-xs'
+                                    }
+                                  >
+                                    <span>
+                                      {t('finance.application.entry', {
+                                        id: application.salesInvoiceId.slice(0, 8),
+                                        amount: formatMoney(application.amount),
+                                      })}
+                                    </span>
+                                    {application.reversedAt ? (
+                                      <span>{t('finance.application.reversed')}</span>
+                                    ) : (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={busyId === `reverse-cust-${application.id}`}
+                                        onClick={() =>
+                                          void onReverseCustomerApplication(row, application.id)
+                                        }
+                                      >
+                                        {t('finance.application.reverse')}
+                                      </Button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -542,7 +714,10 @@ export function FinanceAdvanceSection() {
               <NativeSelect
                 className="w-full"
                 value={vendVendorId}
-                onChange={(e) => setVendVendorId(e.target.value)}
+                onChange={(e) => {
+                  setVendVendorId(e.target.value);
+                  setVendOrderId('');
+                }}
                 required
               >
                 <NativeSelectOption value="">
@@ -556,6 +731,23 @@ export function FinanceAdvanceSection() {
               </NativeSelect>
             </label>
             <label>
+              {t('purchase.tab.orders')}
+              <NativeSelect
+                className="w-full"
+                value={vendOrderId}
+                onChange={(e) => setVendOrderId(e.target.value)}
+              >
+                <NativeSelectOption value="">{t('common.optional')}</NativeSelectOption>
+                {purchaseOrders
+                  .filter((row) => row.vendorId === vendVendorId)
+                  .map((row) => (
+                    <NativeSelectOption key={row.id} value={row.id}>
+                      {row.number} · {row.status}
+                    </NativeSelectOption>
+                  ))}
+              </NativeSelect>
+            </label>
+            <label>
               {t('finance.advance.amount')}
               <Input
                 type="number"
@@ -564,6 +756,25 @@ export function FinanceAdvanceSection() {
                 value={vendAmount}
                 onChange={(e) => setVendAmount(e.target.value)}
                 required
+              />
+            </label>
+            <label>
+              {t('finance.fx.currency')}
+              <Input
+                value={vendCurrency}
+                onChange={(e) => setVendCurrency(e.target.value.toUpperCase())}
+                maxLength={3}
+                placeholder="CNY"
+              />
+            </label>
+            <label>
+              {t('finance.fx.exchangeRate')}
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                value={vendExchangeRate}
+                onChange={(e) => setVendExchangeRate(e.target.value)}
               />
             </label>
             <label>
@@ -603,6 +814,9 @@ export function FinanceAdvanceSection() {
                   <TableRow>
                     <TableHead>{t('inventory.docNumber')}</TableHead>
                     <TableHead>{t('purchase.vendors.title')}</TableHead>
+                    <TableHead>{t('purchase.tab.orders')}</TableHead>
+                    <TableHead>{t('finance.fx.currency')}</TableHead>
+                    <TableHead className="num">{t('finance.fx.exchangeRate')}</TableHead>
                     <TableHead>{t('common.status')}</TableHead>
                     <TableHead className="num">{t('finance.advance.amount')}</TableHead>
                     <TableHead className="num">{t('finance.advance.colApplied')}</TableHead>
@@ -623,6 +837,14 @@ export function FinanceAdvanceSection() {
                         <TableCell>
                           {vendorMap.get(row.vendorId)?.code ?? row.vendorId.slice(0, 8)}
                         </TableCell>
+                        <TableCell className="mono">
+                          {row.purchaseOrderId
+                            ? (purchaseOrderMap.get(row.purchaseOrderId)?.number ??
+                              row.purchaseOrderId)
+                            : '—'}
+                        </TableCell>
+                        <TableCell className="mono">{row.currency}</TableCell>
+                        <TableCell className="num">{formatMoney(row.exchangeRate)}</TableCell>
                         <TableCell>
                           <StatusBadge status={row.status} />
                         </TableCell>
@@ -630,64 +852,104 @@ export function FinanceAdvanceSection() {
                         <TableCell className="num">{formatMoney(row.appliedAmount)}</TableCell>
                         <TableCell className="num">{formatMoney(open)}</TableCell>
                         <TableCell>
-                          {canApply ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <NativeSelect
-                                value={applyInvoiceByAdvance[row.id] ?? ''}
-                                onChange={(e) =>
-                                  setApplyInvoiceByAdvance((prev) => ({
-                                    ...prev,
-                                    [row.id]: e.target.value,
-                                  }))
-                                }
-                              >
-                                <NativeSelectOption value="">
-                                  {t('finance.advance.selectBill')}
-                                </NativeSelectOption>
-                                {billsForVendor.map((inv) => (
-                                  <NativeSelectOption key={inv.id} value={inv.id}>
-                                    {inv.number} ·{' '}
-                                    {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
+                          <div className="grid gap-2">
+                            {canApply ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <NativeSelect
+                                  value={applyInvoiceByAdvance[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setApplyInvoiceByAdvance((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  <NativeSelectOption value="">
+                                    {t('finance.advance.selectBill')}
                                   </NativeSelectOption>
-                                ))}
-                              </NativeSelect>
-                              <Input
-                                type="number"
-                                min="0"
-                                step="any"
-                                className="w-28"
-                                value={applyAmountByAdvance[row.id] ?? ''}
-                                onChange={(e) =>
-                                  setApplyAmountByAdvance((prev) => ({
-                                    ...prev,
-                                    [row.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder={formatMoney(open)}
-                              />
-                              <Button
-                                type="button"
-                                disabled={busyId === `apply-vend-${row.id}`}
-                                onClick={() => void onApplyVendor(row)}
-                              >
-                                {busyId === `apply-vend-${row.id}`
-                                  ? '…'
-                                  : t('finance.advance.apply')}
-                              </Button>
-                              {row.status === 'POSTED' ? (
+                                  {billsForVendor.map((inv) => (
+                                    <NativeSelectOption key={inv.id} value={inv.id}>
+                                      {inv.number} ·{' '}
+                                      {formatMoney(
+                                        Number(inv.totalAmount) - Number(inv.paidAmount),
+                                      )}
+                                    </NativeSelectOption>
+                                  ))}
+                                </NativeSelect>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  className="w-28"
+                                  value={applyAmountByAdvance[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setApplyAmountByAdvance((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={formatMoney(open)}
+                                />
                                 <Button
                                   type="button"
-                                  variant="secondary"
-                                  disabled={busyId === `cancel-vend-${row.id}`}
-                                  onClick={() => void onCancelVendor(row)}
+                                  disabled={busyId === `apply-vend-${row.id}`}
+                                  onClick={() => void onApplyVendor(row)}
                                 >
-                                  {busyId === `cancel-vend-${row.id}` ? '…' : t('common.cancel')}
+                                  {busyId === `apply-vend-${row.id}`
+                                    ? '…'
+                                    : t('finance.advance.apply')}
                                 </Button>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <StatusBadge status={row.status} />
-                          )}
+                                {row.status === 'POSTED' ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={busyId === `cancel-vend-${row.id}`}
+                                    onClick={() => void onCancelVendor(row)}
+                                  >
+                                    {busyId === `cancel-vend-${row.id}` ? '…' : t('common.cancel')}
+                                  </Button>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <StatusBadge status={row.status} />
+                            )}
+                            {(row.applications ?? []).length > 0 ? (
+                              <div className="grid gap-1">
+                                {row.applications.map((application) => (
+                                  <div
+                                    key={application.id}
+                                    className={
+                                      application.reversedAt
+                                        ? 'text-muted-foreground flex flex-wrap items-center gap-2 text-xs line-through'
+                                        : 'flex flex-wrap items-center gap-2 text-xs'
+                                    }
+                                  >
+                                    <span>
+                                      {t('finance.application.entry', {
+                                        id: application.purchaseInvoiceId.slice(0, 8),
+                                        amount: formatMoney(application.amount),
+                                      })}
+                                    </span>
+                                    {application.reversedAt ? (
+                                      <span>{t('finance.application.reversed')}</span>
+                                    ) : (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={busyId === `reverse-vend-${application.id}`}
+                                        onClick={() =>
+                                          void onReverseVendorApplication(row, application.id)
+                                        }
+                                      >
+                                        {t('finance.application.reverse')}
+                                      </Button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
                         </TableCell>
                       </TableRow>
                     );

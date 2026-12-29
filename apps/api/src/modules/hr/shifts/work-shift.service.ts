@@ -12,6 +12,7 @@ import type {
   WorkShiftDto,
 } from '@silky/contracts';
 import { EmployeeEntity, PunchEventEntity, WorkShiftEntity } from '@silky/database';
+import { businessIsoDate } from '../../../common/business-date.js';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import {
   assertHhMm,
@@ -19,6 +20,17 @@ import {
   evaluateShiftDay,
   resolveShiftForDay,
 } from './shift-attendance.util.js';
+import { effectiveShiftRange } from './shift-range.util.js';
+import {
+  INITIAL_SHIFT_RULE_EFFECTIVE_FROM,
+  appendShiftRuleVersion,
+  latestShiftRule,
+  resolveShiftRuleForDate,
+  shiftRuleFieldsEqual,
+  shiftRuleFieldsFromRow,
+  shiftRuleHistoryFromRow,
+} from './shift-rule-history.util.js';
+import { HrHolidayService } from './hr-holiday.service.js';
 import { ShiftRosterService } from './shift-roster.service.js';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,6 +45,7 @@ export class WorkShiftService {
     @InjectRepository(PunchEventEntity)
     private readonly punches: Repository<PunchEventEntity>,
     private readonly roster: ShiftRosterService,
+    private readonly holidays: HrHolidayService,
   ) {}
 
   async list(tenantId: string, query: ListWorkShiftsQuery = {}): Promise<Paginated<WorkShiftDto>> {
@@ -63,6 +76,14 @@ export class WorkShiftService {
     const name = this.requireName(input.name);
     const startTime = this.requireTime(input.startTime, 'startTime');
     const endTime = this.requireTime(input.endTime, 'endTime');
+    const breakMinutes = this.requireNonNegInt(input.breakMinutes, 'breakMinutes');
+    const lateGraceMinutes = this.requireNonNegInt(input.lateGraceMinutes, 'lateGraceMinutes');
+    const earlyLeaveGraceMinutes = this.requireNonNegInt(
+      input.earlyLeaveGraceMinutes,
+      'earlyLeaveGraceMinutes',
+    );
+    const workWeekdays = this.requireWeekdays(input.workWeekdays);
+    const payrollDeductAnomalies = input.payrollDeductAnomalies === true;
     try {
       const saved = await this.shifts.save(
         this.shifts.create({
@@ -71,14 +92,26 @@ export class WorkShiftService {
           name,
           startTime,
           endTime,
-          breakMinutes: this.requireNonNegInt(input.breakMinutes, 'breakMinutes'),
-          lateGraceMinutes: this.requireNonNegInt(input.lateGraceMinutes, 'lateGraceMinutes'),
-          earlyLeaveGraceMinutes: this.requireNonNegInt(
-            input.earlyLeaveGraceMinutes,
-            'earlyLeaveGraceMinutes',
-          ),
-          workWeekdays: this.requireWeekdays(input.workWeekdays),
+          breakMinutes,
+          lateGraceMinutes,
+          earlyLeaveGraceMinutes,
+          workWeekdays,
           isActive: input.isActive !== false,
+          payrollDeductAnomalies,
+          penaltyRuleHistoryJson: JSON.stringify([
+            {
+              effectiveFrom: INITIAL_SHIFT_RULE_EFFECTIVE_FROM,
+              ...shiftRuleFieldsFromRow({
+                startTime,
+                endTime,
+                breakMinutes,
+                lateGraceMinutes,
+                earlyLeaveGraceMinutes,
+                workWeekdays,
+                payrollDeductAnomalies,
+              }),
+            },
+          ]),
         }),
       );
       return this.toDto(saved);
@@ -95,6 +128,7 @@ export class WorkShiftService {
 
   async update(tenantId: string, id: string, input: UpdateWorkShiftRequest): Promise<WorkShiftDto> {
     const row = await this.requireShift(tenantId, id);
+    const previousHistory = shiftRuleHistoryFromRow(row);
     if (
       input.code === undefined &&
       input.name === undefined &&
@@ -104,7 +138,8 @@ export class WorkShiftService {
       input.lateGraceMinutes === undefined &&
       input.earlyLeaveGraceMinutes === undefined &&
       input.workWeekdays === undefined &&
-      input.isActive === undefined
+      input.isActive === undefined &&
+      input.payrollDeductAnomalies === undefined
     ) {
       throw new BadRequestException('common.atLeastOneField');
     }
@@ -133,6 +168,26 @@ export class WorkShiftService {
     }
     if (input.isActive !== undefined) {
       row.isActive = Boolean(input.isActive);
+    }
+    if (input.payrollDeductAnomalies !== undefined) {
+      row.payrollDeductAnomalies = Boolean(input.payrollDeductAnomalies);
+    }
+    const nextFields = shiftRuleFieldsFromRow(row);
+    const latest = latestShiftRule(previousHistory);
+    if (!latest || !shiftRuleFieldsEqual(latest, nextFields)) {
+      const effectiveFrom =
+        input.ruleEffectiveFrom !== undefined
+          ? this.requireIsoDate(input.ruleEffectiveFrom, 'ruleEffectiveFrom')
+          : businessIsoDate(new Date());
+      if (latest && effectiveFrom < latest.effectiveFrom) {
+        throw new BadRequestException({
+          message: 'hr.shift.ruleEffectiveBeforePrevious',
+          args: { date: latest.effectiveFrom },
+        });
+      }
+      row.penaltyRuleHistoryJson = JSON.stringify(
+        appendShiftRuleVersion(previousHistory, { effectiveFrom, ...nextFields }),
+      );
     }
     try {
       return this.toDto(await this.shifts.save(row));
@@ -164,7 +219,7 @@ export class WorkShiftService {
   }
 
   /**
-   * Daily shift-vs-punch compare for employees with optional default shift.
+   * Daily shift-vs-punch compare for ACTIVE employees (console report).
    */
   async shiftReport(
     tenantId: string,
@@ -191,6 +246,19 @@ export class WorkShiftService {
       where: empWhere,
       order: { code: 'ASC' },
     });
+    return this.compareRangeForEmployees(tenantId, from, to, employees);
+  }
+
+  /**
+   * Compare for an explicit employee set (payroll: includes mid-month leavers).
+   */
+  async compareRangeForEmployees(
+    tenantId: string,
+    from: string,
+    to: string,
+    employees: EmployeeEntity[],
+    options: { clipToEmployment?: boolean; maxDate?: string } = {},
+  ): Promise<ShiftAttendanceReportRowDto[]> {
     if (employees.length === 0) return [];
 
     const employeeIds = employees.map((e) => e.id);
@@ -213,6 +281,10 @@ export class WorkShiftService {
             where: { tenantId, id: In(shiftIds) },
           });
     const shiftById = new Map(shifts.map((s) => [s.id, s]));
+    const ruleHistoryById = new Map(
+      shifts.map((shift) => [shift.id, shiftRuleHistoryFromRow(shift)] as const),
+    );
+    const holidayDates = await this.holidays.dateSet(tenantId, from, to);
 
     // from-1: early-shift pad may pull prior-day late punches; to+1: overnight out.
     const punchFrom = addIsoDaysLocal(from, -1);
@@ -233,11 +305,39 @@ export class WorkShiftService {
       punchesByEmp.set(punch.employeeId, bucket);
     }
 
-    const dates = eachIsoDateInclusive(from, to);
     const rows: ShiftAttendanceReportRowDto[] = [];
     for (const emp of employees) {
+      const range = effectiveShiftRange({
+        from,
+        to,
+        hireDate: options.clipToEmployment ? emp.hireDate : null,
+        terminationDate: options.clipToEmployment ? emp.terminationDate : null,
+        maxDate: options.maxDate ?? null,
+      });
+      if (!range) continue;
+      const dates = eachIsoDateInclusive(range.from, range.to);
       const empPunches = punchesByEmp.get(emp.id) ?? [];
       for (const workDate of dates) {
+        if (holidayDates.has(workDate)) {
+          rows.push({
+            employeeId: emp.id,
+            employeeCode: emp.code,
+            employeeName: emp.name,
+            workDate,
+            shiftId: null,
+            shiftCode: null,
+            source: 'HOLIDAY',
+            kind: 'HOLIDAY',
+            firstPunchAt: null,
+            lastPunchAt: null,
+            lateMinutes: 0,
+            earlyLeaveMinutes: 0,
+            workedMinutes: 0,
+            expectedMinutes: 0,
+            payrollDeductAnomalies: false,
+          });
+          continue;
+        }
         const roster = rosterByEmpDate.get(`${emp.id}:${workDate}`);
         const resolved = resolveShiftForDay({
           hasRoster: Boolean(roster),
@@ -261,6 +361,7 @@ export class WorkShiftService {
             earlyLeaveMinutes: 0,
             workedMinutes: 0,
             expectedMinutes: 0,
+            payrollDeductAnomalies: false,
           });
           continue;
         }
@@ -282,17 +383,21 @@ export class WorkShiftService {
             earlyLeaveMinutes: 0,
             workedMinutes: 0,
             expectedMinutes: 0,
+            payrollDeductAnomalies: false,
           });
           continue;
         }
 
+        const rule =
+          resolveShiftRuleForDate(ruleHistoryById.get(shift.id) ?? [], workDate) ??
+          shiftRuleFieldsFromRow(shift);
         const shiftWindow = {
-          startTime: shift.startTime,
-          endTime: shift.endTime,
-          breakMinutes: shift.breakMinutes,
-          lateGraceMinutes: shift.lateGraceMinutes,
-          earlyLeaveGraceMinutes: shift.earlyLeaveGraceMinutes,
-          workWeekdays: shift.workWeekdays,
+          startTime: rule.startTime,
+          endTime: rule.endTime,
+          breakMinutes: rule.breakMinutes,
+          lateGraceMinutes: rule.lateGraceMinutes,
+          earlyLeaveGraceMinutes: rule.earlyLeaveGraceMinutes,
+          workWeekdays: rule.workWeekdays,
         };
         const dayPunches = collectPunchesForShiftDay({
           workDate,
@@ -321,6 +426,7 @@ export class WorkShiftService {
           earlyLeaveMinutes: evalResult.earlyLeaveMinutes,
           workedMinutes: evalResult.workedMinutes,
           expectedMinutes: evalResult.expectedMinutes,
+          payrollDeductAnomalies: rule.payrollDeductAnomalies === true,
         });
       }
     }
@@ -385,7 +491,12 @@ export class WorkShiftService {
 
   private requireIsoDate(value: string, field: string): string {
     const v = String(value ?? '').trim();
-    if (!ISO_DATE.test(v)) {
+    const parsed = new Date(`${v}T00:00:00.000Z`);
+    if (
+      !ISO_DATE.test(v) ||
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== v
+    ) {
       throw new BadRequestException({
         message: 'hr.shift.invalidDate',
         args: { field },
@@ -407,6 +518,8 @@ export class WorkShiftService {
       earlyLeaveGraceMinutes: row.earlyLeaveGraceMinutes,
       workWeekdays: row.workWeekdays,
       isActive: row.isActive,
+      payrollDeductAnomalies: row.payrollDeductAnomalies === true,
+      ruleHistory: shiftRuleHistoryFromRow(row),
     };
   }
 }

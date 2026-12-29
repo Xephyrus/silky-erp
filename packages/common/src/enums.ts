@@ -380,6 +380,7 @@ export enum PermissionResource {
 export enum QualityInspectionStatus {
   PENDING = 'PENDING',
   PASSED = 'PASSED',
+  PARTIALLY_PASSED = 'PARTIALLY_PASSED',
   FAILED = 'FAILED',
 }
 

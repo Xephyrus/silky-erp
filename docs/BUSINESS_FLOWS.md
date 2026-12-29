@@ -148,6 +148,7 @@ flowchart TD
 说明：
 
 - 收货锁定履约仓；可部分收；`unreceive` 反向出库（有 PENDING 质检或未取消账单则拦）。
+- 收货可选本位币运费/杂费，按本次实际收货行分摊（`VALUE` 默认=收货数量×PO 单价权重；`QUANTITY`=收货数量权重），只并入所收物料的移动平均 `unitCost`，不改 PO 单价/金额或应付金额；不单独持久化落地成本台账；既有 `unreceive` 不回滚 `unitCost`。
 - 账单带行（开账数量/单价）；默认按剩余可开量（已收−已开票量）× PO 单价种子；**三单匹配 lite**：相对 PO 行已收量与单价按租户容差（数量%/单价%）硬校验，超限拦提交与批准；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）。
 - 供应商主档可设账期（净 N 天）；签发时写入账单 `dueDate`；账龄按到期日计逾期天（按 `BUSINESS_TIMEZONE` 自然日，当地午夜翻转）。
 
@@ -165,7 +166,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`，不过账；签发已冲 2202）。
+采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
 
 ---
 
@@ -212,7 +213,7 @@ flowchart TD
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`，不过账；签发已冲 1122）。退款可选银行账户（缺省贷 1001）。
+销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
 
 ---
 
@@ -261,15 +262,20 @@ flowchart LR
 
 ### 6.1 质检 lite
 
-适用于 `inspectionRequired` 物料：PO 收货 / WO 完工 / 委外收回后创建 PENDING 并预留 ATP。
+适用于 `inspectionRequired` 物料：PO 收货 / WO 完工 / 委外收回后创建 PENDING 并预留 ATP；可按数量分批判定，未决数量继续 PENDING。
 
 ```mermaid
 flowchart TD
   Inbound[Inbound_stock] --> Hold[QI_PENDING_plus_ATP_reserve]
-  Hold --> Pass["pass release_reserve"]
-  Hold --> Fail["fail release_then_OUTBOUND_scrap"]
-  Fail -->|serialTracked| ConsumeSN[SN_CONSUMED]
+  Hold -->|partial_pass_release_ATP| Hold
+  Hold -->|partial_fail_release_ATP_and_OUTBOUND_scrap| Hold
+  Hold -->|all_decided_no_rejects| Passed[QI_PASSED]
+  Hold -->|all_decided_no_accepts| Failed[QI_FAILED]
+  Hold -->|accepted_and_rejected| Partial[QI_PARTIALLY_PASSED]
+  Hold -->|serialTracked_fail| ConsumeSN[SN_CONSUMED]
 ```
+
+通过释放本次数量对应的预留并累计 `acceptedQuantity`；勾选让步接收的通过数量另计 `concessionQuantity`。不通过释放对应预留、消耗所选序列号（CONSUMED）并按质检单原始库位/批次出库报废，累计 `rejectedQuantity`。全部判定后：无拒收→PASSED；无放行→FAILED；两者皆有→PARTIALLY_PASSED。序列号每次按数量传本次码，`serial_decisions_json` 记录 ACCEPTED/REJECTED，原 `serialNumbers` 保留全部挂码。
 
 PO 存在 PENDING 质检时禁止 `unreceive`。
 
@@ -382,7 +388,7 @@ flowchart TD
   Recon -->|reopen| Stmt
 ```
 
-- 建议勾对：未匹配行与候选按**金额精确** + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；歧义跳过；一键 `confirm-matches` 全额勾对（不自动拆分）。
+- 建议勾对：未匹配行与候选按**金额精确** + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；歧义跳过；控制台可调日期窗口并逐条勾选建议（默认全选）后 `confirm-matches` 全额勾对（不自动拆分），并说明仅精确全额/唯一候选、不支持拆分或手续费尾差。
 
 ### 8.3 汇兑与现金流
 
@@ -429,19 +435,23 @@ flowchart LR
   Roster[Shift_roster] --> Report[Shift_report]
   DefaultShift[Employee_defaultShift] --> Report
   Events --> Report
+  Report -->|payrollDeductAnomalies| Payroll[Payroll_gross_deduct]
 ```
+
+班次主档 `payrollDeductAnomalies`（新建默认关；既有班次迁移关闭；启用需控制台确认）：迟到/早退按分钟、缺卡/`MISSING_OUT` 按应勤分钟，× `base/21.75/8/60` 扣应发；全额批准请假日和已登记节假日跳过；半天假（如 0.5 天）只按比例减少缺卡/缺下班卡分钟，迟到/早退不自动豁免。班次规则按生效日期保留历史版本（修改规则字段时从 `ruleEffectiveFrom` 起追加，历史日期按旧版本）；薪资只在员工在职区间内、且截至业务昨日计算，未来/当日未完成不计缺卡。
 
 ### 9.3 月薪
 
 ```mermaid
 flowchart TD
   Accrue[Ensure_leave_balances] --> Calc[Payroll_recalculate]
+  ShiftAnomaly[Shift_anomaly_minutes] --> Calc
   Calc --> Post[post_GL_mapped]
   Post --> Partial[payout_partial_net]
   Partial --> Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-应发含底薪、加班、WO 生产工时、计件、提成；扣个人社保公积金得实发；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款。
+应发含底薪、加班、WO 生产工时、计件、提成；扣无薪假与班次异常（开启扣薪的班次）；再扣个人社保公积金得实发；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款。
 
 ---
 

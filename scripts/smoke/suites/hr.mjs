@@ -184,6 +184,9 @@ export async function runHrSuite({
       earlyLeaveGraceMinutes: 0,
       workWeekdays: 31,
       isActive: true,
+      // This fixture focuses on payroll's existing base/OT/leave/production
+      // amounts; shift-anomaly payroll has its own suite below.
+      payrollDeductAnomalies: false,
     },
   });
   results.push({

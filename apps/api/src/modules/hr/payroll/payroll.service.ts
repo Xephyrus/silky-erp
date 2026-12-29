@@ -36,9 +36,11 @@ import {
 import { isUniqueViolation } from '../../../common/db-error.util.js';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
+import { businessIsoDate } from '../../../common/business-date.js';
 import { requireIsoDate, toIsoDateOnly } from '../../finance/periods/accounting-period.service.js';
 import { GlService } from '../../finance/gl/gl.service.js';
 import { round4 } from '../hr-date.util.js';
+import { WorkShiftService } from '../shifts/work-shift.service.js';
 import { PayrollGlMappingService } from './payroll-gl-mapping.service.js';
 import {
   capEmployeeContributions,
@@ -55,11 +57,19 @@ import {
   productionPay,
   prorateBaseSalaryForMonth,
   resolveContributionBase,
+  shiftAnomalyDeduction,
   unpaidLeaveDeduction,
 } from './payroll-math.util.js';
+import { aggregateShiftAnomalyMinutes, type LeaveDateRange } from './shift-anomaly-payroll.util.js';
 
 function payrollPeriodKey(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function previousIsoDate(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 @Injectable()
@@ -68,6 +78,7 @@ export class PayrollService {
     private readonly dataSource: DataSource,
     private readonly glService: GlService,
     private readonly payrollGlMappings: PayrollGlMappingService,
+    private readonly workShifts: WorkShiftService,
     @InjectRepository(PayrollRunEntity)
     private readonly payrollRuns: Repository<PayrollRunEntity>,
     @InjectRepository(PayrollLineEntity)
@@ -444,10 +455,10 @@ export class PayrollService {
     const approvedLeaves = await leaves.find({
       where: {
         tenantId,
-        leaveType: LeaveType.UNPAID,
         status: LeaveRequestStatus.APPROVED,
       },
     });
+    const approvedUnpaidLeaves = approvedLeaves.filter((row) => row.leaveType === LeaveType.UNPAID);
     const approvedOt = await overtime.find({
       where: {
         tenantId,
@@ -479,6 +490,31 @@ export class PayrollService {
       pieceQuantityByEmployee.set(empId, (pieceQuantityByEmployee.get(empId) ?? 0) + 1);
     }
 
+    const shiftRows = await this.workShifts.compareRangeForEmployees(
+      tenantId,
+      monthStart,
+      monthEnd,
+      eligible,
+      {
+        clipToEmployment: true,
+        maxDate: previousIsoDate(businessIsoDate(new Date())),
+      },
+    );
+    const leaveRangesByEmployee = new Map<string, LeaveDateRange[]>();
+    for (const row of approvedLeaves) {
+      const list = leaveRangesByEmployee.get(row.employeeId) ?? [];
+      list.push({
+        startDate: row.startDate,
+        endDate: row.endDate,
+        days: Number(row.days),
+      });
+      leaveRangesByEmployee.set(row.employeeId, list);
+    }
+    const anomalyMinutesByEmployee = aggregateShiftAnomalyMinutes({
+      rows: shiftRows,
+      leaveRangesByEmployee,
+    });
+
     const created: PayrollLineEntity[] = [];
     for (const emp of eligible) {
       const fullBase = Number(emp.baseSalary ?? 0);
@@ -500,7 +536,7 @@ export class PayrollService {
           .reduce((sum, row) => sum + Number(row.hours), 0),
       );
       let unpaidDays = 0;
-      for (const row of approvedLeaves) {
+      for (const row of approvedUnpaidLeaves) {
         if (row.employeeId !== emp.id) continue;
         if (row.endDate < monthStart || row.startDate > monthEnd) continue;
         const spanDays = inclusiveCalendarDays(row.startDate, row.endDate);
@@ -515,13 +551,15 @@ export class PayrollService {
       unpaidDays = round4(unpaidDays);
       const prodHours = minutesToPayrollHours(productionMinutesByEmployee.get(emp.id) ?? 0);
       const pieceQty = pieceQuantityByEmployee.get(emp.id) ?? 0;
-      // OT / unpaid / production rates use full monthly base; line stores prorated base.
+      const anomalyMinutes = round4(anomalyMinutesByEmployee.get(emp.id) ?? 0);
+      // OT / unpaid / production / anomaly rates use full monthly base; line stores prorated base.
       const otPay = overtimePay(fullBase, otHours);
       const leaveDeduction = unpaidLeaveDeduction(
         fullBase,
         unpaidDays,
         daysInCalendarMonth(run.year, run.month),
       );
+      const anomalyDeduction = shiftAnomalyDeduction(fullBase, anomalyMinutes);
       const prodPay = productionPay(fullBase, prodHours);
       const piecePayAmt = piecePay(empPieceRate, pieceQty);
       const commissionPayAmt = commissionPay(prodPay, empCommissionRate);
@@ -532,6 +570,7 @@ export class PayrollService {
         prodPay,
         piecePayAmt,
         commissionPayAmt,
+        anomalyDeduction,
       );
       const contribBase = resolveContributionBase(
         emp.contributionBase == null ? null : Number(emp.contributionBase),
@@ -558,6 +597,8 @@ export class PayrollService {
           pieceQuantity: String(round4(pieceQty)),
           piecePay: String(piecePayAmt),
           commissionPay: String(commissionPayAmt),
+          shiftAnomalyMinutes: String(anomalyMinutes),
+          shiftAnomalyDeduction: String(anomalyDeduction),
           grossPay: String(gross),
           employeeSi: String(capped.employeeSi),
           employerSi: String(erSi),
@@ -677,6 +718,8 @@ export class PayrollService {
       pieceQuantity: Number(line.pieceQuantity ?? 0),
       piecePay: Number(line.piecePay ?? 0),
       commissionPay: Number(line.commissionPay ?? 0),
+      shiftAnomalyMinutes: Number(line.shiftAnomalyMinutes ?? 0),
+      shiftAnomalyDeduction: Number(line.shiftAnomalyDeduction ?? 0),
       grossPay: gross,
       employeeSi,
       employerSi,

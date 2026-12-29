@@ -194,6 +194,11 @@ export const purchaseDebitNoteApi = {
   cancel: (id: string) => apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/cancel`, {}),
   apply: (id: string, body: ApplyPurchaseDebitNoteRequest) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/apply`, body),
+  reverseApplication: (id: string, applicationId: string) =>
+    apiPost<PurchaseDebitNoteDto>(
+      `/purchase-debit-notes/${id}/applications/${applicationId}/reverse`,
+      {},
+    ),
   recordPayment: (id: string, body: RecordPurchaseDebitNotePaymentRequest) =>
     apiPost<PurchaseDebitNoteDto>(`/purchase-debit-notes/${id}/payments`, body),
 };

@@ -626,7 +626,7 @@ export class ArCreditNoteService {
       }
 
       const appliedAt = new Date();
-      await apps.save(
+      const application = await apps.save(
         apps.create({
           tenantId,
           salesCreditNoteId: note.id,
@@ -651,6 +651,106 @@ export class ArCreditNoteService {
         issued: SalesInvoiceStatus.ISSUED,
       });
       await invoices.save(invoice);
+
+      await this.glService.postSalesCreditNoteApply(
+        tenantId,
+        {
+          id: application.id,
+          noteNumber: note.number,
+          invoiceNumber: invoice.number,
+          amount,
+          noteExchangeRate: Number(note.exchangeRate ?? 1),
+          invoiceExchangeRate: Number(invoice.exchangeRate ?? 1),
+          entryDate: toIsoDateOnly(appliedAt),
+        },
+        manager,
+      );
+
+      const [paymentRows, appRows] = await Promise.all([
+        payments.find({
+          where: { salesCreditNoteId: savedNote.id, tenantId },
+          order: { paidAt: 'ASC' },
+        }),
+        apps.find({
+          where: { salesCreditNoteId: savedNote.id, tenantId },
+          order: { appliedAt: 'ASC' },
+        }),
+      ]);
+      return this.toSalesCreditNoteDto(savedNote, paymentRows, appRows);
+    });
+  }
+
+  async reverseSalesCreditNoteApplication(
+    tenantId: string,
+    noteId: string,
+    applicationId: string,
+  ): Promise<SalesCreditNoteDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.getRepository(SalesCreditNoteEntity);
+      const apps = manager.getRepository(SalesCreditNoteApplicationEntity);
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const payments = manager.getRepository(SalesCreditNotePaymentEntity);
+
+      const note = await findOneForUpdate(manager, notes, { id: noteId, tenantId });
+      if (!note) {
+        throw new NotFoundException('sales.creditNote.notFound');
+      }
+      const application = await findOneForUpdate(manager, apps, {
+        id: applicationId,
+        salesCreditNoteId: note.id,
+        tenantId,
+        reversedAt: IsNull(),
+      });
+      if (!application) {
+        throw new NotFoundException('finance.application.notFound');
+      }
+      const invoice = await findOneForUpdate(manager, invoices, {
+        id: application.salesInvoiceId,
+        tenantId,
+      });
+      if (!invoice) {
+        throw new NotFoundException('sales.invoice.notFound');
+      }
+      if (
+        invoice.status !== SalesInvoiceStatus.ISSUED &&
+        invoice.status !== SalesInvoiceStatus.PARTIALLY_PAID &&
+        invoice.status !== SalesInvoiceStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotRecordPaymentStatus',
+          args: { status: invoice.status },
+        });
+      }
+      const amount = round4(Number(application.amount));
+      const notePaid = round4(Number(note.paidAmount));
+      const invoicePaid = round4(Number(invoice.paidAmount));
+      if (amount > notePaid + 1e-9 || amount > invoicePaid + 1e-9) {
+        throw new BadRequestException('finance.application.inconsistent');
+      }
+      note.paidAmount = String(round4(notePaid - amount));
+      applyIssuedDocPaidStatus(note, {
+        paid: SalesCreditNoteStatus.PAID,
+        partiallyPaid: SalesCreditNoteStatus.PARTIALLY_PAID,
+        issued: SalesCreditNoteStatus.ISSUED,
+      });
+      const savedNote = await notes.save(note);
+
+      invoice.paidAmount = String(round4(invoicePaid - amount));
+      applyIssuedDocPaidStatus(invoice, {
+        paid: SalesInvoiceStatus.PAID,
+        partiallyPaid: SalesInvoiceStatus.PARTIALLY_PAID,
+        issued: SalesInvoiceStatus.ISSUED,
+      });
+      await invoices.save(invoice);
+
+      application.reversedAt = new Date();
+      await apps.save(application);
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'sales_credit_note_application',
+        application.id,
+        manager,
+      );
 
       const [paymentRows, appRows] = await Promise.all([
         payments.find({
@@ -897,6 +997,7 @@ export class ArCreditNoteService {
       salesInvoiceId: row.salesInvoiceId,
       amount: round4(Number(row.amount)),
       appliedAt: row.appliedAt.toISOString(),
+      reversedAt: row.reversedAt?.toISOString() ?? null,
     };
   }
 }

@@ -14,6 +14,7 @@ import type {
   CarryoverLeaveBalancesResult,
   CreateAttendanceRecordRequest,
   CreateEmployeeRequest,
+  CreateHrHolidayRequest,
   CreateLeavePolicyRequest,
   CreateLeaveRequestRequest,
   CreateOvertimeRequestRequest,
@@ -22,12 +23,14 @@ import type {
   CreatePunchDeviceRequest,
   CreateWorkShiftRequest,
   EmployeeDto,
+  HrHolidayDto,
   ImportPunchEventsRequest,
   ImportPunchEventsResult,
   LeaveBalanceDto,
   LeaveEntitlementDto,
   LeavePolicyDto,
   LeaveRequestDto,
+  ListHrHolidaysQuery,
   OvertimeRequestDto,
   PageMeta,
   PayoutPayrollRunRequest,
@@ -290,6 +293,33 @@ export class HrController {
   @RequirePermissions('attendance_record:delete')
   async deleteWorkShift(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
     await this.hrService.deleteWorkShift(RequestContext.currentTenantId(), id);
+    return { data: { ok: true } };
+  }
+
+  @Get('hr-holidays')
+  @RequirePermissions('attendance_record:read')
+  async listHrHolidays(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<ApiSuccess<HrHolidayDto[]>> {
+    const query: ListHrHolidaysQuery = { from: from || undefined, to: to || undefined };
+    return {
+      data: await this.hrService.listHolidays(RequestContext.currentTenantId(), query),
+    };
+  }
+
+  @Post('hr-holidays')
+  @RequirePermissions('attendance_record:create')
+  async createHrHoliday(@Body() body: CreateHrHolidayRequest): Promise<ApiSuccess<HrHolidayDto>> {
+    return {
+      data: await this.hrService.createHoliday(RequestContext.currentTenantId(), body),
+    };
+  }
+
+  @Delete('hr-holidays/:id')
+  @RequirePermissions('attendance_record:delete')
+  async deleteHrHoliday(@Param('id') id: string): Promise<ApiSuccess<{ ok: true }>> {
+    await this.hrService.deleteHoliday(RequestContext.currentTenantId(), id);
     return { data: { ok: true } };
   }
 

@@ -392,5 +392,80 @@ export async function runBankReconSuite({
     status: journalPartialCompleted?.status,
   });
 
+  // Reversed journals (and their reversal journals) must not be offered for
+  // manual candidates or one-click suggestions.
+  const reversedAmount = 9.1375;
+  const reversedDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke reversed bank candidate',
+      entryDate: journalEntryDate,
+      lines: [
+        { accountId: cashAccount.id, debit: reversedAmount },
+        { accountId: arAccount.id, credit: reversedAmount },
+      ],
+    },
+  });
+  const reversedOriginal = await submitAndApproveGlJournal(token, reversedDraft.id);
+  const reversedOriginalCash = (reversedOriginal.lines ?? []).find(
+    (line) => line.accountId === cashAccount.id,
+  );
+  const reversalJournal = await req(`/gl/journals/${reversedOriginal.id}/reverse`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const reversalCash = (reversalJournal.lines ?? []).find(
+    (line) => line.accountId === cashAccount.id,
+  );
+  const candidatesAfterReversal = await req(
+    `/bank-accounts/${bankAccount.id}/recon-candidates?from=${encodeURIComponent(journalEntryDate)}&to=${encodeURIComponent(journalEntryDate)}`,
+    { token },
+  );
+  const reversedCandidateIds = new Set(
+    (Array.isArray(candidatesAfterReversal) ? candidatesAfterReversal : []).map(
+      (row) => row.journalLineId,
+    ),
+  );
+  results.push({
+    step: 'bank-recon-candidates-exclude-reversed-journal',
+    ok:
+      !reversedCandidateIds.has(reversedOriginalCash?.id) &&
+      !reversedCandidateIds.has(reversalCash?.id),
+  });
+
+  const reversedSuggestionStatement = await req('/bank-statements', {
+    method: 'POST',
+    token,
+    body: {
+      bankAccountId: bankAccount.id,
+      statementDate: journalEntryDate,
+      openingBalance: 0,
+      closingBalance: reversedAmount,
+      lines: [
+        {
+          txnDate: journalEntryDate,
+          amount: reversedAmount,
+          memo: 'smoke reversed journal statement',
+        },
+      ],
+    },
+  });
+  const reversedSuggestions = await req(
+    `/bank-statements/${reversedSuggestionStatement.id}/match-suggestions?dateWindowDays=0`,
+    { token },
+  );
+  results.push({
+    step: 'bank-statement-suggestions-exclude-reversed-journal',
+    ok:
+      Array.isArray(reversedSuggestions) &&
+      !reversedSuggestions.some(
+        (row) =>
+          row.journalLineId === reversedOriginalCash?.id || row.journalLineId === reversalCash?.id,
+      ),
+    count: Array.isArray(reversedSuggestions) ? reversedSuggestions.length : null,
+  });
+
   return { bankAccount };
 }

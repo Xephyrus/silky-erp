@@ -28,6 +28,7 @@ const toneByStatus: Record<string, 'default' | 'secondary' | 'outline' | 'destru
   COMPLETED: 'default',
   DONE: 'default',
   PASSED: 'default',
+  PARTIALLY_PASSED: 'secondary',
   FAILED: 'destructive',
   REJECTED: 'destructive',
   CANCELLED: 'destructive',

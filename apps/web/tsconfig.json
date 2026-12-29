@@ -1,27 +1,60 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "lib": [
+      "DOM",
+      "DOM.Iterable",
+      "ES2022"
+    ],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "preserve",
     "noEmit": true,
     "allowJs": false,
     "incremental": true,
-    "plugins": [{ "name": "next" }],
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
     "paths": {
-      "@/*": ["./src/*"],
-      "@silky/contracts": ["../../packages/contracts/src/index.ts"],
-      "@silky/common": ["../../packages/common/src/index.ts"],
-      "@silky/i18n": ["../../packages/i18n/src/index.ts"],
-      "@silky/ui": ["../../packages/ui/src/index.ts"],
-      "@silky/ui/*": ["../../packages/ui/src/*"],
-      "@silky/ui/components/*": ["../../packages/ui/src/components/*"],
-      "@silky/ui/lib/*": ["../../packages/ui/src/lib/*"],
-      "@silky/ui/hooks/*": ["../../packages/ui/src/hooks/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@silky/contracts": [
+        "../../packages/contracts/src/index.ts"
+      ],
+      "@silky/common": [
+        "../../packages/common/src/index.ts"
+      ],
+      "@silky/i18n": [
+        "../../packages/i18n/src/index.ts"
+      ],
+      "@silky/ui": [
+        "../../packages/ui/src/index.ts"
+      ],
+      "@silky/ui/*": [
+        "../../packages/ui/src/*"
+      ],
+      "@silky/ui/components/*": [
+        "../../packages/ui/src/components/*"
+      ],
+      "@silky/ui/lib/*": [
+        "../../packages/ui/src/lib/*"
+      ],
+      "@silky/ui/hooks/*": [
+        "../../packages/ui/src/hooks/*"
+      ]
     },
-    "isolatedModules": true
+    "isolatedModules": true,
+    "esModuleInterop": true
   },
-  "include": ["next-env.d.ts", "src/**/*", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": [
+    "next-env.d.ts",
+    "src/**/*",
+    ".next/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }

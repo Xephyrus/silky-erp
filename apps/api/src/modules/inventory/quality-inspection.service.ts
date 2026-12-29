@@ -217,35 +217,7 @@ export class QualityInspectionService {
     id: string,
     input: DecideQualityInspectionRequest = {},
   ): Promise<QualityInspectionDto> {
-    return this.dataSource.transaction(async (manager) => {
-      const repo = manager.getRepository(QualityInspectionEntity);
-      const row = await findOneForUpdate(manager, repo, { id, tenantId });
-      if (!row) {
-        throw new NotFoundException('inventory.quality.notFound');
-      }
-      if (row.status !== QualityInspectionStatus.PENDING) {
-        throw new BadRequestException({
-          message: 'inventory.quality.cannotDecideStatus',
-          args: { status: row.status },
-        });
-      }
-      const qty = Number(row.quantity);
-      await this.engine.releaseReservation({
-        tenantId,
-        itemId: row.itemId,
-        warehouseId: row.warehouseId,
-        quantity: qty,
-        binId: row.binId,
-        lotCode: row.lotCode,
-        manager,
-      });
-      row.status = QualityInspectionStatus.PASSED;
-      if (input.notes !== undefined) {
-        row.notes = this.normalizeNotes(input.notes);
-      }
-      const saved = await repo.save(row);
-      return this.toDto(saved);
-    });
+    return this.decide(tenantId, id, input, 'pass');
   }
 
   async fail(
@@ -253,6 +225,18 @@ export class QualityInspectionService {
     id: string,
     input: DecideQualityInspectionRequest = {},
   ): Promise<QualityInspectionDto> {
+    return this.decide(tenantId, id, input, 'fail');
+  }
+
+  private async decide(
+    tenantId: string,
+    id: string,
+    input: DecideQualityInspectionRequest,
+    action: 'pass' | 'fail',
+  ): Promise<QualityInspectionDto> {
+    if (action === 'fail' && input.concession === true) {
+      throw new BadRequestException('inventory.quality.concessionOnlyOnPass');
+    }
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(QualityInspectionEntity);
       const row = await findOneForUpdate(manager, repo, { id, tenantId });
@@ -265,7 +249,70 @@ export class QualityInspectionService {
           args: { status: row.status },
         });
       }
-      const qty = Number(row.quantity);
+      const item = await this.items.getItem(tenantId, row.itemId);
+      const quantities = this.inspectionQuantities(row);
+      if (!(quantities.pending > 1e-9)) {
+        throw new BadRequestException('inventory.quality.noPendingQuantity');
+      }
+      const pendingQty = quantities.pending;
+      let qty = pendingQty;
+      if (input.quantity !== undefined) {
+        const raw = Number(input.quantity);
+        if (!Number.isFinite(raw) || raw <= 0) {
+          throw new BadRequestException('inventory.quality.quantityMustBePositive');
+        }
+        qty = round4(raw);
+        if (qty > pendingQty + 1e-9) {
+          throw new BadRequestException({
+            message: 'inventory.quality.quantityExceedsPending',
+            args: { quantity: qty, pending: pendingQty },
+          });
+        }
+      }
+
+      const originalCodes = this.parseSerialNumbersJson(row.serialNumbersJson);
+      const decisions = this.parseSerialDecisionsJson(row.serialDecisionsJson);
+      const pendingCodes = originalCodes.filter((code) => !decisions[code]);
+      let chosenCodes: string[] = [];
+      if (item.serialTracked) {
+        const qtyInt = Math.round(qty);
+        if (Math.abs(qty - qtyInt) > 1e-9) {
+          throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+        }
+        const provided = this.normalizeDecisionSerialNumbers(input.serialNumbers);
+        if (provided) {
+          if (provided.length !== qtyInt) {
+            throw new BadRequestException({
+              message: 'inventory.serial.countMismatch',
+              args: { expected: qtyInt, actual: provided.length },
+            });
+          }
+          const pendingSet = new Set(pendingCodes);
+          for (const code of provided) {
+            if (!pendingSet.has(code)) {
+              throw new BadRequestException({
+                message: 'inventory.quality.serialNotPending',
+                args: { code },
+              });
+            }
+          }
+          chosenCodes = provided;
+        } else {
+          if (Math.abs(qty - pendingQty) > 1e-9) {
+            throw new BadRequestException('inventory.serial.codesRequired');
+          }
+          if (pendingCodes.length !== qtyInt) {
+            throw new BadRequestException({
+              message: 'inventory.serial.countMismatch',
+              args: { expected: qtyInt, actual: pendingCodes.length },
+            });
+          }
+          chosenCodes = pendingCodes;
+        }
+      } else if ((input.serialNumbers ?? []).length > 0) {
+        throw new BadRequestException('inventory.serial.notTracked');
+      }
+
       await this.engine.releaseReservation({
         tenantId,
         itemId: row.itemId,
@@ -275,48 +322,106 @@ export class QualityInspectionService {
         lotCode: row.lotCode,
         manager,
       });
-      const codes = this.parseSerialNumbersJson(row.serialNumbersJson);
-      const item = await this.items.getItem(tenantId, row.itemId);
-      if (item.serialTracked) {
-        if (codes.length === 0) {
-          throw new BadRequestException('inventory.serial.codesRequired');
+
+      if (action === 'pass') {
+        row.acceptedQuantity = String(round4(quantities.accepted + qty));
+        if (input.concession === true) {
+          row.concessionQuantity = String(round4(Number(row.concessionQuantity ?? 0) + qty));
         }
-        await this.serials.consumeOutbound(tenantId, {
+        if (item.serialTracked) {
+          for (const code of chosenCodes) {
+            decisions[code] = 'ACCEPTED';
+          }
+        }
+      } else {
+        if (item.serialTracked) {
+          await this.serials.consumeOutbound(tenantId, {
+            itemId: row.itemId,
+            warehouseId: row.warehouseId,
+            binId: row.binId,
+            lotCode: row.lotCode ?? '',
+            quantity: qty,
+            serialNumbers: chosenCodes,
+            sourceType: SerialNumberSourceType.QUALITY_INSPECTION,
+            sourceId: row.id,
+            manager,
+          });
+        }
+        await this.engine.adjustStock({
+          tenantId,
           itemId: row.itemId,
           warehouseId: row.warehouseId,
           binId: row.binId,
-          lotCode: row.lotCode ?? '',
+          lotCode: row.lotCode,
           quantity: qty,
-          serialNumbers: codes,
-          sourceType: SerialNumberSourceType.QUALITY_INSPECTION,
-          sourceId: row.id,
+          type: StockMovementType.OUTBOUND,
+          referenceType: 'quality_inspection',
+          referenceId: row.id,
+          reason: `QI fail ${row.number}`,
           manager,
         });
-      } else if (codes.length > 0) {
-        throw new BadRequestException('inventory.serial.notTracked');
+        row.rejectedQuantity = String(round4(quantities.rejected + qty));
+        if (item.serialTracked) {
+          for (const code of chosenCodes) {
+            decisions[code] = 'REJECTED';
+          }
+        }
       }
-      await this.engine.adjustStock({
-        tenantId,
-        itemId: row.itemId,
-        warehouseId: row.warehouseId,
-        binId: row.binId,
-        lotCode: row.lotCode,
-        quantity: qty,
-        type: StockMovementType.OUTBOUND,
-        referenceType: 'quality_inspection',
-        referenceId: row.id,
-        reason: `QI fail ${row.number}`,
-        manager,
-      });
-      row.status = QualityInspectionStatus.FAILED;
+
+      if (item.serialTracked) {
+        row.serialDecisionsJson = JSON.stringify(decisions);
+      }
+      const finalPending = round4(quantities.pending - qty);
+      const finalAccepted =
+        action === 'pass' ? round4(quantities.accepted + qty) : quantities.accepted;
+      this.applyInspectionStatus(row);
       if (input.notes !== undefined) {
         row.notes = this.normalizeNotes(input.notes);
-      } else if (!row.notes) {
+      } else if (action === 'fail' && !row.notes && finalPending <= 1e-9 && finalAccepted <= 1e-9) {
         row.notes = 'Failed inspection';
       }
       const saved = await repo.save(row);
       return this.toDto(saved);
     });
+  }
+
+  private inspectionQuantities(row: QualityInspectionEntity): {
+    total: number;
+    accepted: number;
+    rejected: number;
+    pending: number;
+  } {
+    const total = round4(Number(row.quantity));
+    let accepted = round4(Number(row.acceptedQuantity ?? 0));
+    let rejected = round4(Number(row.rejectedQuantity ?? 0));
+    // SQLite dev databases add new columns through synchronize without data
+    // migrations; infer the legacy single-decision quantities from status.
+    if (accepted === 0 && rejected === 0) {
+      if (row.status === QualityInspectionStatus.PASSED) {
+        accepted = total;
+      } else if (row.status === QualityInspectionStatus.FAILED) {
+        rejected = total;
+      }
+    }
+    return {
+      total,
+      accepted,
+      rejected,
+      pending: round4(Math.max(0, total - accepted - rejected)),
+    };
+  }
+
+  private applyInspectionStatus(row: QualityInspectionEntity): void {
+    const quantities = this.inspectionQuantities(row);
+    if (quantities.pending > 1e-9) {
+      row.status = QualityInspectionStatus.PENDING;
+    } else if (quantities.rejected <= 1e-9) {
+      row.status = QualityInspectionStatus.PASSED;
+    } else if (quantities.accepted <= 1e-9) {
+      row.status = QualityInspectionStatus.FAILED;
+    } else {
+      row.status = QualityInspectionStatus.PARTIALLY_PASSED;
+    }
   }
 
   private normalizeNotes(value: string | undefined): string | null {
@@ -378,7 +483,54 @@ export class QualityInspectionService {
     }
   }
 
+  private parseSerialDecisionsJson(
+    raw: string | null | undefined,
+  ): Record<string, 'ACCEPTED' | 'REJECTED'> {
+    if (!raw?.trim()) return {};
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const out: Record<string, 'ACCEPTED' | 'REJECTED'> = {};
+      for (const [code, value] of Object.entries(parsed)) {
+        if (value === 'ACCEPTED' || value === 'REJECTED') {
+          out[code] = value;
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  private normalizeDecisionSerialNumbers(value: string[] | undefined): string[] | null {
+    if (value === undefined || value === null) return null;
+    if (!Array.isArray(value)) {
+      throw new BadRequestException('inventory.serial.codesRequired');
+    }
+    const codes = value.map((code) => String(code ?? '').trim()).filter(Boolean);
+    if (codes.length === 0) return null;
+    const seen = new Set<string>();
+    for (const code of codes) {
+      if (code.length > 128) {
+        throw new BadRequestException('inventory.serial.codeTooLong');
+      }
+      if (seen.has(code)) {
+        throw new BadRequestException({
+          message: 'inventory.serial.duplicateInRequest',
+          args: { code },
+        });
+      }
+      seen.add(code);
+    }
+    return codes;
+  }
+
   private toDto(row: QualityInspectionEntity): QualityInspectionDto {
+    const quantities = this.inspectionQuantities(row);
+    const originalCodes = this.parseSerialNumbersJson(row.serialNumbersJson);
+    const decisions = this.parseSerialDecisionsJson(row.serialDecisionsJson);
+    const pendingSerialNumbers =
+      quantities.pending > 1e-9 ? originalCodes.filter((code) => !decisions[code]) : [];
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -393,7 +545,12 @@ export class QualityInspectionService {
       sourceLineId: row.sourceLineId ?? null,
       status: row.status,
       notes: row.notes ?? null,
-      serialNumbers: this.parseSerialNumbersJson(row.serialNumbersJson),
+      serialNumbers: originalCodes,
+      acceptedQuantity: quantities.accepted,
+      rejectedQuantity: quantities.rejected,
+      pendingQuantity: quantities.pending,
+      concessionQuantity: round4(Number(row.concessionQuantity ?? 0)),
+      pendingSerialNumbers,
     };
   }
 }

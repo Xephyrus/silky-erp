@@ -19,6 +19,7 @@ import {
   WorkOrderOperationEntity,
   WorkShiftEntity,
   ShiftRosterEntryEntity,
+  HrHolidayEntity,
 } from '@silky/database';
 import { ApprovalModule } from '../approval/approval.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
@@ -34,6 +35,7 @@ import { PunchDeviceService } from './punch/punch-device.service.js';
 import { PunchIngestService } from './punch/punch-ingest.service.js';
 import { ShiftRosterService } from './shifts/shift-roster.service.js';
 import { WorkShiftService } from './shifts/work-shift.service.js';
+import { HrHolidayService } from './shifts/hr-holiday.service.js';
 
 @Module({
   imports: [
@@ -46,6 +48,7 @@ import { WorkShiftService } from './shifts/work-shift.service.js';
       PunchDeviceEntity,
       WorkShiftEntity,
       ShiftRosterEntryEntity,
+      HrHolidayEntity,
       LeaveRequestEntity,
       LeavePolicyEntity,
       LeaveEntitlementEntity,
@@ -67,6 +70,7 @@ import { WorkShiftService } from './shifts/work-shift.service.js';
     PunchIngestService,
     ShiftRosterService,
     WorkShiftService,
+    HrHolidayService,
     LeaveBalanceService,
     LeaveRequestService,
     OvertimeRequestService,

@@ -201,6 +201,18 @@ export class GlService {
     return this.documentPosting.postPurchaseDebitNoteIssue(...args);
   }
 
+  postSalesCreditNoteApply(
+    ...args: Parameters<GlDocumentPostingService['postSalesCreditNoteApply']>
+  ): ReturnType<GlDocumentPostingService['postSalesCreditNoteApply']> {
+    return this.documentPosting.postSalesCreditNoteApply(...args);
+  }
+
+  postPurchaseDebitNoteApply(
+    ...args: Parameters<GlDocumentPostingService['postPurchaseDebitNoteApply']>
+  ): ReturnType<GlDocumentPostingService['postPurchaseDebitNoteApply']> {
+    return this.documentPosting.postPurchaseDebitNoteApply(...args);
+  }
+
   postArReceipt(
     ...args: Parameters<GlDocumentPostingService['postArReceipt']>
   ): ReturnType<GlDocumentPostingService['postArReceipt']> {

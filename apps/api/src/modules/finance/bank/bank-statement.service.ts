@@ -363,12 +363,29 @@ export class BankStatementService {
         : await this.journals.find({
             where: { tenantId, id: In(journalIds) },
           });
+    const reversalRows =
+      journalIds.length === 0
+        ? []
+        : await this.journals.find({
+            where: {
+              tenantId,
+              status: GlJournalStatus.POSTED,
+              reversesJournalId: In(journalIds),
+            },
+            select: ['reversesJournalId'],
+          });
+    const reversedOriginalIds = new Set(
+      reversalRows.map((row) => row.reversesJournalId).filter((id): id is string => Boolean(id)),
+    );
     const journalMap = new Map(journals.map((row) => [row.id, row]));
 
     const out: BankReconCandidateDto[] = [];
     for (const line of lines) {
       const journal = journalMap.get(line.journalId);
       if (!journal) continue;
+      // A reversed entry (and its reversal journal) no longer represents an
+      // open bank movement and must not be offered for manual/auto matching.
+      if (journal.reversesJournalId || reversedOriginalIds.has(journal.id)) continue;
       const debit = Number(line.debit);
       const credit = Number(line.credit);
       const signedAmount = round4(debit - credit);

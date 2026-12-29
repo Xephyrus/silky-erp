@@ -66,6 +66,8 @@ export function PurchaseInvoicesPanel({
   const [invTaxRateId, setInvTaxRateId] = useState('');
   const [invCurrency, setInvCurrency] = useState('CNY');
   const [invExchangeRate, setInvExchangeRate] = useState('1');
+  const [invDueDate, setInvDueDate] = useState('');
+  const [dueDateByInvoice, setDueDateByInvoice] = useState<Record<string, string>>({});
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payBanks, setPayBanks] = useState<Record<string, string>>({});
   const [draftLinesByInv, setDraftLinesByInv] = useState<
@@ -123,6 +125,7 @@ export function PurchaseInvoicesPanel({
         taxRateId: invTaxRateId || undefined,
         currency: invCurrency.trim().toUpperCase() || undefined,
         exchangeRate: Number.isFinite(rate) ? rate : undefined,
+        dueDate: invDueDate.trim() || undefined,
       });
       onMessage(
         t('purchase.invoice.created', {
@@ -135,6 +138,7 @@ export function PurchaseInvoicesPanel({
       setInvNotes('');
       setInvCurrency('CNY');
       setInvExchangeRate('1');
+      setInvDueDate('');
       await onRefresh();
     } catch (err) {
       onError(formatPanelError(err, t));
@@ -155,21 +159,26 @@ export function PurchaseInvoicesPanel({
 
   async function onSaveInvoiceLines(doc: PurchaseInvoiceDto) {
     const rows = draftLinesByInv[doc.id] ?? [];
-    if (rows.length === 0) {
-      onError(t('purchase.invoice.linesEmpty'));
-      return;
-    }
     setBusyId(`lines-${doc.id}`);
     onError(null);
     onMessage(null);
     try {
-      const updated = await purchaseInvoiceApi.update(doc.id, {
-        lines: rows.map((row) => ({
-          purchaseOrderLineId: row.purchaseOrderLineId,
-          quantity: Number(row.quantity),
-          unitPrice: Number(row.unitPrice),
-        })),
-      });
+      const updated =
+        rows.length === 0
+          ? await purchaseInvoiceApi.update(doc.id, {
+              // Legacy bills created before invoice lines existed have no rows.
+              // Re-save their currency/rate to trigger server-side seeding from
+              // the PO's still-uninvoiced received quantity.
+              currency: doc.currency ?? 'CNY',
+              exchangeRate: Number(doc.exchangeRate ?? 1),
+            })
+          : await purchaseInvoiceApi.update(doc.id, {
+              lines: rows.map((row) => ({
+                purchaseOrderLineId: row.purchaseOrderLineId,
+                quantity: Number(row.quantity),
+                unitPrice: Number(row.unitPrice),
+              })),
+            });
       onMessage(
         t('purchase.invoice.linesSaved', {
           number: updated.number,
@@ -177,6 +186,34 @@ export function PurchaseInvoicesPanel({
         }),
       );
       setDraftLinesByInv((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onSavePurchaseInvoiceDueDate(doc: PurchaseInvoiceDto) {
+    const raw = (dueDateByInvoice[doc.id] ?? doc.dueDate ?? '').trim();
+    setBusyId(`due-${doc.id}`);
+    onError(null);
+    onMessage(null);
+    try {
+      const updated = await purchaseInvoiceApi.update(doc.id, {
+        dueDate: raw || null,
+      });
+      onMessage(
+        t('purchase.invoice.dueDateSaved', {
+          number: updated.number,
+          dueDate: updated.dueDate ?? '—',
+        }),
+      );
+      setDueDateByInvoice((prev) => {
         const next = { ...prev };
         delete next[doc.id];
         return next;
@@ -332,6 +369,16 @@ export function PurchaseInvoicesPanel({
             placeholder={t('common.optional')}
           />
         </label>
+        <label>
+          {t('purchase.invoice.colDueDate')}
+          <Input
+            name="invDueDate"
+            type="date"
+            value={invDueDate}
+            onChange={(e) => setInvDueDate(e.target.value)}
+          />
+        </label>
+        <p className="status-msg mt-0 w-full">{t('purchase.invoice.dueDateOverrideHint')}</p>
         <div className="form-actions">
           <Button type="submit" disabled={busyId === 'create-pinv'}>
             {t('purchase.invoice.createDraft')}
@@ -398,6 +445,25 @@ export function PurchaseInvoicesPanel({
                       <div className="form-actions">
                         {doc.status === 'DRAFT' ? (
                           <>
+                            <Input
+                              type="date"
+                              className="max-w-36"
+                              aria-label={t('purchase.invoice.colDueDate')}
+                              value={dueDateByInvoice[doc.id] ?? doc.dueDate ?? ''}
+                              onChange={(e) =>
+                                setDueDateByInvoice((prev) => ({
+                                  ...prev,
+                                  [doc.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <Button
+                              variant="secondary"
+                              disabled={busyId === `due-${doc.id}`}
+                              onClick={() => void onSavePurchaseInvoiceDueDate(doc)}
+                            >
+                              {t('purchase.invoice.saveDueDate')}
+                            </Button>
                             <Button
                               disabled={busyId === doc.id}
                               onClick={() => void runPurchaseInvoiceAction(doc, 'submit')}

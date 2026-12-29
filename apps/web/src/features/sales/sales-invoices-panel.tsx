@@ -66,6 +66,8 @@ export function SalesInvoicesPanel({
   const [invTaxRateId, setInvTaxRateId] = useState('');
   const [invCurrency, setInvCurrency] = useState('CNY');
   const [invExchangeRate, setInvExchangeRate] = useState('1');
+  const [invDueDate, setInvDueDate] = useState('');
+  const [dueDateByInvoice, setDueDateByInvoice] = useState<Record<string, string>>({});
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payBanks, setPayBanks] = useState<Record<string, string>>({});
 
@@ -100,6 +102,7 @@ export function SalesInvoicesPanel({
         taxRateId: invTaxRateId || undefined,
         currency: invCurrency.trim().toUpperCase() || undefined,
         exchangeRate: Number.isFinite(rate) ? rate : undefined,
+        dueDate: invDueDate.trim() || undefined,
       });
       onMessage(
         t('sales.invoice.created', {
@@ -112,6 +115,7 @@ export function SalesInvoicesPanel({
       setInvNotes('');
       setInvCurrency('CNY');
       setInvExchangeRate('1');
+      setInvDueDate('');
       await onRefresh();
     } catch (err) {
       onError(formatPanelError(err, t));
@@ -144,6 +148,34 @@ export function SalesInvoicesPanel({
         await salesInvoiceApi.cancel(doc.id);
         onMessage(t('inventory.docCancelled', { number: doc.number }));
       }
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onSaveSalesInvoiceDueDate(doc: SalesInvoiceDto) {
+    const raw = (dueDateByInvoice[doc.id] ?? doc.dueDate ?? '').trim();
+    setBusyId(`due-${doc.id}`);
+    onError(null);
+    onMessage(null);
+    try {
+      const updated = await salesInvoiceApi.update(doc.id, {
+        dueDate: raw || null,
+      });
+      onMessage(
+        t('sales.invoice.dueDateSaved', {
+          number: updated.number,
+          dueDate: updated.dueDate ?? '—',
+        }),
+      );
+      setDueDateByInvoice((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
       await onRefresh();
     } catch (err) {
       onError(formatPanelError(err, t));
@@ -263,6 +295,16 @@ export function SalesInvoicesPanel({
             placeholder={t('common.optional')}
           />
         </label>
+        <label>
+          {t('sales.invoice.colDueDate')}
+          <Input
+            name="invDueDate"
+            type="date"
+            value={invDueDate}
+            onChange={(e) => setInvDueDate(e.target.value)}
+          />
+        </label>
+        <p className="status-msg mt-0 w-full">{t('sales.invoice.dueDateOverrideHint')}</p>
         <div className="form-actions">
           <Button type="submit" disabled={busyId === 'create-inv'}>
             {t('sales.invoice.createDraft')}
@@ -321,6 +363,25 @@ export function SalesInvoicesPanel({
                     <div className="form-actions">
                       {doc.status === 'DRAFT' ? (
                         <>
+                          <Input
+                            type="date"
+                            className="max-w-36"
+                            aria-label={t('sales.invoice.colDueDate')}
+                            value={dueDateByInvoice[doc.id] ?? doc.dueDate ?? ''}
+                            onChange={(e) =>
+                              setDueDateByInvoice((prev) => ({
+                                ...prev,
+                                [doc.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === `due-${doc.id}`}
+                            onClick={() => void onSaveSalesInvoiceDueDate(doc)}
+                          >
+                            {t('sales.invoice.saveDueDate')}
+                          </Button>
                           <Button
                             disabled={busyId === doc.id}
                             onClick={() => void runSalesInvoiceAction(doc, 'submit')}

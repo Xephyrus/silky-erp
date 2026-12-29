@@ -155,6 +155,11 @@ export const customerAdvanceApi = {
     apiPost<CustomerAdvanceDto>('/customer-advances', body),
   apply: (id: string, body: ApplyCustomerAdvanceRequest) =>
     apiPost<CustomerAdvanceDto>(`/customer-advances/${id}/apply`, body),
+  reverseApplication: (id: string, applicationId: string) =>
+    apiPost<CustomerAdvanceDto>(
+      `/customer-advances/${id}/applications/${applicationId}/reverse`,
+      {},
+    ),
   cancel: (id: string) => apiPost<CustomerAdvanceDto>(`/customer-advances/${id}/cancel`, {}),
 };
 
@@ -165,6 +170,8 @@ export const vendorAdvanceApi = {
   create: (body: CreateVendorAdvanceRequest) => apiPost<VendorAdvanceDto>('/vendor-advances', body),
   apply: (id: string, body: ApplyVendorAdvanceRequest) =>
     apiPost<VendorAdvanceDto>(`/vendor-advances/${id}/apply`, body),
+  reverseApplication: (id: string, applicationId: string) =>
+    apiPost<VendorAdvanceDto>(`/vendor-advances/${id}/applications/${applicationId}/reverse`, {}),
   cancel: (id: string) => apiPost<VendorAdvanceDto>(`/vendor-advances/${id}/cancel`, {}),
 };
 

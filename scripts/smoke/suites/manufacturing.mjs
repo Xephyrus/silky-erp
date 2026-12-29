@@ -61,7 +61,7 @@ export async function runManufacturingSuite({
     unitPrice: wipPricePo?.lines?.[0]?.unitPrice,
   });
   const levelsBeforeMfg = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const componentQtyBefore = sumStockQty(levelsBeforeMfg, componentItem.id, warehouse.id);
@@ -444,7 +444,7 @@ export async function runManufacturingSuite({
   const kitLockedStatus = await req(`/work-orders/${kitLockReleased.id}/kit-status`, { token });
   const kitLockedLine = (kitLocked.lines ?? [])[0];
   const levelsAfterKitLock = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&itemId=${encodeURIComponent(componentItem.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100&itemId=${encodeURIComponent(componentItem.id)}`,
     { token },
   );
   const reservedAfterLock = (levelsAfterKitLock ?? []).reduce(
@@ -754,7 +754,7 @@ export async function runManufacturingSuite({
   await submitAndApproveWorkOrder(token, backflushWo.id);
   await completeAllWorkOrderOperations(token, backflushWo.id);
   const levelsBeforeBackflush = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const componentBeforeBackflush = sumStockQty(
@@ -768,7 +768,7 @@ export async function runManufacturingSuite({
     body: { quantity: 2, backflush: true },
   });
   const levelsAfterBackflush = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const componentAfterBackflush = sumStockQty(levelsAfterBackflush, componentItem.id, warehouse.id);
@@ -1018,7 +1018,7 @@ export async function runManufacturingSuite({
   });
 
   const levelsAfterMfg = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const componentQtyAfter = sumStockQty(levelsAfterMfg, componentItem.id, warehouse.id);
@@ -1091,7 +1091,7 @@ export async function runManufacturingSuite({
     wipAmount: scrapIssued?.wipAmount,
   });
   const levelsBeforeScrap = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const fgBeforeScrap = sumStockQty(levelsBeforeScrap, fgItem.id, warehouse.id);
@@ -1143,7 +1143,7 @@ export async function runManufacturingSuite({
     journalId: scrapJournal?.id,
   });
   const levelsAfterScrap = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const fgAfterScrap = sumStockQty(levelsAfterScrap, fgItem.id, warehouse.id);
@@ -2122,7 +2122,7 @@ export async function runManufacturingSuite({
   });
 
   const scLevelsBefore = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const scCmpBefore = sumStockQty(scLevelsBefore, scCmp.id, warehouse.id);
@@ -2299,9 +2299,12 @@ export async function runManufacturingSuite({
     completeJournalId: scCompleteJournal?.id,
   });
 
-  const scLevelsAfter = await req(`/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`, {
-    token,
-  });
+  const scLevelsAfter = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
+    {
+      token,
+    },
+  );
   const scCmpAfter = sumStockQty(scLevelsAfter, scCmp.id, warehouse.id);
   const scFgAfter = sumStockQty(scLevelsAfter, scFg.id, warehouse.id);
   const scFgItem = await req(`/items/${scFg.id}`, { token });
@@ -2386,7 +2389,7 @@ export async function runManufacturingSuite({
   });
   const scBfReleased = await submitAndApproveSubcontractOrder(token, scBfOrder.id);
   const scBfLevelsBefore = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const scBfCmpBefore = sumStockQty(scBfLevelsBefore, scCmp.id, warehouse.id);
@@ -2463,7 +2466,7 @@ export async function runManufacturingSuite({
   });
 
   const scBfLevelsAfter = await req(
-    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}`,
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
   );
   const scBfCmpAfter = sumStockQty(scBfLevelsAfter, scCmp.id, warehouse.id);

@@ -41,6 +41,7 @@ export * from './punch-event.entity.js';
 export * from './punch-device.entity.js';
 export * from './work-shift.entity.js';
 export * from './shift-roster-entry.entity.js';
+export * from './hr-holiday.entity.js';
 export * from './leave-request.entity.js';
 export * from './leave-balance.entity.js';
 export * from './overtime-request.entity.js';
@@ -117,6 +118,7 @@ import { PunchEventEntity } from './punch-event.entity.js';
 import { PunchDeviceEntity } from './punch-device.entity.js';
 import { WorkShiftEntity } from './work-shift.entity.js';
 import { ShiftRosterEntryEntity } from './shift-roster-entry.entity.js';
+import { HrHolidayEntity } from './hr-holiday.entity.js';
 import { LeaveRequestEntity } from './leave-request.entity.js';
 import {
   LeaveBalanceEntity,
@@ -203,6 +205,7 @@ export const ALL_ENTITIES = [
   PunchDeviceEntity,
   WorkShiftEntity,
   ShiftRosterEntryEntity,
+  HrHolidayEntity,
   LeaveRequestEntity,
   LeavePolicyEntity,
   LeaveEntitlementEntity,

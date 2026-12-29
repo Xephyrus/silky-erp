@@ -152,6 +152,8 @@ export interface ConvertPurchaseRfqResult {
 }
 
 /** Created orders start as DRAFT; call submit before receive. */
+export type LandedCostAllocationBasis = 'VALUE' | 'QUANTITY';
+
 export interface ReceivePurchaseOrderRequest {
   warehouseId: string;
   /** Defaults to warehouse DEFAULT bin for all lines unless overridden. */
@@ -167,6 +169,16 @@ export interface ReceivePurchaseOrderRequest {
     /** Required when line item is serialTracked; length must equal quantity. */
     serialNumbers?: string[];
   }>;
+  /**
+   * Optional freight cost in base currency allocated across the lines received
+   * in this call. It is blended into the item's moving-average unit cost only;
+   * PO prices and AP amounts are unchanged.
+   */
+  freightAmount?: number;
+  /** Optional miscellaneous cost in base currency allocated like freightAmount. */
+  otherCostAmount?: number;
+  /** Allocation weight; defaults to VALUE (receipt quantity × PO unitPrice). */
+  landedCostAllocation?: LandedCostAllocationBasis;
 }
 
 /** Reverse a prior receive; omit lines to unreceive all received qty. */

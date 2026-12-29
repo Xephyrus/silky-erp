@@ -64,4 +64,7 @@ export class VendorAdvanceApplicationEntity extends TenantBaseEntity {
 
   @Column({ name: 'applied_at', type: dateTimeType() })
   appliedAt!: Date;
+
+  @Column({ name: 'reversed_at', type: dateTimeType(), nullable: true })
+  reversedAt!: Date | null;
 }

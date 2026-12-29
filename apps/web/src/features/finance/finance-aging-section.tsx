@@ -94,6 +94,7 @@ export function FinanceAgingSection() {
   const [pageBusy, setPageBusy] = useState<string | null>(null);
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payBanks, setPayBanks] = useState<Record<string, string>>({});
+  const [asOfDate, setAsOfDate] = useState('');
 
   const customerMap = useMemo(() => new Map(customers.map((row) => [row.id, row])), [customers]);
   const vendorMap = useMemo(() => new Map(vendors.map((row) => [row.id, row])), [vendors]);
@@ -103,8 +104,8 @@ export function FinanceAgingSection() {
     setError(null);
     try {
       const [nextAr, nextAp, nextCustomers, nextVendors, nextBankAccounts] = await Promise.all([
-        financeAgingApi.ar({ page: 1, pageSize: 20 }),
-        financeAgingApi.ap({ page: 1, pageSize: 20 }),
+        financeAgingApi.ar({ page: 1, pageSize: 20, asOf: asOfDate || undefined }),
+        financeAgingApi.ap({ page: 1, pageSize: 20, asOf: asOfDate || undefined }),
         salesApi.listCustomers({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         purchaseApi.listVendors({ page: 1, pageSize: 100 }).then((paged) => paged.items),
         bankAccountApi.list({ page: 1, pageSize: 100 }).then((paged) => paged.items),
@@ -128,7 +129,7 @@ export function FinanceAgingSection() {
       setLoading(false);
       setHasLoaded(true);
     }
-  }, [t]);
+  }, [asOfDate, t]);
 
   function seedPayAmounts(lines: FinanceAgingLineDto[]) {
     setPayAmounts((prev) => {
@@ -147,7 +148,11 @@ export function FinanceAgingSection() {
     setPageBusy('ar-aging');
     setError(null);
     try {
-      const next = await financeAgingApi.ar({ page, pageSize: 20 });
+      const next = await financeAgingApi.ar({
+        page,
+        pageSize: 20,
+        asOf: asOfDate || undefined,
+      });
       setAr(next);
       seedPayAmounts(next.lines);
     } catch (err) {
@@ -161,7 +166,11 @@ export function FinanceAgingSection() {
     setPageBusy('ap-aging');
     setError(null);
     try {
-      const next = await financeAgingApi.ap({ page, pageSize: 20 });
+      const next = await financeAgingApi.ap({
+        page,
+        pageSize: 20,
+        asOf: asOfDate || undefined,
+      });
       setAp(next);
       seedPayAmounts(next.lines);
     } catch (err) {
@@ -457,6 +466,18 @@ export function FinanceAgingSection() {
         message={message}
         loading={loading ? t('common.refreshing') : null}
       />
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="grid gap-2.5">
+          <span className="text-muted-foreground text-xs">{t('finance.aging.asOfLabel')}</span>
+          <Input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} />
+        </label>
+        {asOfDate ? (
+          <Button type="button" variant="secondary" onClick={() => setAsOfDate('')}>
+            {t('finance.aging.asOfClear')}
+          </Button>
+        ) : null}
+        <p className="status-msg m-0">{t('finance.aging.asOfHint')}</p>
+      </div>
       {renderBuckets(ar, t('finance.aging.arTitle'))}
       {renderLines(ar, 'ar')}
       {renderBuckets(ap, t('finance.aging.apTitle'))}

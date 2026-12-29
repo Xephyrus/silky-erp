@@ -6,6 +6,7 @@ import type {
   ListPunchEventsQuery,
   PunchEventDto,
   CreateEmployeeRequest,
+  CreateHrHolidayRequest,
   ClearShiftRosterRequest,
   CreatePunchDeviceRequest,
   CreateWorkShiftRequest,
@@ -30,6 +31,7 @@ import type {
   PayrollGlMappingDto,
   UpdatePayrollGlMappingRequest,
   EmployeeDto,
+  HrHolidayDto,
   LeaveBalanceDto,
   LeaveEntitlementDto,
   LeavePolicyDto,
@@ -37,6 +39,7 @@ import type {
   ListLeaveBalancesQuery,
   ListLeaveEntitlementsQuery,
   ListLeaveRequestsQuery,
+  ListHrHolidaysQuery,
   ListOvertimeRequestsQuery,
   ListPayrollRunsQuery,
   OvertimeRequestDto,
@@ -241,6 +244,18 @@ export const workShiftApi = {
   delete: (id: string) => apiDelete(`/work-shifts/${id}`),
   report: (params: ListShiftAttendanceReportQuery) =>
     apiGet<ShiftAttendanceReportRowDto[]>(`/attendance/shift-report${shiftReportQuery(params)}`),
+};
+
+export const hrHolidayApi = {
+  list: (params?: ListHrHolidaysQuery) => {
+    const q = new URLSearchParams();
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    const s = q.toString();
+    return apiGet<HrHolidayDto[]>(`/hr-holidays${s ? `?${s}` : ''}`);
+  },
+  create: (body: CreateHrHolidayRequest) => apiPost<HrHolidayDto>('/hr-holidays', body),
+  delete: (id: string) => apiDelete(`/hr-holidays/${id}`),
 };
 
 export const shiftRosterApi = {

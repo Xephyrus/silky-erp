@@ -198,6 +198,19 @@ export interface ListPunchEventsQuery extends PageQuery {
 }
 
 /** Work-shift template (attendance compare lite). */
+/** Effective-dated penalty-relevant fields of a work shift. */
+export interface WorkShiftRuleVersionDto {
+  /** Inclusive ISO date from which this version applies. */
+  effectiveFrom: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  lateGraceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+  workWeekdays: number;
+  payrollDeductAnomalies: boolean;
+}
+
 export interface WorkShiftDto extends TenantScoped {
   id: string;
   code: string;
@@ -210,6 +223,10 @@ export interface WorkShiftDto extends TenantScoped {
   /** bit0=Mon … bit6=Sun; default Mon–Fri = 31. */
   workWeekdays: number;
   isActive: boolean;
+  /** When true, late/early/missing minutes deduct from payroll gross. */
+  payrollDeductAnomalies: boolean;
+  /** Rule versions (oldest first); legacy rows yield one version from 1970-01-01. */
+  ruleHistory: WorkShiftRuleVersionDto[];
 }
 
 export type ListWorkShiftsQuery = PageQuery;
@@ -224,6 +241,8 @@ export interface CreateWorkShiftRequest {
   earlyLeaveGraceMinutes?: number;
   workWeekdays?: number;
   isActive?: boolean;
+  /** Default false; enabling it lets shift anomalies deduct from payroll gross. */
+  payrollDeductAnomalies?: boolean;
 }
 
 export interface UpdateWorkShiftRequest {
@@ -236,10 +255,17 @@ export interface UpdateWorkShiftRequest {
   earlyLeaveGraceMinutes?: number;
   workWeekdays?: number;
   isActive?: boolean;
+  payrollDeductAnomalies?: boolean;
+  /**
+   * Effective date for a new rule version when penalty-relevant fields change.
+   * Defaults to today's business date; must not precede the latest version.
+   */
+  ruleEffectiveFrom?: string;
 }
 
 export type ShiftAttendanceKind =
   | 'OFF'
+  | 'HOLIDAY'
   | 'NO_PUNCH'
   | 'OK'
   | 'LATE'
@@ -249,7 +275,7 @@ export type ShiftAttendanceKind =
   | 'NO_SHIFT';
 
 /** How the compare day resolved its shift window. */
-export type ShiftResolveSource = 'ROSTER' | 'DEFAULT' | 'OFF' | 'NO_SHIFT';
+export type ShiftResolveSource = 'ROSTER' | 'DEFAULT' | 'OFF' | 'NO_SHIFT' | 'HOLIDAY';
 
 export interface ShiftAttendanceReportRowDto {
   employeeId: string;
@@ -267,6 +293,25 @@ export interface ShiftAttendanceReportRowDto {
   earlyLeaveMinutes: number;
   workedMinutes: number;
   expectedMinutes: number;
+  /** Rule version in effect for this work date; false rows are excluded from payroll deduction. */
+  payrollDeductAnomalies: boolean;
+}
+
+export interface HrHolidayDto extends TenantScoped {
+  id: string;
+  /** Inclusive ISO date (YYYY-MM-DD). */
+  holidayDate: string;
+  name: string;
+}
+
+export interface ListHrHolidaysQuery {
+  from?: string;
+  to?: string;
+}
+
+export interface CreateHrHolidayRequest {
+  holidayDate: string;
+  name?: string;
 }
 
 export interface ShiftRosterEntryDto extends TenantScoped {
@@ -479,6 +524,10 @@ export interface PayrollLineDto {
   piecePay: number;
   /** productionPay × commissionRate/100. */
   commissionPay: number;
+  /** Late/early/missing minutes from shift-compare (deduct-enabled shifts). */
+  shiftAnomalyMinutes: number;
+  /** minuteRate × shiftAnomalyMinutes. */
+  shiftAnomalyDeduction: number;
   grossPay: number;
   employeeSi: number;
   employerSi: number;

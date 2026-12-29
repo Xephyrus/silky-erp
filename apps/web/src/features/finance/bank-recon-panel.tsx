@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
   Button,
+  Checkbox,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -87,6 +88,10 @@ export function BankReconPanel({
   selectedStatementIdRef.current = selectedStatementId;
   const [candidates, setCandidates] = useState<BankReconCandidateDto[]>([]);
   const [suggestions, setSuggestions] = useState<BankReconMatchSuggestionDto[]>([]);
+  const [suggestionWindowDays, setSuggestionWindowDays] = useState('3');
+  const [selectedSuggestionLines, setSelectedSuggestionLines] = useState<Record<string, boolean>>(
+    {},
+  );
   const [matchCandidateByLine, setMatchCandidateByLine] = useState<Record<string, string>>({});
   const [matchAmountByLine, setMatchAmountByLine] = useState<Record<string, string>>({});
   const [importCsvText, setImportCsvText] = useState('txnDate,amount,memo\n');
@@ -94,6 +99,7 @@ export function BankReconPanel({
 
   function applySuggestionsToForm(rows: BankReconMatchSuggestionDto[]) {
     setSuggestions(rows);
+    setSelectedSuggestionLines(Object.fromEntries(rows.map((row) => [row.lineId, true])));
     setMatchCandidateByLine((prev) => {
       const next = { ...prev };
       for (const row of rows) {
@@ -103,12 +109,29 @@ export function BankReconPanel({
     });
   }
 
-  async function loadMatchSuggestions(statement: BankStatementDto, opts?: { announce?: boolean }) {
+  function clearSuggestions() {
+    setSuggestions([]);
+    setSelectedSuggestionLines({});
+  }
+
+  function suggestionWindowDaysValue(): number | null {
+    const raw = suggestionWindowDays.trim();
+    const value = raw === '' ? 3 : Number(raw);
+    if (!Number.isInteger(value) || value < 0 || value > 365) return null;
+    return value;
+  }
+
+  async function loadMatchSuggestions(
+    statement: BankStatementDto,
+    opts?: { announce?: boolean; windowDays?: number },
+  ) {
     if (statement.status !== 'DRAFT') {
-      setSuggestions([]);
+      clearSuggestions();
       return;
     }
-    const rows = await bankStatementApi.matchSuggestions(statement.id);
+    const rows = await bankStatementApi.matchSuggestions(statement.id, {
+      dateWindowDays: opts?.windowDays ?? suggestionWindowDaysValue() ?? 3,
+    });
     applySuggestionsToForm(rows);
     if (opts?.announce) {
       onMessage(
@@ -232,7 +255,7 @@ export function BankReconPanel({
     setStmtBankAccountId(statement.bankAccountId);
     setMatchCandidateByLine({});
     setMatchAmountByLine({});
-    setSuggestions([]);
+    clearSuggestions();
     onError(null);
     onMessage(null);
     try {
@@ -245,13 +268,18 @@ export function BankReconPanel({
   }
 
   async function onRefreshSuggestions(statement: BankStatementDto) {
+    const windowDays = suggestionWindowDaysValue();
+    if (windowDays === null) {
+      onError(t('finance.bank.invalidWindow'));
+      return;
+    }
     setBusyId(`suggest-${statement.id}`);
     onError(null);
     onMessage(null);
     try {
       const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
-      await loadMatchSuggestions(statement, { announce: true });
+      await loadMatchSuggestions(statement, { announce: true, windowDays });
     } catch (err) {
       onError(formatPanelError(err, t));
     } finally {
@@ -260,7 +288,8 @@ export function BankReconPanel({
   }
 
   async function onConfirmSuggestions(statement: BankStatementDto) {
-    if (suggestions.length === 0) {
+    const selected = suggestions.filter((row) => selectedSuggestionLines[row.lineId] === true);
+    if (selected.length === 0) {
       onError(t('finance.bank.noSuggestionsToConfirm'));
       return;
     }
@@ -269,16 +298,16 @@ export function BankReconPanel({
     onMessage(null);
     try {
       const updated = await bankStatementApi.confirmMatches(statement.id, {
-        matches: suggestions.map((row) => ({
+        matches: selected.map((row) => ({
           lineId: row.lineId,
           journalLineId: row.journalLineId,
         })),
       });
-      onMessage(t('finance.bank.suggestionsConfirmed', { count: suggestions.length }));
+      onMessage(t('finance.bank.suggestionsConfirmed', { count: selected.length }));
       setSelectedStatement(updated);
       setMatchCandidateByLine({});
       setMatchAmountByLine({});
-      setSuggestions([]);
+      clearSuggestions();
       const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
       await onRefresh();
@@ -614,6 +643,9 @@ export function BankReconPanel({
       {selectedStatement
         ? (() => {
             const statement = selectedStatement;
+            const selectedSuggestionCount = suggestions.filter(
+              (row) => selectedSuggestionLines[row.lineId] === true,
+            ).length;
             return (
               <div className="grid gap-3">
                 <h3 className="m-0 text-sm font-medium">
@@ -623,26 +655,48 @@ export function BankReconPanel({
                   })}
                 </h3>
                 {statement.status === 'DRAFT' ? (
-                  <div className="form-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busyId === `suggest-${statement.id}`}
-                      onClick={() => void onRefreshSuggestions(statement)}
-                    >
-                      {t('finance.bank.suggestMatches')}
-                    </Button>
-                    <Button
-                      type="button"
-                      disabled={
-                        suggestions.length === 0 || busyId === `confirm-suggest-${statement.id}`
-                      }
-                      onClick={() => void onConfirmSuggestions(statement)}
-                    >
-                      {t('finance.bank.confirmSuggestions')}
-                      {suggestions.length > 0 ? ` (${suggestions.length})` : ''}
-                    </Button>
-                  </div>
+                  <>
+                    <div className="form-actions items-end">
+                      <label className="grid gap-2.5">
+                        <span className="text-muted-foreground text-xs">
+                          {t('finance.bank.windowDays')}
+                        </span>
+                        <Input
+                          type="number"
+                          className="max-w-28"
+                          min="0"
+                          max="365"
+                          step="1"
+                          value={suggestionWindowDays}
+                          onChange={(e) => setSuggestionWindowDays(e.target.value)}
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busyId === `suggest-${statement.id}`}
+                        onClick={() => void onRefreshSuggestions(statement)}
+                      >
+                        {t('finance.bank.suggestMatches')}
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={
+                          selectedSuggestionCount === 0 ||
+                          busyId === `confirm-suggest-${statement.id}`
+                        }
+                        onClick={() => void onConfirmSuggestions(statement)}
+                      >
+                        {t('finance.bank.confirmSelectedSuggestions')}
+                        {suggestions.length > 0
+                          ? ` (${selectedSuggestionCount}/${suggestions.length})`
+                          : ''}
+                      </Button>
+                    </div>
+                    <p className="status-msg m-0 text-xs">
+                      {t('finance.bank.windowHint')} {t('finance.bank.suggestionRulesHint')}
+                    </p>
+                  </>
                 ) : null}
                 {statement.status === 'DRAFT' ? (
                   <div className="grid gap-2 border-t pt-3">
@@ -728,6 +782,22 @@ export function BankReconPanel({
                                 })
                               : t('finance.bank.unmatched')}
                         </div>
+                        {suggestion &&
+                        statement.status === 'DRAFT' &&
+                        !line.matchedJournalLineId ? (
+                          <label className="mt-1 flex items-center gap-2 text-xs">
+                            <Checkbox
+                              checked={selectedSuggestionLines[line.id] === true}
+                              onCheckedChange={(checked) =>
+                                setSelectedSuggestionLines((prev) => ({
+                                  ...prev,
+                                  [line.id]: checked === true,
+                                }))
+                              }
+                            />
+                            {t('finance.bank.acceptSuggestion')}
+                          </label>
+                        ) : null}
                       </div>
                       {statement.status === 'DRAFT' && !line.matchedJournalLineId ? (
                         <>

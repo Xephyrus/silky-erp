@@ -28,8 +28,10 @@ import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { formatMoney } from './sales-helpers';
 
-function sumNoteUsage(rows: { amount: number }[] | undefined): number {
-  return (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+function sumNoteUsage(rows: { amount: number; reversedAt?: string | null }[] | undefined): number {
+  return (rows ?? [])
+    .filter((row) => !row.reversedAt)
+    .reduce((sum, row) => sum + Number(row.amount), 0);
 }
 
 type SalesCreditNotesPanelProps = {
@@ -196,6 +198,14 @@ export function SalesCreditNotesPanel({
       onError(t('sales.creditNote.applyAmountInvalid'));
       return;
     }
+    const targetInvoice = openInvoices.find((inv) => inv.id === salesInvoiceId);
+    if (
+      doc.salesOrderId &&
+      targetInvoice?.salesOrderId &&
+      doc.salesOrderId !== targetInvoice.salesOrderId
+    ) {
+      if (!window.confirm(t('sales.creditNote.sourceMismatchConfirm'))) return;
+    }
     setBusyId(`cn-apply-${doc.id}`);
     try {
       const updated = await salesCreditNoteApi.apply(doc.id, {
@@ -223,6 +233,22 @@ export function SalesCreditNotesPanel({
         delete next[doc.id];
         return next;
       });
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReverseSalesCreditApplication(doc: SalesCreditNoteDto, applicationId: string) {
+    if (!window.confirm(t('finance.application.reverseConfirm'))) return;
+    onError(null);
+    onMessage(null);
+    setBusyId(`cn-reverse-${applicationId}`);
+    try {
+      await salesCreditNoteApi.reverseApplication(doc.id, applicationId);
+      onMessage(t('finance.application.reversedSuccess'));
       await onRefresh();
     } catch (err) {
       onError(formatPanelError(err, t));
@@ -318,6 +344,14 @@ export function SalesCreditNotesPanel({
                   (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) * 10000,
                 ) / 10000,
               );
+              const selectedInvoice = openInvoices.find(
+                (inv) => inv.id === cnApplyInvoiceById[doc.id],
+              );
+              const sourceMismatch = Boolean(
+                doc.salesOrderId &&
+                selectedInvoice?.salesOrderId &&
+                doc.salesOrderId !== selectedInvoice.salesOrderId,
+              );
               return (
                 <TableRow key={doc.id}>
                   <TableCell className="mono">{doc.number}</TableCell>
@@ -394,9 +428,19 @@ export function SalesCreditNotesPanel({
                                 <NativeSelectOption key={inv.id} value={inv.id}>
                                   {inv.number} ·{' '}
                                   {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
+                                  {doc.salesOrderId &&
+                                  inv.salesOrderId &&
+                                  doc.salesOrderId !== inv.salesOrderId
+                                    ? ` · ${t('sales.creditNote.sourceMismatchShort')}`
+                                    : ''}
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>
+                          {sourceMismatch ? (
+                            <span className="status-msg m-0 w-full text-xs">
+                              {t('sales.creditNote.sourceMismatchHint')}
+                            </span>
+                          ) : null}
                           <Input
                             name="cnApplyAmounts"
                             className="max-w-28"
@@ -454,6 +498,42 @@ export function SalesCreditNotesPanel({
                             {t('sales.creditNote.refund')}
                           </Button>
                         </>
+                      ) : null}
+                      {(doc.applications ?? []).length > 0 ? (
+                        <div className="grid w-full gap-1">
+                          {doc.applications.map((application) => (
+                            <div
+                              key={application.id}
+                              className={
+                                application.reversedAt
+                                  ? 'text-muted-foreground flex flex-wrap items-center gap-2 text-xs line-through'
+                                  : 'flex flex-wrap items-center gap-2 text-xs'
+                              }
+                            >
+                              <span>
+                                {t('finance.application.entry', {
+                                  id: application.salesInvoiceId.slice(0, 8),
+                                  amount: formatMoney(application.amount),
+                                })}
+                              </span>
+                              {application.reversedAt ? (
+                                <span>{t('finance.application.reversed')}</span>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busyId === `cn-reverse-${application.id}`}
+                                  onClick={() =>
+                                    void onReverseSalesCreditApplication(doc, application.id)
+                                  }
+                                >
+                                  {t('finance.application.reverse')}
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
                   </TableCell>

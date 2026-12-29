@@ -28,8 +28,10 @@ import { formatPanelError } from '../i18n/format-panel-error';
 import { useT } from '../i18n/locale-provider';
 import { formatMoney } from './purchase-helpers';
 
-function sumNoteUsage(rows: { amount: number }[] | undefined): number {
-  return (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+function sumNoteUsage(rows: { amount: number; reversedAt?: string | null }[] | undefined): number {
+  return (rows ?? [])
+    .filter((row) => !row.reversedAt)
+    .reduce((sum, row) => sum + Number(row.amount), 0);
 }
 
 type PurchaseDebitNotesPanelProps = {
@@ -196,6 +198,14 @@ export function PurchaseDebitNotesPanel({
       onError(t('purchase.debitNote.applyAmountInvalid'));
       return;
     }
+    const targetInvoice = openInvoices.find((inv) => inv.id === purchaseInvoiceId);
+    if (
+      doc.purchaseOrderId &&
+      targetInvoice?.purchaseOrderId &&
+      doc.purchaseOrderId !== targetInvoice.purchaseOrderId
+    ) {
+      if (!window.confirm(t('purchase.debitNote.sourceMismatchConfirm'))) return;
+    }
     setBusyId(`dn-apply-${doc.id}`);
     try {
       const updated = await purchaseDebitNoteApi.apply(doc.id, {
@@ -223,6 +233,25 @@ export function PurchaseDebitNotesPanel({
         delete next[doc.id];
         return next;
       });
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReversePurchaseDebitApplication(
+    doc: PurchaseDebitNoteDto,
+    applicationId: string,
+  ) {
+    if (!window.confirm(t('finance.application.reverseConfirm'))) return;
+    onError(null);
+    onMessage(null);
+    setBusyId(`dn-reverse-${applicationId}`);
+    try {
+      await purchaseDebitNoteApi.reverseApplication(doc.id, applicationId);
+      onMessage(t('finance.application.reversedSuccess'));
       await onRefresh();
     } catch (err) {
       onError(formatPanelError(err, t));
@@ -318,6 +347,14 @@ export function PurchaseDebitNotesPanel({
                   (Number(doc.totalAmount) - Number(doc.paidAmount) + Number.EPSILON) * 10000,
                 ) / 10000,
               );
+              const selectedInvoice = openInvoices.find(
+                (inv) => inv.id === dnApplyInvoiceById[doc.id],
+              );
+              const sourceMismatch = Boolean(
+                doc.purchaseOrderId &&
+                selectedInvoice?.purchaseOrderId &&
+                doc.purchaseOrderId !== selectedInvoice.purchaseOrderId,
+              );
               return (
                 <TableRow key={doc.id}>
                   <TableCell className="mono">{doc.number}</TableCell>
@@ -394,9 +431,19 @@ export function PurchaseDebitNotesPanel({
                                 <NativeSelectOption key={inv.id} value={inv.id}>
                                   {inv.number} ·{' '}
                                   {formatMoney(Number(inv.totalAmount) - Number(inv.paidAmount))}
+                                  {doc.purchaseOrderId &&
+                                  inv.purchaseOrderId &&
+                                  doc.purchaseOrderId !== inv.purchaseOrderId
+                                    ? ` · ${t('purchase.debitNote.sourceMismatchShort')}`
+                                    : ''}
                                 </NativeSelectOption>
                               ))}
                           </NativeSelect>
+                          {sourceMismatch ? (
+                            <span className="status-msg m-0 w-full text-xs">
+                              {t('purchase.debitNote.sourceMismatchHint')}
+                            </span>
+                          ) : null}
                           <Input
                             name="dnApplyAmounts"
                             className="max-w-28"
@@ -454,6 +501,42 @@ export function PurchaseDebitNotesPanel({
                             {t('purchase.debitNote.refund')}
                           </Button>
                         </>
+                      ) : null}
+                      {(doc.applications ?? []).length > 0 ? (
+                        <div className="grid w-full gap-1">
+                          {doc.applications.map((application) => (
+                            <div
+                              key={application.id}
+                              className={
+                                application.reversedAt
+                                  ? 'text-muted-foreground flex flex-wrap items-center gap-2 text-xs line-through'
+                                  : 'flex flex-wrap items-center gap-2 text-xs'
+                              }
+                            >
+                              <span>
+                                {t('finance.application.entry', {
+                                  id: application.purchaseInvoiceId.slice(0, 8),
+                                  amount: formatMoney(application.amount),
+                                })}
+                              </span>
+                              {application.reversedAt ? (
+                                <span>{t('finance.application.reversed')}</span>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busyId === `dn-reverse-${application.id}`}
+                                  onClick={() =>
+                                    void onReversePurchaseDebitApplication(doc, application.id)
+                                  }
+                                >
+                                  {t('finance.application.reverse')}
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
                   </TableCell>

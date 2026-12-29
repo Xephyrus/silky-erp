@@ -9,6 +9,8 @@ import { runHrSuite } from './smoke/suites/hr.mjs';
 import { runManufacturingSuite } from './smoke/suites/manufacturing.mjs';
 import { runAuthRbacSuite } from './smoke/suites/auth-rbac.mjs';
 import { runBankReconSuite } from './smoke/suites/bank-recon.mjs';
+import { runShiftAnomalyPayrollSuite } from './smoke/suites/shift-anomaly-payroll.mjs';
+import { runNoteApplicationFxSuite } from './smoke/suites/note-application-fx.mjs';
 
 const API = process.env.SILKY_API_URL ?? 'http://127.0.0.1:3333/api/v1';
 const REQUEST_TIMEOUT_MS = Number(process.env.SMOKE_REQUEST_TIMEOUT_MS ?? 60_000);
@@ -1041,6 +1043,111 @@ try {
     lotCode: lotSliceAfterReceive?.lotCode,
   });
 
+  // --- Purchase landed costs: freight/other charges allocate into unitCost ---
+  const landedStamp = Date.now();
+  const landedItemA = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `LAND-A-${landedStamp}`, name: 'Smoke Landed Cost A', unit: 'pcs' },
+  });
+  const landedItemB = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `LAND-B-${landedStamp}`, name: 'Smoke Landed Cost B', unit: 'pcs' },
+  });
+  const landedPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [
+        { itemId: landedItemA.id, quantity: 10, unitPrice: 10 },
+        { itemId: landedItemB.id, quantity: 5, unitPrice: 20 },
+      ],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, landedPoDraft.id);
+  let landedNegativeBlocked = false;
+  try {
+    await req(`/purchase-orders/${landedPoDraft.id}/receive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id, freightAmount: -1 },
+    });
+  } catch (error) {
+    landedNegativeBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'purchase-landed-cost-negative-blocked',
+    ok: landedNegativeBlocked,
+  });
+  const landedReceived = await req(`/purchase-orders/${landedPoDraft.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      freightAmount: 30,
+      otherCostAmount: 10,
+      landedCostAllocation: 'VALUE',
+    },
+  });
+  const landedItemAAfter = await req(`/items/${landedItemA.id}`, { token });
+  const landedItemBAfter = await req(`/items/${landedItemB.id}`, { token });
+  results.push({
+    step: 'purchase-landed-cost-allocated-by-value',
+    ok:
+      landedReceived.status === 'RECEIVED' &&
+      Math.abs(Number(landedItemAAfter.unitCost) - 12) < 0.0001 &&
+      Math.abs(Number(landedItemBAfter.unitCost) - 24) < 0.0001,
+    unitCostA: landedItemAAfter?.unitCost,
+    unitCostB: landedItemBAfter?.unitCost,
+  });
+
+  const landedQtyItemA = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `LAND-QA-${landedStamp}`, name: 'Smoke Landed Qty A', unit: 'pcs' },
+  });
+  const landedQtyItemB = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `LAND-QB-${landedStamp}`, name: 'Smoke Landed Qty B', unit: 'pcs' },
+  });
+  const landedQtyPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [
+        { itemId: landedQtyItemA.id, quantity: 10, unitPrice: 10 },
+        { itemId: landedQtyItemB.id, quantity: 5, unitPrice: 20 },
+      ],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, landedQtyPoDraft.id);
+  await req(`/purchase-orders/${landedQtyPoDraft.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      freightAmount: 30,
+      otherCostAmount: 15,
+      landedCostAllocation: 'QUANTITY',
+    },
+  });
+  const landedQtyItemAAfter = await req(`/items/${landedQtyItemA.id}`, { token });
+  const landedQtyItemBAfter = await req(`/items/${landedQtyItemB.id}`, { token });
+  results.push({
+    step: 'purchase-landed-cost-allocated-by-quantity',
+    ok:
+      Math.abs(Number(landedQtyItemAAfter.unitCost) - 13) < 0.0001 &&
+      Math.abs(Number(landedQtyItemBAfter.unitCost) - 23) < 0.0001,
+    unitCostA: landedQtyItemAAfter?.unitCost,
+    unitCostB: landedQtyItemBAfter?.unitCost,
+  });
+
   // --- Quality inspection lite: hold ATP on receive → pass / fail scrap ---
   const qiStamp = Date.now();
   const qiPassItem = await req('/items', {
@@ -1184,6 +1291,232 @@ try {
       Math.abs(Number(qiFailLevelAfter?.reservedQuantity ?? 0)) < 0.0001,
     status: qiFailed?.status,
     quantity: qiFailQty,
+  });
+
+  // Partial quality release / concession acceptance for a non-serial item.
+  const qiPartialItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `QI-PART-${qiStamp}`,
+      name: 'Smoke QI Partial Item',
+      unit: 'pcs',
+      inspectionRequired: true,
+    },
+  });
+  const qiPartialPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: qiPartialItem.id, quantity: 5, unitPrice: 2 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, qiPartialPoDraft.id);
+  await req(`/purchase-orders/${qiPartialPoDraft.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const qiPartialList = await reqPaged(
+    `/quality-inspections?status=PENDING&sourceType=purchase_order&sourceId=${encodeURIComponent(qiPartialPoDraft.id)}`,
+    { token },
+  );
+  const qiPartialRow = qiPartialList.items[0];
+  const qiPartialPass = await req(`/quality-inspections/${qiPartialRow.id}/pass`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2, concession: true },
+  });
+  const qiPartialLevelsAfterPass = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiPartialItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiPartialLevelAfterPass = (
+    Array.isArray(qiPartialLevelsAfterPass)
+      ? qiPartialLevelsAfterPass
+      : (qiPartialLevelsAfterPass?.data ?? [])
+  ).find((row) => row.itemId === qiPartialItem.id);
+  results.push({
+    step: 'quality-partial-concession-pass-releases-atp',
+    ok:
+      qiPartialPass.status === 'PENDING' &&
+      Number(qiPartialPass.acceptedQuantity) === 2 &&
+      Number(qiPartialPass.rejectedQuantity) === 0 &&
+      Number(qiPartialPass.pendingQuantity) === 3 &&
+      Number(qiPartialPass.concessionQuantity) === 2 &&
+      Math.abs(Number(qiPartialLevelAfterPass?.quantity) - 5) < 0.0001 &&
+      Math.abs(Number(qiPartialLevelAfterPass?.reservedQuantity) - 3) < 0.0001 &&
+      Math.abs(Number(qiPartialLevelAfterPass?.availableQuantity) - 2) < 0.0001,
+    status: qiPartialPass?.status,
+    accepted: qiPartialPass?.acceptedQuantity,
+    concession: qiPartialPass?.concessionQuantity,
+    reserved: qiPartialLevelAfterPass?.reservedQuantity,
+    available: qiPartialLevelAfterPass?.availableQuantity,
+  });
+  const qiPartialFailOne = await req(`/quality-inspections/${qiPartialRow.id}/fail`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  const qiPartialFinal = await req(`/quality-inspections/${qiPartialRow.id}/fail`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const qiPartialLevelsAfterFinal = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiPartialItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiPartialLevelAfterFinal = (
+    Array.isArray(qiPartialLevelsAfterFinal)
+      ? qiPartialLevelsAfterFinal
+      : (qiPartialLevelsAfterFinal?.data ?? [])
+  ).find((row) => row.itemId === qiPartialItem.id);
+  results.push({
+    step: 'quality-partial-fail-and-final-disposition',
+    ok:
+      qiPartialFailOne.status === 'PENDING' &&
+      Number(qiPartialFailOne.rejectedQuantity) === 1 &&
+      Number(qiPartialFailOne.pendingQuantity) === 2 &&
+      qiPartialFinal.status === 'PARTIALLY_PASSED' &&
+      Number(qiPartialFinal.acceptedQuantity) === 2 &&
+      Number(qiPartialFinal.rejectedQuantity) === 3 &&
+      Number(qiPartialFinal.pendingQuantity) === 0 &&
+      Math.abs(Number(qiPartialLevelAfterFinal?.quantity) - 2) < 0.0001 &&
+      Math.abs(Number(qiPartialLevelAfterFinal?.reservedQuantity)) < 0.0001 &&
+      Math.abs(Number(qiPartialLevelAfterFinal?.availableQuantity) - 2) < 0.0001,
+    status: qiPartialFinal?.status,
+    accepted: qiPartialFinal?.acceptedQuantity,
+    rejected: qiPartialFinal?.rejectedQuantity,
+    stock: qiPartialLevelAfterFinal?.quantity,
+  });
+
+  // Serial-tracked partial decisions must keep the pending code set exact.
+  const qiSerialCodes = [`QIS-${qiStamp}-A`, `QIS-${qiStamp}-B`, `QIS-${qiStamp}-C`];
+  const qiSerialItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `QI-SERIAL-${qiStamp}`,
+      name: 'Smoke QI Serial Partial Item',
+      unit: 'pcs',
+      inspectionRequired: true,
+      serialTracked: true,
+    },
+  });
+  const qiSerialPoDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: qiSerialItem.id, quantity: 3, unitPrice: 5 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, qiSerialPoDraft.id);
+  const qiSerialPo = await req(`/purchase-orders/${qiSerialPoDraft.id}`, { token });
+  await req(`/purchase-orders/${qiSerialPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: qiSerialPo.lines[0].id,
+          quantity: 3,
+          serialNumbers: qiSerialCodes,
+        },
+      ],
+    },
+  });
+  const qiSerialList = await reqPaged(
+    `/quality-inspections?status=PENDING&sourceType=purchase_order&sourceId=${encodeURIComponent(qiSerialPo.id)}`,
+    { token },
+  );
+  const qiSerialRow = qiSerialList.items[0];
+  const qiSerialPass = await req(`/quality-inspections/${qiSerialRow.id}/pass`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1, concession: true, serialNumbers: [qiSerialCodes[0]] },
+  });
+  const qiSerialAfterPass = await req(`/quality-inspections/${qiSerialRow.id}`, { token });
+  const qiSerialAfterPassLevels = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiSerialItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiSerialAfterPassLevel = (
+    Array.isArray(qiSerialAfterPassLevels)
+      ? qiSerialAfterPassLevels
+      : (qiSerialAfterPassLevels?.data ?? [])
+  ).find((row) => row.itemId === qiSerialItem.id);
+  results.push({
+    step: 'quality-partial-serial-pass-keeps-pending-codes',
+    ok:
+      qiSerialPass.status === 'PENDING' &&
+      Number(qiSerialPass.acceptedQuantity) === 1 &&
+      (qiSerialAfterPass.pendingSerialNumbers ?? []).join(',') ===
+        qiSerialCodes.slice(1).join(',') &&
+      Math.abs(Number(qiSerialAfterPassLevel?.quantity) - 3) < 0.0001 &&
+      Math.abs(Number(qiSerialAfterPassLevel?.reservedQuantity) - 2) < 0.0001 &&
+      Math.abs(Number(qiSerialAfterPassLevel?.availableQuantity) - 1) < 0.0001,
+    pendingSerials: qiSerialAfterPass?.pendingSerialNumbers,
+    reserved: qiSerialAfterPassLevel?.reservedQuantity,
+    available: qiSerialAfterPassLevel?.availableQuantity,
+  });
+  const qiSerialFail = await req(`/quality-inspections/${qiSerialRow.id}/fail`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1, serialNumbers: [qiSerialCodes[1]] },
+  });
+  const qiSerialAfterFail = await req(`/quality-inspections/${qiSerialRow.id}`, { token });
+  const qiSerialAfterFailLevels = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiSerialItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiSerialAfterFailLevel = (
+    Array.isArray(qiSerialAfterFailLevels)
+      ? qiSerialAfterFailLevels
+      : (qiSerialAfterFailLevels?.data ?? [])
+  ).find((row) => row.itemId === qiSerialItem.id);
+  const qiSerialPageAfterFail = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(qiSerialItem.id)}&pageSize=100`,
+    { token },
+  );
+  const qiSerialByCode = new Map(
+    (qiSerialPageAfterFail.items ?? []).map((row) => [row.code, row.status]),
+  );
+  results.push({
+    step: 'quality-partial-serial-fail-consumes-only-selected',
+    ok:
+      qiSerialFail.status === 'PENDING' &&
+      Number(qiSerialFail.rejectedQuantity) === 1 &&
+      (qiSerialAfterFail.pendingSerialNumbers ?? []).join(',') === qiSerialCodes[2] &&
+      qiSerialByCode.get(qiSerialCodes[0]) === 'AVAILABLE' &&
+      qiSerialByCode.get(qiSerialCodes[1]) === 'CONSUMED' &&
+      qiSerialByCode.get(qiSerialCodes[2]) === 'AVAILABLE' &&
+      Math.abs(Number(qiSerialAfterFailLevel?.quantity) - 2) < 0.0001 &&
+      Math.abs(Number(qiSerialAfterFailLevel?.reservedQuantity) - 1) < 0.0001,
+    pendingSerials: qiSerialAfterFail?.pendingSerialNumbers,
+    serialStatuses: [...qiSerialByCode.entries()],
+  });
+  const qiSerialFinal = await req(`/quality-inspections/${qiSerialRow.id}/pass`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  results.push({
+    step: 'quality-partial-serial-final-disposition',
+    ok:
+      qiSerialFinal.status === 'PARTIALLY_PASSED' &&
+      Number(qiSerialFinal.acceptedQuantity) === 2 &&
+      Number(qiSerialFinal.rejectedQuantity) === 1 &&
+      Number(qiSerialFinal.pendingQuantity) === 0 &&
+      (qiSerialFinal.pendingSerialNumbers ?? []).length === 0 &&
+      qiSerialFinal.serialNumbers?.length === 3,
+    status: qiSerialFinal?.status,
+    pendingSerials: qiSerialFinal?.pendingSerialNumbers,
   });
 
   // --- Serial number lite: PO register → SO consume; transfer blocked ---
@@ -6313,6 +6646,13 @@ try {
     approveDocument,
     submitAndApproveWorkOrder,
   });
+  await runShiftAnomalyPayrollSuite({
+    req,
+    reqPaged,
+    results,
+    token,
+    organizationId: hrOrg.id,
+  });
   const expenseAccount = (Array.isArray(glAccounts) ? glAccounts : []).find(
     (row) => row.code === '6401',
   );
@@ -6471,6 +6811,23 @@ try {
     submitAndApproveSalesOrder,
     submitAndApproveSalesInvoice,
     submitAndApproveGlJournal,
+  });
+
+  await runNoteApplicationFxSuite({
+    req,
+    reqPaged,
+    results,
+    token,
+    item,
+    warehouse,
+    submitAndApproveSalesOrder,
+    submitAndApproveSalesInvoice,
+    submitAndApproveSalesReturn,
+    submitAndApproveSalesCreditNote,
+    submitAndApprovePurchaseOrder,
+    submitAndApprovePurchaseInvoice,
+    submitAndApprovePurchaseReturn,
+    submitAndApprovePurchaseDebitNote,
   });
 
   await req(`/employees/${smokeEmployee.id}`, { method: 'DELETE', token });

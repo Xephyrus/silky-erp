@@ -12,6 +12,17 @@ export function hourlyRate(baseSalary: number): number {
   return round4(dailyRate(baseSalary) / PAYROLL_HOURS_PER_DAY);
 }
 
+/** Per-minute rate from monthly base: base / 21.75 / 8 / 60. */
+export function minuteRate(baseSalary: number): number {
+  return round4(hourlyRate(baseSalary) / 60);
+}
+
+/** Shift late/early/missing deduction = minuteRate × anomaly minutes. */
+export function shiftAnomalyDeduction(baseSalary: number, anomalyMinutes: number): number {
+  const minutes = Math.max(0, Number(anomalyMinutes) || 0);
+  return round4(minutes * minuteRate(baseSalary));
+}
+
 export function overtimePay(baseSalary: number, overtimeHours: number): number {
   return round4(overtimeHours * hourlyRate(baseSalary) * OVERTIME_MULTIPLIER);
 }
@@ -60,6 +71,7 @@ export function grossPay(
   productionPayAmount = 0,
   piecePayAmount = 0,
   commissionPayAmount = 0,
+  shiftAnomalyDeductionAmount = 0,
 ): number {
   return round4(
     Math.max(
@@ -69,7 +81,8 @@ export function grossPay(
         productionPayAmount +
         piecePayAmount +
         commissionPayAmount -
-        unpaidLeaveDeductionAmount,
+        unpaidLeaveDeductionAmount -
+        shiftAnomalyDeductionAmount,
     ),
   );
 }

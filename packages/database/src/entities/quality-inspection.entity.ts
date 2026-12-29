@@ -21,6 +21,36 @@ export class QualityInspectionEntity extends TenantBaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 4 })
   quantity!: string;
 
+  /** Cumulative accepted quantity; quantity - accepted - rejected = pending. */
+  @Column({
+    name: 'accepted_quantity',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  acceptedQuantity!: string;
+
+  /** Cumulative rejected/scrapped quantity. */
+  @Column({
+    name: 'rejected_quantity',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  rejectedQuantity!: string;
+
+  /** Cumulative accepted quantity classified as concession acceptance. */
+  @Column({
+    name: 'concession_quantity',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  concessionQuantity!: string;
+
   @Column({ name: 'bin_id', type: 'varchar', length: 36 })
   binId!: string;
 
@@ -49,4 +79,11 @@ export class QualityInspectionEntity extends TenantBaseEntity {
    */
   @Column({ name: 'serial_numbers_json', type: 'text', nullable: true })
   serialNumbersJson!: string | null;
+
+  /**
+   * JSON map code → ACCEPTED|REJECTED for incremental serial decisions.
+   * The original held codes stay in serialNumbersJson for audit.
+   */
+  @Column({ name: 'serial_decisions_json', type: 'text', nullable: true })
+  serialDecisionsJson!: string | null;
 }

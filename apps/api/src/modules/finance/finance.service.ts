@@ -208,6 +208,14 @@ export class FinanceService {
     return this.arCreditNotes.applySalesCreditNote(tenantId, id, input);
   }
 
+  reverseSalesCreditNoteApplication(
+    tenantId: string,
+    id: string,
+    applicationId: string,
+  ): ReturnType<ArCreditNoteService['reverseSalesCreditNoteApplication']> {
+    return this.arCreditNotes.reverseSalesCreditNoteApplication(tenantId, id, applicationId);
+  }
+
   recordSalesCreditNotePayment(
     tenantId: string,
     id: string,
@@ -385,6 +393,14 @@ export class FinanceService {
     return this.apDebitNotes.applyPurchaseDebitNote(tenantId, id, input);
   }
 
+  reversePurchaseDebitNoteApplication(
+    tenantId: string,
+    id: string,
+    applicationId: string,
+  ): ReturnType<ApDebitNoteService['reversePurchaseDebitNoteApplication']> {
+    return this.apDebitNotes.reversePurchaseDebitNoteApplication(tenantId, id, applicationId);
+  }
+
   recordPurchaseDebitNotePayment(
     tenantId: string,
     id: string,
@@ -430,6 +446,14 @@ export class FinanceService {
     return this.advances.applyCustomerAdvance(tenantId, id, input);
   }
 
+  reverseCustomerAdvanceApplication(
+    tenantId: string,
+    id: string,
+    applicationId: string,
+  ): ReturnType<AdvanceService['reverseCustomerAdvanceApplication']> {
+    return this.advances.reverseCustomerAdvanceApplication(tenantId, id, applicationId);
+  }
+
   cancelCustomerAdvance(
     tenantId: string,
     id: string,
@@ -461,6 +485,14 @@ export class FinanceService {
     input: ApplyVendorAdvanceRequest,
   ): ReturnType<AdvanceService['applyVendorAdvance']> {
     return this.advances.applyVendorAdvance(tenantId, id, input);
+  }
+
+  reverseVendorAdvanceApplication(
+    tenantId: string,
+    id: string,
+    applicationId: string,
+  ): ReturnType<AdvanceService['reverseVendorAdvanceApplication']> {
+    return this.advances.reverseVendorAdvanceApplication(tenantId, id, applicationId);
   }
 
   cancelVendorAdvance(

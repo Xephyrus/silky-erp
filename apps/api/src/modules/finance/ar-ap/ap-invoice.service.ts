@@ -45,6 +45,7 @@ import { GlService } from '../gl/gl.service.js';
 import {
   assertApThreeWayMatch,
   poUnitPriceToDoc,
+  resolveLegacyInvoiceLines,
   seedApInvoiceLinesFromPo,
   sumInvoiceLineAmounts,
   type ApMatchInvoiceLine,
@@ -511,15 +512,6 @@ export class ApInvoiceService {
       const poLines = await orderLines.find({
         where: { purchaseOrderId: order.id, tenantId },
       });
-      const billedRows = await invoiceLines.find({
-        where: { tenantId, purchaseInvoiceId: row.id },
-        order: { createdAt: 'ASC' },
-      });
-      const matchLines = billedRows.map((line) => ({
-        purchaseOrderLineId: line.purchaseOrderLineId,
-        quantity: Number(line.quantity),
-        unitPrice: Number(line.unitPrice),
-      }));
       const alreadyInvoiced = await this.sumConsumedQtyByPoLine(
         manager,
         tenantId,
@@ -532,6 +524,23 @@ export class ApInvoiceService {
         row.currency,
         Number(row.exchangeRate),
       );
+      // Pre-three-way-match bills have no line rows. Seed them lazily from the
+      // PO so old DRAFT/PENDING_APPROVAL documents remain submittable/approvable.
+      const billedRows = await this.ensureInvoiceLines(
+        invoiceLines,
+        tenantId,
+        row.id,
+        poLines,
+        alreadyInvoiced,
+        fx.currency,
+        fx.baseCurrency,
+        fx.exchangeRate,
+      );
+      const matchLines = billedRows.map((line) => ({
+        purchaseOrderLineId: line.purchaseOrderLineId,
+        quantity: Number(line.quantity),
+        unitPrice: Number(line.unitPrice),
+      }));
       await this.assertMatchAgainstPo(
         manager,
         tenantId,
@@ -603,15 +612,6 @@ export class ApInvoiceService {
     const poLines = await orderLines.find({
       where: { purchaseOrderId: order.id, tenantId },
     });
-    const billedRows = await invoiceLines.find({
-      where: { tenantId, purchaseInvoiceId: row.id },
-      order: { createdAt: 'ASC' },
-    });
-    const matchLines = billedRows.map((line) => ({
-      purchaseOrderLineId: line.purchaseOrderLineId,
-      quantity: Number(line.quantity),
-      unitPrice: Number(line.unitPrice),
-    }));
     const alreadyInvoiced = await this.sumConsumedQtyByPoLine(manager, tenantId, order.id, row.id);
     const fx = await resolveDocFxForTenant(
       manager,
@@ -619,6 +619,21 @@ export class ApInvoiceService {
       row.currency,
       Number(row.exchangeRate),
     );
+    const billedRows = await this.ensureInvoiceLines(
+      invoiceLines,
+      tenantId,
+      row.id,
+      poLines,
+      alreadyInvoiced,
+      fx.currency,
+      fx.baseCurrency,
+      fx.exchangeRate,
+    );
+    const matchLines = billedRows.map((line) => ({
+      purchaseOrderLineId: line.purchaseOrderLineId,
+      quantity: Number(line.quantity),
+      unitPrice: Number(line.unitPrice),
+    }));
     await this.assertMatchAgainstPo(
       manager,
       tenantId,
@@ -956,6 +971,43 @@ export class ApInvoiceService {
         }),
       ),
     );
+  }
+
+  private async ensureInvoiceLines(
+    invoiceLines: Repository<PurchaseInvoiceLineEntity>,
+    tenantId: string,
+    purchaseInvoiceId: string,
+    poLines: PurchaseOrderLineEntity[],
+    alreadyInvoiced: Map<string, number>,
+    currency: string,
+    baseCurrency: string,
+    exchangeRate: number,
+  ): Promise<PurchaseInvoiceLineEntity[]> {
+    const existing = await invoiceLines.find({
+      where: { tenantId, purchaseInvoiceId },
+      order: { createdAt: 'ASC' },
+    });
+    const resolved = resolveLegacyInvoiceLines({
+      existingLines: existing.map((line) => ({
+        purchaseOrderLineId: line.purchaseOrderLineId,
+        quantity: Number(line.quantity),
+        unitPrice: Number(line.unitPrice),
+      })),
+      poLines: poLines.map((line) => ({
+        id: line.id,
+        receivedQuantity: Number(line.receivedQuantity),
+        unitPrice: Number(line.unitPrice),
+      })),
+      alreadyInvoicedByPoLineId: alreadyInvoiced,
+      currency,
+      baseCurrency,
+      exchangeRate,
+    });
+    if (existing.length > 0) return existing;
+    if (resolved.length === 0) {
+      throw new BadRequestException('purchase.invoice.noUninvoicedAmountToIssue');
+    }
+    return this.replaceInvoiceLines(invoiceLines, tenantId, purchaseInvoiceId, resolved);
   }
 
   private async releaseOrderInvoiceSourceKey(

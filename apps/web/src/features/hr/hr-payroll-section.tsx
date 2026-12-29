@@ -564,6 +564,8 @@ export function HrPayrollSection() {
                     <TableHead className="num">{t('hr.lineOtPay')}</TableHead>
                     <TableHead className="num">{t('hr.lineUnpaidDays')}</TableHead>
                     <TableHead className="num">{t('hr.lineUnpaidDeduction')}</TableHead>
+                    <TableHead className="num">{t('hr.lineShiftAnomalyMinutes')}</TableHead>
+                    <TableHead className="num">{t('hr.lineShiftAnomalyDeduction')}</TableHead>
                     <TableHead className="num">{t('hr.lineProdHours')}</TableHead>
                     <TableHead className="num">{t('hr.lineProdPay')}</TableHead>
                     <TableHead className="num">{t('hr.linePieceQty')}</TableHead>
@@ -590,6 +592,8 @@ export function HrPayrollSection() {
                         <TableCell className="num">{line.overtimePay}</TableCell>
                         <TableCell className="num">{line.unpaidLeaveDays}</TableCell>
                         <TableCell className="num">{line.unpaidLeaveDeduction}</TableCell>
+                        <TableCell className="num">{line.shiftAnomalyMinutes ?? 0}</TableCell>
+                        <TableCell className="num">{line.shiftAnomalyDeduction ?? 0}</TableCell>
                         <TableCell className="num">{line.productionHours ?? 0}</TableCell>
                         <TableCell className="num">{line.productionPay ?? 0}</TableCell>
                         <TableCell className="num">{line.pieceQuantity ?? 0}</TableCell>

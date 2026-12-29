@@ -38,4 +38,17 @@ export class WorkShiftEntity extends TenantBaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
+
+  /**
+   * When true, late/early/missing minutes from shift-compare deduct from payroll gross.
+   */
+  @Column({ name: 'payroll_deduct_anomalies', type: 'boolean', default: false })
+  payrollDeductAnomalies!: boolean;
+
+  /**
+   * JSON array of effective-dated penalty rules (oldest first). Null on legacy
+   * rows; the service treats current fields as the 1970-01-01 baseline.
+   */
+  @Column({ name: 'penalty_rule_history_json', type: 'text', nullable: true })
+  penaltyRuleHistoryJson!: string | null;
 }

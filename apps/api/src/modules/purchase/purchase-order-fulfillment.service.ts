@@ -23,6 +23,7 @@ import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireFiniteNumber } from '../../common/number-guard.js';
 import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { allocateLandedCost } from './landed-cost.util.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
 
 @Injectable()
@@ -39,6 +40,12 @@ export class PurchaseOrderFulfillmentService {
     input: ReceivePurchaseOrderRequest,
   ): Promise<PurchaseOrderDto> {
     await this.inventoryService.assertFulfillmentWarehouse(tenantId, input.warehouseId);
+    const freightAmount = this.requiredLandedAmount(input.freightAmount, 'freightAmount');
+    const otherCostAmount = this.requiredLandedAmount(input.otherCostAmount, 'otherCostAmount');
+    const allocationBasis = input.landedCostAllocation ?? 'VALUE';
+    if (allocationBasis !== 'VALUE' && allocationBasis !== 'QUANTITY') {
+      throw new BadRequestException('purchase.receive.landedCostBasisInvalid');
+    }
 
     return this.dataSource.transaction(async (manager) => {
       const orders = manager.getRepository(PurchaseOrderEntity);
@@ -89,6 +96,14 @@ export class PurchaseOrderFulfillmentService {
           quantity: Number(line.quantity) - Number(line.receivedQuantity),
         }));
 
+      const resolved: Array<{
+        line: PurchaseOrderLineEntity;
+        quantity: number;
+        binId?: string;
+        lotCode?: string;
+        serialNumbers?: string[];
+      }> = [];
+      const plannedByLine = new Map<string, number>();
       for (const plan of receivePlan) {
         const qty = requireFiniteNumber(plan.quantity, 'purchase.order.receiveQuantityPositive');
         if (qty <= 0) {
@@ -102,19 +117,46 @@ export class PurchaseOrderFulfillmentService {
           });
         }
 
-        const remaining = Number(line.quantity) - Number(line.receivedQuantity);
+        const planned = plannedByLine.get(line.id) ?? 0;
+        const remaining = Number(line.quantity) - Number(line.receivedQuantity) - planned;
         if (qty > remaining + 1e-9) {
           throw new BadRequestException({
             message: 'purchase.order.receiveExceedsRemaining',
             args: { qty, remaining, lineId: line.id },
           });
         }
+        plannedByLine.set(line.id, roundUnitCost(planned + qty));
+        resolved.push({
+          line,
+          quantity: qty,
+          binId: plan.binId,
+          lotCode: plan.lotCode,
+          serialNumbers: plan.serialNumbers,
+        });
+      }
+      if ((freightAmount > 0 || otherCostAmount > 0) && resolved.length === 0) {
+        throw new BadRequestException('purchase.receive.landedCostRequiresLines');
+      }
+      const landedAllocations = allocateLandedCost({
+        lines: resolved.map((row, index) => ({
+          key: String(index),
+          quantity: row.quantity,
+          value: roundUnitCost(row.quantity * Number(row.line.unitPrice)),
+        })),
+        freightAmount,
+        otherCostAmount,
+        allocationBasis,
+      });
+      const landedByKey = new Map(landedAllocations.map((row) => [row.key, row]));
 
+      for (const [index, entry] of resolved.entries()) {
+        const line = entry.line;
+        const qty = entry.quantity;
         line.receivedQuantity = String(Number(line.receivedQuantity) + qty);
         await linesRepo.save(line);
 
-        const binIdRaw = plan.binId ?? input.binId;
-        const lotCode = this.inventoryService.normalizeLotCode(plan.lotCode ?? input.lotCode);
+        const binIdRaw = entry.binId ?? input.binId;
+        const lotCode = this.inventoryService.normalizeLotCode(entry.lotCode ?? input.lotCode);
         const binId =
           binIdRaw?.trim() ||
           (await this.inventoryService.getDefaultBin(tenantId, input.warehouseId, manager)).id;
@@ -128,7 +170,7 @@ export class PurchaseOrderFulfillmentService {
           type: StockMovementType.INBOUND,
           referenceType: 'purchase_order',
           referenceId: order.id,
-          serialNumbers: plan.serialNumbers,
+          serialNumbers: entry.serialNumbers,
           sourceLineId: line.id,
           manager,
         });
@@ -141,7 +183,7 @@ export class PurchaseOrderFulfillmentService {
           sourceLineId: line.id,
           binId,
           lotCode,
-          serialNumbers: plan.serialNumbers,
+          serialNumbers: entry.serialNumbers,
           manager,
         });
         await this.blendReceivedUnitCost(
@@ -150,6 +192,7 @@ export class PurchaseOrderFulfillmentService {
           qty,
           Number(line.unitPrice),
           manager,
+          landedByKey.get(String(index))?.total ?? 0,
         );
       }
 
@@ -395,6 +438,7 @@ export class PurchaseOrderFulfillmentService {
     receivedQty: number,
     unitPrice: number,
     manager: EntityManager,
+    landedCostAmount = 0,
   ): Promise<void> {
     if (!(receivedQty > 0) || !Number.isFinite(unitPrice) || unitPrice < 0) {
       return;
@@ -415,9 +459,21 @@ export class PurchaseOrderFulfillmentService {
         priorQty,
         priorUnitCost: Number(item.unitCost ?? 0),
         addQty: receivedQty,
-        addAmount: roundUnitCost(receivedQty * unitPrice),
+        addAmount: roundUnitCost(receivedQty * unitPrice + Math.max(0, landedCostAmount)),
       }),
     );
     await items.save(item);
+  }
+
+  private requiredLandedAmount(value: number | null | undefined, field: string): number {
+    if (value === undefined || value === null) return 0;
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new BadRequestException({
+        message: 'purchase.receive.landedCostInvalid',
+        args: { field },
+      });
+    }
+    return roundUnitCost(amount);
   }
 }

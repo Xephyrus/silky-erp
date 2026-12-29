@@ -145,6 +145,26 @@ export class PayrollLineEntity extends TenantBaseEntity {
   })
   commissionPay!: string;
 
+  /** Late/early/missing minutes from shift-compare (payrollDeductAnomalies shifts). */
+  @Column({
+    name: 'shift_anomaly_minutes',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  shiftAnomalyMinutes!: string;
+
+  /** minuteRate × shiftAnomalyMinutes (full monthly base). */
+  @Column({
+    name: 'shift_anomaly_deduction',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  shiftAnomalyDeduction!: string;
+
   @Column({ name: 'gross_pay', type: 'decimal', precision: 18, scale: 4 })
   grossPay!: string;
 
