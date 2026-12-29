@@ -89,6 +89,7 @@ export function BankReconPanel({
   const [candidates, setCandidates] = useState<BankReconCandidateDto[]>([]);
   const [suggestions, setSuggestions] = useState<BankReconMatchSuggestionDto[]>([]);
   const [suggestionWindowDays, setSuggestionWindowDays] = useState('3');
+  const [suggestionFeeTolerance, setSuggestionFeeTolerance] = useState('0');
   const [selectedSuggestionLines, setSelectedSuggestionLines] = useState<Record<string, boolean>>(
     {},
   );
@@ -107,6 +108,15 @@ export function BankReconPanel({
       }
       return next;
     });
+    setMatchAmountByLine((prev) => {
+      const next = { ...prev };
+      for (const row of rows) {
+        if (row.kind === 'OVER') {
+          next[row.lineId] = String(row.amount);
+        }
+      }
+      return next;
+    });
   }
 
   function clearSuggestions() {
@@ -121,9 +131,16 @@ export function BankReconPanel({
     return value;
   }
 
+  function suggestionFeeToleranceValue(): number | null {
+    const raw = suggestionFeeTolerance.trim();
+    const value = raw === '' ? 0 : Number(raw);
+    if (!Number.isFinite(value) || value < 0) return null;
+    return value;
+  }
+
   async function loadMatchSuggestions(
     statement: BankStatementDto,
-    opts?: { announce?: boolean; windowDays?: number },
+    opts?: { announce?: boolean; windowDays?: number; feeTolerance?: number },
   ) {
     if (statement.status !== 'DRAFT') {
       clearSuggestions();
@@ -131,6 +148,7 @@ export function BankReconPanel({
     }
     const rows = await bankStatementApi.matchSuggestions(statement.id, {
       dateWindowDays: opts?.windowDays ?? suggestionWindowDaysValue() ?? 3,
+      feeTolerance: opts?.feeTolerance ?? suggestionFeeToleranceValue() ?? 0,
     });
     applySuggestionsToForm(rows);
     if (opts?.announce) {
@@ -273,13 +291,18 @@ export function BankReconPanel({
       onError(t('finance.bank.invalidWindow'));
       return;
     }
+    const feeTolerance = suggestionFeeToleranceValue();
+    if (feeTolerance === null) {
+      onError(t('finance.bank.invalidFeeTolerance'));
+      return;
+    }
     setBusyId(`suggest-${statement.id}`);
     onError(null);
     onMessage(null);
     try {
       const nextCandidates = await bankAccountApi.candidates(statement.bankAccountId);
       setCandidates(nextCandidates);
-      await loadMatchSuggestions(statement, { announce: true, windowDays });
+      await loadMatchSuggestions(statement, { announce: true, windowDays, feeTolerance });
     } catch (err) {
       onError(formatPanelError(err, t));
     } finally {
@@ -301,6 +324,7 @@ export function BankReconPanel({
         matches: selected.map((row) => ({
           lineId: row.lineId,
           journalLineId: row.journalLineId,
+          ...(row.kind === 'OVER' ? { amount: row.amount } : {}),
         })),
       });
       onMessage(t('finance.bank.suggestionsConfirmed', { count: selected.length }));
@@ -671,6 +695,19 @@ export function BankReconPanel({
                           onChange={(e) => setSuggestionWindowDays(e.target.value)}
                         />
                       </label>
+                      <label className="grid gap-2.5">
+                        <span className="text-muted-foreground text-xs">
+                          {t('finance.bank.feeTolerance')}
+                        </span>
+                        <Input
+                          type="number"
+                          className="num max-w-28"
+                          min="0"
+                          step="any"
+                          value={suggestionFeeTolerance}
+                          onChange={(e) => setSuggestionFeeTolerance(e.target.value)}
+                        />
+                      </label>
                       <Button
                         type="button"
                         variant="secondary"
@@ -779,6 +816,19 @@ export function BankReconPanel({
                             : suggestion
                               ? t('finance.bank.suggestedBadge', {
                                   days: suggestion.dayDelta,
+                                  kind: t(
+                                    suggestion.kind === 'UNDER'
+                                      ? 'finance.bank.suggestionKind.UNDER'
+                                      : suggestion.kind === 'OVER'
+                                        ? 'finance.bank.suggestionKind.OVER'
+                                        : 'finance.bank.suggestionKind.EXACT',
+                                  ),
+                                  fee:
+                                    suggestion.kind === 'EXACT'
+                                      ? ''
+                                      : t('finance.bank.suggestionFeeDelta', {
+                                          feeDelta: suggestion.feeDelta,
+                                        }),
                                 })
                               : t('finance.bank.unmatched')}
                         </div>

@@ -294,6 +294,9 @@ export const bankStatementApi = {
     if (params?.dateWindowDays != null) {
       q.set('dateWindowDays', String(params.dateWindowDays));
     }
+    if (params?.feeTolerance != null) {
+      q.set('feeTolerance', String(params.feeTolerance));
+    }
     const s = q.toString();
     return apiGet<BankReconMatchSuggestionDto[]>(
       `/bank-statements/${id}/match-suggestions${s ? `?${s}` : ''}`,

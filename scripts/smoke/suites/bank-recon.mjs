@@ -467,5 +467,156 @@ export async function runBankReconSuite({
     count: Array.isArray(reversedSuggestions) ? reversedSuggestions.length : null,
   });
 
+  // Fee-tolerance UNDER: bank 98 vs journal open 100 → suggest amount 98, kind UNDER.
+  const underJournalDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke bank fee under',
+      entryDate: journalEntryDate,
+      lines: [
+        { accountId: cashAccount.id, debit: 100 },
+        { accountId: arAccount.id, credit: 100 },
+      ],
+    },
+  });
+  const underJournalPosted = await submitAndApproveGlJournal(token, underJournalDraft.id);
+  const underCashLine = (underJournalPosted.lines ?? []).find(
+    (line) => line.accountId === cashAccount.id && Number(line.debit) === 100,
+  );
+  const underStatement = await req('/bank-statements', {
+    method: 'POST',
+    token,
+    body: {
+      bankAccountId: bankAccount.id,
+      statementDate: journalEntryDate,
+      openingBalance: 0,
+      closingBalance: 98,
+      lines: [
+        {
+          txnDate: journalEntryDate,
+          amount: 98,
+          memo: 'smoke bank under fee',
+        },
+      ],
+    },
+  });
+  const underSuggestions = await req(
+    `/bank-statements/${underStatement.id}/match-suggestions?dateWindowDays=0&feeTolerance=2`,
+    { token },
+  );
+  const underHit = (Array.isArray(underSuggestions) ? underSuggestions : []).find(
+    (row) => row.journalLineId === underCashLine?.id,
+  );
+  results.push({
+    step: 'bank-statement-fee-tolerance-under-suggest',
+    ok:
+      underHit?.kind === 'UNDER' &&
+      Number(underHit?.amount) === 98 &&
+      Number(underHit?.feeDelta) === 2,
+    kind: underHit?.kind,
+    amount: underHit?.amount,
+    feeDelta: underHit?.feeDelta,
+  });
+  const underConfirmed = await req(`/bank-statements/${underStatement.id}/confirm-matches`, {
+    method: 'POST',
+    token,
+    body: {
+      matches: [{ lineId: underHit.lineId, journalLineId: underHit.journalLineId }],
+    },
+  });
+  const underMatchedLine = (underConfirmed.lines ?? []).find((line) => line.id === underHit.lineId);
+  results.push({
+    step: 'bank-statement-fee-tolerance-under-confirm',
+    ok:
+      underMatchedLine?.matchedJournalLineId === underCashLine?.id &&
+      Number(underMatchedLine?.amount) === 98 &&
+      underConfirmed.lines?.length === 1,
+    matchedJournalLineId: underMatchedLine?.matchedJournalLineId,
+    amount: underMatchedLine?.amount,
+  });
+
+  // Fee-tolerance OVER: bank -102 vs journal open -100 → suggest amount -100, split remainder -2.
+  const overJournalDraft = await req('/gl/journals', {
+    method: 'POST',
+    token,
+    body: {
+      memo: 'smoke bank fee over',
+      entryDate: journalEntryDate,
+      lines: [
+        { accountId: arAccount.id, debit: 100 },
+        { accountId: cashAccount.id, credit: 100 },
+      ],
+    },
+  });
+  const overJournalPosted = await submitAndApproveGlJournal(token, overJournalDraft.id);
+  const overCashLine = (overJournalPosted.lines ?? []).find(
+    (line) => line.accountId === cashAccount.id && Number(line.credit) === 100,
+  );
+  const overStatement = await req('/bank-statements', {
+    method: 'POST',
+    token,
+    body: {
+      bankAccountId: bankAccount.id,
+      statementDate: journalEntryDate,
+      openingBalance: 0,
+      closingBalance: -102,
+      lines: [
+        {
+          txnDate: journalEntryDate,
+          amount: -102,
+          memo: 'smoke bank over fee',
+        },
+      ],
+    },
+  });
+  const overSuggestions = await req(
+    `/bank-statements/${overStatement.id}/match-suggestions?dateWindowDays=0&feeTolerance=2`,
+    { token },
+  );
+  const overHit = (Array.isArray(overSuggestions) ? overSuggestions : []).find(
+    (row) => row.journalLineId === overCashLine?.id,
+  );
+  results.push({
+    step: 'bank-statement-fee-tolerance-over-suggest',
+    ok:
+      overHit?.kind === 'OVER' &&
+      Number(overHit?.amount) === -100 &&
+      Number(overHit?.feeDelta) === 2,
+    kind: overHit?.kind,
+    amount: overHit?.amount,
+    feeDelta: overHit?.feeDelta,
+  });
+  const overConfirmed = await req(`/bank-statements/${overStatement.id}/confirm-matches`, {
+    method: 'POST',
+    token,
+    body: {
+      matches: [
+        {
+          lineId: overHit.lineId,
+          journalLineId: overHit.journalLineId,
+          amount: overHit.amount,
+        },
+      ],
+    },
+  });
+  const overMatchedLine = (overConfirmed.lines ?? []).find(
+    (line) => line.matchedJournalLineId === overCashLine?.id,
+  );
+  const overRemainderLine = (overConfirmed.lines ?? []).find(
+    (line) => !line.matchedJournalLineId,
+  );
+  results.push({
+    step: 'bank-statement-fee-tolerance-over-confirm-split',
+    ok:
+      overConfirmed.lines?.length === 2 &&
+      Number(overMatchedLine?.amount) === -100 &&
+      Number(overRemainderLine?.amount) === -2 &&
+      overRemainderLine?.matchedJournalLineId == null,
+    matchedAmount: overMatchedLine?.amount,
+    remainderAmount: overRemainderLine?.amount,
+    lines: overConfirmed.lines?.length,
+  });
+
   return { bankAccount };
 }

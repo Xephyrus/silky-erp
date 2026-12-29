@@ -51,12 +51,16 @@ describe('suggestBankReconMatches', () => {
         journalLineId: 'J1',
         amount: 100,
         dayDelta: 1,
+        kind: 'EXACT',
+        feeDelta: 0,
       },
       {
         lineId: 'L2',
         journalLineId: 'J2',
         amount: -40.5,
         dayDelta: 0,
+        kind: 'EXACT',
+        feeDelta: 0,
       },
     ]);
   });
@@ -83,7 +87,7 @@ describe('suggestBankReconMatches', () => {
     expect(suggestions).toEqual([]);
   });
 
-  it('excludes opposite-sign or non-exact amounts', () => {
+  it('excludes opposite-sign or non-exact amounts when feeTolerance is 0', () => {
     const suggestions = suggestBankReconMatches(
       [
         {
@@ -194,6 +198,8 @@ describe('suggestBankReconMatches', () => {
         journalLineId: 'Jnear',
         amount: 50,
         dayDelta: 0,
+        kind: 'EXACT',
+        feeDelta: 0,
       },
     ]);
   });
@@ -229,7 +235,187 @@ describe('suggestBankReconMatches', () => {
         journalLineId: 'J1',
         amount: 10,
         dayDelta: 0,
+        kind: 'EXACT',
+        feeDelta: 0,
       },
     ]);
+  });
+
+  it('suggests UNDER when bank is less than open within feeTolerance', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'L1',
+          txnDate: '2026-12-01',
+          amount: 98,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'J1',
+          entryDate: '2026-12-01',
+          openAmount: 100,
+        },
+      ],
+      { feeTolerance: 2 },
+    );
+    expect(suggestions).toEqual([
+      {
+        lineId: 'L1',
+        journalLineId: 'J1',
+        amount: 98,
+        dayDelta: 0,
+        kind: 'UNDER',
+        feeDelta: 2,
+      },
+    ]);
+  });
+
+  it('suggests OVER when bank exceeds open within feeTolerance', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'L1',
+          txnDate: '2026-12-01',
+          amount: -102,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'J1',
+          entryDate: '2026-12-01',
+          openAmount: -100,
+        },
+      ],
+      { feeTolerance: 2.5 },
+    );
+    expect(suggestions).toEqual([
+      {
+        lineId: 'L1',
+        journalLineId: 'J1',
+        amount: -100,
+        dayDelta: 0,
+        kind: 'OVER',
+        feeDelta: 2,
+      },
+    ]);
+  });
+
+  it('suggests UNDER for outflow when |bank| is less than |open|', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'L1',
+          txnDate: '2026-12-01',
+          amount: -98,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'J1',
+          entryDate: '2026-12-01',
+          openAmount: -100,
+        },
+      ],
+      { feeTolerance: 2 },
+    );
+    expect(suggestions).toEqual([
+      {
+        lineId: 'L1',
+        journalLineId: 'J1',
+        amount: -98,
+        dayDelta: 0,
+        kind: 'UNDER',
+        feeDelta: 2,
+      },
+    ]);
+  });
+
+  it('prefers EXACT over UNDER when both exist', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'L1',
+          txnDate: '2026-12-01',
+          amount: 100,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'Junder',
+          entryDate: '2026-12-01',
+          openAmount: 102,
+        },
+        {
+          journalLineId: 'Jexact',
+          entryDate: '2026-12-02',
+          openAmount: 100,
+        },
+      ],
+      { dateWindowDays: 3, feeTolerance: 5 },
+    );
+    expect(suggestions).toEqual([
+      {
+        lineId: 'L1',
+        journalLineId: 'Jexact',
+        amount: 100,
+        dayDelta: 1,
+        kind: 'EXACT',
+        feeDelta: 0,
+      },
+    ]);
+  });
+
+  it('does not suggest when delta exceeds feeTolerance', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'L1',
+          txnDate: '2026-12-01',
+          amount: 90,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'J1',
+          entryDate: '2026-12-01',
+          openAmount: 100,
+        },
+      ],
+      { feeTolerance: 5 },
+    );
+    expect(suggestions).toEqual([]);
+  });
+
+  it('skips ambiguous UNDER candidates with the same dayDelta', () => {
+    const suggestions = suggestBankReconMatches(
+      [
+        {
+          id: 'L1',
+          txnDate: '2026-12-02',
+          amount: 98,
+          matchedJournalLineId: null,
+        },
+      ],
+      [
+        {
+          journalLineId: 'Ja',
+          entryDate: '2026-12-01',
+          openAmount: 100,
+        },
+        {
+          journalLineId: 'Jb',
+          entryDate: '2026-12-03',
+          openAmount: 100,
+        },
+      ],
+      { dateWindowDays: 3, feeTolerance: 2 },
+    );
+    expect(suggestions).toEqual([]);
   });
 });

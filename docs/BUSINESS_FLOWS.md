@@ -388,7 +388,7 @@ flowchart TD
   Recon -->|reopen| Stmt
 ```
 
-- 建议勾对：未匹配行与候选按**金额精确** + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；歧义跳过；控制台可调日期窗口并逐条勾选建议（默认全选）后 `confirm-matches` 全额勾对（不自动拆分），并说明仅精确全额/唯一候选、不支持拆分或手续费尾差。
+- 建议勾对：未匹配行与候选按同号 + `|txnDate−entryDate|≤dateWindowDays`（默认 3）一对一；优先精确金额，可选 `feeTolerance` 绝对容差（UNDER：银行净额小于凭证开放额；OVER：银行含费大于开放额，确认时传 `amount` 拆分行）；歧义跳过；控制台可调日期窗口与容差并逐条勾选后 `confirm-matches`；OVER 拆分后的手续费余行需手挂凭证或不匹配（不自动过账手续费）。
 
 ### 8.3 汇兑与现金流
 

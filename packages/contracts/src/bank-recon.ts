@@ -126,25 +126,37 @@ export interface ListBankReconCandidatesQuery {
   to?: string;
 }
 
+export type BankReconSuggestionKind = 'EXACT' | 'UNDER' | 'OVER';
+
 export interface BankReconMatchSuggestionDto {
   lineId: string;
   journalLineId: string;
   journalNumber: string;
   entryDate: string;
-  /** Signed match amount (equals bank line amount for exact suggestions). */
+  /**
+   * Signed match amount: bank line for EXACT/UNDER; journal open for OVER
+   * (confirm with this amount splits the bank remainder).
+   */
   amount: number;
   /** Absolute |txnDate − entryDate| in calendar days. */
   dayDelta: number;
+  kind: BankReconSuggestionKind;
+  /** Absolute |bank − open|; 0 for EXACT. */
+  feeDelta: number;
 }
 
 export interface ListBankReconMatchSuggestionsQuery {
   /** Inclusive date window; default 3. */
   dateWindowDays?: number;
+  /** Absolute fee/amount tolerance; default 0 (exact only). */
+  feeTolerance?: number;
 }
 
 export interface ConfirmBankReconMatchItem {
   lineId: string;
   journalLineId: string;
+  /** Optional signed match amount (OVER fee tips / manual partial). */
+  amount?: number;
 }
 
 export interface ConfirmBankReconMatchesRequest {

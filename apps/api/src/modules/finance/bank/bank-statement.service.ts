@@ -438,6 +438,15 @@ export class BankStatementService {
         ? 3
         : Math.max(0, Math.floor(Number(rawWindow)));
 
+    const rawTol = query.feeTolerance;
+    const feeTolerance =
+      rawTol === undefined || !Number.isFinite(Number(rawTol))
+        ? 0
+        : Math.max(0, Number(rawTol));
+    if (feeTolerance > 1e12) {
+      throw new BadRequestException('finance.bank.feeToleranceTooLarge');
+    }
+
     const txnDates = unmatched.map((line) => line.txnDate.slice(0, 10)).sort();
     const from = shiftIsoDate(txnDates[0]!, -dateWindowDays);
     const to = shiftIsoDate(txnDates[txnDates.length - 1]!, dateWindowDays);
@@ -456,7 +465,7 @@ export class BankStatementService {
         entryDate: row.entryDate,
         openAmount: row.openAmount,
       })),
-      { dateWindowDays },
+      { dateWindowDays, feeTolerance },
     );
 
     const candidateById = new Map(candidates.map((row) => [row.journalLineId, row]));
@@ -469,6 +478,8 @@ export class BankStatementService {
         entryDate: cand?.entryDate ?? '',
         amount: row.amount,
         dayDelta: row.dayDelta,
+        kind: row.kind,
+        feeDelta: row.feeDelta,
       };
     });
   }
@@ -482,10 +493,20 @@ export class BankStatementService {
       throw new BadRequestException('finance.bank.confirmMatchesRequired');
     }
 
-    const pairs = input.matches.map((row, index) => ({
-      lineId: requireTrimmed(row?.lineId, `matches[${index}].lineId`),
-      journalLineId: requireTrimmed(row?.journalLineId, `matches[${index}].journalLineId`),
-    }));
+    const pairs = input.matches.map((row, index) => {
+      const pair: {
+        lineId: string;
+        journalLineId: string;
+        amount?: number;
+      } = {
+        lineId: requireTrimmed(row?.lineId, `matches[${index}].lineId`),
+        journalLineId: requireTrimmed(row?.journalLineId, `matches[${index}].journalLineId`),
+      };
+      if (row?.amount !== undefined && row?.amount !== null) {
+        pair.amount = requireFiniteNumber(row.amount, `matches[${index}].amount`);
+      }
+      return pair;
+    });
     const lineIds = pairs.map((row) => row.lineId);
     if (new Set(lineIds).size !== lineIds.length) {
       throw new BadRequestException('finance.bank.confirmMatchesDuplicateLine');
@@ -501,6 +522,7 @@ export class BankStatementService {
         statementDto = await this.matchLineInTx(manager, tenantId, statementId, {
           lineId: pair.lineId,
           journalLineId: pair.journalLineId,
+          ...(pair.amount !== undefined ? { amount: pair.amount } : {}),
         });
       }
       if (!statementDto) {

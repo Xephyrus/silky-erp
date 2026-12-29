@@ -145,6 +145,7 @@ export class FinanceBankController {
   async listBankReconMatchSuggestions(
     @Param('id') id: string,
     @Query('dateWindowDays') dateWindowDays?: string,
+    @Query('feeTolerance') feeTolerance?: string,
   ): Promise<ApiSuccess<BankReconMatchSuggestionDto[]>> {
     return {
       data: await this.bankRecon.listMatchSuggestions(RequestContext.currentTenantId(), id, {
@@ -152,6 +153,8 @@ export class FinanceBankController {
           dateWindowDays === undefined || dateWindowDays === ''
             ? undefined
             : Number(dateWindowDays),
+        feeTolerance:
+          feeTolerance === undefined || feeTolerance === '' ? undefined : Number(feeTolerance),
       }),
     };
   }

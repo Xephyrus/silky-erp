@@ -369,7 +369,7 @@ flowchart TD
   Recon -->|reopen| Stmt
 ```
 
-- Suggestions: unmatched lines ↔ candidates by **exact amount** + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1 only; ambiguous skipped; the console can adjust the date window and pick suggestions individually (all preselected) before `confirm-matches` full-amount matching (no auto split), and explains that only exact/unique candidates are suggested (no partial split or bank-fee tolerance).
+- Suggestions: unmatched lines ↔ candidates by same sign + `|txnDate−entryDate|≤dateWindowDays` (default 3), unique 1:1; exact amounts preferred, optional absolute `feeTolerance` (UNDER: bank less than open; OVER: bank exceeds open — confirm passes `amount` and splits the bank line); ambiguous skipped; the console can adjust the date window and fee tolerance and pick suggestions individually (all preselected) before `confirm-matches`. OVER fee remainders need a manual fee journal or stay unmatched (no auto fee GL).
 
 ### 8.3 FX and cash flow
 

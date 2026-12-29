@@ -49,22 +49,71 @@ export type SuggestBankReconCandidate = {
   openAmount: number;
 };
 
+export type BankReconSuggestionKind = 'EXACT' | 'UNDER' | 'OVER';
+
 export type SuggestedBankReconMatch = {
   lineId: string;
   journalLineId: string;
+  /** Signed match amount (bank for EXACT/UNDER; journal open for OVER). */
   amount: number;
   dayDelta: number;
+  kind: BankReconSuggestionKind;
+  /** Absolute |bank − open|; 0 for EXACT. */
+  feeDelta: number;
 };
 
 export type SuggestBankReconMatchesOptions = {
   /** Inclusive |txnDate − entryDate| window; default 3. */
   dateWindowDays?: number;
+  /** Absolute amount tolerance for UNDER/OVER fee tips; default 0 (exact only). */
+  feeTolerance?: number;
 };
 
+type RankedCandidate = SuggestBankReconCandidate & {
+  dayDelta: number;
+  kind: BankReconSuggestionKind;
+  feeDelta: number;
+  matchAmount: number;
+  /** EXACT=0, UNDER=1, OVER=2 — lower wins. */
+  tier: number;
+};
+
+function classifyCandidate(
+  lineAmount: number,
+  openAmount: number,
+  feeTolerance: number,
+): Pick<RankedCandidate, 'kind' | 'feeDelta' | 'matchAmount' | 'tier'> | null {
+  const bankAbs = Math.abs(lineAmount);
+  const openAbs = Math.abs(openAmount);
+  const absDelta = round4(Math.abs(openAbs - bankAbs));
+  if (absDelta < 1e-9) {
+    return { kind: 'EXACT', feeDelta: 0, matchAmount: lineAmount, tier: 0 };
+  }
+  if (!(feeTolerance > 0) || absDelta - feeTolerance > 1e-9) {
+    return null;
+  }
+  // Same sign already required. Compare magnitudes so outflow (negative) works.
+  // |bank| < |open|: bank net of fee → match full bank line
+  if (bankAbs < openAbs) {
+    return {
+      kind: 'UNDER',
+      feeDelta: absDelta,
+      matchAmount: lineAmount,
+      tier: 1,
+    };
+  }
+  // |bank| > |open|: bank gross including fee → match journal open, split remainder
+  return {
+    kind: 'OVER',
+    feeDelta: absDelta,
+    matchAmount: openAmount,
+    tier: 2,
+  };
+}
+
 /**
- * Greedy 1:1 exact-amount suggestions within a date window.
- * Skips ambiguous lines (multiple equal dayDelta candidates).
- * Does not suggest partial splits.
+ * Greedy 1:1 suggestions within a date window.
+ * Prefers EXACT over UNDER/OVER fee-tolerance matches; skips ambiguous dayDelta ties.
  */
 export function suggestBankReconMatches(
   lines: SuggestBankReconLine[],
@@ -76,6 +125,10 @@ export function suggestBankReconMatches(
     rawWindow === undefined || !Number.isFinite(rawWindow)
       ? 3
       : Math.max(0, Math.floor(Number(rawWindow)));
+
+  const rawTol = options.feeTolerance;
+  const feeTolerance =
+    rawTol === undefined || !Number.isFinite(rawTol) ? 0 : Math.max(0, round4(Number(rawTol)));
 
   const unmatched = lines
     .filter((line) => !line.matchedJournalLineId)
@@ -103,34 +156,46 @@ export function suggestBankReconMatches(
   const suggestions: SuggestedBankReconMatch[] = [];
 
   for (const line of unmatched) {
-    const eligible = openCandidates
-      .filter((cand) => !usedJournalLineIds.has(cand.journalLineId))
-      .filter((cand) => Math.sign(cand.openAmount) === Math.sign(line.amount))
-      .filter((cand) => Math.abs(cand.openAmount - line.amount) < 1e-9)
-      .map((cand) => ({
+    const eligible: RankedCandidate[] = [];
+    for (const cand of openCandidates) {
+      if (usedJournalLineIds.has(cand.journalLineId)) continue;
+      if (Math.sign(cand.openAmount) !== Math.sign(line.amount)) continue;
+      const dayDelta = isoDateDayDelta(line.txnDate, cand.entryDate);
+      if (dayDelta > dateWindowDays) continue;
+      const classified = classifyCandidate(line.amount, cand.openAmount, feeTolerance);
+      if (!classified) continue;
+      eligible.push({
         ...cand,
-        dayDelta: isoDateDayDelta(line.txnDate, cand.entryDate),
-      }))
-      .filter((cand) => cand.dayDelta <= dateWindowDays)
-      .sort((a, b) => {
-        if (a.dayDelta !== b.dayDelta) return a.dayDelta - b.dayDelta;
-        if (a.entryDate !== b.entryDate) {
-          return a.entryDate < b.entryDate ? -1 : 1;
-        }
-        return a.journalLineId < b.journalLineId ? -1 : a.journalLineId > b.journalLineId ? 1 : 0;
+        dayDelta,
+        ...classified,
       });
+    }
+
+    eligible.sort((a, b) => {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.dayDelta !== b.dayDelta) return a.dayDelta - b.dayDelta;
+      if (a.feeDelta !== b.feeDelta) return a.feeDelta - b.feeDelta;
+      if (a.entryDate !== b.entryDate) {
+        return a.entryDate < b.entryDate ? -1 : 1;
+      }
+      return a.journalLineId < b.journalLineId ? -1 : a.journalLineId > b.journalLineId ? 1 : 0;
+    });
 
     if (eligible.length === 0) continue;
     const best = eligible[0]!;
-    const tied = eligible.filter((cand) => cand.dayDelta === best.dayDelta);
+    const tied = eligible.filter(
+      (cand) => cand.tier === best.tier && cand.dayDelta === best.dayDelta,
+    );
     if (tied.length > 1) continue;
 
     usedJournalLineIds.add(best.journalLineId);
     suggestions.push({
       lineId: line.id,
       journalLineId: best.journalLineId,
-      amount: line.amount,
+      amount: best.matchAmount,
       dayDelta: best.dayDelta,
+      kind: best.kind,
+      feeDelta: best.feeDelta,
     });
   }
 
