@@ -9,23 +9,23 @@
 
 ## 为什么不能在服务器上 build
 
-| 步骤                 | 约需内存  | 2G 机器         |
-| -------------------- | --------- | --------------- |
-| `pnpm install` 全仓  | 1G+       | 易 OOM          |
-| Next.js `next build` | 1.5–2.5G  | **必挂**        |
-| 运行 api+web+nginx   | ~1.1–1.3G | 可行（需 swap） |
+| 步骤                   | 约需内存      | 2G 机器      |
+| -------------------- | --------- | ---------- |
+| `pnpm install` 全仓    | 1G+       | 易 OOM      |
+| Next.js `next build` | 1.5–2.5G  | **必挂**     |
+| 运行 api+web+nginx     | ~1.1–1.3G | 可行（需 swap） |
 
 结论：**开发机或 CI 构建镜像 → 传到轻量机 → 只 `up`，禁止 `--build`。**
 
 ## 内存规划（运行时）
 
-| 进程         | mem_limit  | Node heap                  |
+| 进程           | mem_limit  | Node heap                  |
 | ------------ | ---------- | -------------------------- |
 | api          | 640MB      | `--max-old-space-size=448` |
 | web          | 448MB      | `--max-old-space-size=320` |
 | nginx        | 48MB       | —                          |
 | OS + dockerd | ~450–550MB | —                          |
-| **swap**     | **2GB**    | 防迁移/尖峰                |
+| **swap**     | **2GB**    | 防迁移/尖峰                     |
 
 连接池：`DB_POOL_MAX=5`（见 `docker-compose.lite.yml`）。
 
@@ -34,30 +34,35 @@
 ```powershell
 # Windows 仓库根目录
 powershell -ExecutionPolicy Bypass -File scripts/aliyun-lite-pack-images.ps1
-# 产物：dist/silky-erp-lite-images.tar.gz（精简后约 ~190MB；api 仅装 @silky/api 依赖树）
+# 产物：dist/silky-erp-lite-images.tar.gz（api 仅装 @silky/api 依赖树；体积随依赖版本变化，
+# 当前仅 api 时镜像约 315MB、压缩包约 102MB；全栈另含 web、nginx）
 ```
 
-或手动：
+或手动（Linux/macOS/Git Bash，有 `gzip`）：
 
 ```bash
+mkdir -p dist
 docker compose -f docker-compose.yml -f docker-compose.lite.yml build
-docker save silky-erp/api:lite silky-erp/web:lite silky-erp/nginx:lite | gzip > silky-erp-lite-images.tar.gz
+docker save silky-erp/api:lite silky-erp/web:lite silky-erp/nginx:lite | gzip > dist/silky-erp-lite-images.tar.gz
 ```
 
 仅改后端、且前端已走 Netlify 时，**不必打 web 镜像**（省本机内存/时间）。只构建并打包 `api:lite`，上传后 `docker load` 只会刷新 API，服务器上已有的 `web:lite`/`nginx:lite` 可继续用：
 
-```bash
+```powershell
 docker compose -f docker-compose.yml -f docker-compose.lite.yml build api
-mkdir -p dist
+mkdir -Force dist | Out-Null
 docker save silky-erp/api:lite -o dist/silky-erp-lite-images.tar
-gzip -f dist/silky-erp-lite-images.tar
+# PowerShell 通常没有 gzip：上传脚本直接支持未压缩 .tar，无需压缩。
+# 不要用 tar -czf 去包 .tar（会再套一层 tar，远端 docker load 报 dist/json 不存在）。
+# 若要 .tar.gz，请运行 scripts/aliyun-lite-pack-images.ps1（自动用 gzip/python/.NET 压缩）。
+# 若已存在旧的 dist/silky-erp-lite-images.tar.gz，先删除它，避免上传脚本优先选中旧包。
 # 再：pwsh -File scripts/aliyun-lite-upload.ps1
 # 建议远端显式重建 api：
 # docker compose -f docker-compose.yml -f docker-compose.lite.yml --env-file .env.docker \
 #   up -d --no-build --force-recreate api
 ```
 
-把 `silky-erp-lite-images.tar.gz` 传到服务器（scp / OSS），或用本机 **pwsh7** 一键上传：
+把 `silky-erp-lite-images.tar.gz`（或未压缩的 `.tar`）传到服务器（scp / OSS），或用本机 **pwsh7** 一键上传：
 
 ```powershell
 # 在仓库根目录 .env 中配置（见 .env.example）：
@@ -68,7 +73,7 @@ gzip -f dist/silky-erp-lite-images.tar
 pwsh -File scripts/aliyun-lite-upload.ps1
 ```
 
-脚本会安装/使用 `Posh-SSH`，从 `.env` 生成远程 `.env.docker`（CORS/WEB=`http://ALIYUN_SSH_HOST`），上传镜像 + compose + `deploy/aliyun`，远程 `docker load` 并执行 `up.sh`。
+脚本会安装/使用 `Posh-SSH`，从 `.env` 生成远程 `.env.docker`（CORS/WEB 默认 `http://ALIYUN_SSH_HOST`，可用 `ALIYUN_CORS_ORIGIN`/`ALIYUN_WEB_URL` 覆盖；`SILKY_HTTP_PORT` 默认 80），上传镜像 + compose + `deploy/aliyun`，远程 `docker load` 并执行 `up.sh`。上传前会用 `tar` 校验归档包含 `manifest.json`，拒绝“tar 里套 tar”的无效包。
 
 ### 只更新脚本 / Compose / env（不重传镜像）
 
@@ -83,9 +88,11 @@ pwsh -File scripts/aliyun-lite-upload.ps1 -SkipImageUpload -SkipLoadImages
 注意：
 
 - 所有文本上传统一转 LF；镜像归档跳过不改写
+- 上传脚本同时支持 `.tar.gz` 和未压缩 `.tar`；若两者都存在会优先使用 `.tar.gz`，旧包请先删除或重新生成
 - 远端路径按 POSIX `/` 拆分，不使用 Windows `Split-Path`
 - 含 `$` 的 env 值（如 `JWT_SECRET`）用单引号保护，避免 Compose 变量插值
 - 修改 `.env.docker` 后需确认 API 容器被 **Recreate**；只 `restart` 不会重读环境变量
+
   ```bash
   docker compose -f docker-compose.yml -f docker-compose.lite.yml \
     --env-file .env.docker up -d --force-recreate api
@@ -123,7 +130,10 @@ sudo bash deploy/aliyun/bootstrap-host.sh
 
 ```bash
 cd /opt/silky-erp
+# 压缩包：
 gunzip -c /path/to/silky-erp-lite-images.tar.gz | docker load
+# 或未压缩 tar：
+# docker load -i /path/to/silky-erp-lite-images.tar
 
 cp deploy/aliyun/env.docker.lite.example .env.docker
 # 编辑：DATABASE_URL、JWT_SECRET、BOOTSTRAP_*、CORS_ORIGIN、WEB_URL
@@ -180,12 +190,12 @@ free -h
 
 ## 相关文件
 
-| 文件                                    | 作用                              |
-| --------------------------------------- | --------------------------------- |
-| `docker-compose.lite.yml`               | 内存/CPU/heap/池限制 + 镜像名     |
-| `deploy/aliyun/env.docker.lite.example` | IP 访问 env 模板                  |
-| `deploy/aliyun/bootstrap-host.sh`       | 2G swap                           |
-| `deploy/aliyun/up.sh`                   | `--no-build` 启动                 |
-| `scripts/aliyun-lite-pack-images.ps1`   | Windows 打包镜像                  |
-| `scripts/aliyun-lite-pack-images.sh`    | Linux/macOS 打包镜像              |
+| 文件                                      | 作用                       |
+| --------------------------------------- | ------------------------ |
+| `docker-compose.lite.yml`               | 内存/CPU/heap/池限制 + 镜像名    |
+| `deploy/aliyun/env.docker.lite.example` | IP 访问 env 模板             |
+| `deploy/aliyun/bootstrap-host.sh`       | 2G swap                  |
+| `deploy/aliyun/up.sh`                   | `--no-build` 启动          |
+| `scripts/aliyun-lite-pack-images.ps1`   | Windows 打包镜像             |
+| `scripts/aliyun-lite-pack-images.sh`    | Linux/macOS 打包镜像         |
 | `scripts/aliyun-lite-upload.ps1`        | 本机 pwsh7：填 IP/密码上传并 load |

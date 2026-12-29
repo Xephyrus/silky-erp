@@ -75,11 +75,37 @@ function Ensure-PoshSSH {
   Import-Module Posh-SSH -ErrorAction Stop
 }
 
+function Assert-DockerSaveArchive {
+  param([Parameter(Mandatory)][string]$Path)
+  $tarCommand = Get-Command tar -ErrorAction SilentlyContinue
+  if (-not $tarCommand) { return }
+  $arguments = if ($Path.EndsWith('.gz')) {
+    @('-tzf', $Path, 'manifest.json')
+  } else {
+    @('-tf', $Path, 'manifest.json')
+  }
+  & $tarCommand.Source @arguments *> $null
+  if ($LASTEXITCODE -ne 0) {
+    throw @"
+镜像归档不是有效的 docker save 归档：$Path
+常见原因：对 .tar 执行了 tar -czf，导致归档里又包了一层 tar；远端 docker load 会报 dist/json 不存在。
+请运行 pwsh -File scripts/aliyun-lite-pack-images.ps1 重新打包，
+或删除旧的 dist/silky-erp-lite-images.tar.gz 后直接上传 dist/silky-erp-lite-images.tar。
+"@
+  }
+}
+
 function Find-ImageArchive {
   $gz = Join-Path $Root 'dist/silky-erp-lite-images.tar.gz'
   $tar = Join-Path $Root 'dist/silky-erp-lite-images.tar'
-  if (Test-Path $gz) { return $gz }
-  if (Test-Path $tar) { return $tar }
+  if (Test-Path $gz) {
+    Assert-DockerSaveArchive -Path $gz
+    return $gz
+  }
+  if (Test-Path $tar) {
+    Assert-DockerSaveArchive -Path $tar
+    return $tar
+  }
   throw "找不到镜像包。请先运行：pwsh -File scripts/aliyun-lite-pack-images.ps1`n期望：$gz"
 }
 

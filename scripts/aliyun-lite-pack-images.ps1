@@ -1,7 +1,7 @@
 # Build and pack lite images on a developer machine (not on 2G cloud hosts).
 # Usage (repo root):
 #   powershell -ExecutionPolicy Bypass -File scripts/aliyun-lite-pack-images.ps1
-# Output: dist/silky-erp-lite-images.tar.gz  (or .tar if gzip is missing)
+# Output: dist/silky-erp-lite-images.tar.gz  (or .tar if compression fails)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -35,8 +35,25 @@ if (Get-Command gzip -ErrorAction SilentlyContinue) {
   Remove-Item -Force $tar
   Write-Host "Done: $gz"
 } else {
-  Write-Host "gzip/python not found; keep uncompressed tar for upload."
-  Write-Host "Done: $tar"
+  Write-Host "gzip/python not found; compressing with .NET GZipStream..."
+  try {
+    $inStream = [System.IO.File]::OpenRead($tar)
+    $outStream = [System.IO.File]::Create($gz)
+    $gzipStream = New-Object System.IO.Compression.GZipStream($outStream, [System.IO.Compression.CompressionLevel]::Optimal)
+    try {
+      $inStream.CopyTo($gzipStream)
+    } finally {
+      $gzipStream.Dispose()
+      $outStream.Dispose()
+      $inStream.Dispose()
+    }
+    Remove-Item -Force $tar
+    Write-Host "Done: $gz"
+  } catch {
+    Remove-Item -Force $gz -ErrorAction SilentlyContinue
+    Write-Host "Compression failed; keep uncompressed tar for upload."
+    Write-Host "Done: $tar"
+  }
 }
 
 Write-Host "Upload to server, then:"

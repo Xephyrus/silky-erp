@@ -319,6 +319,8 @@ pwsh -File scripts/aliyun-lite-upload.ps1
 
 流程：本机打包 → 上传镜像和文本 → 远端 load → bootstrap → up → 健康检查。
 
+上传前脚本会用 `tar` 校验归档是有效的 docker save 包（包含 `manifest.json`），同时支持 `.tar.gz` 与未压缩 `.tar`。不要对 `.tar` 执行 `tar -czf` 再包一层（会得到“tar 里套 tar”，远端 `docker load` 报 `dist/json: no such file or directory`）。
+
 ### 6.2 只更新文本配置（不重传镜像）
 
 当镜像已经在远端且只改了脚本、Compose、env 时：
@@ -378,7 +380,7 @@ docker compose -f docker-compose.yml -f docker-compose.lite.yml \
 
 | 文件                                               | 作用                                                                 |
 | -------------------------------------------------- | -------------------------------------------------------------------- |
-| `scripts/aliyun-lite-upload.ps1`                   | Windows 开发机上传、路径修复、文本 LF 规范化、env 生成、可选跳过镜像 |
+| `scripts/aliyun-lite-upload.ps1`                   | Windows 开发机上传、归档格式校验、路径修复、文本 LF 规范化、env 生成、可选跳过镜像 |
 | `scripts/api-entrypoint.sh`                        | API 容器入口：迁移 + 启动，修正 workspace 依赖解析                   |
 | `docker-compose.yml` / `docker-compose.lite.yml`   | 服务定义与轻量资源限制                                               |
 | `deploy/aliyun/up.sh`                              | 远端 `--no-build` 启动和健康检查                                     |
