@@ -64,4 +64,15 @@ export class PurchaseOrderLineEntity extends TenantBaseEntity {
 
   @Column({ type: 'decimal', precision: 18, scale: 4 })
   unitPrice!: string;
+
+  /**
+   * Per-receive cost batches blended into item.unitCost (qty × PO price + landed share).
+   * LIFO-consumed on unreceive. null/[] with received qty = legacy (price-only fallback).
+   */
+  @Column({
+    name: 'receive_cost_layers',
+    type: 'simple-json',
+    nullable: true,
+  })
+  receiveCostLayers!: Array<{ quantity: number; costAmount: number }> | null;
 }

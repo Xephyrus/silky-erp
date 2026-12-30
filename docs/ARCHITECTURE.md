@@ -119,7 +119,7 @@ flowchart TB
 - 补货建议：活跃物料设了 `reorderPoint` 且 `available + 在途 PO 未收量` 低于再订货点时列出建议；默认全仓 ATP（排除在途仓）+ `DRAFT`/`PENDING_APPROVAL`/`SUBMITTED`/`PARTIALLY_RECEIVED` 未收量（含未锁仓）；可选单仓时仅计锁定到该仓的 PO；`suggestedQuantity = reorderPoint - projectedAvailable`；Web 可勾选生成 DRAFT PO。
 - 销售批准确认按仓预留（切片上 `reserved_quantity` FIFO）；可用 = 在手 − 预留；出货先释放预留再出库（可指定库位+批次，否则 FIFO）；出货按物料 `unitCost`（PO 收货含可选运费/杂费分摊、工单完工与委外收回加权平均）结转 `Dr 6402 / Cr 1405`（`sales_order_ship`），冲回出货反向（`sales_order_unship`；`unitCost`≤0 则跳过）。
 - 采购/销售支持按行部分收发；冲回按行减已收/已发数量并反向记账；独立退货单不改源单已收/已发数量。
-- 采购收货可选本位币 `freightAmount`/`otherCostAmount`，按本次实际收货行以 `VALUE`（默认，收货数量×PO 单价权重）或 `QUANTITY`（收货数量权重）分摊；分摊额只并入对应物料的移动平均 `unitCost`，不改 PO 单价/金额或 AP 金额，也不单独持久化落地成本台账；既有 `unreceive` 不回滚 `unitCost`。
+- 采购收货可选本位币 `freightAmount`/`otherCostAmount`，按本次实际收货行以 `VALUE`（默认，收货数量×PO 单价权重）或 `QUANTITY`（收货数量权重）分摊；分摊额只并入对应物料的移动平均 `unitCost`，不改 PO 单价/金额或 AP 金额；PO 行持久化 `receiveCostLayers`（数量+含运费成本额），`unreceive` 按 LIFO 消费层并代数回滚 `unitCost`（旧收货无层时仅按 PO 单价回退，运费份额丢失）；不另建落地成本台账。
 - 销售报价可转为 DRAFT SO；采购询价可转为 DRAFT PO；DRAFT SO 可按仓 ATP 缺料生成关联 DRAFT PO（一 SO 多 PO，收货后再确认）；销售发票按未开票的已出货金额分批开票（同一 SO 同时至多一张 DRAFT/PENDING），采购账单按未开票已收量分批开（同一 PO 同时至多一张 DRAFT/PENDING；付款可选银行账户，缺省贷 1001）；贷项/借项一退货至多一张未取消单据；已签发可 `apply` 到同伙伴同币种开放 SI/PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；可撤销并反冲 GL）；收付款与退款冲账均不动库存、不改写原发票总额。
 - 读多写少的参考列表使用进程内 TTL 缓存（按页键、写操作按租户前缀失效）；认证、用户、角色列表先切页再投影装关系，`/auth/me` 直接返回 JWT 声明；热列表统一 `{ data, meta }` 分页（默认 20、上限 100；管理台表翻页、下拉常双载 20/100）。Web 端 GET 短缓存去重，面板翻页只请求当前页。Neon 使用 `-pooler` 主机并在启动时预热连接。
 - 权限变更后需 refresh / 重新登录才会反映到 JWT（本阶段无即时重签）。

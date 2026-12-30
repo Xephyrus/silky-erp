@@ -148,7 +148,7 @@ flowchart TD
 说明：
 
 - 收货锁定履约仓；可部分收；`unreceive` 反向出库（有 PENDING 质检或未取消账单则拦）。
-- 收货可选本位币运费/杂费，按本次实际收货行分摊（`VALUE` 默认=收货数量×PO 单价权重；`QUANTITY`=收货数量权重），只并入所收物料的移动平均 `unitCost`，不改 PO 单价/金额或应付金额；不单独持久化落地成本台账；既有 `unreceive` 不回滚 `unitCost`。
+- 收货可选本位币运费/杂费，按本次实际收货行分摊（`VALUE` 默认=收货数量×PO 单价权重；`QUANTITY`=收货数量权重），只并入所收物料的移动平均 `unitCost`，不改 PO 单价/金额或应付金额；PO 行记录 `receiveCostLayers`，`unreceive` 按 LIFO 回滚 `unitCost`（含运费份额；无层旧数据仅按单价回退）；不另建落地成本台账。
 - 账单带行（开账数量/单价）；默认按剩余可开量（已收−已开票量）× PO 单价种子；**三单匹配 lite**：相对 PO 行已收量与单价按租户容差（数量%/单价%）硬校验，超限拦提交与批准；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）。
 - 供应商主档可设账期（净 N 天）；签发时写入账单 `dueDate`；账龄按到期日计逾期天（按 `BUSINESS_TIMEZONE` 自然日，当地午夜翻转）。
 
@@ -440,18 +440,21 @@ flowchart LR
 
 班次主档 `payrollDeductAnomalies`（新建默认关；既有班次迁移关闭；启用需控制台确认）：迟到/早退按分钟、缺卡/`MISSING_OUT` 按应勤分钟，× `base/21.75/8/60` 扣应发；全额批准请假日和已登记节假日跳过；请假 `daySession=AM|PM`（同日且 `days=0.5`）的迟到/早退最多豁免半天应勤分钟（超出部分仍计异常），缺卡/缺下班卡按半班计；`FULL` 且不足整日的等比半日仍只折缺卡分钟、迟到/早退照计。班次规则按生效日期保留历史版本（修改规则字段时从 `ruleEffectiveFrom` 起追加，历史日期按旧版本）；薪资只在员工在职区间内、且截至业务昨日计算，未来/当日未完成不计缺卡。
 
+当月存在 DRAFT/POSTED/PARTIALLY_PAID/PAID 薪资运行时，考勤日记录与排班写入被拒绝；打卡导入/设备推送对锁定月按行跳过（其它月仍写入）。删除或取消 DRAFT 后解锁。已批准请假/加班的 cancel 仍仅在 POSTED 族月份拦截。
+
 ### 9.3 月薪
 
 ```mermaid
 flowchart TD
   Accrue[Ensure_leave_balances] --> Calc[Payroll_recalculate]
   ShiftAnomaly[Shift_anomaly_minutes] --> Calc
+  Calc --> Freeze[Freeze_attendance_punch_roster]
   Calc --> Post[post_GL_mapped]
   Post --> Partial[payout_partial_net]
   Partial --> Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-应发含底薪、加班、WO 生产工时、计件、提成；扣无薪假与班次异常（开启扣薪的班次）；再扣个人社保公积金得实发；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款。
+应发含底薪、加班、WO 生产工时、计件、提成；扣无薪假与班次异常（开启扣薪的班次）；再扣个人社保公积金得实发；`DRAFT` 起冻结该月考勤/打卡/排班以免重算漂移；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款。
 
 ---
 

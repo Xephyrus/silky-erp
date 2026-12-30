@@ -21,9 +21,10 @@ import {
 } from '@silky/database';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { requireFiniteNumber } from '../../common/number-guard.js';
-import { blendUnitCost, roundUnitCost } from '../inventory/unit-cost.util.js';
+import { blendUnitCost, roundUnitCost, unblendUnitCost } from '../inventory/unit-cost.util.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { allocateLandedCost } from './landed-cost.util.js';
+import { appendReceiveCostLayer, planReceiveCostReversal } from './po-receive-cost.util.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
 
 @Injectable()
@@ -186,14 +187,22 @@ export class PurchaseOrderFulfillmentService {
           serialNumbers: entry.serialNumbers,
           manager,
         });
+        const landedShare = landedByKey.get(String(index))?.total ?? 0;
+        const costAmount = roundUnitCost(qty * Number(line.unitPrice) + Math.max(0, landedShare));
         await this.blendReceivedUnitCost(
           tenantId,
           line.itemId,
           qty,
           Number(line.unitPrice),
           manager,
-          landedByKey.get(String(index))?.total ?? 0,
+          landedShare,
         );
+        line.receiveCostLayers = appendReceiveCostLayer({
+          receiveCostLayers: line.receiveCostLayers,
+          quantity: qty,
+          costAmount,
+        });
+        await linesRepo.save(line);
       }
 
       if (!order.warehouseId) {
@@ -323,7 +332,22 @@ export class PurchaseOrderFulfillmentService {
           ...(sliceSpecified ? { binId: sliceBin!.trim(), lotCode: sliceLot } : {}),
         });
 
+        const costPlan = planReceiveCostReversal({
+          receiveCostLayers: line.receiveCostLayers,
+          unreceiveQuantity: qty,
+          fallbackUnitPrice: Number(line.unitPrice),
+        });
+        await this.unblendReceivedUnitCost(
+          tenantId,
+          line.itemId,
+          qty,
+          costPlan.removeAmount,
+          manager,
+        );
+
         line.receivedQuantity = String(received - qty);
+        line.receiveCostLayers =
+          costPlan.nextLayers.length > 0 ? costPlan.nextLayers : null;
         await linesRepo.save(line);
       }
 
@@ -460,6 +484,38 @@ export class PurchaseOrderFulfillmentService {
         priorUnitCost: Number(item.unitCost ?? 0),
         addQty: receivedQty,
         addAmount: roundUnitCost(receivedQty * unitPrice + Math.max(0, landedCostAmount)),
+      }),
+    );
+    await items.save(item);
+  }
+
+  /** Roll back moving-average unitCost after stock unreceive (uses receive cost layers). */
+  private async unblendReceivedUnitCost(
+    tenantId: string,
+    itemId: string,
+    removeQty: number,
+    removeAmount: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!(removeQty > 0) || !Number.isFinite(removeAmount) || removeAmount < 0) {
+      return;
+    }
+    const items = manager.getRepository(ItemEntity);
+    const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
+    if (!item) return;
+    const levels = await manager.getRepository(StockLevelEntity).find({
+      where: { tenantId, itemId },
+      select: ['quantity'],
+    });
+    const onHandAfter = roundUnitCost(
+      levels.reduce((sum, row) => roundUnitCost(sum + Number(row.quantity)), 0),
+    );
+    item.unitCost = String(
+      unblendUnitCost({
+        onHandAfter,
+        removeQty,
+        currentUnitCost: Number(item.unitCost ?? 0),
+        removeAmount,
       }),
     );
     await items.save(item);

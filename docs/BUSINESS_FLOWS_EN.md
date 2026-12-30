@@ -148,7 +148,7 @@ flowchart TD
 Notes:
 
 - First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
-- Receive may include optional base-currency freight/other charges allocated across the lines actually received (`VALUE` default = received qty × PO unitPrice weight; `QUANTITY` = received qty weight) and blended only into the items' moving-average `unitCost`; PO prices/amounts and AP amounts are unchanged, landed costs are not saved as a separate ledger, and existing `unreceive` does not roll back `unitCost`.
+- Receive may include optional base-currency freight/other charges allocated across the lines actually received (`VALUE` default = received qty × PO unitPrice weight; `QUANTITY` = received qty weight) and blended only into the items' moving-average `unitCost`; PO prices/amounts and AP amounts are unchanged; PO lines store `receiveCostLayers` so `unreceive` LIFO-rolls back `unitCost` (including landed share; legacy lineless layers fall back to unit price only); no separate landed-cost ledger.
 - Invoices have lines (billed qty/price); default seed = remaining receivable (received − already billed) × PO unit price; **three-way match lite** hard-checks vs PO received qty/price using tenant qty%/price% tolerances on submit and approve; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING); issue posts in base currency.
 - Payments may optionally select a bank account (default credit GL 1001).
 - Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
@@ -419,18 +419,21 @@ flowchart LR
 
 Work-shift `payrollDeductAnomalies` (new shifts default off; existing shifts migrate off; enabling requires console confirmation): late/early by minutes, `NO_PUNCH`/`MISSING_OUT` by expected minutes, × `base/21.75/8/60` off gross; fully approved leave days and registered holidays are skipped; leave `daySession=AM|PM` (same day and `days=0.5`) waives late/early only up to half of expected minutes (any excess remains billable) and bills missing punches at half expected; `FULL` proportional half-days still only prorate missing-punch minutes and keep late/early billable. Penalty rules are effective-dated: changing rule fields appends a version from `ruleEffectiveFrom` and historical dates keep the old version. Payroll compares only within employment dates and through business yesterday, so future/incomplete days do not deduct.
 
+While a DRAFT/POSTED/PARTIALLY_PAID/PAID payroll run exists for the month, attendance-day and roster writes are rejected; punch import/device ingest soft-skips locked-month rows (other months still write). Deleting or cancelling a DRAFT unlocks the month. Approved leave/OT cancel still only blocks POSTED-family months.
+
 ### 9.3 Monthly payroll
 
 ```mermaid
 flowchart TD
   Accrue[Ensure_leave_balances] --> Calc[Payroll_recalculate]
   ShiftAnomaly[Shift_anomaly_minutes] --> Calc
+  Calc --> Freeze[Freeze_attendance_punch_roster]
   Calc --> Post[post_GL_mapped]
   Post --> Partial[payout_partial_net]
   Partial --> Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-Gross includes base, OT, WO production, piece, commission; deduct unpaid leave and shift anomalies (deduct-enabled shifts); then employee SI/HF → net; `post` Dr expense / Cr wages+social; `payout` partial net.
+Gross includes base, OT, WO production, piece, commission; deduct unpaid leave and shift anomalies (deduct-enabled shifts); then employee SI/HF → net; from `DRAFT` the month freezes attendance/punch/roster so recalculate does not drift; `post` Dr expense / Cr wages+social; `payout` partial net.
 
 ---
 

@@ -1105,6 +1105,43 @@ try {
     unitCostB: landedItemBAfter?.unitCost,
   });
 
+  const landedLineA = (landedReceived.lines ?? []).find((row) => row.itemId === landedItemA.id);
+  const landedPartialUnreceive = await req(`/purchase-orders/${landedPoDraft.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: landedLineA.id, quantity: 5 }],
+    },
+  });
+  const landedItemAPartial = await req(`/items/${landedItemA.id}`, { token });
+  const landedItemBPartial = await req(`/items/${landedItemB.id}`, { token });
+  results.push({
+    step: 'purchase-landed-cost-partial-unreceive-rolls-back',
+    ok:
+      landedPartialUnreceive.status === 'PARTIALLY_RECEIVED' &&
+      Math.abs(Number(landedItemAPartial.unitCost) - 12) < 0.0001 &&
+      Math.abs(Number(landedItemBPartial.unitCost) - 24) < 0.0001,
+    unitCostA: landedItemAPartial?.unitCost,
+    unitCostB: landedItemBPartial?.unitCost,
+  });
+
+  await req(`/purchase-orders/${landedPoDraft.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const landedItemACleared = await req(`/items/${landedItemA.id}`, { token });
+  const landedItemBCleared = await req(`/items/${landedItemB.id}`, { token });
+  results.push({
+    step: 'purchase-landed-cost-full-unreceive-zeros-unit-cost',
+    ok:
+      Math.abs(Number(landedItemACleared.unitCost) - 0) < 0.0001 &&
+      Math.abs(Number(landedItemBCleared.unitCost) - 0) < 0.0001,
+    unitCostA: landedItemACleared?.unitCost,
+    unitCostB: landedItemBCleared?.unitCost,
+  });
+
   const landedQtyItemA = await req('/items', {
     method: 'POST',
     token,
