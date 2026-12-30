@@ -1,0 +1,23 @@
+/** Keys under `inventory.*` → `reorder` — keep zh-CN / en in sync. */
+export const inventoryReorderMessages = {
+  'inventory.reorder.allWarehouses': 'All warehouses',
+  'inventory.reorder.belowReorder': 'Below reorder point',
+  'inventory.reorder.belowSafety': 'Below safety stock',
+  'inventory.reorder.createDraftPo': 'Create DRAFT PO',
+  'inventory.reorder.empty': 'No items below reorder point.',
+  'inventory.reorder.generating': 'Creating…',
+  'inventory.reorder.hint': 'Hint',
+  'inventory.reorder.lede': 'Compare available qty to reorder point (all warehouses by default); select a vendor and rows to create a DRAFT PO.',
+  'inventory.reorder.openPo': 'Open PO',
+  'inventory.reorder.poCreated': 'Created purchase order {number} (DRAFT) from reorder suggestions',
+  'inventory.reorder.projectedAvailable': 'Projected available',
+  'inventory.reorder.qtyPriceInvalid': 'Selected rows need positive qty and non-negative unit price',
+  'inventory.reorder.selectAll': 'Select all reorder suggestions',
+  'inventory.reorder.selectAtLeastOne': 'Select at least one suggestion',
+  'inventory.reorder.selectRow': 'Select reorder suggestion {id}',
+  'inventory.reorder.suggestedQty': 'Suggested qty',
+  'inventory.reorder.title': 'Reorder suggestions',
+  'inventory.reorder.unitPrice': 'Unit price',
+  'inventory.reorder.vendorRequired': 'Select a vendor',
+  'inventory.reorder.warehouseScope': 'Warehouse scope',
+} as const;

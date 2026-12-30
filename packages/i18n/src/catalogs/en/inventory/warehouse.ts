@@ -1,0 +1,23 @@
+/** Keys under `inventory.*` → `warehouse` — keep zh-CN / en in sync. */
+export const inventoryWarehouseMessages = {
+  'inventory.warehouse.cannotDeleteTransit': 'Cannot delete the system in-transit warehouse',
+  'inventory.warehouse.cannotDeleteWithStock': 'Cannot delete warehouse with positive stock',
+  'inventory.warehouse.cannotUpdateTransit': 'Cannot update the system in-transit warehouse',
+  'inventory.warehouse.codeExists': 'Warehouse code already exists: {code}',
+  'inventory.warehouse.normal': 'Normal',
+  'inventory.warehouse.notDeleted': 'Warehouse is not deleted',
+  'inventory.warehouse.notFound': 'Warehouse not found',
+  'inventory.warehouse.reservedTransitCode': 'IN_TRANSIT is a reserved system warehouse code',
+  'inventory.warehouse.system': 'System',
+  'inventory.warehouse.transit': 'In-transit',
+  'inventory.warehouse.transitCannotFulfill': 'In-transit warehouse cannot be used for fulfillment',
+  'inventory.warehouse.transitSuffix': ' ·in-transit',
+  'inventory.warehouses.confirmDelete': 'Delete warehouse {code}? Rejected if it has stock.',
+  'inventory.warehouses.create': 'Create warehouse',
+  'inventory.warehouses.created': 'Warehouse created',
+  'inventory.warehouses.deleted': 'Warehouse deleted',
+  'inventory.warehouses.restored': 'Warehouse restored',
+  'inventory.warehouses.save': 'Save warehouse',
+  'inventory.warehouses.title': 'Warehouses',
+  'inventory.warehouses.updated': 'Warehouse updated',
+} as const;

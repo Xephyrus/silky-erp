@@ -1,0 +1,20 @@
+/** Keys under `finance.*` → `tax` — keep zh-CN / en in sync. */
+export const financeTaxMessages = {
+  'finance.tax.codeExists': '税率编码已存在：{code}',
+  'finance.tax.colActive': '启用',
+  'finance.tax.colDefault': '默认',
+  'finance.tax.create': '新建税率',
+  'finance.tax.created': '税率 {code} 已创建',
+  'finance.tax.defaultName': '增值税 13%',
+  'finance.tax.defaultSet': '已将 {code} 设为默认税率',
+  'finance.tax.empty': '暂无税率',
+  'finance.tax.inactive': '税率已停用',
+  'finance.tax.invalid': '请填写有效税率编码、名称与非负比率（如 0.13）',
+  'finance.tax.lede': '发票含税合计按税率拆净额/税额；未绑税率则税额为 0。',
+  'finance.tax.notFound': '税率不存在',
+  'finance.tax.rate': '比率',
+  'finance.tax.rateRange': '比率必须在 0 与 1 之间',
+  'finance.tax.setDefault': '设为默认',
+  'finance.tax.setDefaultAction': '设默认',
+  'finance.tax.title': '税率主档',
+} as const;

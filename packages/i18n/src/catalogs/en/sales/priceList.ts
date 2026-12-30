@@ -1,0 +1,23 @@
+/** Keys under `sales.*` → `priceList` — keep zh-CN / en in sync. */
+export const salesPriceListMessages = {
+  'sales.priceList.cannotDeleteBoundToCustomers': 'Cannot delete price list bound to customers',
+  'sales.priceList.codeExists': 'Price list code already exists: {code}',
+  'sales.priceList.duplicateItem': 'Duplicate price list item: {itemId}',
+  'sales.priceList.inactive': 'Price list is inactive',
+  'sales.priceList.notFound': 'Price list not found',
+  'sales.priceList.unitPriceNonNegative': 'Price list unit price must be >= 0',
+  'sales.priceLists.colDefault': 'Default',
+  'sales.priceLists.colLineCount': 'Lines',
+  'sales.priceLists.confirmDelete': 'Delete price list {code}? Rejected when bound to customers.',
+  'sales.priceLists.create': 'Create price list',
+  'sales.priceLists.created': 'Price list created',
+  'sales.priceLists.default': 'Default',
+  'sales.priceLists.deleted': 'Price list deleted',
+  'sales.priceLists.itemUpsert': 'Item (upsert line)',
+  'sales.priceLists.lede': 'Customer price list wins; otherwise the default list. Sales orders/quotes may omit unit price for server-side lookup.',
+  'sales.priceLists.save': 'Save price list',
+  'sales.priceLists.setDefault': 'Set as default',
+  'sales.priceLists.title': 'Price lists',
+  'sales.priceLists.unitPricePlaceholder': 'Optional first line',
+  'sales.priceLists.updated': 'Price list updated',
+} as const;

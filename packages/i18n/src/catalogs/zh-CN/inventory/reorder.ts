@@ -1,0 +1,23 @@
+/** Keys under `inventory.*` → `reorder` — keep zh-CN / en in sync. */
+export const inventoryReorderMessages = {
+  'inventory.reorder.allWarehouses': '全仓合计',
+  'inventory.reorder.belowReorder': '低于再订货点',
+  'inventory.reorder.belowSafety': '低于安全库存',
+  'inventory.reorder.createDraftPo': '生成 DRAFT 采购单',
+  'inventory.reorder.empty': '暂无低于再订货点的物料。',
+  'inventory.reorder.generating': '生成中…',
+  'inventory.reorder.hint': '提示',
+  'inventory.reorder.lede': '按再订货点对比可用量（默认全仓合计）；勾选后选择供应商可生成 DRAFT 采购单。',
+  'inventory.reorder.openPo': '在途 PO',
+  'inventory.reorder.poCreated': '已根据补货建议创建采购单 {number}（DRAFT）',
+  'inventory.reorder.projectedAvailable': '预计可用',
+  'inventory.reorder.qtyPriceInvalid': '勾选行数量须为正数，单价须为非负数',
+  'inventory.reorder.selectAll': '全选补货建议',
+  'inventory.reorder.selectAtLeastOne': '请至少勾选一行补货建议',
+  'inventory.reorder.selectRow': '选择补货建议 {id}',
+  'inventory.reorder.suggestedQty': '建议数量',
+  'inventory.reorder.title': '补货建议',
+  'inventory.reorder.unitPrice': '单价',
+  'inventory.reorder.vendorRequired': '请选择供应商',
+  'inventory.reorder.warehouseScope': '仓库范围',
+} as const;

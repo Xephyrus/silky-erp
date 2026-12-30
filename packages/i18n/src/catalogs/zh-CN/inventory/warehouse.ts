@@ -1,0 +1,23 @@
+/** Keys under `inventory.*` → `warehouse` — keep zh-CN / en in sync. */
+export const inventoryWarehouseMessages = {
+  'inventory.warehouse.cannotDeleteTransit': '不能删除系统在途仓',
+  'inventory.warehouse.cannotDeleteWithStock': '存在正库存时不能删除仓库',
+  'inventory.warehouse.cannotUpdateTransit': '不能修改系统在途仓',
+  'inventory.warehouse.codeExists': '仓库编码已存在：{code}',
+  'inventory.warehouse.normal': '普通',
+  'inventory.warehouse.notDeleted': '仓库未被删除',
+  'inventory.warehouse.notFound': '仓库不存在',
+  'inventory.warehouse.reservedTransitCode': 'IN_TRANSIT 为系统保留仓库编码',
+  'inventory.warehouse.system': '系统仓',
+  'inventory.warehouse.transit': '在途',
+  'inventory.warehouse.transitCannotFulfill': '在途仓不能用于履约出库',
+  'inventory.warehouse.transitSuffix': ' ·在途',
+  'inventory.warehouses.confirmDelete': '确认删除仓库 {code}？有库存时会被拒绝。',
+  'inventory.warehouses.create': '新建仓库',
+  'inventory.warehouses.created': '仓库已创建',
+  'inventory.warehouses.deleted': '仓库已删除',
+  'inventory.warehouses.restored': '仓库已恢复',
+  'inventory.warehouses.save': '保存仓库',
+  'inventory.warehouses.title': '仓库',
+  'inventory.warehouses.updated': '仓库已更新',
+} as const;

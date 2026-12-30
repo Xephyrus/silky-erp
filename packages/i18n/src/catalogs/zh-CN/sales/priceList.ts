@@ -1,0 +1,23 @@
+/** Keys under `sales.*` → `priceList` — keep zh-CN / en in sync. */
+export const salesPriceListMessages = {
+  'sales.priceList.cannotDeleteBoundToCustomers': '已绑定客户时不能删除价目表',
+  'sales.priceList.codeExists': '价目表编码已存在：{code}',
+  'sales.priceList.duplicateItem': '价目表物料重复：{itemId}',
+  'sales.priceList.inactive': '价目表已停用',
+  'sales.priceList.notFound': '价目表不存在',
+  'sales.priceList.unitPriceNonNegative': '价目表单价必须 ≥ 0',
+  'sales.priceLists.colDefault': '默认',
+  'sales.priceLists.colLineCount': '行数',
+  'sales.priceLists.confirmDelete': '确认删除价目表 {code}？已绑定客户时会被拒绝。',
+  'sales.priceLists.create': '新建价目表',
+  'sales.priceLists.created': '价目表已创建',
+  'sales.priceLists.default': '默认',
+  'sales.priceLists.deleted': '价目表已删除',
+  'sales.priceLists.itemUpsert': '物料（upsert 行）',
+  'sales.priceLists.lede': '客户价目表优先；否则用默认价目表。销售单/报价可省略单价由服务端取价。',
+  'sales.priceLists.save': '保存价目表',
+  'sales.priceLists.setDefault': '设为默认',
+  'sales.priceLists.title': '价目表',
+  'sales.priceLists.unitPricePlaceholder': '可选首行',
+  'sales.priceLists.updated': '价目表已更新',
+} as const;

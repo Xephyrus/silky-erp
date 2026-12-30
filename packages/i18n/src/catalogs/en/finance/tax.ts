@@ -1,0 +1,20 @@
+/** Keys under `finance.*` → `tax` — keep zh-CN / en in sync. */
+export const financeTaxMessages = {
+  'finance.tax.codeExists': 'Tax rate code {code} already exists',
+  'finance.tax.colActive': 'Active',
+  'finance.tax.colDefault': 'Default',
+  'finance.tax.create': 'Create tax rate',
+  'finance.tax.created': 'Tax rate {code} created',
+  'finance.tax.defaultName': 'VAT 13%',
+  'finance.tax.defaultSet': '{code} set as default tax rate',
+  'finance.tax.empty': 'No tax rates yet',
+  'finance.tax.inactive': 'Tax rate is inactive',
+  'finance.tax.invalid': 'Enter a valid tax code, name, and non-negative rate (e.g. 0.13)',
+  'finance.tax.lede': 'Tax-inclusive totals split into net/tax by rate; unbound rates yield tax 0.',
+  'finance.tax.notFound': 'Tax rate not found',
+  'finance.tax.rate': 'Rate',
+  'finance.tax.rateRange': 'Rate must be between 0 and 1',
+  'finance.tax.setDefault': 'Set as default',
+  'finance.tax.setDefaultAction': 'Make default',
+  'finance.tax.title': 'Tax rates',
+} as const;

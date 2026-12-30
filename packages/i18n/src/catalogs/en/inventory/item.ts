@@ -1,0 +1,23 @@
+/** Keys under `inventory.*` → `item` — keep zh-CN / en in sync. */
+export const inventoryItemMessages = {
+  'inventory.item.cannotDeleteActiveBomComponent': 'Cannot delete item used as component on an active BOM',
+  'inventory.item.cannotDeleteActiveBomFg': 'Cannot delete item used as finished good on an active BOM',
+  'inventory.item.cannotDeleteOpenPo': 'Cannot delete item referenced by open purchase orders',
+  'inventory.item.cannotDeleteOpenSo': 'Cannot delete item referenced by open sales orders',
+  'inventory.item.cannotDeleteOpenWo': 'Cannot delete item referenced by open work orders',
+  'inventory.item.cannotDeleteOpenWoComponent': 'Cannot delete item referenced by open work order components',
+  'inventory.item.cannotDeleteWithStock': 'Cannot delete item with positive stock',
+  'inventory.item.inactive': 'Item {sku} is inactive',
+  'inventory.item.notDeleted': 'Item is not deleted',
+  'inventory.item.notFound': 'Item not found',
+  'inventory.item.reorderPointBelowSafetyStock': 'reorderPoint must be >= safetyStock when both are set',
+  'inventory.item.skuExists': 'Item SKU already exists: {sku}',
+  'inventory.items.confirmDelete': 'Delete item {sku}? Rejected if it has stock or open documents.',
+  'inventory.items.create': 'Create item',
+  'inventory.items.created': 'Item created',
+  'inventory.items.deleted': 'Item deleted',
+  'inventory.items.restored': 'Item restored',
+  'inventory.items.save': 'Save item',
+  'inventory.items.title': 'Items',
+  'inventory.items.updated': 'Item updated',
+} as const;

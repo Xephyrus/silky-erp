@@ -1,0 +1,23 @@
+/** Keys under `inventory.*` → `item` — keep zh-CN / en in sync. */
+export const inventoryItemMessages = {
+  'inventory.item.cannotDeleteActiveBomComponent': '物料作为活动 BOM 组件时不能删除',
+  'inventory.item.cannotDeleteActiveBomFg': '物料作为活动 BOM 成品时不能删除',
+  'inventory.item.cannotDeleteOpenPo': '仍有开放采购单引用时不能删除物料',
+  'inventory.item.cannotDeleteOpenSo': '仍有开放销售单引用时不能删除物料',
+  'inventory.item.cannotDeleteOpenWo': '仍有开放工单引用时不能删除物料',
+  'inventory.item.cannotDeleteOpenWoComponent': '仍有开放工单组件引用时不能删除物料',
+  'inventory.item.cannotDeleteWithStock': '存在正库存时不能删除物料',
+  'inventory.item.inactive': '物料 {sku} 已停用',
+  'inventory.item.notDeleted': '物料未被删除',
+  'inventory.item.notFound': '物料不存在',
+  'inventory.item.reorderPointBelowSafetyStock': '同时设置时 reorderPoint 必须 ≥ safetyStock',
+  'inventory.item.skuExists': '物料 SKU 已存在：{sku}',
+  'inventory.items.confirmDelete': '确认删除物料 {sku}？有库存或未结单据时会被拒绝。',
+  'inventory.items.create': '新建物料',
+  'inventory.items.created': '物料已创建',
+  'inventory.items.deleted': '物料已删除',
+  'inventory.items.restored': '物料已恢复',
+  'inventory.items.save': '保存物料',
+  'inventory.items.title': '物料',
+  'inventory.items.updated': '物料已更新',
+} as const;
