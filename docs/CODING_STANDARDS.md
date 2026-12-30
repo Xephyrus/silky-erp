@@ -10,7 +10,7 @@
 - 导出函数与公开类方法优先写明返回类型。
 - API 包使用 NodeNext + `.js` import 说明符；`@silky/ui` 对 Next 打包使用无扩展名 import。
 - API 用 SWC 启动（`pnpm dev:api`）— 不要用 plain `tsx` 跑 Nest/TypeORM（legacy 装饰器）。
-- 依赖安全下限、overrides 与发版清单：见 `docs/DEV_NOTES.md`。
+- 依赖安全下限、overrides 与发版清单：见 `docs/dev-notes/04-dependency-pins.md`、`docs/dev-notes/08-release-checklist.md`（目录 [`DEV_NOTES.md`](./DEV_NOTES.md)）。
 
 ## 可维护性（门面瘦身 / 按子域拆分）
 
@@ -25,7 +25,7 @@ Phase 1 已把臃肿域服务与巨型页面拆开；**后续功能必须沿用�
 5. **纯逻辑进 `*.util.ts` + Vitest**：税率拆分、账龄天数、FIFO 过滤、薪资公式、打卡解析等无 Nest 依赖的函数放同子域 util，写单测；行为回归靠 `pnpm test` / `pnpm smoke:business`，拆分不得改变 UX/API 契约。
 6. **拆分不是功能**：重构提交与功能提交分开；中文 conventional 信息说明「为何更好维护」。改完跑 `pnpm typecheck`；涉及 util 跑对应 Vitest。
 
-现状门面 ↔ 子服务对照见 `docs/DEV_NOTES.md`「域服务拆分」；架构总述见 `docs/ARCHITECTURE.md`。
+现状门面 ↔ 子服务对照见 `docs/dev-notes/02-local-run.md`「域服务拆分」；架构总述见 `docs/ARCHITECTURE.md`。
 
 ## 后端（NestJS）
 

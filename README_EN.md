@@ -177,7 +177,7 @@ Order lifecycle / stock:
 - `GET /api/v1/stock-reorder-suggestions` (reorder suggestions; optional `warehouseId`)
 - `GET /api/v1/stock-levels?itemId&warehouseId`, `GET /api/v1/stock-movements?...`
 
-See [docs/DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) for API memo, domain service split, and pitfalls.
+See [docs/DEV_NOTES_EN.md](docs/DEV_NOTES_EN.md) (chapters under `docs/dev-notes-en/`) for API memo, domain service split, and pitfalls.
 
 ## Workspace layout
 

@@ -20,7 +20,7 @@ Confirmed choices:
 - `docs/CODING_STANDARDS.md`
 - `docs/NAMING_CONVENTIONS.md`
 - `docs/UI_GUIDELINES.md`
-- `docs/DEV_NOTES.md` — dependency security floors, pnpm overrides, dual-DB pitfalls
+- `docs/DEV_NOTES.md` — index; chapters under `docs/dev-notes/` (dependency floors / overrides / dual-DB pitfalls in §2–§4)
 - `docs/DEPLOYMENT.md` — Docker compose; **nginx:1.30.9-alpine-slim** security pin
 - `.cursor/rules/*`
 

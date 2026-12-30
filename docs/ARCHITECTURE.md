@@ -105,7 +105,7 @@ flowchart TB
 
 四大交易域与制造/人事采用 **门面 + 子服务**：Controller / 跨模块 DI 只注入 `InventoryService` / `SalesService` / `PurchaseService` / `FinanceService`（及人事/制造门面）；业务落在同模块子服务（如 `StockQueryService` / `StockEngineService`、`QualityInspectionService`、`SerialNumberService`、`SalesOrderService` + `SalesOrderFulfillmentService`、`ArInvoiceService` / `ApInvoiceService`、`PurchaseOrderFulfillmentService` 等）。`manufacturing`：`ManufacturingService` → BOM/WC/Routing（`resources/`）+ WO 同伴（`wo/`）+ 委外同伴（`sco/`）+ `MrpService`。`hr`：`HrService` → 员工 / 打卡 / 班次 / 假勤 / 薪资（`employees/` `punch/` `shifts/` `leave/` `payroll/`）。`finance` 另并列 `GlService`（薄门面 → Coa/Journal/DocumentPosting/CloseFx/CashFlow）、`AccountingPeriodService`、`BankReconService`（薄门面 → Account/Statement）；源码 `ar-ap/` `gl/` `bank/` `periods/`（根仅 module + AR/AP 门面）；HTTP 多 Controller 分摊、路径不变。
 
-**为何如此**：避免单文件上千行、职责缠绕，使评审、定位缺陷与按子域演进成为常态。新功能优先加同伴服务或子面板，再经门面导出；**不要**为省事把逻辑塞回门面或巨型 `*-client` / `*Console`。纯计算放 `*.util.ts` 并用 Vitest 钉住。细则与禁令见 [`CODING_STANDARDS.md`](./CODING_STANDARDS.md)「可维护性」；门面对照表见 [`DEV_NOTES.md`](./DEV_NOTES.md)。
+**为何如此**：避免单文件上千行、职责缠绕，使评审、定位缺陷与按子域演进成为常态。新功能优先加同伴服务或子面板，再经门面导出；**不要**为省事把逻辑塞回门面或巨型 `*-client` / `*Console`。纯计算放 `*.util.ts` 并用 Vitest 钉住。细则与禁令见 [`CODING_STANDARDS.md`](./CODING_STANDARDS.md)「可维护性」；门面对照表见 [`dev-notes/02-local-run.md`](./dev-notes/02-local-run.md)。
 
 后续模块按相同模式以 Nest 模块接入。
 

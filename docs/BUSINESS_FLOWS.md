@@ -318,13 +318,15 @@ flowchart TD
   Ops -->|complete_INBOUND| WO_Done[WO_COMPLETED]
   WO_Done -->|uncomplete_FG| WO_Progress
   WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
+  WO_Scrap -->|unscrap| WO_Progress
 ```
 
 要点：
 
 - 齐套：`kit-status` / `kit-lock`（头 `kitLocked` 标记；发料后仍算锁定）；`issue.requireKit` 未齐套拦领料；**退料时若仍 kitLocked 则按回冲切片重新预留**（同 SO unship）。
-- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`（累加 `completedCostAmount`）；报废 `Dr 6401/Cr 1403`。
+- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`（累加 `completedCostAmount`）；报废 `Dr 6401/Cr 1403`（累加 `scrapedCostAmount`）。
 - **冲回完工**（`POST .../uncomplete`，qty≤已完工）：PENDING 质检硬拦；void 序列号 + 冲 FG 入库；`Dr 1403/Cr 1405` 按 `completedCostAmount` 比例恢复 WIP 并反加权 `unitCost`；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。迁移前无成本快照（`completedCostAmount=0`）不可冲。纠错链：`uncomplete`→（可选）`unissue`→`cancel`。
+- **冲回报废**（`POST .../unscrap`，qty≤已报废）：无 FG/序列号/QI；`Dr 1403/Cr 6401` 按 `scrapedCostAmount` 比例恢复 WIP；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。迁移前无成本快照（`scrapedCostAmount=0`）不可冲。纠错链：`unscrap`→（可选）`unissue`→`cancel`。
 - `serialTracked` 组件领料须 `lines[].serialNumbers`（同 SO 出货 → CONSUMED）；库存按选中序列号所在库位/批次精确扣减；`POST .../unissue` 按所选序列号库位/批次精确回冲（与发料对称）；取消逆向恢复同切片；倒冲对序列号组件拒绝。
 - **部分退料**（`unissue`，完工/报废前）：按行退已领量 + 序列号 restore + 按发料成本层 `issuedWipLayers` 后进先出冲材料 WIP（零成本层明确冲 0；仅无快照旧数据对未覆盖数量回退当前 firm PO 价）；无已领且无 DONE 工序时回到 RELEASED。
 - **撤销工序报工**（`operations/:opId/uncomplete`，完工/报废前）：DONE→PENDING，冲人工 WIP（`work_order_labor_reverse` Dr 6602/Cr 1403）。
@@ -465,5 +467,5 @@ flowchart TD
 ## 相关文档
 
 - [架构](./ARCHITECTURE.md) — 模块边界与领域约定
-- [开发笔记](./DEV_NOTES.md) — API 表与本地坑
+- [开发笔记](./DEV_NOTES.md) — 目录；API 表见 [第 3 章](./dev-notes/03-api-memo.md)，本地坑见 [第 2 章](./dev-notes/02-local-run.md)
 - [部署](./DEPLOYMENT.md) — Docker / CI

@@ -178,7 +178,7 @@ curl -s http://localhost:3333/api/v1/items -H "authorization: Bearer <token>"
 - `GET /api/v1/stock-reorder-suggestions`（补货建议；可选 `warehouseId`）
 - `GET /api/v1/stock-levels?itemId&warehouseId`、`GET /api/v1/stock-movements?...`
 
-更多接口、域服务拆分与踩坑见 [docs/DEV_NOTES.md](docs/DEV_NOTES.md)。
+更多接口、域服务拆分与踩坑见 [docs/DEV_NOTES.md](docs/DEV_NOTES.md)（按章拆在 `docs/dev-notes/`）。
 
 ## 仓库结构
 

@@ -10,7 +10,7 @@
 - Prefer explicit return types on exported functions and public class methods.
 - API packages use NodeNext + `.js` import specifiers; `@silky/ui` uses extensionless imports for Next.js bundling.
 - Run the API with SWC (`pnpm dev:api`) — do not use plain `tsx` for Nest/TypeORM (legacy decorators).
-- Dependency security floors, overrides, and release checklist: see `docs/DEV_NOTES_EN.md`.
+- Dependency security floors, overrides, and release checklist: see `docs/dev-notes-en/04-dependency-pins.md`, `docs/dev-notes-en/08-release-checklist.md` (index [`DEV_NOTES_EN.md`](./DEV_NOTES_EN.md)).
 
 ## Maintainability (slim facades / subdomain splits)
 
@@ -25,7 +25,7 @@ Phase 1 already split bloated domain services and mega pages. **Keep that discip
 5. **Pure logic in `*.util.ts` + Vitest**: Tax split, aging days, FIFO filters, payroll formulas, punch parsers, etc. live as Nest-free utils next to the subdomain with unit tests. Regress via `pnpm test` / `pnpm smoke:business`; splits must not change UX/API contracts.
 6. **Splits are not features**: Separate refactor commits from feature work; explain _why_ maintainability improved. Afterward run `pnpm typecheck` and relevant Vitest.
 
-Facade ↔ peer inventory: `docs/DEV_NOTES_EN.md` (“Domain service split”). Architecture overview: `docs/ARCHITECTURE_EN.md`.
+Facade ↔ peer inventory: `docs/dev-notes-en/02-local-run.md` (“Domain service split”). Architecture overview: `docs/ARCHITECTURE_EN.md`.
 
 ## Backend (NestJS)
 
