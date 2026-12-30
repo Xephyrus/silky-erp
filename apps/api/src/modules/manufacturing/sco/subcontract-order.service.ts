@@ -185,6 +185,7 @@ export class SubcontractOrderService {
           status: SubcontractOrderStatus.DRAFT,
           plannedQuantity: String(plannedQuantity),
           completedQuantity: '0',
+          completedCostAmount: '0',
           processingUnitPrice: String(round4(processingUnitPrice)),
           wipAmount: '0',
           glEventSeq: 0,

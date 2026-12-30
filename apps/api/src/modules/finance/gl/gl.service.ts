@@ -292,10 +292,31 @@ export class GlService {
     return this.documentPosting.postSubcontractComplete(...args);
   }
 
+  /** Reverse subcontract FG WIP transfer: Dr 1403 / Cr 1405. */
+  postSubcontractUnreceive(
+    ...args: Parameters<GlDocumentPostingService['postSubcontractUnreceive']>
+  ): ReturnType<GlDocumentPostingService['postSubcontractUnreceive']> {
+    return this.documentPosting.postSubcontractUnreceive(...args);
+  }
+
+  /** Reverse capitalized processing fee: Dr 6401 / Cr 1403. */
+  postSubcontractFeeReverse(
+    ...args: Parameters<GlDocumentPostingService['postSubcontractFeeReverse']>
+  ): ReturnType<GlDocumentPostingService['postSubcontractFeeReverse']> {
+    return this.documentPosting.postSubcontractFeeReverse(...args);
+  }
+
   postWorkOrderComplete(
     ...args: Parameters<GlDocumentPostingService['postWorkOrderComplete']>
   ): ReturnType<GlDocumentPostingService['postWorkOrderComplete']> {
     return this.documentPosting.postWorkOrderComplete(...args);
+  }
+
+  /** Reverse FG WIP transfer on uncomplete: Dr 1403 / Cr 1405. */
+  postWorkOrderUncomplete(
+    ...args: Parameters<GlDocumentPostingService['postWorkOrderUncomplete']>
+  ): ReturnType<GlDocumentPostingService['postWorkOrderUncomplete']> {
+    return this.documentPosting.postWorkOrderUncomplete(...args);
   }
 
   postWorkOrderLabor(

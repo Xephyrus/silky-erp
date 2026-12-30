@@ -125,6 +125,8 @@ export interface WorkOrderDto extends TenantScoped {
   scrapedQuantity: number;
   /** Capitalized material cost currently in WIP (1403). */
   wipAmount: number;
+  /** Cumulative WIP released into FG on complete (uncomplete snapshot). */
+  completedCostAmount: number;
   notes: string | null;
   /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
   dueDate: string | null;
@@ -483,6 +485,13 @@ export interface CompleteWorkOrderRequest {
   serialNumbers?: string[];
 }
 
+/** Reverse prior FG complete (stock + WIP release); does not unissue components. */
+export interface UncompleteWorkOrderRequest {
+  quantity: number;
+  /** Required when FG item.serialTracked: length must equal quantity. */
+  serialNumbers?: string[];
+}
+
 export interface ScrapWorkOrderRequest {
   quantity: number;
   /**
@@ -606,6 +615,8 @@ export interface SubcontractOrderDto extends TenantScoped {
   processingUnitPrice: number;
   /** Capitalized material + fee currently in WIP (1403). */
   wipAmount: number;
+  /** Cumulative WIP released into FG on receive (unreceive snapshot). */
+  completedCostAmount: number;
   purchaseOrderId: string | null;
   notes: string | null;
   dueDate: string | null;
@@ -668,6 +679,13 @@ export interface ReceiveSubcontractOrderRequest {
    * required * completedAfter / planned before FG receipt (backflush).
    */
   backflush?: boolean;
+  /** Required when FG item.serialTracked: length must equal quantity (integer). */
+  serialNumbers?: string[];
+}
+
+/** Reverse prior FG receive (stock + fee/WIP + linked PO qty); does not unissue. */
+export interface UnreceiveSubcontractOrderRequest {
+  quantity: number;
   /** Required when FG item.serialTracked: length must equal quantity (integer). */
   serialNumbers?: string[];
 }

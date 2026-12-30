@@ -14,7 +14,7 @@ import {
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { moneyProduct, round4 } from '../../finance/gl/gl-math.util.js';
 import { GlService } from '../../finance/gl/gl.service.js';
-import { blendUnitCost, roundUnitCost } from '../../inventory/unit-cost.util.js';
+import { blendUnitCost, roundUnitCost, unblendUnitCost } from '../../inventory/unit-cost.util.js';
 import { BomService } from '../resources/bom.service.js';
 import { BomExplodeError, explodeBomToLeaves } from '../resources/bom-explode.util.js';
 import {
@@ -236,6 +236,38 @@ export class SubcontractOrderSupportService {
     await items.save(item);
   }
 
+  /** Roll back moving-average unitCost after FG unreceive (stock already reversed). */
+  async unblendManufactureUnitCost(
+    tenantId: string,
+    itemId: string,
+    removeQty: number,
+    removeAmount: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!(removeQty > 0) || !Number.isFinite(removeAmount) || removeAmount < 0) {
+      return;
+    }
+    const items = manager.getRepository(ItemEntity);
+    const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
+    if (!item) return;
+    const levels = await manager.getRepository(StockLevelEntity).find({
+      where: { tenantId, itemId },
+      select: ['quantity'],
+    });
+    const onHandAfter = roundUnitCost(
+      levels.reduce((sum, row) => roundUnitCost(sum + Number(row.quantity)), 0),
+    );
+    item.unitCost = String(
+      unblendUnitCost({
+        onHandAfter,
+        removeQty,
+        currentUnitCost: Number(item.unitCost ?? 0),
+        removeAmount,
+      }),
+    );
+    await items.save(item);
+  }
+
   async resolveLastPurchaseUnitPrices(
     tenantId: string,
     itemIds: string[],
@@ -343,6 +375,7 @@ export class SubcontractOrderSupportService {
       completedQuantity: round4(Number(row.completedQuantity)),
       processingUnitPrice: round4(Number(row.processingUnitPrice)),
       wipAmount: round4(Number(row.wipAmount ?? 0)),
+      completedCostAmount: round4(Number(row.completedCostAmount ?? 0)),
       purchaseOrderId: row.purchaseOrderId ?? null,
       notes: row.notes ?? null,
       dueDate: row.dueDate ?? null,

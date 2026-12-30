@@ -52,6 +52,8 @@ export function SubcontractManagePanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [receiveQtyById, setReceiveQtyById] = useState<Record<string, string>>({});
   const [receiveSerialsById, setReceiveSerialsById] = useState<Record<string, string>>({});
+  const [unreceiveQtyById, setUnreceiveQtyById] = useState<Record<string, string>>({});
+  const [unreceiveSerialsById, setUnreceiveSerialsById] = useState<Record<string, string>>({});
   /** Per subcontract line id → serial codes text for issue. */
   const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<Record<string, string>>({});
   /** Per subcontract line id → serial codes text for unissue. */
@@ -61,7 +63,7 @@ export function SubcontractManagePanel({
   async function runAction(
     id: string,
     action: () => Promise<SubcontractOrderDto>,
-    successKey: 'issued' | 'unissued' | 'received',
+    successKey: 'issued' | 'unissued' | 'received' | 'unreceived',
   ) {
     setBusyId(id);
     onError(null);
@@ -213,6 +215,43 @@ export function SubcontractManagePanel({
     });
   }
 
+  async function onUnreceive(row: SubcontractOrderDto) {
+    const raw = unreceiveQtyById[row.id] ?? '';
+    const qty = Number(raw);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      onError(t('manufacturing.subcontract.unreceiveQtyRequired'));
+      return;
+    }
+    const fgItem = itemMap.get(row.itemId);
+    let serialNumbers: string[] | undefined;
+    if (fgItem?.serialTracked) {
+      serialNumbers = parseSerialCodesInput(unreceiveSerialsById[row.id]);
+      if (serialNumbers.length !== qty) {
+        onError(t('inventory.serial.codesRequired'));
+        return;
+      }
+    }
+    await runAction(
+      row.id,
+      () =>
+        subcontractOrderApi.unreceive(row.id, {
+          quantity: qty,
+          ...(serialNumbers ? { serialNumbers } : {}),
+        }),
+      'unreceived',
+    );
+    setUnreceiveQtyById((prev) => {
+      const next = { ...prev };
+      delete next[row.id];
+      return next;
+    });
+    setUnreceiveSerialsById((prev) => {
+      const next = { ...prev };
+      delete next[row.id];
+      return next;
+    });
+  }
+
   return (
     <Dialog mask="form" open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl" showCloseButton>
@@ -222,6 +261,12 @@ export function SubcontractManagePanel({
                 order.status === SubcontractOrderStatus.RELEASED ||
                 order.status === SubcontractOrderStatus.IN_PROGRESS;
               const canReceive = canIssue;
+              const canUnreceive =
+                (order.status === SubcontractOrderStatus.IN_PROGRESS ||
+                  order.status === SubcontractOrderStatus.COMPLETED) &&
+                Number(order.completedQuantity) > 1e-9;
+              const completedQty =
+                Math.round(Number(order.completedQuantity) * 10000) / 10000;
               return (
                 <>
                   <DialogHeader>
@@ -384,6 +429,49 @@ export function SubcontractManagePanel({
                               {t('manufacturing.subcontract.backflush')}
                             </FieldLabel>
                           </Field>
+                        </div>
+                      ) : null}
+                      {canUnreceive ? (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <Input
+                              className="w-28"
+                              type="number"
+                              min="0.0001"
+                              step="any"
+                              placeholder={`<=${completedQty}`}
+                              value={unreceiveQtyById[order.id] ?? ''}
+                              onChange={(e) =>
+                                setUnreceiveQtyById((prev) => ({
+                                  ...prev,
+                                  [order.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={busyId === order.id}
+                              onClick={() => void onUnreceive(order)}
+                            >
+                              {t('manufacturing.subcontract.unreceive')}
+                            </Button>
+                          </div>
+                          {itemMap.get(order.itemId)?.serialTracked ? (
+                            <Textarea
+                              name={`sco-unreceive-serials-${order.id}`}
+                              className="min-h-14 w-full font-mono text-xs"
+                              value={unreceiveSerialsById[order.id] ?? ''}
+                              onChange={(e) =>
+                                setUnreceiveSerialsById((prev) => ({
+                                  ...prev,
+                                  [order.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={t('inventory.serial.codesPlaceholder')}
+                            />
+                          ) : null}
                         </div>
                       ) : null}
                     </section>

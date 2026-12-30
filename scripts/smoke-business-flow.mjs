@@ -1866,14 +1866,24 @@ try {
       unit: 'pcs',
     },
   });
-  await req('/stock-adjustments', {
+  // Firm PO price so WO complete snapshots completedCostAmount (uncomplete needs it).
+  const snCompPoDraft = await req('/purchase-orders', {
     method: 'POST',
     token,
     body: {
-      itemId: snComp.id,
+      vendorId: vendor.id,
       warehouseId: warehouse.id,
-      quantity: 5,
-      reason: 'smoke serial wo component',
+      lines: [{ itemId: snComp.id, quantity: 5, unitPrice: 2 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, snCompPoDraft.id);
+  const snCompPo = await req(`/purchase-orders/${snCompPoDraft.id}`, { token });
+  await req(`/purchase-orders/${snCompPo.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: snCompPo.lines?.[0]?.id, quantity: 5 }],
     },
   });
   const snBom = await req('/boms', {
@@ -1940,6 +1950,24 @@ try {
       snWoPage.items[0]?.inboundSourceType === 'work_order',
     status: snWoCompleted?.status,
     inboundSourceType: snWoPage.items?.[0]?.inboundSourceType,
+  });
+
+  const snWoUncompleted = await req(`/work-orders/${snWo.id}/uncomplete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1, serialNumbers: [snWoCode] },
+  });
+  const snWoVoidPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snItem.id)}&code=${encodeURIComponent(snWoCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-void-on-wo-uncomplete',
+    ok:
+      Number(snWoUncompleted.completedQuantity) === 0 &&
+      (snWoVoidPage.items?.length ?? 0) === 0,
+    completedQuantity: snWoUncompleted?.completedQuantity,
+    serialCount: snWoVoidPage.items?.length,
   });
 
   // --- Serial consume on WO / SCO component issue (same as SO ship) ---

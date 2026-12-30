@@ -13,6 +13,7 @@ import type {
   CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   ScrapWorkOrderRequest,
+  UncompleteWorkOrderRequest,
   WorkOrderDto,
 } from '@silky/contracts';
 import {
@@ -28,7 +29,7 @@ import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
 import { GlService } from '../../finance/gl/gl.service.js';
 import { InventoryService } from '../../inventory/inventory.service.js';
-import { blendUnitCost, roundUnitCost } from '../../inventory/unit-cost.util.js';
+import { blendUnitCost, roundUnitCost, unblendUnitCost } from '../../inventory/unit-cost.util.js';
 import { backflushIssueQuantity } from './backflush.util.js';
 import { parseBooleanFlag } from './boolean-input.util.js';
 import { expectedIssuedSerialCount } from './issued-serial-count.util.js';
@@ -412,6 +413,9 @@ export class WorkOrderFulfillmentService {
       if (released > 0) {
         await this.applyManufactureUnitCost(tenantId, row.itemId, qty, released, manager);
       }
+      row.completedCostAmount = String(
+        roundWipAmount(Number(row.completedCostAmount ?? 0) + released),
+      );
 
       row.completedQuantity = String(completedAfter);
       row.status =
@@ -433,6 +437,122 @@ export class WorkOrderFulfillmentService {
         lines,
         manager.getRepository(WorkOrderOperationEntity),
       );
+    });
+  }
+
+  /**
+   * Reverse prior FG complete: void serials, reverse inbound stock, restore WIP
+   * (Dr 1403/Cr 1405), unblend unitCost. Does not unissue components.
+   */
+  async uncompleteWorkOrder(
+    tenantId: string,
+    workOrderId: string,
+    input: UncompleteWorkOrderRequest,
+  ): Promise<WorkOrderDto> {
+    const qty = requirePositiveQty(input.quantity, 'quantity');
+
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.IN_PROGRESS &&
+        row.status !== WorkOrderStatus.COMPLETED
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotUncompleteStatus',
+          args: { status: row.status },
+        });
+      }
+
+      const completed = Number(row.completedQuantity);
+      if (qty > completed + 1e-9) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.uncompleteExceedsCompleted',
+          args: { qty, completed },
+        });
+      }
+
+      await this.inventoryService.assertNoPendingQualityForSource(
+        tenantId,
+        QualityInspectionSourceType.WORK_ORDER,
+        row.id,
+        manager,
+      );
+
+      const completedCost = Number(row.completedCostAmount ?? 0);
+      if (completed > 1e-9 && !(completedCost > 1e-9)) {
+        throw new BadRequestException('manufacturing.workOrder.uncompleteRequiresCostSnapshot');
+      }
+
+      await this.inventoryService.voidSerialInbound(tenantId, {
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        quantity: qty,
+        serialNumbers: input.serialNumbers,
+        sourceType: SerialNumberSourceType.WORK_ORDER,
+        sourceId: row.id,
+        manager,
+      });
+
+      await this.inventoryService.reversePriorInbound({
+        tenantId,
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        quantity: qty,
+        inboundReferenceType: 'work_order',
+        reverseReferenceType: 'work_order_uncomplete',
+        referenceId: row.id,
+        reason: `WO uncomplete ${row.number}`,
+        manager,
+      });
+
+      const releasePortion = roundWipAmount((completedCost * qty) / completed);
+      if (releasePortion > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postWorkOrderUncomplete(
+          tenantId,
+          {
+            workOrderId: row.id,
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            amount: releasePortion,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = String(
+          roundWipAmount(Number(row.wipAmount ?? 0) + releasePortion),
+        );
+        await this.unblendManufactureUnitCost(
+          tenantId,
+          row.itemId,
+          qty,
+          releasePortion,
+          manager,
+        );
+      }
+
+      const completedAfter = round4(completed - qty);
+      const scraped = Number(row.scrapedQuantity ?? 0);
+      const planned = Number(row.plannedQuantity);
+      row.completedQuantity = String(completedAfter);
+      row.completedCostAmount = String(
+        roundWipAmount(Math.max(0, completedCost - releasePortion)),
+      );
+      const remaining = round4(planned - completedAfter - scraped);
+      row.status =
+        remaining > 1e-9 ? WorkOrderStatus.IN_PROGRESS : WorkOrderStatus.COMPLETED;
+
+      const saved = await workOrders.save(row);
+      return this.support.toWorkOrderDto(saved, workOrderLines, undefined, workOrderOps);
     });
   }
 
@@ -827,6 +947,38 @@ export class WorkOrderFulfillmentService {
         priorUnitCost: Number(item.unitCost ?? 0),
         addQty: completeQty,
         addAmount: releaseAmount,
+      }),
+    );
+    await items.save(item);
+  }
+
+  /** Roll back moving-average unitCost after FG uncomplete (stock already reversed). */
+  private async unblendManufactureUnitCost(
+    tenantId: string,
+    itemId: string,
+    removeQty: number,
+    removeAmount: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!(removeQty > 0) || !Number.isFinite(removeAmount) || removeAmount < 0) {
+      return;
+    }
+    const items = manager.getRepository(ItemEntity);
+    const item = await findOneForUpdate(manager, items, { id: itemId, tenantId });
+    if (!item) return;
+    const levels = await manager.getRepository(StockLevelEntity).find({
+      where: { tenantId, itemId },
+      select: ['quantity'],
+    });
+    const onHandAfter = roundUnitCost(
+      levels.reduce((sum, row) => roundUnitCost(sum + Number(row.quantity)), 0),
+    );
+    item.unitCost = String(
+      unblendUnitCost({
+        onHandAfter,
+        removeQty,
+        currentUnitCost: Number(item.unitCost ?? 0),
+        removeAmount,
       }),
     );
     await items.save(item);

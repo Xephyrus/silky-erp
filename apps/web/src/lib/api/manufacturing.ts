@@ -22,6 +22,7 @@ import type {
   CreateMrpWorkOrderResultDto,
   CreateWorkOrderRequest,
   IssueWorkOrderRequest,
+  UncompleteWorkOrderRequest,
   UnissueWorkOrderRequest,
   ListWorkOrdersQuery,
   ListSubcontractOrdersQuery,
@@ -30,6 +31,7 @@ import type {
   IssueSubcontractOrderRequest,
   UnissueSubcontractOrderRequest,
   ReceiveSubcontractOrderRequest,
+  UnreceiveSubcontractOrderRequest,
   SubcontractOrderDto,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
@@ -174,6 +176,8 @@ export const workOrderApi = {
   unlockKit: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/kit-unlock`, {}),
   complete: (id: string, body: CompleteWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/complete`, body),
+  uncomplete: (id: string, body: UncompleteWorkOrderRequest) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/uncomplete`, body),
   scrap: (id: string, body: ScrapWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/scrap`, body),
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
@@ -202,6 +206,8 @@ export const subcontractOrderApi = {
     apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/unissue`, body),
   receive: (id: string, body: ReceiveSubcontractOrderRequest) =>
     apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/receive`, body),
+  unreceive: (id: string, body: UnreceiveSubcontractOrderRequest) =>
+    apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/unreceive`, body),
   cancel: (id: string) => apiPost<SubcontractOrderDto>(`/subcontract-orders/${id}/cancel`, {}),
 };
 

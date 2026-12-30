@@ -25,8 +25,10 @@ import type {
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsRequest,
   ReceiveSubcontractOrderRequest,
+  UncompleteWorkOrderRequest,
   UnissueSubcontractOrderRequest,
   UnissueWorkOrderRequest,
+  UnreceiveSubcontractOrderRequest,
   UpdateBomRequest,
   UpdateRoutingRequest,
   UpdateSubcontractOrderRequest,
@@ -202,6 +204,13 @@ export class ManufacturingService {
       idempotencyKey,
     );
   }
+  uncompleteWorkOrder(
+    tenantId: string,
+    workOrderId: string,
+    input: UncompleteWorkOrderRequest,
+  ) {
+    return this.workOrderFulfillment.uncompleteWorkOrder(tenantId, workOrderId, input);
+  }
   scrapWorkOrder(
     tenantId: string,
     workOrderId: string,
@@ -279,6 +288,13 @@ export class ManufacturingService {
   }
   receiveSubcontractOrder(tenantId: string, id: string, input: ReceiveSubcontractOrderRequest) {
     return this.subcontractOrderFulfillment.receiveSubcontractOrder(tenantId, id, input);
+  }
+  unreceiveSubcontractOrder(
+    tenantId: string,
+    id: string,
+    input: UnreceiveSubcontractOrderRequest,
+  ) {
+    return this.subcontractOrderFulfillment.unreceiveSubcontractOrder(tenantId, id, input);
   }
   cancelSubcontractOrder(tenantId: string, id: string) {
     return this.subcontractOrderFulfillment.cancelSubcontractOrder(tenantId, id);

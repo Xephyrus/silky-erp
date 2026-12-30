@@ -7,7 +7,11 @@ import {
   StockMovementType,
   SubcontractOrderStatus,
 } from '@silky/common';
-import type { ReceiveSubcontractOrderRequest, SubcontractOrderDto } from '@silky/contracts';
+import type {
+  ReceiveSubcontractOrderRequest,
+  SubcontractOrderDto,
+  UnreceiveSubcontractOrderRequest,
+} from '@silky/contracts';
 import { SubcontractOrderEntity, SubcontractOrderLineEntity } from '@silky/database';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
@@ -187,6 +191,9 @@ export class SubcontractOrderFulfillmentService {
       if (released > 0) {
         await this.support.applyManufactureUnitCost(tenantId, row.itemId, qty, released, manager);
       }
+      row.completedCostAmount = String(
+        roundWipAmount(Number(row.completedCostAmount ?? 0) + released),
+      );
 
       if (row.purchaseOrderId) {
         await this.purchaseService.markReceivedFromSubcontract(
@@ -202,6 +209,145 @@ export class SubcontractOrderFulfillmentService {
         completedAfter + 1e-9 >= planned
           ? SubcontractOrderStatus.COMPLETED
           : SubcontractOrderStatus.IN_PROGRESS;
+      const saved = await orders.save(row);
+      return this.support.toDto(saved, lines);
+    });
+  }
+
+  /**
+   * Reverse prior FG receive: void serials, reverse inbound, restore WIP + fee GL,
+   * unblend unitCost, roll back linked PO received qty. Does not unissue components.
+   */
+  async unreceiveSubcontractOrder(
+    tenantId: string,
+    id: string,
+    input: UnreceiveSubcontractOrderRequest,
+  ): Promise<SubcontractOrderDto> {
+    const qty = requirePositiveQty(input.quantity, 'quantity');
+
+    return this.dataSource.transaction(async (manager) => {
+      const orders = manager.getRepository(SubcontractOrderEntity);
+      const linesRepo = manager.getRepository(SubcontractOrderLineEntity);
+      const row = await findOneForUpdate(manager, orders, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('manufacturing.subcontract.notFound');
+      }
+      if (
+        row.status !== SubcontractOrderStatus.IN_PROGRESS &&
+        row.status !== SubcontractOrderStatus.COMPLETED
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.subcontract.cannotUnreceiveStatus',
+          args: { status: row.status },
+        });
+      }
+
+      const completed = Number(row.completedQuantity);
+      if (qty > completed + 1e-9) {
+        throw new BadRequestException({
+          message: 'manufacturing.subcontract.unreceiveExceedsCompleted',
+          args: { qty, completed },
+        });
+      }
+
+      await this.inventoryService.assertNoPendingQualityForSource(
+        tenantId,
+        QualityInspectionSourceType.SUBCONTRACT_ORDER,
+        row.id,
+        manager,
+      );
+
+      const completedCost = Number(row.completedCostAmount ?? 0);
+      if (completed > 1e-9 && !(completedCost > 1e-9)) {
+        throw new BadRequestException('manufacturing.subcontract.unreceiveRequiresCostSnapshot');
+      }
+
+      await this.inventoryService.voidSerialInbound(tenantId, {
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        quantity: qty,
+        serialNumbers: input.serialNumbers,
+        sourceType: SerialNumberSourceType.SUBCONTRACT_ORDER,
+        sourceId: row.id,
+        manager,
+      });
+
+      await this.inventoryService.reversePriorInbound({
+        tenantId,
+        itemId: row.itemId,
+        warehouseId: row.warehouseId,
+        quantity: qty,
+        inboundReferenceType: 'subcontract_order',
+        reverseReferenceType: 'subcontract_order_unreceive',
+        referenceId: row.id,
+        reason: `SCO unreceive ${row.number}`,
+        manager,
+      });
+
+      const releasePortion = roundWipAmount((completedCost * qty) / completed);
+      if (releasePortion > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postSubcontractUnreceive(
+          tenantId,
+          {
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            amount: releasePortion,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = String(roundWipAmount(Number(row.wipAmount ?? 0) + releasePortion));
+        await this.support.unblendManufactureUnitCost(
+          tenantId,
+          row.itemId,
+          qty,
+          releasePortion,
+          manager,
+        );
+      }
+
+      const fee = moneyProduct(qty, Number(row.processingUnitPrice));
+      if (fee > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postSubcontractFeeReverse(
+          tenantId,
+          {
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            amount: fee,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = String(
+          roundWipAmount(Math.max(0, Number(row.wipAmount ?? 0) - fee)),
+        );
+      }
+
+      if (row.purchaseOrderId) {
+        await this.purchaseService.markUnreceivedFromSubcontract(
+          tenantId,
+          row.purchaseOrderId,
+          qty,
+          manager,
+        );
+      }
+
+      const completedAfter = round4(completed - qty);
+      const planned = Number(row.plannedQuantity);
+      row.completedQuantity = String(completedAfter);
+      row.completedCostAmount = String(
+        roundWipAmount(Math.max(0, completedCost - releasePortion)),
+      );
+      row.status =
+        completedAfter + 1e-9 >= planned
+          ? SubcontractOrderStatus.COMPLETED
+          : SubcontractOrderStatus.IN_PROGRESS;
+
+      const lines = await linesRepo.find({
+        where: { subcontractOrderId: row.id, tenantId },
+      });
       const saved = await orders.save(row);
       return this.support.toDto(saved, lines);
     });

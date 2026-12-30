@@ -22,8 +22,10 @@ import type {
   CreateWorkOrderRequest,
   IssueSubcontractOrderRequest,
   IssueWorkOrderRequest,
+  UncompleteWorkOrderRequest,
   UnissueSubcontractOrderRequest,
   UnissueWorkOrderRequest,
+  UnreceiveSubcontractOrderRequest,
   MrpDemandNetRequirementsDto,
   MrpDemandNetRequirementsRequest,
   MrpNetRequirementsDto,
@@ -464,6 +466,21 @@ export class ManufacturingController {
     };
   }
 
+  @Post('work-orders/:id/uncomplete')
+  @RequirePermissions('work_order:update')
+  async uncompleteWorkOrder(
+    @Param('id') id: string,
+    @Body() body: UncompleteWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.uncompleteWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
   @Post('work-orders/:id/scrap')
   @RequirePermissions('work_order:update')
   async scrapWorkOrder(
@@ -694,6 +711,21 @@ export class ManufacturingController {
   ): Promise<ApiSuccess<SubcontractOrderDto>> {
     return {
       data: await this.manufacturingService.receiveSubcontractOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
+    };
+  }
+
+  @Post('subcontract-orders/:id/unreceive')
+  @RequirePermissions('subcontract_order:update')
+  async unreceiveSubcontractOrder(
+    @Param('id') id: string,
+    @Body() body: UnreceiveSubcontractOrderRequest,
+  ): Promise<ApiSuccess<SubcontractOrderDto>> {
+    return {
+      data: await this.manufacturingService.unreceiveSubcontractOrder(
         RequestContext.currentTenantId(),
         id,
         body,

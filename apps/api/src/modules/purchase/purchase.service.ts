@@ -143,6 +143,19 @@ export class PurchaseService {
       manager,
     );
   }
+  markUnreceivedFromSubcontract(
+    tenantId: string,
+    purchaseOrderId: string,
+    quantity: number,
+    manager: EntityManager,
+  ): ReturnType<PurchaseOrderFulfillmentService['markUnreceivedFromSubcontract']> {
+    return this.orderFulfillment.markUnreceivedFromSubcontract(
+      tenantId,
+      purchaseOrderId,
+      quantity,
+      manager,
+    );
+  }
   updatePurchaseOrder(
     tenantId: string,
     orderId: string,

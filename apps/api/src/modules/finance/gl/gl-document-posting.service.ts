@@ -758,6 +758,68 @@ export class GlDocumentPostingService {
     );
   }
 
+  /** Reverse subcontract FG WIP transfer on unreceive: Dr 1403 / Cr 1405. */
+  async postSubcontractUnreceive(
+    tenantId: string,
+    input: {
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const fg = await this.coa.requireAccountByCode(tenantId, '1405', manager);
+    const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
+    await this.journals.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'subcontract_unreceive',
+        sourceId: input.sourceId,
+        memo: `Subcontract unreceive ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: wip.id, debit: amount },
+          { accountId: fg.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /** Reverse capitalized processing fee: Dr 6401 / Cr 1403. */
+  async postSubcontractFeeReverse(
+    tenantId: string,
+    input: {
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
+    const expense = await this.coa.requireAccountByCode(tenantId, '6401', manager);
+    await this.journals.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'subcontract_fee_reverse',
+        sourceId: input.sourceId,
+        memo: `Subcontract fee reverse ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: expense.id, debit: amount },
+          { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
   /**
    * Transfer WIP into finished goods: Dr 1405 / Cr 1403.
    * Skips when amount <= 0. sourceId must be unique per complete event.
@@ -789,6 +851,41 @@ export class GlDocumentPostingService {
         lines: [
           { accountId: fg.id, debit: amount },
           { accountId: wip.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Reverse FG WIP transfer on uncomplete: Dr 1403 / Cr 1405.
+   * Skips when amount <= 0. sourceId must be unique per uncomplete event.
+   */
+  async postWorkOrderUncomplete(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const fg = await this.coa.requireAccountByCode(tenantId, '1405', manager);
+    const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
+    await this.journals.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_uncomplete',
+        sourceId: input.sourceId,
+        memo: `WO uncomplete ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: wip.id, debit: amount },
+          { accountId: fg.id, credit: amount },
         ],
       },
       manager,

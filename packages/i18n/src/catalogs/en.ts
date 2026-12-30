@@ -1330,17 +1330,20 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.subcontract.noUnissuable': 'Nothing left to unissue',
   'manufacturing.subcontract.receive': 'Receive',
   'manufacturing.subcontract.receiveQty': 'Receive qty',
+  'manufacturing.subcontract.unreceive': 'Unreceive FG',
   'manufacturing.subcontract.backflush': 'Backflush (auto-issue shortfall)',
   'manufacturing.subcontract.created': 'Subcontract order {number} created',
   'manufacturing.subcontract.submitted': 'Subcontract order {number} submitted for approval',
   'manufacturing.subcontract.issued': 'Subcontract order {number} issued',
   'manufacturing.subcontract.received': 'Subcontract order {number} received',
+  'manufacturing.subcontract.unreceived': 'Subcontract order {number} unreceived',
   'manufacturing.subcontract.cancelled': 'Subcontract order {number} cancelled',
   'manufacturing.subcontract.deleted': 'Subcontract order {number} deleted',
   'manufacturing.subcontract.confirmCancel': 'Cancel this subcontract order?',
   'manufacturing.subcontract.confirmDelete': 'Delete this draft subcontract order?',
   'manufacturing.subcontract.noIssuable': 'No remaining component qty to issue',
   'manufacturing.subcontract.receiveQtyRequired': 'Enter a receive quantity',
+  'manufacturing.subcontract.unreceiveQtyRequired': 'Enter a positive unreceive quantity',
   'manufacturing.subcontract.openManage': 'Manage',
   'manufacturing.subcontract.manageTitle': 'Subcontract order {number}',
   'manufacturing.subcontract.manageActions': 'Issue, unissue & receive',
@@ -1546,6 +1549,7 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.cannotLockKitStatus': 'Cannot lock kit in status {status}',
   'manufacturing.workOrder.cannotUnlockKitStatus': 'Cannot unlock kit in status {status}',
   'manufacturing.workOrder.complete': 'Complete',
+  'manufacturing.workOrder.uncomplete': 'Uncomplete FG',
   'manufacturing.workOrder.scrap': 'Scrap',
   'manufacturing.workOrder.backflush': 'Backflush (auto-issue shortfall)',
   'manufacturing.workOrder.created': 'Work order {number} created',
@@ -1569,8 +1573,10 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.uncompleteOp': 'Undo report',
   'manufacturing.workOrder.operationUndone': '{number} operation report undone',
   'manufacturing.workOrder.completeQtyRequired': 'Enter a positive complete quantity',
+  'manufacturing.workOrder.uncompleteQtyRequired': 'Enter a positive uncomplete quantity',
   'manufacturing.workOrder.scrapQtyRequired': 'Enter a positive scrap quantity',
   'manufacturing.workOrder.completed': '{number} completed {quantity}',
+  'manufacturing.workOrder.uncompleted': '{number} uncompleted {quantity}',
   'manufacturing.workOrder.scraped': '{number} scraped {quantity}',
   'manufacturing.workOrder.confirmCancel': 'Cancel this work order?',
   'manufacturing.workOrder.confirmDeleteDraft': 'Delete draft work order?',
@@ -1633,6 +1639,12 @@ export const en: Record<MessageKey, string> = {
   'manufacturing.workOrder.issueExceedsRemaining':
     'Issue quantity {qty} exceeds remaining {remaining} for line {workOrderLineId}',
   'manufacturing.workOrder.cannotCompleteStatus': 'Cannot complete work order in status {status}',
+  'manufacturing.workOrder.cannotUncompleteStatus':
+    'Cannot uncomplete work order in status {status}',
+  'manufacturing.workOrder.uncompleteExceedsCompleted':
+    'Uncomplete quantity {qty} exceeds completed {completed}',
+  'manufacturing.workOrder.uncompleteRequiresCostSnapshot':
+    'Legacy complete has no cost snapshot; uncomplete only works after a post-migration complete',
   'manufacturing.workOrder.cannotCompleteOpStatus':
     'Cannot report operations for work order in status {status}',
   'manufacturing.workOrder.operationNotFound': 'Work order operation not found',
@@ -1697,6 +1709,12 @@ export const en: Record<MessageKey, string> = {
     'Cannot receive subcontract order in status {status}',
   'manufacturing.subcontract.receiveExceedsPlanned':
     'Receive quantity {qty} exceeds remaining planned {remaining}',
+  'manufacturing.subcontract.cannotUnreceiveStatus':
+    'Cannot unreceive subcontract order in status {status}',
+  'manufacturing.subcontract.unreceiveExceedsCompleted':
+    'Unreceive quantity {qty} exceeds completed {completed}',
+  'manufacturing.subcontract.unreceiveRequiresCostSnapshot':
+    'Legacy receive has no cost snapshot; unreceive only works after a post-migration receive',
   'manufacturing.subcontract.insufficientIssued':
     'Insufficient issued quantity for component {componentItemId}: need {needed}, issued {issued}',
   'manufacturing.subcontract.cannotCancelStatus':

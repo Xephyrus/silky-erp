@@ -271,7 +271,7 @@ flowchart TD
 
 Pass releases the reserve for the decided quantity and accumulates `acceptedQuantity`; passing with concession also accumulates `concessionQuantity`. Fail releases that reserve, consumes the selected serials (CONSUMED) and scraps OUTBOUND from the QI's original bin/lot, accumulating `rejectedQuantity`. Once fully decided: no rejects → PASSED; no accepts → FAILED; both → PARTIALLY_PASSED. For serial items each decision supplies codes matching its quantity; `serial_decisions_json` records ACCEPTED/REJECTED while original `serialNumbers` keeps all held codes.
 
-PENDING QI blocks PO `unreceive`.
+PENDING QI blocks PO `unreceive` and WO/SCO `uncomplete`/`unreceive`.
 
 ### 6.2 Serial lite
 
@@ -310,10 +310,11 @@ flowchart TD
   WO_Progress -->|op_report_DONE| Ops[All_ops_DONE]
   Ops -->|op_uncomplete| WO_Progress
   Ops -->|complete_INBOUND| WO_Done[WO_COMPLETED]
+  WO_Done -->|uncomplete_FG| WO_Progress
   WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
 ```
 
-Kit-status/lock (header `kitLocked` survives issue); unissue re-reserves returned slices while kit-locked (SO unship style); issue/complete GL WIP/FG; `serialTracked` components need `lines[].serialNumbers` on issue (CONSUMED like SO ship; stock is deducted from the selected serial's exact bin/lot slice; `POST .../unissue` reverses the selected serials’ exact bin/lot slices (same as issue); cancel reverses the same slices; backflush blocked). **Partial unissue** (before complete/scrap): return issued qty + restore serials + reverse material WIP LIFO from line `issuedWipLayers` cost batches (an explicit zero-cost batch reverses zero; only a legacy quantity with no snapshot at all falls back to the current firm PO price); status returns to RELEASED when no issued qty and no DONE ops remain. **Op uncomplete** (before FG complete/scrap): DONE→PENDING and reverse labor WIP (`work_order_labor_reverse` Dr 6602/Cr 1403). Cancel-after-issue restores issued serials → AVAILABLE. Legacy pre-upgrade work orders without serial outbound records may still cancel (missing records do not block; only restoring more serials than issued is rejected). Optional SO peg and `backflush` (non-serial; only `true` enables it — the string `"false"` must not trigger it); APS FORWARD/BACKWARD + changeover.
+Kit-status/lock (header `kitLocked` survives issue); unissue re-reserves returned slices while kit-locked (SO unship style); issue/complete GL WIP/FG (complete accumulates `completedCostAmount`); `serialTracked` components need `lines[].serialNumbers` on issue (CONSUMED like SO ship; stock is deducted from the selected serial's exact bin/lot slice; `POST .../unissue` reverses the selected serials’ exact bin/lot slices (same as issue); cancel reverses the same slices; backflush blocked). **FG uncomplete** (`POST .../uncomplete`, qty ≤ completed): PENDING QI blocks; void serials + reverse FG inbound; restore WIP proportionally from `completedCostAmount` (`Dr 1403/Cr 1405`) and unblend `unitCost`; remaining open planned qty → `IN_PROGRESS` (no auto kit-lock). Does not auto-unissue. Legacy rows with `completedCostAmount=0` cannot uncomplete. Correction chain: `uncomplete` → (optional) `unissue` → `cancel`. **Partial unissue** (before complete/scrap): return issued qty + restore serials + reverse material WIP LIFO from line `issuedWipLayers` cost batches (an explicit zero-cost batch reverses zero; only a legacy quantity with no snapshot at all falls back to the current firm PO price); status returns to RELEASED when no issued qty and no DONE ops remain. **Op uncomplete** (before FG complete/scrap): DONE→PENDING and reverse labor WIP (`work_order_labor_reverse` Dr 6602/Cr 1403). Cancel-after-issue restores issued serials → AVAILABLE. Legacy pre-upgrade work orders without serial outbound records may still cancel (missing records do not block; only restoring more serials than issued is rejected). Optional SO peg and `backflush` (non-serial; only `true` enables it — the string `"false"` must not trigger it); APS FORWARD/BACKWARD + changeover.
 
 ### 7.2 Subcontract lite
 
@@ -324,10 +325,11 @@ flowchart TD
   SCO_Released -->|issue_components| SCO_Progress[SCO_IN_PROGRESS]
   SCO_Progress -->|unissue| SCO_Released
   SCO_Progress -->|receive_FG_plus_fee| SCO_Done[SCO_COMPLETED]
+  SCO_Done -->|unreceive_FG| SCO_Progress
   LinkedPO -->|invoice_only| AP[PurchaseInvoice]
 ```
 
-Linked PO: **no normal receive** (AP qty only). **Partial unissue** (before receive): return components + restore serials + reverse material WIP; RELEASED when nothing remains issued. Cancel after issue (before receive) returns components + restores serials + reverses WIP and cancels the linked DRAFT PO.
+Linked PO: **no normal receive** (AP qty only). **FG unreceive** (`POST .../unreceive`): same as WO FG reverse plus fee reverse (`Dr 6401/Cr 1403`) and roll back linked PO `receivedQuantity` (active PI blocks, same as PO unreceive). Does not auto-unissue. **Partial unissue** (before receive): return components + restore serials + reverse material WIP; RELEASED when nothing remains issued. Cancel after issue (before receive) returns components + restores serials + reverses WIP and cancels the linked DRAFT PO.
 
 ### 7.3 MRP
 

@@ -277,7 +277,7 @@ flowchart TD
 
 通过释放本次数量对应的预留并累计 `acceptedQuantity`；勾选让步接收的通过数量另计 `concessionQuantity`。不通过释放对应预留、消耗所选序列号（CONSUMED）并按质检单原始库位/批次出库报废，累计 `rejectedQuantity`。全部判定后：无拒收→PASSED；无放行→FAILED；两者皆有→PARTIALLY_PASSED。序列号每次按数量传本次码，`serial_decisions_json` 记录 ACCEPTED/REJECTED，原 `serialNumbers` 保留全部挂码。
 
-PO 存在 PENDING 质检时禁止 `unreceive`。
+PO 存在 PENDING 质检时禁止 `unreceive`；WO/SCO 存在 PENDING 质检时禁止对应 `uncomplete`/`unreceive`。
 
 ### 6.2 序列号 lite
 
@@ -316,13 +316,15 @@ flowchart TD
   WO_Progress -->|op_report_DONE| Ops[All_ops_DONE]
   Ops -->|op_uncomplete| WO_Progress
   Ops -->|complete_INBOUND| WO_Done[WO_COMPLETED]
+  WO_Done -->|uncomplete_FG| WO_Progress
   WO_Progress -->|scrap| WO_Scrap[WO_COMPLETED_with_scrap]
 ```
 
 要点：
 
 - 齐套：`kit-status` / `kit-lock`（头 `kitLocked` 标记；发料后仍算锁定）；`issue.requireKit` 未齐套拦领料；**退料时若仍 kitLocked 则按回冲切片重新预留**（同 SO unship）。
-- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`；报废 `Dr 6401/Cr 1403`。
+- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`（累加 `completedCostAmount`）；报废 `Dr 6401/Cr 1403`。
+- **冲回完工**（`POST .../uncomplete`，qty≤已完工）：PENDING 质检硬拦；void 序列号 + 冲 FG 入库；`Dr 1403/Cr 1405` 按 `completedCostAmount` 比例恢复 WIP 并反加权 `unitCost`；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。迁移前无成本快照（`completedCostAmount=0`）不可冲。纠错链：`uncomplete`→（可选）`unissue`→`cancel`。
 - `serialTracked` 组件领料须 `lines[].serialNumbers`（同 SO 出货 → CONSUMED）；库存按选中序列号所在库位/批次精确扣减；`POST .../unissue` 按所选序列号库位/批次精确回冲（与发料对称）；取消逆向恢复同切片；倒冲对序列号组件拒绝。
 - **部分退料**（`unissue`，完工/报废前）：按行退已领量 + 序列号 restore + 按发料成本层 `issuedWipLayers` 后进先出冲材料 WIP（零成本层明确冲 0；仅无快照旧数据对未覆盖数量回退当前 firm PO 价）；无已领且无 DONE 工序时回到 RELEASED。
 - **撤销工序报工**（`operations/:opId/uncomplete`，完工/报废前）：DONE→PENDING，冲人工 WIP（`work_order_labor_reverse` Dr 6602/Cr 1403）。
@@ -339,10 +341,12 @@ flowchart TD
   SCO_Released -->|issue_components| SCO_Progress[SCO_IN_PROGRESS]
   SCO_Progress -->|unissue| SCO_Released
   SCO_Progress -->|receive_FG_plus_fee| SCO_Done[SCO_COMPLETED]
+  SCO_Done -->|unreceive_FG| SCO_Progress
   LinkedPO -->|invoice_only| AP[PurchaseInvoice]
 ```
 
 关联 PO **禁止普通收货**（避免二次入库）；仅推进已收量供开票。
+**冲回收回**（`POST .../unreceive`）：同 WO 冲 FG/序列号/WIP/`unitCost`，另冲加工费 `Dr 6401/Cr 1403`，并回退关联 PO `receivedQuantity`（有未取消 PI 则硬拦）。不自动退料。
 **部分退料**（`unissue`，收回前）：退组件 + 序列号 restore + 冲材料 WIP；无已发回到 RELEASED。
 已发料、未收回时可取消：退料 + 序列号 restore + 冲 WIP，并取消关联 DRAFT PO。
 

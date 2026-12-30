@@ -439,6 +439,90 @@ export class PurchaseOrderFulfillmentService {
     }
   }
 
+  /**
+   * Roll back PO received qty when subcontract unreceives FG (no stock movement).
+   * Blocks when an active purchase invoice exists (same as PO unreceive).
+   */
+  async markUnreceivedFromSubcontract(
+    tenantId: string,
+    purchaseOrderId: string,
+    quantity: number,
+    manager: EntityManager,
+  ): Promise<void> {
+    const qty = Number(quantity);
+    if (!(qty > 0) || !Number.isFinite(qty)) {
+      return;
+    }
+    const orders = manager.getRepository(PurchaseOrderEntity);
+    const linesRepo = manager.getRepository(PurchaseOrderLineEntity);
+    const order = await findOneForUpdate(manager, orders, {
+      id: purchaseOrderId,
+      tenantId,
+    });
+    if (!order) {
+      throw new NotFoundException('purchase.order.notFound');
+    }
+    if (!order.subcontractOrderId) {
+      throw new BadRequestException('purchase.order.notSubcontractLinked');
+    }
+    if (
+      order.status !== PurchaseOrderStatus.DRAFT &&
+      order.status !== PurchaseOrderStatus.PENDING_APPROVAL &&
+      order.status !== PurchaseOrderStatus.SUBMITTED &&
+      order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED &&
+      order.status !== PurchaseOrderStatus.RECEIVED
+    ) {
+      throw new BadRequestException({
+        message: 'purchase.order.cannotUnreceiveStatus',
+        args: { status: order.status },
+      });
+    }
+
+    const openInvoice = await manager.getRepository(PurchaseInvoiceEntity).findOne({
+      where: {
+        tenantId,
+        purchaseOrderId: order.id,
+        status: Not(PurchaseInvoiceStatus.CANCELLED),
+      },
+    });
+    if (openInvoice) {
+      throw new BadRequestException('purchase.order.cannotUnreceiveWithActiveInvoice');
+    }
+
+    const lines = await linesRepo.find({
+      where: { purchaseOrderId: order.id, tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    if (lines.length === 0) {
+      throw new BadRequestException('purchase.order.requiresAtLeastOneLine');
+    }
+    const line = lines[0];
+    const received = Number(line.receivedQuantity);
+    if (qty > received + 1e-9) {
+      throw new BadRequestException({
+        message: 'purchase.order.unreceiveExceedsReceived',
+        args: { qty, received, lineId: line.id },
+      });
+    }
+    line.receivedQuantity = String(
+      Math.round((received - qty + Number.EPSILON) * 10000) / 10000,
+    );
+    await linesRepo.save(line);
+
+    // Keep DRAFT/PENDING as-is; firm receive statuses roll back via applyReceiveStatus.
+    if (
+      order.status === PurchaseOrderStatus.SUBMITTED ||
+      order.status === PurchaseOrderStatus.PARTIALLY_RECEIVED ||
+      order.status === PurchaseOrderStatus.RECEIVED
+    ) {
+      const refreshed = await linesRepo.find({
+        where: { purchaseOrderId: order.id, tenantId },
+      });
+      this.applyReceiveStatus(order, refreshed);
+      await orders.save(order);
+    }
+  }
+
   private applyReceiveStatus(order: PurchaseOrderEntity, lines: PurchaseOrderLineEntity[]): void {
     const fullyReceived = lines.every(
       (line) => Number(line.receivedQuantity) >= Number(line.quantity) - 1e-9,

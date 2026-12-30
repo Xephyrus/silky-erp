@@ -64,6 +64,8 @@ export function WorkOrderManageDialog({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [completeQtyById, setCompleteQtyById] = useState<Record<string, string>>({});
   const [completeSerialsById, setCompleteSerialsById] = useState<Record<string, string>>({});
+  const [uncompleteQtyById, setUncompleteQtyById] = useState<Record<string, string>>({});
+  const [uncompleteSerialsById, setUncompleteSerialsById] = useState<Record<string, string>>({});
   /** Per work-order line id → serial codes text for issue. */
   const [issueSerialsByLineId, setIssueSerialsByLineId] = useState<Record<string, string>>({});
   /** Per work-order line id → serial codes text for unissue. */
@@ -78,7 +80,7 @@ export function WorkOrderManageDialog({
 
   async function runWoAction(
     id: string,
-    action: 'issue' | 'unissue' | 'complete' | 'scrap',
+    action: 'issue' | 'unissue' | 'complete' | 'uncomplete' | 'scrap',
     actionWo?: WorkOrderDto,
   ) {
     setBusyId(`${action}-${id}`);
@@ -210,6 +212,44 @@ export function WorkOrderManageDialog({
           return next;
         });
         setBackflushById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      } else if (action === 'uncomplete') {
+        const raw = uncompleteQtyById[id] ?? '';
+        const quantity = Number(raw);
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          throw new Error(t('manufacturing.workOrder.uncompleteQtyRequired'));
+        }
+        const uncompleteWo = actionWo ?? wo;
+        if (!uncompleteWo) {
+          throw new Error(t('manufacturing.workOrder.missing'));
+        }
+        const fgItem = itemMap.get(uncompleteWo.itemId);
+        let serialNumbers: string[] | undefined;
+        if (fgItem?.serialTracked) {
+          serialNumbers = parseSerialCodesInput(uncompleteSerialsById[id]);
+          if (serialNumbers.length !== quantity) {
+            throw new Error(t('inventory.serial.codesRequired'));
+          }
+        }
+        const updated = await workOrderApi.uncomplete(id, {
+          quantity,
+          ...(serialNumbers ? { serialNumbers } : {}),
+        });
+        onMessage(
+          t('manufacturing.workOrder.uncompleted', {
+            number: updated.number,
+            quantity,
+          }),
+        );
+        setUncompleteQtyById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setUncompleteSerialsById((prev) => {
           const next = { ...prev };
           delete next[id];
           return next;
@@ -365,6 +405,10 @@ export function WorkOrderManageDialog({
                 wo.status === WorkOrderStatus.RELEASED || wo.status === WorkOrderStatus.IN_PROGRESS;
               const canComplete = canIssue;
               const canScrap = canIssue;
+              const canUncomplete =
+                (wo.status === WorkOrderStatus.IN_PROGRESS ||
+                  wo.status === WorkOrderStatus.COMPLETED) &&
+                Number(wo.completedQuantity) > 1e-9;
               const pendingOps = (wo.operations ?? []).filter(
                 (op) => op.status === WorkOrderOperationStatus.PENDING,
               ).length;
@@ -373,6 +417,8 @@ export function WorkOrderManageDialog({
                   (wo.plannedQuantity - wo.completedQuantity - Number(wo.scrapedQuantity ?? 0)) *
                     10000,
                 ) / 10000;
+              const completedQty =
+                Math.round(Number(wo.completedQuantity) * 10000) / 10000;
               return (
                 <>
                   <DialogHeader>
@@ -740,6 +786,48 @@ export function WorkOrderManageDialog({
                               {t('manufacturing.workOrder.backflush')}
                             </FieldLabel>
                           </Field>
+                        </div>
+                      ) : null}
+                      {canUncomplete ? (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <Input
+                              className="w-28"
+                              type="number"
+                              min="0.0001"
+                              step="any"
+                              placeholder={`<=${completedQty}`}
+                              value={uncompleteQtyById[wo.id] ?? ''}
+                              onChange={(e) =>
+                                setUncompleteQtyById((prev) => ({
+                                  ...prev,
+                                  [wo.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busyId === `uncomplete-${wo.id}`}
+                              onClick={() => void runWoAction(wo.id, 'uncomplete', wo)}
+                            >
+                              {t('manufacturing.workOrder.uncomplete')}
+                            </Button>
+                          </div>
+                          {itemMap.get(wo.itemId)?.serialTracked ? (
+                            <Textarea
+                              name={`uncompleteSerials-${wo.id}`}
+                              className="min-h-14 font-mono text-xs"
+                              value={uncompleteSerialsById[wo.id] ?? ''}
+                              onChange={(e) =>
+                                setUncompleteSerialsById((prev) => ({
+                                  ...prev,
+                                  [wo.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={t('inventory.serial.codesPlaceholder')}
+                            />
+                          ) : null}
                         </div>
                       ) : null}
                       {canScrap && remaining > 0 ? (

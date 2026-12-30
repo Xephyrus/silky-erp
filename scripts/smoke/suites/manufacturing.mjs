@@ -980,10 +980,12 @@ export async function runManufacturingSuite({
       completedWo.status === 'COMPLETED' &&
       Number(completedWo.completedQuantity) === 5 &&
       Number(completedWoRetry.completedQuantity) === 5 &&
-      Math.abs(Number(completedWo.wipAmount) - 0) < 0.0001,
+      Math.abs(Number(completedWo.wipAmount) - 0) < 0.0001 &&
+      Number(completedWo.completedCostAmount) > 0,
     status: completedWo?.status,
     completedQuantity: completedWo?.completedQuantity,
     wipAmount: completedWo?.wipAmount,
+    completedCostAmount: completedWo?.completedCostAmount,
   });
 
   // labor#1 + issue#2 + labor#3 + complete#4
@@ -1152,6 +1154,176 @@ export async function runManufacturingSuite({
     ok: Math.abs(fgAfterScrap - fgBeforeScrap) < 0.0001,
     fgBefore: fgBeforeScrap,
     fgAfter: fgAfterScrap,
+  });
+
+  // --- WO FG uncomplete → unissue → cancel correction chain ---
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: componentItem.id,
+      warehouseId: warehouse.id,
+      quantity: 8,
+      reason: 'smoke uncomplete wo component stock',
+    },
+  });
+  const uncompleteWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: bom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 4,
+      notes: 'smoke wo uncomplete',
+    },
+  });
+  await submitAndApproveWorkOrder(token, uncompleteWo.id);
+  const uncompleteIssued = await req(`/work-orders/${uncompleteWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: uncompleteWo.lines[0].id,
+          quantity: 8,
+        },
+      ],
+    },
+  });
+  const uncompletePartial = await req(`/work-orders/${uncompleteWo.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  results.push({
+    step: 'work-order-partial-complete-for-uncomplete',
+    ok:
+      uncompleteIssued.status === 'IN_PROGRESS' &&
+      Number(uncompletePartial.completedQuantity) === 2 &&
+      Number(uncompletePartial.completedCostAmount) > 0,
+    completedQuantity: uncompletePartial?.completedQuantity,
+    completedCostAmount: uncompletePartial?.completedCostAmount,
+  });
+  const levelsBeforeUncomplete = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
+    { token },
+  );
+  const fgBeforeUncomplete = sumStockQty(levelsBeforeUncomplete, fgItem.id, warehouse.id);
+  const uncompletedWo = await req(`/work-orders/${uncompleteWo.id}/uncomplete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const levelsAfterUncomplete = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
+    { token },
+  );
+  const fgAfterUncomplete = sumStockQty(levelsAfterUncomplete, fgItem.id, warehouse.id);
+  results.push({
+    step: 'work-order-uncomplete',
+    ok:
+      Number(uncompletedWo.completedQuantity) === 0 &&
+      Math.abs(Number(uncompletedWo.completedCostAmount)) < 0.0001 &&
+      uncompletedWo.status === 'IN_PROGRESS' &&
+      Math.abs(fgAfterUncomplete - (fgBeforeUncomplete - 2)) < 0.0001,
+    status: uncompletedWo?.status,
+    completedQuantity: uncompletedWo?.completedQuantity,
+    fgDelta: fgAfterUncomplete - fgBeforeUncomplete,
+  });
+  const uncompleteUnissued = await req(`/work-orders/${uncompleteWo.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: uncompleteWo.lines[0].id,
+          quantity: 8,
+        },
+      ],
+    },
+  });
+  const uncompleteCancelled = await req(`/work-orders/${uncompleteWo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'work-order-uncomplete-then-unissue-cancel',
+    ok:
+      Number(uncompleteUnissued.lines?.[0]?.issuedQuantity) === 0 &&
+      uncompleteCancelled.status === 'CANCELLED',
+    issuedQuantity: uncompleteUnissued?.lines?.[0]?.issuedQuantity,
+    status: uncompleteCancelled?.status,
+  });
+
+  // --- WO uncomplete blocked while QI PENDING ---
+  const qiFg = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `QI-FG-${Date.now()}`,
+      name: 'Smoke QI FG',
+      unit: 'pcs',
+      inspectionRequired: true,
+    },
+  });
+  const qiBom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-QI-${Date.now()}`,
+      name: 'Smoke QI BOM',
+      itemId: qiFg.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: componentItem.id, quantity: 1 }],
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: componentItem.id,
+      warehouseId: warehouse.id,
+      quantity: 2,
+      reason: 'smoke qi wo component',
+    },
+  });
+  const qiWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: qiBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke qi uncomplete block',
+    },
+  });
+  await submitAndApproveWorkOrder(token, qiWo.id);
+  await req(`/work-orders/${qiWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ workOrderLineId: qiWo.lines[0].id, quantity: 1 }],
+    },
+  });
+  await req(`/work-orders/${qiWo.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  let qiUncompleteBlocked = false;
+  try {
+    await req(`/work-orders/${qiWo.id}/uncomplete`, {
+      method: 'POST',
+      token,
+      body: { quantity: 1 },
+    });
+  } catch (error) {
+    qiUncompleteBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'work-order-uncomplete-qi-pending-blocked',
+    ok: qiUncompleteBlocked,
   });
 
   const cogsShipQty = 2;
@@ -2372,6 +2544,97 @@ export async function runManufacturingSuite({
     step: 'subcontract-linked-po-invoice',
     ok: scInvoiceOk,
     totalAmount: scInvoiceTotal,
+  });
+
+  let scUnreceiveWithPiBlocked = false;
+  try {
+    await req(`/subcontract-orders/${scOrder.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: { quantity: 1 },
+    });
+  } catch (error) {
+    scUnreceiveWithPiBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'subcontract-unreceive-with-pi-blocked',
+    ok: scUnreceiveWithPiBlocked,
+  });
+
+  // --- SCO FG unreceive (no PI) ---
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: scCmp.id,
+      warehouseId: warehouse.id,
+      quantity: 4,
+      reason: 'smoke sco unreceive component',
+    },
+  });
+  const scUrOrder = await req('/subcontract-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: scBom.id,
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 2,
+      processingUnitPrice: 5,
+      notes: 'smoke sco unreceive',
+    },
+  });
+  const scUrReleased = await submitAndApproveSubcontractOrder(token, scUrOrder.id);
+  await req(`/subcontract-orders/${scUrOrder.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          subcontractOrderLineId: scUrReleased.lines[0].id,
+          quantity: 4,
+        },
+      ],
+    },
+  });
+  const scUrReceived = await req(`/subcontract-orders/${scUrOrder.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const scUrPoBefore = await req(`/purchase-orders/${scUrReleased.purchaseOrderId}`, { token });
+  const scUrLevelsBefore = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
+    { token },
+  );
+  const scUrFgBefore = sumStockQty(scUrLevelsBefore, scFg.id, warehouse.id);
+  const scUrUnreceived = await req(`/subcontract-orders/${scUrOrder.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const scUrPoAfter = await req(`/purchase-orders/${scUrReleased.purchaseOrderId}`, { token });
+  const scUrLevelsAfter = await req(
+    `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
+    { token },
+  );
+  const scUrFgAfter = sumStockQty(scUrLevelsAfter, scFg.id, warehouse.id);
+  results.push({
+    step: 'subcontract-unreceive',
+    ok:
+      Number(scUrReceived.completedQuantity) === 2 &&
+      Number(scUrReceived.completedCostAmount) > 0 &&
+      Number(scUrUnreceived.completedQuantity) === 0 &&
+      Math.abs(Number(scUrUnreceived.completedCostAmount)) < 0.0001 &&
+      scUrUnreceived.status === 'IN_PROGRESS' &&
+      Number(scUrPoBefore.lines?.[0]?.receivedQuantity) === 2 &&
+      Number(scUrPoAfter.lines?.[0]?.receivedQuantity) === 0 &&
+      Math.abs(scUrFgAfter - (scUrFgBefore - 2)) < 0.0001,
+    status: scUrUnreceived?.status,
+    completedQuantity: scUrUnreceived?.completedQuantity,
+    poReceivedBefore: scUrPoBefore?.lines?.[0]?.receivedQuantity,
+    poReceivedAfter: scUrPoAfter?.lines?.[0]?.receivedQuantity,
+    fgDelta: scUrFgAfter - scUrFgBefore,
   });
 
   // --- Subcontract backflush: receive without prior issue auto-issues shortfall ---

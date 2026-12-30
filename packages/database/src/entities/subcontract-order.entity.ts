@@ -63,6 +63,19 @@ export class SubcontractOrderEntity extends TenantBaseEntity {
   })
   wipAmount!: string;
 
+  /**
+   * Cumulative WIP released into FG on receive (for proportional unreceive).
+   * Legacy rows stay 0; unreceive requires a post-migration snapshot.
+   */
+  @Column({
+    name: 'completed_cost_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  completedCostAmount!: string;
+
   /** Monotonic seq for subcontract_* GL sourceId. */
   @Column({ name: 'gl_event_seq', type: 'int', default: 0 })
   glEventSeq!: number;

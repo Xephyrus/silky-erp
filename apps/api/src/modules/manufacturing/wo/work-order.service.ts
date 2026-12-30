@@ -226,6 +226,7 @@ export class WorkOrderService {
           status: WorkOrderStatus.DRAFT,
           plannedQuantity: String(plannedQuantity),
           completedQuantity: '0',
+          completedCostAmount: '0',
           notes,
           dueDate,
         }),
