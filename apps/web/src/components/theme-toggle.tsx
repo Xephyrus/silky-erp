@@ -15,7 +15,14 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon-sm"
-      onClick={(event) => toggleTheme(event)}
+      className="[view-transition-name:none]"
+      onClick={(event) =>
+        toggleTheme({
+          clientX: event.clientX,
+          clientY: event.clientY,
+          currentTarget: event.currentTarget,
+        })
+      }
       aria-label={label}
       title={label}
     >

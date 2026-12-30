@@ -57,12 +57,30 @@
 - 新增组件：在 `apps/web` 下执行 `pnpm dlx shadcn@latest add <name>`（双份 `components.json` 会把 UI 写入 `packages/ui`）。
 - 兼容 Button：`import { Button } from '@silky/ui'` 仍支持 `primary|secondary|ghost|destructive`（映射到 shadcn `default|outline|ghost|destructive`）。
 - 语义色：`--primary` = SAP blue（深色用 sky）；主题在 `packages/ui/src/styles/globals.css`。
-- 主题切换使用整页 View Transition 圆形扩散，不要给每个组件添加不同的主题色 transition；切换快照期间会禁用组件 transition，且尊重系统减少动态效果设置。浏览器不支持 View Transition 时直接切换。
+- 主题切换（View Transition 圆形扩散）约定与真机坑见下节「主题切换动画」。
 - 滚动条使用原生滚动行为和主题语义色，不引入自绘滚动逻辑；主题变量变化应同步更新滚动条颜色。
 - Agent skill：仓库内 [`.cursor/skills/shadcn`](../.cursor/skills/shadcn/SKILL.md)（官方 [shadcn-ui/ui](https://github.com/shadcn-ui/ui)）。
 - 卡片仅包裹清晰交互单元；默认列表/详情不是卡片墙。
 - 空状态：短说明 + 一个 CTA。
 - 加载：表格用骨架；保留状态占位并协调首屏请求，避免接口分批返回导致页面结构反复显隐；除首次鉴权外少用整页 spinner。
+
+### 主题切换动画
+
+实现：`ThemeProvider` / `ThemeToggle`（`apps/web`）+ `packages/ui/src/styles/globals.css` 中 `silky-theme-reveal`。
+
+**设计（勿改视觉契约）**
+
+- 整页 View Transition **圆形扩散**，从主题按钮中心展开；明→暗 / 暗→明沿用现有 old/new 角色（扩散 vs 反向收缩）。
+- 不要给各业务组件单独加主题色 transition；`html.theme-snapshot` 期间禁用组件 transition；尊重 `prefers-reduced-motion`；无 View Transition API 时瞬时切换。
+- 不要用「动画期间隐藏主题按钮 / 推迟换图标」等方式掩盖引擎 bug——那会偏离原设计。
+
+**实现约束（真机）**
+
+- **圆心用百分比，勿在 VT 伪元素上依赖 `px`**：Chrome（约 148+，含 Android）会把 `clip-path` 里的 `px` 按设备像素解析，高 DPR 下圆心/半径约缩小一半，右侧按钮看起来像从中间偏左冒出。可注入烘焙了 `%` 的 `@keyframes`（VT 伪元素常不继承 `html` 上的 CSS 变量）。
+- **按「上方地址栏占用高度」补偿，勿按浏览器品牌一刀切**：View Transition 使用 Snapshot Containing Block（可含顶栏区域），`getBoundingClientRect` / 点击坐标是布局视口。顶栏在上方（Chrome、多数国产）时圆心会偏上；底栏在下方（如夸克）时布局与快照顶对齐，无需下移。用布局 `(0,0)` 探针的 VT group translate，或「快照高度 − 布局高度」仅在顶栏占用时作 inset；夸克 / 微信 WebView 等快照≈布局则 inset 为 0。
+- **只动画 `root`**：`::view-transition-new/old(*)` 默认 `animation: none`，圆圈只挂在 `(root)`。主题按钮设 `view-transition-name: none`，避免月亮/太阳各自成层、一黑一白叠在一起。
+- 顶栏图标按钮（含主题/语言）：避免 `active:translate-y-px` 位移反馈（在 `bg-muted` 顶栏上像抖动）；图标 ghost 用前景 wash 作按下态。
+- **连点与清理**：扩散进行中忽略重复点击；结束或卸载时清掉原点探针、注入的 keyframes、`theme-snapshot`，避免残留。
 
 ## 字体与密度
 

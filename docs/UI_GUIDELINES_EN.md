@@ -57,12 +57,30 @@ Admin ERP UI — prioritize clarity, density control, and brand consistency over
 - Add components from `apps/web` with `pnpm dlx shadcn@latest add <name>` (dual `components.json` routes UI into `packages/ui`).
 - Compatibility Button: `import { Button } from '@silky/ui'` still accepts `primary|secondary|ghost|destructive` (mapped to shadcn `default|outline|ghost|destructive`).
 - Semantic color: `--primary` = SAP blue (sky in dark); theme in `packages/ui/src/styles/globals.css`.
-- Theme changes use a page-level View Transition circular reveal. Do not add independent color transitions to each component; component transitions are disabled while the snapshot is captured, and reduced-motion preferences are respected. Browsers without View Transition support switch immediately.
+- Theme toggle (View Transition circular reveal): see “Theme toggle animation” below for the contract and mobile pitfalls.
 - Keep native scrolling with theme-aware scrollbar colors; do not introduce custom JavaScript scrolling behavior.
 - Agent skill: in-repo [`.cursor/skills/shadcn`](../.cursor/skills/shadcn/SKILL.md) (upstream [shadcn-ui/ui](https://github.com/shadcn-ui/ui)).
 - Cards only when they wrap a clear interactive unit; default list/detail is not a card wall.
 - Empty states: short explanation + one CTA.
 - Loading: use table skeletons and stable status placeholders; coordinate initial requests to avoid repeatedly showing/hiding page sections as APIs resolve. Avoid full-page spinners except initial auth bootstrap.
+
+### Theme toggle animation
+
+Implementation: `ThemeProvider` / `ThemeToggle` (`apps/web`) + `silky-theme-reveal` in `packages/ui/src/styles/globals.css`.
+
+**Design (do not change the visual contract)**
+
+- Page-level View Transition **circular reveal** from the theme control centre; light→dark / dark→light keep the existing old/new roles (expand vs reverse shrink).
+- Do not add per-component theme color transitions; disable component transitions under `html.theme-snapshot`; respect `prefers-reduced-motion`; switch instantly when View Transition is unavailable.
+- Do not paper over engine bugs by hiding the theme control or deferring the sun/moon swap during the reveal — that diverges from the original design.
+
+**Implementation constraints (real devices)**
+
+- **Use percentages for the clip origin; do not rely on `px` alone on VT pseudos**: Chrome (~148+, including Android) often resolves `clip-path` `px` as device pixels, so centre/radius shrink by ~DPR and a right-side control looks mid-left. Inject baked `%` `@keyframes` when needed (VT pseudos often do not inherit CSS variables from `html`).
+- **Compensate for top URL-bar height, not by browser brand**: View Transition uses the Snapshot Containing Block (may include the top chrome); `getBoundingClientRect` / click coords are layout-viewport-relative. With a top bar (Chrome, many CN browsers) the circle sits too high; with a bottom bar (e.g. Quark) layout and snapshot tops align — no downward shift. Measure via a layout `(0,0)` probe’s VT group translate, or `snapshotHeight − layoutHeight` only when that gap is top chrome; Quark / WeChat WebView with SCB ≈ layout keep inset 0.
+- **Animate `root` only**: default `animation: none` on `::view-transition-new/old(*)`; attach the circle only to `(root)`. Theme control uses `view-transition-name: none` so moon/sun do not become separate layers (black + white dual glyphs).
+- Header icon buttons (theme / locale): avoid `active:translate-y-px` (reads as jitter on `bg-muted`); use a foreground wash for ghost press feedback.
+- **Re-entry and cleanup**: ignore repeat clicks while a reveal is in flight; on finish or unmount remove the origin probe, injected keyframes, and `theme-snapshot`.
 
 ## Typography & density
 

@@ -6,29 +6,31 @@ import type { LoginResponse, PageMeta, RefreshResponse } from '@silky/contracts'
 /**
  * Resolve the API base for browser clients.
  *
- * - HTTPS pages must not call an HTTP backend directly (mixed content). For
- *   non-local hosted frontends (Netlify), use the same-origin `/api/v1` route
- *   that Netlify proxies to the Aliyun nginx port 80.
- * - Local dev keeps calling the local API on :3333.
- * - An explicit absolute HTTPS API base is still respected.
+ * - Non-loopback page hosts (LAN IP / phone / Netlify): always same-origin
+ *   `/api/v1` so the device never calls the *device's* localhost. Next `rewrites`
+ *   (dev) or edge nginx/Netlify proxy forward to the real API.
+ * - HTTPS pages must not call an HTTP backend directly (mixed content).
+ * - Loopback local dev may call `NEXT_PUBLIC_API_URL` or `http://localhost:3333`.
  */
 function resolveApiBase(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
-  if (configured) {
+
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+    if (!isLoopback) {
+      return '/api/v1';
+    }
     if (
-      typeof window !== 'undefined' &&
       window.location.protocol === 'https:' &&
-      configured.startsWith('http://')
+      configured?.startsWith('http://')
     ) {
       return '/api/v1';
     }
-    return configured.replace(/\/+$/, '');
   }
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') {
-      return '/api/v1';
-    }
+
+  if (configured) {
+    return configured.replace(/\/+$/, '');
   }
   return 'http://localhost:3333/api/v1';
 }

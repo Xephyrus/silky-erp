@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, cn } from '@silky/ui';
+import { Button } from '@silky/ui';
 import type { Locale } from '@silky/i18n';
 import { useLocale } from './locale-provider';
 import { LanguageIcon } from '../../components/ui-icons';
@@ -16,7 +16,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
       type="button"
       variant="ghost"
       size="icon-sm"
-      className={cn(className)}
+      className={className}
       aria-label={`${label}: ${nextLabel}`}
       title={`${label}: ${nextLabel}`}
       onClick={() => setLocale(next)}

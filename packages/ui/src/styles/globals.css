@@ -224,36 +224,35 @@
   }
 }
 
-html::view-transition-old(*) {
+/* Same reveal roles as the original design; `root` only so icons are not dual-layered. */
+::view-transition-old(*),
+::view-transition-new(*) {
   animation: none;
 }
 
-html::view-transition-new(*) {
-  animation: silky-theme-reveal 500ms ease-in both;
+::view-transition-old(silky-theme-origin-probe),
+::view-transition-new(silky-theme-origin-probe) {
+  opacity: 0;
 }
 
-html::view-transition-old(root) {
+::view-transition-old(root) {
   z-index: 1;
-}
-
-html::view-transition-new(root) {
-  z-index: 9999;
-}
-
-html.dark::view-transition-old(*) {
-  animation: silky-theme-reveal 500ms ease-in reverse both;
-}
-
-html.dark::view-transition-new(*) {
   animation: none;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  animation: silky-theme-reveal 500ms ease-in both;
 }
 
 html.dark::view-transition-old(root) {
   z-index: 9999;
+  animation: silky-theme-reveal 500ms ease-in reverse both;
 }
 
 html.dark::view-transition-new(root) {
   z-index: 1;
+  animation: none;
 }
 
 html.theme-snapshot *,
@@ -262,13 +261,15 @@ html.theme-snapshot *::after {
   transition: none !important;
 }
 
+/* % units: Chrome VT resolves px as device pixels (DPR skew). */
 @keyframes silky-theme-reveal {
   from {
-    clip-path: circle(0 at var(--theme-transition-x) var(--theme-transition-y));
+    clip-path: circle(0% at var(--theme-transition-x, 50%) var(--theme-transition-y, 50%));
   }
   to {
     clip-path: circle(
-      var(--theme-transition-radius) at var(--theme-transition-x) var(--theme-transition-y)
+      var(--theme-transition-radius, 150%) at var(--theme-transition-x, 50%)
+        var(--theme-transition-y, 50%)
     );
   }
 }
