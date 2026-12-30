@@ -188,6 +188,21 @@ export class FinanceArApController {
     };
   }
 
+  @Post('sales-invoices/:id/payments/:paymentId/reverse')
+  @RequirePermissions('sales_invoice:update')
+  async reverseSalesPayment(
+    @Param('id') id: string,
+    @Param('paymentId') paymentId: string,
+  ): Promise<ApiSuccess<SalesInvoiceDto>> {
+    return {
+      data: await this.financeService.reverseSalesPayment(
+        RequestContext.currentTenantId(),
+        id,
+        paymentId,
+      ),
+    };
+  }
+
   @Get('customer-advances')
   @RequirePermissions('customer_advance:read')
   async listCustomerAdvances(
@@ -393,6 +408,21 @@ export class FinanceArApController {
         RequestContext.currentTenantId(),
         id,
         body,
+      ),
+    };
+  }
+
+  @Post('purchase-invoices/:id/payments/:paymentId/reverse')
+  @RequirePermissions('purchase_invoice:update')
+  async reversePurchasePayment(
+    @Param('id') id: string,
+    @Param('paymentId') paymentId: string,
+  ): Promise<ApiSuccess<PurchaseInvoiceDto>> {
+    return {
+      data: await this.financeService.reversePurchasePayment(
+        RequestContext.currentTenantId(),
+        id,
+        paymentId,
       ),
     };
   }

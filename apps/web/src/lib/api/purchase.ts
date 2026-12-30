@@ -177,6 +177,8 @@ export const purchaseInvoiceApi = {
   cancel: (id: string) => apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/cancel`, {}),
   recordPayment: (id: string, body: RecordPurchasePaymentRequest) =>
     apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/payments`, body),
+  reversePayment: (id: string, paymentId: string) =>
+    apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/payments/${paymentId}/reverse`, {}),
 };
 
 export const purchaseDebitNoteApi = {

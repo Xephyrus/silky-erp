@@ -658,6 +658,71 @@ export class ArInvoiceService {
     });
   }
 
+  async reverseSalesPayment(
+    tenantId: string,
+    invoiceId: string,
+    paymentId: string,
+  ): Promise<SalesInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(SalesInvoiceEntity);
+      const payments = manager.getRepository(SalesPaymentEntity);
+
+      const row = await findOneForUpdate(manager, invoices, { id: invoiceId, tenantId });
+      if (!row) {
+        throw new NotFoundException('sales.invoice.notFound');
+      }
+      if (
+        row.status !== SalesInvoiceStatus.ISSUED &&
+        row.status !== SalesInvoiceStatus.PARTIALLY_PAID &&
+        row.status !== SalesInvoiceStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'sales.invoice.cannotRecordPaymentStatus',
+          args: { status: row.status },
+        });
+      }
+
+      const payment = await findOneForUpdate(manager, payments, {
+        id: paymentId,
+        salesInvoiceId: row.id,
+        tenantId,
+        reversedAt: IsNull(),
+      });
+      if (!payment) {
+        throw new NotFoundException('finance.payment.notFound');
+      }
+
+      const amount = round4(Number(payment.amount));
+      const paid = round4(Number(row.paidAmount));
+      if (amount > paid + 1e-9) {
+        throw new BadRequestException('finance.payment.inconsistent');
+      }
+
+      row.paidAmount = String(round4(paid - amount));
+      applyIssuedDocPaidStatus(row, {
+        paid: SalesInvoiceStatus.PAID,
+        partiallyPaid: SalesInvoiceStatus.PARTIALLY_PAID,
+        issued: SalesInvoiceStatus.ISSUED,
+      });
+      const saved = await invoices.save(row);
+
+      payment.reversedAt = new Date();
+      await payments.save(payment);
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'sales_payment',
+        payment.id,
+        manager,
+      );
+
+      const paymentRows = await payments.find({
+        where: { salesInvoiceId: saved.id, tenantId },
+        order: { paidAt: 'ASC' },
+      });
+      return this.toSalesInvoiceDto(saved, paymentRows);
+    });
+  }
+
   private assertSalesOrderBillable(order: SalesOrderEntity): void {
     if (
       order.status !== SalesOrderStatus.PARTIALLY_SHIPPED &&
@@ -772,6 +837,7 @@ export class ArInvoiceService {
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
       bankAccountId: row.bankAccountId ?? null,
+      reversedAt: row.reversedAt?.toISOString() ?? null,
     };
   }
 }

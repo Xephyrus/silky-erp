@@ -226,6 +226,22 @@ export function SalesInvoicesPanel({
     }
   }
 
+  async function onReverseSalesPayment(doc: SalesInvoiceDto, paymentId: string) {
+    if (!window.confirm(t('finance.payment.reverseConfirm'))) return;
+    onError(null);
+    onMessage(null);
+    setBusyId(`pay-reverse-${paymentId}`);
+    try {
+      await salesInvoiceApi.reversePayment(doc.id, paymentId);
+      onMessage(t('finance.payment.reversedSuccess'));
+      await onRefresh();
+    } catch (err) {
+      onError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="panel">
       <h2>{t('sales.invoice.title')}</h2>
@@ -454,6 +470,40 @@ export function SalesInvoicesPanel({
                             {t('sales.invoice.pay')}
                           </Button>
                         </>
+                      ) : null}
+                      {(doc.payments ?? []).length > 0 ? (
+                        <div className="grid w-full gap-1">
+                          {doc.payments.map((payment) => (
+                            <div
+                              key={payment.id}
+                              className={
+                                payment.reversedAt
+                                  ? 'text-muted-foreground flex flex-wrap items-center gap-2 text-xs line-through'
+                                  : 'flex flex-wrap items-center gap-2 text-xs'
+                              }
+                            >
+                              <span>
+                                {t('finance.payment.entry', {
+                                  amount: formatMoney(payment.amount),
+                                  paidAt: payment.paidAt.slice(0, 10),
+                                })}
+                              </span>
+                              {payment.reversedAt ? (
+                                <span>{t('finance.payment.reversed')}</span>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busyId === `pay-reverse-${payment.id}`}
+                                  onClick={() => void onReverseSalesPayment(doc, payment.id)}
+                                >
+                                  {t('finance.payment.reverse')}
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
                   </TableCell>

@@ -149,7 +149,7 @@ flowchart TD
 
 - 收货锁定履约仓；可部分收；`unreceive` 反向出库（有 PENDING 质检或未取消账单则拦）。
 - 收货可选本位币运费/杂费，按本次实际收货行分摊（`VALUE` 默认=收货数量×PO 单价权重；`QUANTITY`=收货数量权重），只并入所收物料的移动平均 `unitCost`，不改 PO 单价/金额或应付金额；PO 行记录 `receiveCostLayers`，`unreceive` 按 LIFO 回滚 `unitCost`（含运费份额；无层旧数据仅按单价回退）；不另建落地成本台账。
-- 账单带行（开账数量/单价）；默认按剩余可开量（已收−已开票量）× PO 单价种子；**三单匹配 lite**：相对 PO 行已收量与单价按租户容差（数量%/单价%）硬校验，超限拦提交与批准；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）。
+- 账单带行（开账数量/单价）；默认按剩余可开量（已收−已开票量）× PO 单价种子；**三单匹配 lite**：相对 PO 行已收量与单价按租户容差（数量%/单价%）硬校验，超限拦提交与批准；可部分收货后分批开；同一 PO 同时至多一张 DRAFT/`PENDING_APPROVAL`（`active_source_key` 防重，签发后释放；create 亦拦 PENDING 防重叠待审）；签发过账本位币；付款可选银行账户（缺省贷 1001）；现金付款可 `POST .../payments/:paymentId/reverse`（写 `reversed_at`、回退 `paidAmount`/状态并反冲 GL）。
 - 供应商主档可设账期（净 N 天）；签发时写入账单 `dueDate`；账龄按到期日计逾期天（按 `BUSINESS_TIMEZONE` 自然日，当地午夜翻转）。
 
 ### 3.2 采购退货 → 借项
@@ -196,7 +196,7 @@ flowchart TD
 - 确认锁仓并 FIFO 预留；出货先释放预留再 OUTBOUND，并按 `unitCost` 过 COGS（`Dr 6402/Cr 1405`）。
 - `unship` 反向入库并恢复预留；有未取消发票则拦。
 - 发票可按未开票已发量分批开；同一 SO 同时至多一张 DRAFT/`PENDING_APPROVAL`（create 亦拦 PENDING）。
-- 收款可选银行账户（缺省借 1001）。
+- 收款可选银行账户（缺省借 1001）；现金收款可 `POST .../payments/:paymentId/reverse`（写 `reversed_at`、回退 `paidAmount`/状态并反冲 GL；账龄 asOf 忽略已撤销付款）。
 - 客户主档可设账期（净 N 天）；签发时写入发票 `dueDate`（可覆盖）；账龄按到期日计逾期天（按 `BUSINESS_TIMEZONE` 自然日，当地午夜翻转）。
 
 ### 4.2 销售退货 → 贷项

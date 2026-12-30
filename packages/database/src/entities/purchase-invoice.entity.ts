@@ -128,4 +128,8 @@ export class PurchasePaymentEntity extends TenantBaseEntity {
   /** Optional bank account; null → GL posts credit 1001. */
   @Column({ name: 'bank_account_id', type: 'varchar', length: 36, nullable: true })
   bankAccountId!: string | null;
+
+  /** Soft reverse; null means still applied to invoice paidAmount. */
+  @Column({ name: 'reversed_at', type: dateTimeType(), nullable: true })
+  reversedAt!: Date | null;
 }

@@ -127,6 +127,14 @@ export class FinanceService {
     return this.arInvoices.recordSalesPayment(tenantId, id, input);
   }
 
+  reverseSalesPayment(
+    tenantId: string,
+    id: string,
+    paymentId: string,
+  ): ReturnType<ArInvoiceService['reverseSalesPayment']> {
+    return this.arInvoices.reverseSalesPayment(tenantId, id, paymentId);
+  }
+
   listSalesCreditNotes(
     tenantId: string,
     query: ListSalesCreditNotesQuery = {},
@@ -317,6 +325,14 @@ export class FinanceService {
     input: RecordPurchasePaymentRequest,
   ): ReturnType<ApInvoiceService['recordPurchasePayment']> {
     return this.apInvoices.recordPurchasePayment(tenantId, id, input);
+  }
+
+  reversePurchasePayment(
+    tenantId: string,
+    id: string,
+    paymentId: string,
+  ): ReturnType<ApInvoiceService['reversePurchasePayment']> {
+    return this.apInvoices.reversePurchasePayment(tenantId, id, paymentId);
   }
 
   listPurchaseDebitNotes(

@@ -219,7 +219,7 @@ export class AgingService {
                 salesInvoiceId: In(invoiceIds),
                 paidAt: LessThanOrEqual(asOfEnd),
               },
-              select: ['salesInvoiceId', 'amount'],
+              select: ['salesInvoiceId', 'amount', 'reversedAt'],
             }),
         creditNotes.length === 0
           ? Promise.resolve([])
@@ -267,6 +267,9 @@ export class AgingService {
               select: ['salesCreditNoteId', 'salesInvoiceId', 'amount', 'reversedAt'],
             }),
       ]);
+    const activeInvoicePayments = invoicePayments.filter(
+      (row) => !row.reversedAt || row.reversedAt > asOfEnd,
+    );
     const activeInvoiceAdvanceApps = invoiceAdvanceApps.filter(
       (row) => !row.reversedAt || row.reversedAt > asOfEnd,
     );
@@ -274,7 +277,7 @@ export class AgingService {
       (row) => !row.reversedAt || row.reversedAt > asOfEnd,
     );
     const paidInvoiceByInvoice = this.sumPayments(
-      [...invoicePayments, ...activeInvoiceAdvanceApps, ...activeCreditNoteApps],
+      [...activeInvoicePayments, ...activeInvoiceAdvanceApps, ...activeCreditNoteApps],
       (row) => row.salesInvoiceId,
     );
     const paidCreditNoteById = this.sumPayments(
@@ -364,7 +367,7 @@ export class AgingService {
                 purchaseInvoiceId: In(invoiceIds),
                 paidAt: LessThanOrEqual(asOfEnd),
               },
-              select: ['purchaseInvoiceId', 'amount'],
+              select: ['purchaseInvoiceId', 'amount', 'reversedAt'],
             }),
         debitNotes.length === 0
           ? Promise.resolve([])
@@ -412,6 +415,9 @@ export class AgingService {
               select: ['purchaseDebitNoteId', 'purchaseInvoiceId', 'amount', 'reversedAt'],
             }),
       ]);
+    const activePurchasePayments = invoicePayments.filter(
+      (row) => !row.reversedAt || row.reversedAt > asOfEnd,
+    );
     const activeInvoiceAdvanceApps = invoiceAdvanceApps.filter(
       (row) => !row.reversedAt || row.reversedAt > asOfEnd,
     );
@@ -419,7 +425,7 @@ export class AgingService {
       (row) => !row.reversedAt || row.reversedAt > asOfEnd,
     );
     const paidInvoiceById = this.sumPayments(
-      [...invoicePayments, ...activeInvoiceAdvanceApps, ...activeDebitNoteApps],
+      [...activePurchasePayments, ...activeInvoiceAdvanceApps, ...activeDebitNoteApps],
       (row) => row.purchaseInvoiceId,
     );
     const paidDebitNoteById = this.sumPayments(

@@ -18,6 +18,8 @@ export interface SalesPaymentDto extends TenantScoped {
   notes: string | null;
   /** Bank account used for GL debit; null means default cash 1001. */
   bankAccountId: string | null;
+  /** ISO timestamp when soft-reversed; null if still applied. */
+  reversedAt: string | null;
 }
 
 export interface SalesInvoiceDto extends TenantScoped {
@@ -88,6 +90,8 @@ export interface PurchasePaymentDto extends TenantScoped {
   notes: string | null;
   /** Bank account used for GL credit; null means default cash 1001. */
   bankAccountId: string | null;
+  /** ISO timestamp when soft-reversed; null if still applied. */
+  reversedAt: string | null;
 }
 
 export interface PurchaseInvoiceLineDto extends TenantScoped {

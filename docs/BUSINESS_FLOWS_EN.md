@@ -150,7 +150,7 @@ Notes:
 - First receive locks warehouse; partial OK; `unreceive` reverses (blocked by PENDING QI or active invoice).
 - Receive may include optional base-currency freight/other charges allocated across the lines actually received (`VALUE` default = received qty × PO unitPrice weight; `QUANTITY` = received qty weight) and blended only into the items' moving-average `unitCost`; PO prices/amounts and AP amounts are unchanged; PO lines store `receiveCostLayers` so `unreceive` LIFO-rolls back `unitCost` (including landed share; legacy lineless layers fall back to unit price only); no separate landed-cost ledger.
 - Invoices have lines (billed qty/price); default seed = remaining receivable (received − already billed) × PO unit price; **three-way match lite** hard-checks vs PO received qty/price using tenant qty%/price% tolerances on submit and approve; segment invoices after later receives; one DRAFT/`PENDING_APPROVAL` per PO at a time (`active_source_key` released after issue; create also blocks PENDING); issue posts in base currency.
-- Payments may optionally select a bank account (default credit GL 1001).
+- Payments may optionally select a bank account (default credit GL 1001); cash payments may `POST .../payments/:paymentId/reverse` (`reversed_at`, restore `paidAmount`/status, reverse GL).
 - Vendor master may set payment terms (net N days); issue stamps bill `dueDate`; aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
 
 ### 3.2 Purchase return → debit note
@@ -191,7 +191,7 @@ flowchart TD
   SI_Issued -->|payments| SI_Paid[PARTIALLY_PAID_or_PAID]
 ```
 
-Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001). Customer master may set payment terms (net N days); issue stamps invoice `dueDate` (overridable); aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
+Confirm reserves ATP; ship releases then OUTBOUND + COGS at `unitCost`. Invoices may split on unbilled shipped qty; one DRAFT/`PENDING_APPROVAL` per SO at a time (create also blocks PENDING). Receipts may optionally select a bank account (default debit GL 1001); cash receipts may `POST .../payments/:paymentId/reverse` (`reversed_at`, restore `paidAmount`/status, reverse GL; aging asOf ignores reversed payments). Customer master may set payment terms (net N days); issue stamps invoice `dueDate` (overridable); aging uses days past due in `BUSINESS_TIMEZONE` calendar days, rolling at local midnight.
 
 ### 4.2 Sales return → credit note
 

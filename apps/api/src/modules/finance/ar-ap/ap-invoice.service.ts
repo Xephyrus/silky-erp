@@ -860,6 +860,71 @@ export class ApInvoiceService {
     });
   }
 
+  async reversePurchasePayment(
+    tenantId: string,
+    invoiceId: string,
+    paymentId: string,
+  ): Promise<PurchaseInvoiceDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const invoices = manager.getRepository(PurchaseInvoiceEntity);
+      const payments = manager.getRepository(PurchasePaymentEntity);
+
+      const row = await findOneForUpdate(manager, invoices, { id: invoiceId, tenantId });
+      if (!row) {
+        throw new NotFoundException('purchase.invoice.notFound');
+      }
+      if (
+        row.status !== PurchaseInvoiceStatus.ISSUED &&
+        row.status !== PurchaseInvoiceStatus.PARTIALLY_PAID &&
+        row.status !== PurchaseInvoiceStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'purchase.invoice.cannotRecordPaymentStatus',
+          args: { status: row.status },
+        });
+      }
+
+      const payment = await findOneForUpdate(manager, payments, {
+        id: paymentId,
+        purchaseInvoiceId: row.id,
+        tenantId,
+        reversedAt: IsNull(),
+      });
+      if (!payment) {
+        throw new NotFoundException('finance.payment.notFound');
+      }
+
+      const amount = round4(Number(payment.amount));
+      const paid = round4(Number(row.paidAmount));
+      if (amount > paid + 1e-9) {
+        throw new BadRequestException('finance.payment.inconsistent');
+      }
+
+      row.paidAmount = String(round4(paid - amount));
+      applyIssuedDocPaidStatus(row, {
+        paid: PurchaseInvoiceStatus.PAID,
+        partiallyPaid: PurchaseInvoiceStatus.PARTIALLY_PAID,
+        issued: PurchaseInvoiceStatus.ISSUED,
+      });
+      const saved = await invoices.save(row);
+
+      payment.reversedAt = new Date();
+      await payments.save(payment);
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'purchase_payment',
+        payment.id,
+        manager,
+      );
+
+      const paymentRows = await payments.find({
+        where: { purchaseInvoiceId: saved.id, tenantId },
+        order: { paidAt: 'ASC' },
+      });
+      return await this.toPurchaseInvoiceDto(saved, paymentRows);
+    });
+  }
+
   private assertPurchaseOrderBillable(order: PurchaseOrderEntity): void {
     if (
       order.status !== PurchaseOrderStatus.PARTIALLY_RECEIVED &&
@@ -1292,6 +1357,7 @@ export class ApInvoiceService {
       paidAt: row.paidAt.toISOString(),
       notes: row.notes ?? null,
       bankAccountId: row.bankAccountId ?? null,
+      reversedAt: row.reversedAt?.toISOString() ?? null,
     };
   }
 }

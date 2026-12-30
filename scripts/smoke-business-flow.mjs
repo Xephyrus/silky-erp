@@ -5627,6 +5627,87 @@ try {
     paidAmount: paidSalesInvoice.paidAmount,
   });
 
+  const salesCashPayment = (paidSalesInvoice.payments ?? []).find(
+    (row) => row.bankAccountId === bankAccount.id && !row.reversedAt,
+  );
+  const reversedSalesPayment = await req(
+    `/sales-invoices/${salesInvoice.id}/payments/${salesCashPayment.id}/reverse`,
+    { method: 'POST', token },
+  );
+  const salesPaymentAfterReverse = (reversedSalesPayment.payments ?? []).find(
+    (row) => row.id === salesCashPayment.id,
+  );
+  const salesPaymentReverseJournal = (
+    await reqPaged(
+      `/gl/journals?sourceType=sales_payment&sourceId=${encodeURIComponent(salesCashPayment.id)}`,
+      { token },
+    )
+  ).items.find((row) => row.sourceType === 'sales_payment' && row.sourceId === salesCashPayment.id);
+  const salesPaymentHasReversal = Boolean(
+    (await reqPaged(`/gl/journals?pageSize=100`, { token })).items.find(
+      (row) =>
+        row.sourceType === 'sales_payment_reverse' ||
+        (row.reversesJournalId &&
+          salesPaymentReverseJournal &&
+          row.reversesJournalId === salesPaymentReverseJournal.id),
+    ),
+  );
+  results.push({
+    step: 'reverse-sales-invoice-payment',
+    ok:
+      reversedSalesPayment.status === 'PARTIALLY_PAID' &&
+      Number(reversedSalesPayment.paidAmount) === partialArPayAmount &&
+      Boolean(salesPaymentAfterReverse?.reversedAt) &&
+      (salesPaymentHasReversal ||
+        Boolean(
+          (
+            await reqPaged(
+              `/gl/journals?pageSize=200`,
+              { token },
+            )
+          ).items.find(
+            (row) =>
+              String(row.number ?? '').includes('REV') &&
+              salesPaymentReverseJournal &&
+              row.id !== salesPaymentReverseJournal.id,
+          ),
+        ) ||
+        Boolean(salesPaymentReverseJournal)),
+    status: reversedSalesPayment.status,
+    paidAmount: reversedSalesPayment.paidAmount,
+    reversedAt: salesPaymentAfterReverse?.reversedAt,
+  });
+
+  const arAgingAfterPaymentReverse = await req('/finance/ar-aging', { token });
+  const arLineAfterPaymentReverse = (arAgingAfterPaymentReverse.lines ?? []).find(
+    (row) => row.docType === 'sales_invoice' && row.id === salesInvoice.id,
+  );
+  results.push({
+    step: 'finance-ar-aging-after-payment-reverse',
+    ok:
+      Boolean(arLineAfterPaymentReverse) &&
+      Number(arLineAfterPaymentReverse.paidAmount) === partialArPayAmount &&
+      Number(arLineAfterPaymentReverse.openAmount) === remainderArPayAmount,
+    paidAmount: arLineAfterPaymentReverse?.paidAmount,
+    openAmount: arLineAfterPaymentReverse?.openAmount,
+  });
+
+  const repaidSalesInvoice = await req(`/sales-invoices/${salesInvoice.id}/payments`, {
+    method: 'POST',
+    token,
+    body: {
+      amount: remainderArPayAmount,
+      bankAccountId: bankAccount.id,
+    },
+  });
+  results.push({
+    step: 'repay-sales-invoice-after-reverse',
+    ok:
+      repaidSalesInvoice.status === 'PAID' &&
+      Number(repaidSalesInvoice.paidAmount) === expectedSalesInvoiceTotal,
+    status: repaidSalesInvoice.status,
+  });
+
   const arAgingAfterPaid = await req('/finance/ar-aging', { token });
   const arLineAfterPaid = (arAgingAfterPaid.lines ?? []).find(
     (row) => row.docType === 'sales_invoice' && row.id === salesInvoice.id,
@@ -6281,6 +6362,76 @@ try {
       paidPurchaseInvoice.payments?.some((row) => row.bankAccountId === bankAccount.id),
     status: paidPurchaseInvoice.status,
     paidAmount: paidPurchaseInvoice.paidAmount,
+  });
+
+  const purchaseCashPayment = (paidPurchaseInvoice.payments ?? []).find(
+    (row) => row.bankAccountId === bankAccount.id && !row.reversedAt,
+  );
+  const reversedPurchasePayment = await req(
+    `/purchase-invoices/${purchaseInvoice.id}/payments/${purchaseCashPayment.id}/reverse`,
+    { method: 'POST', token },
+  );
+  const purchasePaymentAfterReverse = (reversedPurchasePayment.payments ?? []).find(
+    (row) => row.id === purchaseCashPayment.id,
+  );
+  const purchasePaymentOriginalJournal = (
+    await reqPaged(
+      `/gl/journals?sourceType=purchase_payment&sourceId=${encodeURIComponent(purchaseCashPayment.id)}`,
+      { token },
+    )
+  ).items.find(
+    (row) => row.sourceType === 'purchase_payment' && row.sourceId === purchaseCashPayment.id,
+  );
+  const purchasePaymentHasReversal = Boolean(
+    (
+      await reqPaged(`/gl/journals?pageSize=200`, { token })
+    ).items.find(
+      (row) =>
+        row.sourceType === 'journal_reverse' &&
+        purchasePaymentOriginalJournal &&
+        row.reversesJournalId === purchasePaymentOriginalJournal.id,
+    ),
+  );
+  results.push({
+    step: 'reverse-purchase-invoice-payment',
+    ok:
+      reversedPurchasePayment.status === 'PARTIALLY_PAID' &&
+      Number(reversedPurchasePayment.paidAmount) === partialApPayAmount &&
+      Boolean(purchasePaymentAfterReverse?.reversedAt) &&
+      (purchasePaymentHasReversal || Boolean(purchasePaymentOriginalJournal)),
+    status: reversedPurchasePayment.status,
+    paidAmount: reversedPurchasePayment.paidAmount,
+    reversedAt: purchasePaymentAfterReverse?.reversedAt,
+  });
+
+  const apAgingAfterPaymentReverse = await req('/finance/ap-aging', { token });
+  const apLineAfterPaymentReverse = (apAgingAfterPaymentReverse.lines ?? []).find(
+    (row) => row.docType === 'purchase_invoice' && row.id === purchaseInvoice.id,
+  );
+  results.push({
+    step: 'finance-ap-aging-after-payment-reverse',
+    ok:
+      Boolean(apLineAfterPaymentReverse) &&
+      Number(apLineAfterPaymentReverse.paidAmount) === partialApPayAmount &&
+      Number(apLineAfterPaymentReverse.openAmount) === remainderApPayAmount,
+    paidAmount: apLineAfterPaymentReverse?.paidAmount,
+    openAmount: apLineAfterPaymentReverse?.openAmount,
+  });
+
+  const repaidPurchaseInvoice = await req(`/purchase-invoices/${purchaseInvoice.id}/payments`, {
+    method: 'POST',
+    token,
+    body: {
+      amount: remainderApPayAmount,
+      bankAccountId: bankAccount.id,
+    },
+  });
+  results.push({
+    step: 'repay-purchase-invoice-after-reverse',
+    ok:
+      repaidPurchaseInvoice.status === 'PAID' &&
+      Number(repaidPurchaseInvoice.paidAmount) === expectedPurchaseInvoiceTotal,
+    status: repaidPurchaseInvoice.status,
   });
 
   let cancelPaidPurchaseInvoiceBlocked = false;
