@@ -1007,6 +1007,41 @@ export class GlDocumentPostingService {
   }
 
   /**
+   * Reverse scrap WIP write-off on unscrap: Dr 1403 / Cr 6401.
+   * Skips when amount <= 0. sourceId must be unique per unscrap event.
+   */
+  async postWorkOrderScrapReverse(
+    tenantId: string,
+    input: {
+      workOrderId: string;
+      number: string;
+      sourceId: string;
+      amount: number;
+      entryDate?: string;
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const amount = round4(Math.max(0, Number(input.amount) || 0));
+    if (!(amount > 0)) return;
+    const wip = await this.coa.requireAccountByCode(tenantId, '1403', manager);
+    const expense = await this.coa.requireAccountByCode(tenantId, '6401', manager);
+    await this.journals.postBalancedJournal(
+      tenantId,
+      {
+        sourceType: 'work_order_scrap_reverse',
+        sourceId: input.sourceId,
+        memo: `WO unscrap ${input.number}`,
+        entryDate: input.entryDate,
+        lines: [
+          { accountId: wip.id, debit: amount },
+          { accountId: expense.id, credit: amount },
+        ],
+      },
+      manager,
+    );
+  }
+
+  /**
    * Reverse material WIP for a partial SCO unissue: Dr 6401 / Cr 1403.
    */
   async postSubcontractUnissue(

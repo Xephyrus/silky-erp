@@ -337,6 +337,13 @@ export class GlService {
     return this.documentPosting.postWorkOrderScrap(...args);
   }
 
+  /** Reverse scrap WIP write-off: Dr 1403 / Cr 6401. */
+  postWorkOrderScrapReverse(
+    ...args: Parameters<GlDocumentPostingService['postWorkOrderScrapReverse']>
+  ): ReturnType<GlDocumentPostingService['postWorkOrderScrapReverse']> {
+    return this.documentPosting.postWorkOrderScrapReverse(...args);
+  }
+
   postSubcontractUnissue(
     ...args: Parameters<GlDocumentPostingService['postSubcontractUnissue']>
   ): ReturnType<GlDocumentPostingService['postSubcontractUnissue']> {

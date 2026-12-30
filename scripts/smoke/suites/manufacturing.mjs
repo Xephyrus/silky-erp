@@ -1108,10 +1108,12 @@ export async function runManufacturingSuite({
       scrapedWo.status === 'COMPLETED' &&
       Number(scrapedWo.scrapedQuantity) === 4 &&
       Number(scrapedWo.completedQuantity) === 0 &&
-      Math.abs(Number(scrapedWo.wipAmount)) < 0.0001,
+      Math.abs(Number(scrapedWo.wipAmount)) < 0.0001 &&
+      Number(scrapedWo.scrapedCostAmount) > 0,
     status: scrapedWo?.status,
     scrapedQuantity: scrapedWo?.scrapedQuantity,
     wipAmount: scrapedWo?.wipAmount,
+    scrapedCostAmount: scrapedWo?.scrapedCostAmount,
   });
   const scrapSourceId = `${scrapWo.id}#2`;
   const scrapJournals = await reqPaged(
@@ -1154,6 +1156,81 @@ export async function runManufacturingSuite({
     ok: Math.abs(fgAfterScrap - fgBeforeScrap) < 0.0001,
     fgBefore: fgBeforeScrap,
     fgAfter: fgAfterScrap,
+  });
+
+  // --- WO unscrap → unissue → cancel correction chain ---
+  const unscrapedPartial = await req(`/work-orders/${scrapWo.id}/unscrap`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  results.push({
+    step: 'work-order-unscrap-partial',
+    ok:
+      Number(unscrapedPartial.scrapedQuantity) === 2 &&
+      Number(unscrapedPartial.scrapedCostAmount) > 0 &&
+      unscrapedPartial.status === 'IN_PROGRESS' &&
+      Math.abs(Number(unscrapedPartial.wipAmount) - expectedScrapIssueWip / 2) < 0.0001,
+    status: unscrapedPartial?.status,
+    scrapedQuantity: unscrapedPartial?.scrapedQuantity,
+    wipAmount: unscrapedPartial?.wipAmount,
+  });
+  const unscrapSourceId = `${scrapWo.id}#3`;
+  const unscrapJournals = await reqPaged(
+    `/gl/journals?sourceType=work_order_scrap_reverse&sourceId=${encodeURIComponent(unscrapSourceId)}`,
+    { token },
+  );
+  const unscrapJournal = unscrapJournals.items.find(
+    (row) =>
+      row.sourceType === 'work_order_scrap_reverse' && row.sourceId === unscrapSourceId,
+  );
+  results.push({
+    step: 'gl-journal-after-work-order-unscrap',
+    ok:
+      Boolean(unscrapJournal) &&
+      (unscrapJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scrap1403?.id &&
+          Math.abs(Number(line.debit) - expectedScrapIssueWip / 2) < 0.0001,
+      ) &&
+      (unscrapJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scrap6401?.id &&
+          Math.abs(Number(line.credit) - expectedScrapIssueWip / 2) < 0.0001,
+      ),
+    journalId: unscrapJournal?.id,
+  });
+  const unscrapedFull = await req(`/work-orders/${scrapWo.id}/unscrap`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const unscrapUnissued = await req(`/work-orders/${scrapWo.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [
+        {
+          workOrderLineId: scrapWo.lines[0].id,
+          quantity: 8,
+        },
+      ],
+    },
+  });
+  const unscrapCancelled = await req(`/work-orders/${scrapWo.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'work-order-unscrap-then-unissue-cancel',
+    ok:
+      Number(unscrapedFull.scrapedQuantity) === 0 &&
+      Math.abs(Number(unscrapedFull.scrapedCostAmount)) < 0.0001 &&
+      Number(unscrapUnissued.lines?.[0]?.issuedQuantity) === 0 &&
+      unscrapCancelled.status === 'CANCELLED',
+    scrapedQuantity: unscrapedFull?.scrapedQuantity,
+    issuedQuantity: unscrapUnissued?.lines?.[0]?.issuedQuantity,
+    status: unscrapCancelled?.status,
   });
 
   // --- WO FG uncomplete → unissue → cancel correction chain ---

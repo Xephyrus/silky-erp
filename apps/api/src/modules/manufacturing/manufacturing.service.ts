@@ -8,6 +8,7 @@ import type {
   CompleteWorkOrderRequest,
   CreateBomRequest,
   ScrapWorkOrderRequest,
+  UnscrapWorkOrderRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpWorkOrderRequest,
   CreateRoutingRequest,
@@ -218,6 +219,9 @@ export class ManufacturingService {
     idempotencyKey?: string,
   ) {
     return this.workOrderFulfillment.scrapWorkOrder(tenantId, workOrderId, input, idempotencyKey);
+  }
+  unscrapWorkOrder(tenantId: string, workOrderId: string, input: UnscrapWorkOrderRequest) {
+    return this.workOrderFulfillment.unscrapWorkOrder(tenantId, workOrderId, input);
   }
   cancelWorkOrder(tenantId: string, workOrderId: string) {
     return this.workOrderFulfillment.cancelWorkOrder(tenantId, workOrderId);

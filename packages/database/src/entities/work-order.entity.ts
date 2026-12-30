@@ -77,6 +77,19 @@ export class WorkOrderEntity extends TenantBaseEntity {
   })
   completedCostAmount!: string;
 
+  /**
+   * Cumulative WIP written off on scrap (for proportional unscrap).
+   * Legacy rows stay 0; unscrap requires a post-migration snapshot.
+   */
+  @Column({
+    name: 'scraped_cost_amount',
+    type: 'decimal',
+    precision: 18,
+    scale: 4,
+    default: 0,
+  })
+  scrapedCostAmount!: string;
+
   /** Monotonic seq for work_order_issue / work_order_complete sourceId. */
   @Column({ name: 'gl_event_seq', type: 'int', default: 0 })
   glEventSeq!: number;

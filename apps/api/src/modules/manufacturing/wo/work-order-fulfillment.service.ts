@@ -14,6 +14,7 @@ import type {
   CompleteWorkOrderRequest,
   ScrapWorkOrderRequest,
   UncompleteWorkOrderRequest,
+  UnscrapWorkOrderRequest,
   WorkOrderDto,
 } from '@silky/contracts';
 import {
@@ -670,7 +671,7 @@ export class WorkOrderFulfillmentService {
         }
       }
 
-      await this.postScrapWipGl(
+      const released = await this.postScrapWipGl(
         tenantId,
         row,
         {
@@ -679,6 +680,9 @@ export class WorkOrderFulfillmentService {
           scrapQty: qty,
         },
         manager,
+      );
+      row.scrapedCostAmount = String(
+        roundWipAmount(Number(row.scrapedCostAmount ?? 0) + released),
       );
 
       row.scrapedQuantity = String(scrapedAfter);
@@ -702,6 +706,86 @@ export class WorkOrderFulfillmentService {
         lines,
         manager.getRepository(WorkOrderOperationEntity),
       );
+    });
+  }
+
+  /**
+   * Reverse prior scrap WIP write-off: restore WIP (Dr 1403/Cr 6401).
+   * Does not unissue components or touch FG stock.
+   */
+  async unscrapWorkOrder(
+    tenantId: string,
+    workOrderId: string,
+    input: UnscrapWorkOrderRequest,
+  ): Promise<WorkOrderDto> {
+    const qty = requirePositiveQty(input.quantity, 'quantity');
+
+    return this.dataSource.transaction(async (manager) => {
+      const workOrders = manager.getRepository(WorkOrderEntity);
+      const workOrderLines = manager.getRepository(WorkOrderLineEntity);
+      const workOrderOps = manager.getRepository(WorkOrderOperationEntity);
+      const row = await findOneForUpdate(manager, workOrders, {
+        id: workOrderId,
+        tenantId,
+      });
+      if (!row) {
+        throw new NotFoundException('manufacturing.workOrder.notFound');
+      }
+      if (
+        row.status !== WorkOrderStatus.IN_PROGRESS &&
+        row.status !== WorkOrderStatus.COMPLETED
+      ) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.cannotUnscrapStatus',
+          args: { status: row.status },
+        });
+      }
+
+      const scraped = Number(row.scrapedQuantity ?? 0);
+      if (qty > scraped + 1e-9) {
+        throw new BadRequestException({
+          message: 'manufacturing.workOrder.unscrapExceedsScraped',
+          args: { qty, scraped },
+        });
+      }
+
+      const scrapedCost = Number(row.scrapedCostAmount ?? 0);
+      if (scraped > 1e-9 && !(scrapedCost > 1e-9)) {
+        throw new BadRequestException('manufacturing.workOrder.unscrapRequiresCostSnapshot');
+      }
+
+      const releasePortion = roundWipAmount((scrapedCost * qty) / scraped);
+      if (releasePortion > 0) {
+        const nextSeq = Number(row.glEventSeq ?? 0) + 1;
+        await this.glService.postWorkOrderScrapReverse(
+          tenantId,
+          {
+            workOrderId: row.id,
+            number: row.number,
+            sourceId: nextGlEventSourceId(row.id, nextSeq),
+            amount: releasePortion,
+          },
+          manager,
+        );
+        row.glEventSeq = nextSeq;
+        row.wipAmount = String(
+          roundWipAmount(Number(row.wipAmount ?? 0) + releasePortion),
+        );
+      }
+
+      const scrapedAfter = round4(scraped - qty);
+      const completed = Number(row.completedQuantity);
+      const planned = Number(row.plannedQuantity);
+      row.scrapedQuantity = String(scrapedAfter);
+      row.scrapedCostAmount = String(
+        roundWipAmount(Math.max(0, scrapedCost - releasePortion)),
+      );
+      const remaining = round4(planned - completed - scrapedAfter);
+      row.status =
+        remaining > 1e-9 ? WorkOrderStatus.IN_PROGRESS : WorkOrderStatus.COMPLETED;
+
+      const saved = await workOrders.save(row);
+      return this.support.toWorkOrderDto(saved, workOrderLines, undefined, workOrderOps);
     });
   }
 

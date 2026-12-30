@@ -12,6 +12,7 @@ import type {
   CompleteWorkOrderOperationRequest,
   CompleteWorkOrderRequest,
   ScrapWorkOrderRequest,
+  UnscrapWorkOrderRequest,
   CreateBomRequest,
   CreateRoutingRequest,
   CreateWorkCenterChangeoverRuleRequest,
@@ -180,6 +181,8 @@ export const workOrderApi = {
     apiPost<WorkOrderDto>(`/work-orders/${id}/uncomplete`, body),
   scrap: (id: string, body: ScrapWorkOrderRequest) =>
     apiPost<WorkOrderDto>(`/work-orders/${id}/scrap`, body),
+  unscrap: (id: string, body: UnscrapWorkOrderRequest) =>
+    apiPost<WorkOrderDto>(`/work-orders/${id}/unscrap`, body),
   cancel: (id: string) => apiPost<WorkOrderDto>(`/work-orders/${id}/cancel`, {}),
   completeOperation: (
     id: string,

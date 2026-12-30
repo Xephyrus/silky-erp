@@ -71,6 +71,7 @@ export function WorkOrderManageDialog({
   /** Per work-order line id → serial codes text for unissue. */
   const [unissueSerialsByLineId, setUnissueSerialsByLineId] = useState<Record<string, string>>({});
   const [scrapQtyById, setScrapQtyById] = useState<Record<string, string>>({});
+  const [unscrapQtyById, setUnscrapQtyById] = useState<Record<string, string>>({});
   const [backflushById, setBackflushById] = useState<Record<string, boolean>>({});
   const [scrapBackflushById, setScrapBackflushById] = useState<Record<string, boolean>>({});
   const [requireKitById, setRequireKitById] = useState<Record<string, boolean>>({});
@@ -80,7 +81,7 @@ export function WorkOrderManageDialog({
 
   async function runWoAction(
     id: string,
-    action: 'issue' | 'unissue' | 'complete' | 'uncomplete' | 'scrap',
+    action: 'issue' | 'unissue' | 'complete' | 'uncomplete' | 'scrap' | 'unscrap',
     actionWo?: WorkOrderDto,
   ) {
     setBusyId(`${action}-${id}`);
@@ -254,7 +255,7 @@ export function WorkOrderManageDialog({
           delete next[id];
           return next;
         });
-      } else {
+      } else if (action === 'scrap') {
         const raw = scrapQtyById[id] ?? '';
         const quantity = Number(raw);
         if (!Number.isFinite(quantity) || quantity <= 0) {
@@ -274,6 +275,24 @@ export function WorkOrderManageDialog({
           return next;
         });
         setScrapBackflushById((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      } else {
+        const raw = unscrapQtyById[id] ?? '';
+        const quantity = Number(raw);
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          throw new Error(t('manufacturing.workOrder.unscrapQtyRequired'));
+        }
+        const updated = await workOrderApi.unscrap(id, { quantity });
+        onMessage(
+          t('manufacturing.workOrder.unscraped', {
+            number: updated.number,
+            quantity,
+          }),
+        );
+        setUnscrapQtyById((prev) => {
           const next = { ...prev };
           delete next[id];
           return next;
@@ -409,6 +428,10 @@ export function WorkOrderManageDialog({
                 (wo.status === WorkOrderStatus.IN_PROGRESS ||
                   wo.status === WorkOrderStatus.COMPLETED) &&
                 Number(wo.completedQuantity) > 1e-9;
+              const canUnscrap =
+                (wo.status === WorkOrderStatus.IN_PROGRESS ||
+                  wo.status === WorkOrderStatus.COMPLETED) &&
+                Number(wo.scrapedQuantity ?? 0) > 1e-9;
               const pendingOps = (wo.operations ?? []).filter(
                 (op) => op.status === WorkOrderOperationStatus.PENDING,
               ).length;
@@ -419,6 +442,8 @@ export function WorkOrderManageDialog({
                 ) / 10000;
               const completedQty =
                 Math.round(Number(wo.completedQuantity) * 10000) / 10000;
+              const scrapedQty =
+                Math.round(Number(wo.scrapedQuantity ?? 0) * 10000) / 10000;
               return (
                 <>
                   <DialogHeader>
@@ -871,6 +896,34 @@ export function WorkOrderManageDialog({
                               {t('manufacturing.workOrder.backflush')}
                             </FieldLabel>
                           </Field>
+                        </div>
+                      ) : null}
+                      {canUnscrap ? (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <Input
+                              className="w-28"
+                              type="number"
+                              min="0.0001"
+                              step="any"
+                              placeholder={`<=${scrapedQty}`}
+                              value={unscrapQtyById[wo.id] ?? ''}
+                              onChange={(e) =>
+                                setUnscrapQtyById((prev) => ({
+                                  ...prev,
+                                  [wo.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busyId === `unscrap-${wo.id}`}
+                              onClick={() => void runWoAction(wo.id, 'unscrap')}
+                            >
+                              {t('manufacturing.workOrder.unscrap')}
+                            </Button>
+                          </div>
                         </div>
                       ) : null}
                     </section>

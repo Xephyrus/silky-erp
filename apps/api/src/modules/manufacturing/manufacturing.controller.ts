@@ -11,6 +11,7 @@ import type {
   CompleteWorkOrderRequest,
   CreateBomRequest,
   ScrapWorkOrderRequest,
+  UnscrapWorkOrderRequest,
   CreateMrpPurchaseOrderRequest,
   CreateMrpPurchaseOrderResultDto,
   CreateMrpWorkOrderRequest,
@@ -494,6 +495,21 @@ export class ManufacturingController {
         id,
         body,
         idempotencyKey,
+      ),
+    };
+  }
+
+  @Post('work-orders/:id/unscrap')
+  @RequirePermissions('work_order:update')
+  async unscrapWorkOrder(
+    @Param('id') id: string,
+    @Body() body: UnscrapWorkOrderRequest,
+  ): Promise<ApiSuccess<WorkOrderDto>> {
+    return {
+      data: await this.manufacturingService.unscrapWorkOrder(
+        RequestContext.currentTenantId(),
+        id,
+        body,
       ),
     };
   }

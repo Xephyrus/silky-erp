@@ -309,6 +309,7 @@ export class WorkOrderSupportService {
       scrapedQuantity: roundWipAmount(Number(row.scrapedQuantity ?? 0)),
       wipAmount: roundWipAmount(Number(row.wipAmount ?? 0)),
       completedCostAmount: roundWipAmount(Number(row.completedCostAmount ?? 0)),
+      scrapedCostAmount: roundWipAmount(Number(row.scrapedCostAmount ?? 0)),
       notes: row.notes,
       dueDate: row.dueDate ?? null,
       kitLocked: row.kitLocked === true,

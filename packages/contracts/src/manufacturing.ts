@@ -127,6 +127,8 @@ export interface WorkOrderDto extends TenantScoped {
   wipAmount: number;
   /** Cumulative WIP released into FG on complete (uncomplete snapshot). */
   completedCostAmount: number;
+  /** Cumulative WIP written off on scrap (unscrap snapshot). */
+  scrapedCostAmount: number;
   notes: string | null;
   /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
   dueDate: string | null;
@@ -500,6 +502,11 @@ export interface ScrapWorkOrderRequest {
    */
   backflush?: boolean;
   notes?: string;
+}
+
+/** Reverse prior scrap WIP write-off; does not unissue components or touch FG stock. */
+export interface UnscrapWorkOrderRequest {
+  quantity: number;
 }
 
 export interface ListWorkOrdersQuery extends PageQuery {
