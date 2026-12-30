@@ -1,14 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   OvertimeRequestStatus,
-  PayrollRunStatus,
 } from '@silky/common';
 import type {
   CreateOvertimeRequestRequest,
@@ -17,11 +16,12 @@ import type {
   PageMeta,
   UpdateOvertimeRequestRequest,
 } from '@silky/contracts';
-import { ApprovalRequestEntity, OvertimeRequestEntity, PayrollRunEntity } from '@silky/database';
+import { ApprovalRequestEntity, OvertimeRequestEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
-import { requireIsoDate, round4, yearMonthOf } from '../hr-date.util.js';
+import { requireIsoDate, round4 } from '../hr-date.util.js';
+import { assertPayrollMonthNotFirm } from '../payroll/payroll-month-lock.util.js';
 import { HrEmployeeService } from '../employees/hr-employee.service.js';
 
 @Injectable()
@@ -216,25 +216,7 @@ export class OvertimeRequestService {
     isoDate: string,
     manager: EntityManager,
   ): Promise<void> {
-    const { year, month } = yearMonthOf(isoDate);
-    const posted = await manager.getRepository(PayrollRunEntity).findOne({
-      where: {
-        tenantId,
-        year,
-        month,
-        status: In([
-          PayrollRunStatus.POSTED,
-          PayrollRunStatus.PARTIALLY_PAID,
-          PayrollRunStatus.PAID,
-        ]),
-      },
-    });
-    if (posted) {
-      throw new BadRequestException({
-        message: 'hr.overtime.postedMonthLock',
-        args: { year, month: String(month).padStart(2, '0') },
-      });
-    }
+    await assertPayrollMonthNotFirm(tenantId, isoDate, manager, 'hr.overtime.postedMonthLock');
   }
 
   async revertOvertimeRequestApproval(
@@ -279,25 +261,7 @@ export class OvertimeRequestService {
         );
       }
       if (row.status === OvertimeRequestStatus.APPROVED) {
-        const { year, month } = yearMonthOf(row.workDate);
-        const posted = await manager.getRepository(PayrollRunEntity).findOne({
-          where: {
-            tenantId,
-            year,
-            month,
-            status: In([
-              PayrollRunStatus.POSTED,
-              PayrollRunStatus.PARTIALLY_PAID,
-              PayrollRunStatus.PAID,
-            ]),
-          },
-        });
-        if (posted) {
-          throw new BadRequestException({
-            message: 'hr.overtime.postedMonthLock',
-            args: { year, month: String(month).padStart(2, '0') },
-          });
-        }
+        await this.assertMonthNotPosted(tenantId, row.workDate, manager);
       }
       row.status = OvertimeRequestStatus.CANCELLED;
       return this.toDto(await repo.save(row));

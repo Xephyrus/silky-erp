@@ -17,6 +17,11 @@ import type {
 } from '@silky/contracts';
 import { AttendanceRecordEntity, EmployeeEntity, PunchEventEntity } from '@silky/database';
 import { isUniqueViolation } from '../../../common/db-error.util.js';
+import { yearMonthOf } from '../hr-date.util.js';
+import {
+  PAYROLL_ACTIVE_STATUSES,
+  findPayrollMonthLock,
+} from '../payroll/payroll-month-lock.util.js';
 import { uniqueEmployeeWorkDates, type ParsedPunchRow } from './punch-ingest.util.js';
 import { PunchDeviceService } from './punch-device.service.js';
 import {
@@ -202,6 +207,7 @@ export class PunchIngestService {
     let imported = 0;
     let skipped = 0;
     const importedForAttendance: ParsedPunchRow[] = [];
+    const monthLockCache = new Map<string, boolean>();
 
     for (const row of parsed) {
       const employee = byCode.get(row.employeeCode);
@@ -209,6 +215,26 @@ export class PunchIngestService {
         errors.push({
           line: row.line,
           message: 'hr.punch.employeeNotFoundOrInactive',
+        });
+        continue;
+      }
+      const { year, month } = yearMonthOf(row.workDate);
+      const monthKey = `${year}-${month}`;
+      let monthLocked = monthLockCache.get(monthKey);
+      if (monthLocked === undefined) {
+        const lock = await findPayrollMonthLock(
+          tenantId,
+          row.workDate,
+          this.punches.manager,
+          PAYROLL_ACTIVE_STATUSES,
+        );
+        monthLocked = Boolean(lock);
+        monthLockCache.set(monthKey, monthLocked);
+      }
+      if (monthLocked) {
+        errors.push({
+          line: row.line,
+          message: 'hr.punch.payrollMonthLock',
         });
         continue;
       }

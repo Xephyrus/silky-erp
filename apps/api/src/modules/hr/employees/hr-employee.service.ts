@@ -23,6 +23,7 @@ import {
 } from '@silky/database';
 import { businessTodayIsoDate } from '../../../common/business-date.js';
 import { requireIsoDate, round4 } from '../hr-date.util.js';
+import { assertPayrollMonthNotActive } from '../payroll/payroll-month-lock.util.js';
 
 @Injectable()
 export class HrEmployeeService {
@@ -325,6 +326,12 @@ export class HrEmployeeService {
   ): Promise<AttendanceRecordDto> {
     const employee = await this.requireActiveEmployee(tenantId, input.employeeId);
     const workDate = requireIsoDate(input.workDate, 'workDate');
+    await assertPayrollMonthNotActive(
+      tenantId,
+      workDate,
+      this.attendanceRecords.manager,
+      'hr.attendance.payrollMonthLock',
+    );
     const status = this.parseAttendanceStatus(input.status);
     await this.assertUniqueAttendance(tenantId, employee.id, workDate);
     const saved = await this.attendanceRecords.save(
@@ -360,8 +367,20 @@ export class HrEmployeeService {
       throw new BadRequestException('common.atLeastOneField');
     }
     await this.requireActiveEmployee(tenantId, row.employeeId);
+    await assertPayrollMonthNotActive(
+      tenantId,
+      row.workDate,
+      this.attendanceRecords.manager,
+      'hr.attendance.payrollMonthLock',
+    );
     if (input.workDate !== undefined) {
       const workDate = requireIsoDate(input.workDate, 'workDate');
+      await assertPayrollMonthNotActive(
+        tenantId,
+        workDate,
+        this.attendanceRecords.manager,
+        'hr.attendance.payrollMonthLock',
+      );
       await this.assertUniqueAttendance(tenantId, row.employeeId, workDate, recordId);
       row.workDate = workDate;
     }
@@ -384,6 +403,12 @@ export class HrEmployeeService {
     if (!row) {
       throw new NotFoundException('hr.attendance.notFound');
     }
+    await assertPayrollMonthNotActive(
+      tenantId,
+      row.workDate,
+      this.attendanceRecords.manager,
+      'hr.attendance.payrollMonthLock',
+    );
     // Hard delete so the unique (tenant, employee, workDate) index can be reused.
     await this.attendanceRecords.remove(row);
   }

@@ -527,6 +527,7 @@ export const zhCN = {
   'hr.punch.parseFailed': '打卡行解析失败',
   'hr.punch.saveFailed': '打卡写入失败',
   'hr.punch.employeeNotFoundOrInactive': '工号不存在或员工非 ACTIVE',
+  'hr.punch.payrollMonthLock': '该打卡日期所在月已有有效薪资运行，已跳过',
   'hr.punch.invalidVendorFormat': '不支持的厂商格式',
   'hr.punch.device.title': '打卡设备',
   'hr.punch.device.lede':
@@ -620,6 +621,8 @@ export const zhCN = {
   'hr.roster.invalidDate': '无效日期：{field}',
   'hr.roster.employeeNotFoundOrInactive': '员工不存在或非 ACTIVE',
   'hr.roster.shiftNotFoundOrInactive': '班次不存在或未启用',
+  'hr.roster.payrollMonthLock':
+    '不能变更有效薪资月 {year}-{month} 内的排班（请先删除该月 DRAFT 或等待过账月解锁）',
 
   'hr.shift.reportTitle': '班次对照',
   'hr.shift.reportLede':
@@ -826,6 +829,8 @@ export const zhCN = {
   'hr.attendance.invalidStatus': '无效的考勤状态：{status}',
   'hr.attendance.hoursNonNegative': 'hours 必须为非负数',
   'hr.attendance.alreadyExists': '该员工在 {workDate} 已有考勤记录',
+  'hr.attendance.payrollMonthLock':
+    '不能变更有效薪资月 {year}-{month} 内的考勤（请先删除该月 DRAFT 或等待过账月解锁）',
 
   'hr.leave.notFound': '请假单不存在',
   'hr.leave.invalidStatus': '无效的请假状态：{status}',

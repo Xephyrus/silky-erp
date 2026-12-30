@@ -9,6 +9,10 @@ import type {
   UpsertShiftRosterRequest,
 } from '@silky/contracts';
 import { EmployeeEntity, ShiftRosterEntryEntity, WorkShiftEntity } from '@silky/database';
+import {
+  assertPayrollMonthNotActive,
+  assertPayrollRangeNotActive,
+} from '../payroll/payroll-month-lock.util.js';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -91,6 +95,18 @@ export class ShiftRosterService {
     const shiftSet = new Set(shifts.map((s) => s.id));
     const codeById = new Map(shifts.map((s) => [s.id, s.code]));
 
+    const workDates = [
+      ...new Set(entries.map((e) => this.requireIsoDate(e.workDate, 'workDate'))),
+    ].sort();
+    for (const workDate of workDates) {
+      await assertPayrollMonthNotActive(
+        tenantId,
+        workDate,
+        this.roster.manager,
+        'hr.roster.payrollMonthLock',
+      );
+    }
+
     const saved: ShiftRosterEntryEntity[] = [];
     for (const raw of entries) {
       const employeeId = String(raw.employeeId ?? '').trim();
@@ -137,6 +153,13 @@ export class ShiftRosterService {
     if (from > to) {
       throw new BadRequestException('hr.roster.fromOnOrBeforeTo');
     }
+    await assertPayrollRangeNotActive(
+      tenantId,
+      from,
+      to,
+      this.roster.manager,
+      'hr.roster.payrollMonthLock',
+    );
     const qb = this.roster
       .createQueryBuilder()
       .delete()

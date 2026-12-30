@@ -546,6 +546,7 @@ export const en: Record<MessageKey, string> = {
   'hr.punch.parseFailed': 'Failed to parse punch row',
   'hr.punch.saveFailed': 'Failed to save punch event',
   'hr.punch.employeeNotFoundOrInactive': 'Employee code not found or not ACTIVE',
+  'hr.punch.payrollMonthLock': 'Skipped: work date falls in an active payroll month',
   'hr.punch.invalidVendorFormat': 'Unsupported vendor format',
   'hr.punch.device.title': 'Punch devices',
   'hr.punch.device.lede':
@@ -640,6 +641,8 @@ export const en: Record<MessageKey, string> = {
   'hr.roster.invalidDate': 'Invalid date: {field}',
   'hr.roster.employeeNotFoundOrInactive': 'Employee not found or not ACTIVE',
   'hr.roster.shiftNotFoundOrInactive': 'Shift not found or inactive',
+  'hr.roster.payrollMonthLock':
+    'Cannot change roster in active payroll month {year}-{month} (delete the DRAFT run or wait until a posted month is unlocked)',
 
   'hr.shift.reportTitle': 'Shift compare',
   'hr.shift.reportLede':
@@ -847,6 +850,8 @@ export const en: Record<MessageKey, string> = {
   'hr.attendance.invalidStatus': 'Invalid attendance status: {status}',
   'hr.attendance.hoursNonNegative': 'hours must be a non-negative number',
   'hr.attendance.alreadyExists': 'Attendance already exists for employee on {workDate}',
+  'hr.attendance.payrollMonthLock':
+    'Cannot change attendance in active payroll month {year}-{month} (delete the DRAFT run or wait until a posted month is unlocked)',
 
   'hr.leave.notFound': 'Leave request not found',
   'hr.leave.invalidStatus': 'Invalid leave status: {status}',

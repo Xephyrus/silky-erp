@@ -930,6 +930,47 @@ export async function runHrSuite({
     netPay: payrollLine?.netPay,
   });
 
+  let draftPayrollAttendanceBlocked = false;
+  try {
+    await req('/attendance-records', {
+      method: 'POST',
+      token,
+      body: {
+        employeeId: smokeEmployee.id,
+        workDate: '2026-12-20',
+        status: 'PRESENT',
+        hours: 8,
+      },
+    });
+  } catch (error) {
+    draftPayrollAttendanceBlocked = error.status === 400;
+  }
+  const draftPayrollPunch = await req('/attendance/punches/import', {
+    method: 'POST',
+    token,
+    body: {
+      rows: [
+        {
+          employeeCode: smokeEmployee.code,
+          punchedAt: '2026-12-20T01:00:00.000Z',
+          externalKey: `smoke-payroll-lock-${smokeEmployee.id}`,
+        },
+      ],
+    },
+  });
+  results.push({
+    step: 'payroll-draft-freezes-attendance-punch',
+    ok:
+      draftPayrollAttendanceBlocked &&
+      Number(draftPayrollPunch.imported) === 0 &&
+      (draftPayrollPunch.errors ?? []).some((row) =>
+        String(row.message ?? '').includes('payrollMonthLock'),
+      ),
+    attendanceBlocked: draftPayrollAttendanceBlocked,
+    punchImported: draftPayrollPunch?.imported,
+    punchErrors: draftPayrollPunch?.errors,
+  });
+
   const postedPayroll = await req(`/payroll-runs/${payrollRun.id}/post`, {
     method: 'POST',
     token,

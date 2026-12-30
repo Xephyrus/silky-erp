@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   ApprovalRequestStatus,
@@ -10,7 +10,6 @@ import {
   LeaveRequestStatus,
   LeaveType,
   MAX_PAGE_SIZE,
-  PayrollRunStatus,
 } from '@silky/common';
 import type {
   CreateLeaveRequestRequest,
@@ -19,7 +18,7 @@ import type {
   PageMeta,
   UpdateLeaveRequestRequest,
 } from '@silky/contracts';
-import { ApprovalRequestEntity, LeaveRequestEntity, PayrollRunEntity } from '@silky/database';
+import { ApprovalRequestEntity, LeaveRequestEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../../common/document-number.js';
 import { findOneForUpdate } from '../../../common/entity-lock.js';
 import { ApprovalWriterService } from '../../approval/approval-writer.service.js';
@@ -30,6 +29,7 @@ import {
   round4,
   yearMonthOf,
 } from '../hr-date.util.js';
+import { assertPayrollMonthNotFirm } from '../payroll/payroll-month-lock.util.js';
 import { HrEmployeeService } from '../employees/hr-employee.service.js';
 import { LeaveBalanceService } from './leave-balance.service.js';
 
@@ -351,25 +351,7 @@ export class LeaveRequestService {
     isoDate: string,
     manager: EntityManager,
   ): Promise<void> {
-    const { year, month } = yearMonthOf(isoDate);
-    const posted = await manager.getRepository(PayrollRunEntity).findOne({
-      where: {
-        tenantId,
-        year,
-        month,
-        status: In([
-          PayrollRunStatus.POSTED,
-          PayrollRunStatus.PARTIALLY_PAID,
-          PayrollRunStatus.PAID,
-        ]),
-      },
-    });
-    if (posted) {
-      throw new BadRequestException({
-        message: 'hr.leave.postedMonthLock',
-        args: { year, month: String(month).padStart(2, '0') },
-      });
-    }
+    await assertPayrollMonthNotFirm(tenantId, isoDate, manager, 'hr.leave.postedMonthLock');
   }
 
   private parseLeaveType(value: LeaveType | string): LeaveType {
