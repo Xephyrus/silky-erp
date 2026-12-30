@@ -6,6 +6,10 @@
 
 Split by domain (single table was too large). Paths relative to `/api/v1`; JWT required unless marked `@Public()`.
 
+### Request-body validation
+
+Login, organization writes, price-list writes, and sales-return writes use `class-validator` DTOs to check field types, required values, price-list line UUIDs / non-negative unit prices, and return line quantity / non-negative unit price before service calls. **TypeScript interfaces are erased at runtime**, so `@Body()` must use DTO classes (see `modules/*/dto`) or the global `ValidationPipe` silently skips validation. Services still enforce trimmed non-empty values, tenant scope, references, and business rules.
+
 - [Auth / org / RBAC / dashboard](./03-api-memo/auth-org.md)（10）
 - [Inventory / masters / QI / serials](./03-api-memo/inventory.md)（13）
 - [Manufacturing / BOM / WO / subcontract / MRP](./03-api-memo/manufacturing.md)（8）

@@ -38,7 +38,7 @@ Mirror registries often lack npm audit API. Audit via:
 pnpm audit --registry https://registry.npmjs.org
 ```
 
-Overrides live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (pnpm 12 no longer reads `package.json` `pnpm.overrides`), including `semver: ^7.8.6` for the nx transitive ReDoS advisory.
+Overrides live in [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) (pnpm 12 no longer reads `package.json` `pnpm.overrides`), including `semver: ^7.8.6` for the nx transitive ReDoS advisory.
 
 ### 4.6 `nx`
 

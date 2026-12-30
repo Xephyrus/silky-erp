@@ -64,7 +64,8 @@ export const manufacturingSubcontractMessages = {
   'manufacturing.subcontract.unreceived': '委外单 {number} 已冲回收回',
   'manufacturing.subcontract.unreceiveExceedsCompleted': '冲回数量 {qty} 超过已收回 {completed}',
   'manufacturing.subcontract.unreceiveQtyRequired': '请填写正数冲回数量',
-  'manufacturing.subcontract.unreceiveRequiresCostSnapshot': '历史收回无成本快照，无法冲回（请对新收回单据冲回）',
+  'manufacturing.subcontract.unreceiveRequiresCostSnapshot':
+    '仅可冲回带成本快照的收回数量；历史收回或超出快照覆盖的数量无法冲回',
   'manufacturing.subcontract.vendorIdRequired': 'vendorId 为必填',
   'manufacturing.subcontract.warehouseIdRequired': 'warehouseId 为必填',
   'manufacturing.subcontract.wip': '在制金额',

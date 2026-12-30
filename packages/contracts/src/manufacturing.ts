@@ -127,8 +127,12 @@ export interface WorkOrderDto extends TenantScoped {
   wipAmount: number;
   /** Cumulative WIP released into FG on complete (uncomplete snapshot). */
   completedCostAmount: number;
+  /** Quantity covered by reversible complete cost layers (legacy events excluded). */
+  completedCostQuantity: number;
   /** Cumulative WIP written off on scrap (unscrap snapshot). */
   scrapedCostAmount: number;
+  /** Quantity covered by reversible scrap cost layers (legacy events excluded). */
+  scrapedCostQuantity: number;
   notes: string | null;
   /** Optional promised finish date (YYYY-MM-DD); BACKWARD APS anchor. */
   dueDate: string | null;
@@ -624,6 +628,8 @@ export interface SubcontractOrderDto extends TenantScoped {
   wipAmount: number;
   /** Cumulative WIP released into FG on receive (unreceive snapshot). */
   completedCostAmount: number;
+  /** Quantity covered by reversible receive cost layers (legacy events excluded). */
+  completedCostQuantity: number;
   purchaseOrderId: string | null;
   notes: string | null;
   dueDate: string | null;

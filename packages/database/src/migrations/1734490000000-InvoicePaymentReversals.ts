@@ -10,11 +10,11 @@ export class InvoicePaymentReversals1734490000000 implements MigrationInterface 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       ALTER TABLE "sales_payments"
-      ADD COLUMN IF NOT EXISTS "reversed_at" TIMESTAMP
+      ADD COLUMN IF NOT EXISTS "reversed_at" TIMESTAMPTZ
     `);
     await queryRunner.query(`
       ALTER TABLE "purchase_payments"
-      ADD COLUMN IF NOT EXISTS "reversed_at" TIMESTAMP
+      ADD COLUMN IF NOT EXISTS "reversed_at" TIMESTAMPTZ
     `);
   }
 

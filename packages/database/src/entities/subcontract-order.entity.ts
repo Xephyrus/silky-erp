@@ -64,8 +64,9 @@ export class SubcontractOrderEntity extends TenantBaseEntity {
   wipAmount!: string;
 
   /**
-   * Cumulative WIP released into FG on receive (for proportional unreceive).
-   * Legacy rows stay 0; unreceive requires a post-migration snapshot.
+   * Cumulative WIP released into FG on receive (kept for reporting).
+   * Reversible cost lives in completedCostLayers, so a legitimate zero-cost
+   * receipt is distinguishable from legacy rows without any snapshot.
    */
   @Column({
     name: 'completed_cost_amount',
@@ -75,6 +76,17 @@ export class SubcontractOrderEntity extends TenantBaseEntity {
     default: 0,
   })
   completedCostAmount!: string;
+
+  /**
+   * Per-receive-event cost layers {quantity, costAmount}, LIFO-consumed by
+   * unreceive. Null/[] means legacy (no post-migration receipt snapshot).
+   */
+  @Column({
+    name: 'completed_cost_layers',
+    type: 'simple-json',
+    nullable: true,
+  })
+  completedCostLayers!: Array<{ quantity: number; costAmount: number }> | null;
 
   /** Monotonic seq for subcontract_* GL sourceId. */
   @Column({ name: 'gl_event_seq', type: 'int', default: 0 })

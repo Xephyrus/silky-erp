@@ -1267,6 +1267,7 @@ export async function runManufacturingSuite({
       ],
     },
   });
+  await completeAllWorkOrderOperations(token, uncompleteWo.id);
   const uncompletePartial = await req(`/work-orders/${uncompleteWo.id}/complete`, {
     method: 'POST',
     token,
@@ -1277,9 +1278,11 @@ export async function runManufacturingSuite({
     ok:
       uncompleteIssued.status === 'IN_PROGRESS' &&
       Number(uncompletePartial.completedQuantity) === 2 &&
-      Number(uncompletePartial.completedCostAmount) > 0,
+      Number(uncompletePartial.completedCostAmount) > 0 &&
+      Number(uncompletePartial.completedCostQuantity) === 2,
     completedQuantity: uncompletePartial?.completedQuantity,
     completedCostAmount: uncompletePartial?.completedCostAmount,
+    completedCostQuantity: uncompletePartial?.completedCostQuantity,
   });
   const levelsBeforeUncomplete = await req(
     `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
@@ -1291,6 +1294,16 @@ export async function runManufacturingSuite({
     token,
     body: { quantity: 2 },
   });
+  const expectedUncompleteAmount = Number(uncompletePartial.completedCostAmount);
+  const uncompleteJournals = await reqPaged(
+    '/gl/journals?sourceType=work_order_uncomplete&pageSize=100',
+    { token },
+  );
+  const uncompleteJournal = uncompleteJournals.items.find(
+    (row) =>
+      row.sourceType === 'work_order_uncomplete' &&
+      String(row.sourceId ?? '').startsWith(`${uncompleteWo.id}#`),
+  );
   const levelsAfterUncomplete = await req(
     `/stock-levels?warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=100`,
     { token },
@@ -1301,11 +1314,25 @@ export async function runManufacturingSuite({
     ok:
       Number(uncompletedWo.completedQuantity) === 0 &&
       Math.abs(Number(uncompletedWo.completedCostAmount)) < 0.0001 &&
+      Number(uncompletedWo.completedCostQuantity) === 0 &&
       uncompletedWo.status === 'IN_PROGRESS' &&
-      Math.abs(fgAfterUncomplete - (fgBeforeUncomplete - 2)) < 0.0001,
+      Math.abs(fgAfterUncomplete - (fgBeforeUncomplete - 2)) < 0.0001 &&
+      Boolean(uncompleteJournal) &&
+      (uncompleteJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === wipAccount?.id &&
+          Math.abs(Number(line.debit) - expectedUncompleteAmount) < 0.0001,
+      ) &&
+      (uncompleteJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === fgAccount?.id &&
+          Math.abs(Number(line.credit) - expectedUncompleteAmount) < 0.0001,
+      ),
     status: uncompletedWo?.status,
     completedQuantity: uncompletedWo?.completedQuantity,
+    completedCostQuantity: uncompletedWo?.completedCostQuantity,
     fgDelta: fgAfterUncomplete - fgBeforeUncomplete,
+    uncompleteJournalId: uncompleteJournal?.id,
   });
   const uncompleteUnissued = await req(`/work-orders/${uncompleteWo.id}/unissue`, {
     method: 'POST',
@@ -2696,22 +2723,69 @@ export async function runManufacturingSuite({
     { token },
   );
   const scUrFgAfter = sumStockQty(scUrLevelsAfter, scFg.id, warehouse.id);
+  const scUrUnreceiveJournals = await reqPaged(
+    '/gl/journals?sourceType=subcontract_unreceive&pageSize=100',
+    { token },
+  );
+  const scUrUnreceiveJournal = scUrUnreceiveJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_unreceive' &&
+      String(row.sourceId ?? '').startsWith(`${scUrOrder.id}#`),
+  );
+  const scUrFeeReverseJournals = await reqPaged(
+    '/gl/journals?sourceType=subcontract_fee_reverse&pageSize=100',
+    { token },
+  );
+  const scUrFeeReverseJournal = scUrFeeReverseJournals.items.find(
+    (row) =>
+      row.sourceType === 'subcontract_fee_reverse' &&
+      String(row.sourceId ?? '').startsWith(`${scUrOrder.id}#`),
+  );
+  const expectedScUrCost = Number(scUrReceived.completedCostAmount);
+  const expectedScUrFee = 2 * Number(scUrOrder.processingUnitPrice);
   results.push({
     step: 'subcontract-unreceive',
     ok:
       Number(scUrReceived.completedQuantity) === 2 &&
       Number(scUrReceived.completedCostAmount) > 0 &&
+      Number(scUrReceived.completedCostQuantity) === 2 &&
       Number(scUrUnreceived.completedQuantity) === 0 &&
       Math.abs(Number(scUrUnreceived.completedCostAmount)) < 0.0001 &&
+      Number(scUrUnreceived.completedCostQuantity) === 0 &&
       scUrUnreceived.status === 'IN_PROGRESS' &&
       Number(scUrPoBefore.lines?.[0]?.receivedQuantity) === 2 &&
       Number(scUrPoAfter.lines?.[0]?.receivedQuantity) === 0 &&
-      Math.abs(scUrFgAfter - (scUrFgBefore - 2)) < 0.0001,
+      Math.abs(scUrFgAfter - (scUrFgBefore - 2)) < 0.0001 &&
+      Boolean(scUrUnreceiveJournal) &&
+      (scUrUnreceiveJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scWipAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScUrCost) < 0.0001,
+      ) &&
+      (scUrUnreceiveJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scFgAccount?.id &&
+          Math.abs(Number(line.credit) - expectedScUrCost) < 0.0001,
+      ) &&
+      Boolean(scUrFeeReverseJournal) &&
+      (scUrFeeReverseJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scExpenseAccount?.id &&
+          Math.abs(Number(line.debit) - expectedScUrFee) < 0.0001,
+      ) &&
+      (scUrFeeReverseJournal?.lines ?? []).some(
+        (line) =>
+          line.accountId === scWipAccount?.id &&
+          Math.abs(Number(line.credit) - expectedScUrFee) < 0.0001,
+      ),
     status: scUrUnreceived?.status,
     completedQuantity: scUrUnreceived?.completedQuantity,
+    completedCostQuantity: scUrUnreceived?.completedCostQuantity,
     poReceivedBefore: scUrPoBefore?.lines?.[0]?.receivedQuantity,
     poReceivedAfter: scUrPoAfter?.lines?.[0]?.receivedQuantity,
     fgDelta: scUrFgAfter - scUrFgBefore,
+    unreceiveJournalId: scUrUnreceiveJournal?.id,
+    feeReverseJournalId: scUrFeeReverseJournal?.id,
   });
 
   // --- Subcontract backflush: receive without prior issue auto-issues shortfall ---
@@ -2818,6 +2892,158 @@ export async function runManufacturingSuite({
       Math.abs(scBfFgAfter - (scBfFgBefore + 2)) < 0.0001,
     cmpDelta: scBfCmpAfter - scBfCmpBefore,
     fgDelta: scBfFgAfter - scBfFgBefore,
+  });
+
+  // --- Zero-cost WIP completion/scrap and subcontract receive are reversible ---
+  const zeroCmp = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `ZERO-CMP-${stamp}`, name: 'Smoke Zero-cost Component', unit: 'pcs' },
+  });
+  const zeroFg = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `ZERO-FG-${stamp}`, name: 'Smoke Zero-cost FG', unit: 'pcs' },
+  });
+  const zeroScFg = await req('/items', {
+    method: 'POST',
+    token,
+    body: { sku: `ZERO-SCFG-${stamp}`, name: 'Smoke Zero-cost Subcontract FG', unit: 'pcs' },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: zeroCmp.id,
+      warehouseId: warehouse.id,
+      quantity: 2,
+      reason: 'smoke zero-cost component stock',
+    },
+  });
+  const zeroBom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-ZERO-${stamp}`,
+      name: 'Smoke Zero-cost BOM',
+      itemId: zeroFg.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: zeroCmp.id, quantity: 1 }],
+    },
+  });
+  const zeroScBom = await req('/boms', {
+    method: 'POST',
+    token,
+    body: {
+      code: `BOM-ZEROSC-${stamp}`,
+      name: 'Smoke Zero-cost Subcontract BOM',
+      itemId: zeroScFg.id,
+      outputQuantity: 1,
+      isActive: true,
+      lines: [{ componentItemId: zeroCmp.id, quantity: 1 }],
+    },
+  });
+  const zeroWo = await req('/work-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: zeroBom.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      notes: 'smoke zero-cost WO',
+    },
+  });
+  await submitAndApproveWorkOrder(token, zeroWo.id);
+  await req(`/work-orders/${zeroWo.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ workOrderLineId: zeroWo.lines[0].id, quantity: 1 }],
+    },
+  });
+  const zeroCompleted = await req(`/work-orders/${zeroWo.id}/complete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  const zeroUncompleted = await req(`/work-orders/${zeroWo.id}/uncomplete`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  const zeroScrapped = await req(`/work-orders/${zeroWo.id}/scrap`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  const zeroUnscrapped = await req(`/work-orders/${zeroWo.id}/unscrap`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  results.push({
+    step: 'work-order-zero-cost-uncomplete-unscrap',
+    ok:
+      zeroCompleted.status === 'COMPLETED' &&
+      Number(zeroCompleted.completedCostAmount) === 0 &&
+      Number(zeroCompleted.completedCostQuantity) === 1 &&
+      zeroUncompleted.status === 'IN_PROGRESS' &&
+      Number(zeroUncompleted.completedQuantity) === 0 &&
+      Number(zeroUncompleted.completedCostQuantity) === 0 &&
+      zeroScrapped.status === 'COMPLETED' &&
+      Number(zeroScrapped.scrapedQuantity) === 1 &&
+      Number(zeroScrapped.scrapedCostAmount) === 0 &&
+      Number(zeroScrapped.scrapedCostQuantity) === 1 &&
+      zeroUnscrapped.status === 'IN_PROGRESS' &&
+      Number(zeroUnscrapped.scrapedQuantity) === 0 &&
+      Number(zeroUnscrapped.scrapedCostQuantity) === 0,
+    completedCostQuantity: zeroCompleted?.completedCostQuantity,
+    scrapedCostQuantity: zeroScrapped?.scrapedCostQuantity,
+    statusAfterUnscrap: zeroUnscrapped?.status,
+  });
+
+  const zeroScOrder = await req('/subcontract-orders', {
+    method: 'POST',
+    token,
+    body: {
+      bomId: zeroScBom.id,
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      plannedQuantity: 1,
+      processingUnitPrice: 0,
+      notes: 'smoke zero-cost SCO',
+    },
+  });
+  const zeroScReleased = await submitAndApproveSubcontractOrder(token, zeroScOrder.id);
+  await req(`/subcontract-orders/${zeroScOrder.id}/issue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ subcontractOrderLineId: zeroScReleased.lines[0].id, quantity: 1 }],
+    },
+  });
+  const zeroScReceived = await req(`/subcontract-orders/${zeroScOrder.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  const zeroScUnreceived = await req(`/subcontract-orders/${zeroScOrder.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1 },
+  });
+  results.push({
+    step: 'subcontract-zero-cost-unreceive',
+    ok:
+      zeroScReceived.status === 'COMPLETED' &&
+      Number(zeroScReceived.completedCostAmount) === 0 &&
+      Number(zeroScReceived.completedCostQuantity) === 1 &&
+      zeroScUnreceived.status === 'IN_PROGRESS' &&
+      Number(zeroScUnreceived.completedQuantity) === 0 &&
+      Number(zeroScUnreceived.completedCostQuantity) === 0,
+    completedCostQuantity: zeroScReceived?.completedCostQuantity,
+    statusAfterUnreceive: zeroScUnreceived?.status,
   });
 
   return { bom };

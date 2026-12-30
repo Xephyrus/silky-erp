@@ -79,7 +79,7 @@ SO 确认/批准时按仓内 FIFO **软预留**（匿名计数）。出货时**�
 
 生产 Postgres：`synchronize=false`，依赖 `packages/database/src/migrations` + `pnpm migration:run`（Docker 入口自动执行）。本地非生产 sqlite 仍可用 synchronize。薪资运行用 `activePeriodKey`（可空唯一）防止同租户同月并发双开。
 
-制造新增字段由迁移 `1734320000000-ManufacturingIssueWipSnapshots` 创建：`work_orders.kit_locked`、`work_order_lines` / `subcontract_order_lines` 的 `issued_wip_amount` 与 `issued_wip_layers`（JSON 成本层）。迁移前已发料的旧行没有成本层，按旧数据回退当前 firm PO 价；迁移后每次发料（含零成本）都会记录一层，退料按后进先出消耗对应层。另有迁移 `1734500000000-ManufacturingCompletedCostAmount`：`work_orders` / `subcontract_orders` 的 `completed_cost_amount`（完工/收回累加 WIP 释放额，供 `uncomplete`/`unreceive` 按比例冲回；旧行为 0 时禁止冲回）。另有迁移 `1734510000000-ManufacturingScrapedCostAmount`：`work_orders.scraped_cost_amount`（报废累加 WIP 核销额，供 `unscrap` 按比例恢复；旧行为 0 时禁止冲回）。
+制造新增字段由迁移 `1734320000000-ManufacturingIssueWipSnapshots` 创建：`work_orders.kit_locked`、`work_order_lines` / `subcontract_order_lines` 的 `issued_wip_amount` 与 `issued_wip_layers`（JSON 成本层）。迁移前已发料的旧行没有成本层，按旧数据回退当前 firm PO 价；迁移后每次发料（含零成本）都会记录一层，退料按后进先出消耗对应层。另有迁移 `1734500000000-ManufacturingCompletedCostAmount`（`completed_cost_amount`，完工/收回累计 WIP 释放额，供报表/DTO）与 `1734510000000-ManufacturingScrapedCostAmount`（`work_orders.scraped_cost_amount`，累计报废 WIP 核销额）；`1734520000000-ManufacturingCostEventLayers` 新增 `work_orders.completed_cost_layers` / `scraped_cost_layers`、`subcontract_orders.completed_cost_layers`：每次完工/报废/收回追加数量与释放额成本层（零成本事件也落层），`uncomplete`/`unscrap`/`unreceive` 只按 LIFO 冲回成本层覆盖的数量，历史无层数量或超出覆盖数量被拒绝，不再用金额 0 表示“无快照”。
 
 财务/销售/人事新迁移：`1734330000000-ApPaymentBankAccount`（AP/借项付款银行）、`1734340000000-ArPaymentBankAccount`（AR/贷项退款银行）、`1734350000000-PaymentTermsDueDate`（客户/供应商账期 + 发票/账单到期日）、`1734360000000-CustomerVendorAdvances`（预收/预付订金及核销表）、`1734370000000-CreditDebitNoteApplications`（贷/借项核销到 SI/PI）、`1734380000000-ApThreeWayMatch`（采购账单行与租户数量/单价容差）、`1734390000000-ShiftAnomalyPayroll`（班次扣薪开关与薪资异常字段；迁移把既有班次设为关闭，服务/UI 新建班次默认也改为关闭）、`1734400000000-ApplicationReversals`（订金/贷借项核销的 `reversed_at` 审计撤销）、`1734430000000-HrHolidays`（租户节假日主档 `hr_holidays`）、`1734440000000-ShiftRuleHistory`（`work_shifts.penalty_rule_history_json` 生效期规则版本；旧行为 NULL，服务惰性视为 1970-01-01 基线）、`1734450000000-LeaveDaySession`（请假 `day_session` AM/PM）、`1734460000000-CnDnRequireSameSource`（租户 CN/DN 同源硬拦）、`1734470000000-BackfillIssuedApInvoiceLines`（空行已签发族采购账单按表头金额锚定补行；SQLite 依赖 get/list 懒补）、`1734480000000-PoReceiveCostLayers`（PO 行 `receive_cost_layers` 供 unreceive 回滚 unitCost；旧行 NULL）、`1734490000000-InvoicePaymentReversals`（SI/PI 现金付款 `reversed_at`）。银行账户可空，旧数据回退 `1001`；账龄到期日按 `BUSINESS_TIMEZONE` 自然日，`asOf` 按其所在业务日日终截断；外币订金及贷借项核销的汇率差额进 `6603`（同历史汇率不过账）；核销可撤销并反冲 GL。
 
@@ -118,3 +118,41 @@ API 启动时写入缺失的演示数据（`SeedService`）。新增 `Permission
 - 变更用户角色、或改角色权限/元数据后，目标用户需 **refresh / 重新登录** 才会更新 JWT 内权限（本阶段无即时重签）
 - 禁止拆掉租户内最后一个 `admin` 角色绑定
 - 系统角色：`admin` / `viewer` 不可删除；`admin` 的 `code` 不可改（可改 `name`）；删角色前须无用户挂靠
+
+---
+
+### Web 操作台
+
+```bash
+pnpm dev:api
+pnpm dev:web   # http://localhost:3000 → /login
+```
+
+- 会话存在浏览器 `localStorage`（键 `silky.auth`）
+- 演示账号同 Seed：`admin@silky.local` / `viewer@silky.local`，密码 `admin123456`
+- 可操作：首页运营看板、主数据编辑/软删/恢复（物料/仓库/库位/供应商/客户/员工）、审批台（PO/SO/调拨/退货/工单/委外/请假/加班/手录凭证/销采发票多步待审批准/拒绝 + 按单据类型配置步骤/金额阈值/多角色与指定用户或签ANY·会签ALL；有待审单时不可改该类型流程）、人事班次主档/员工默认班次/班次对照报表 + 考勤日录入/假期额度（FULL·MONTHLY 计提+年终结转）与请假加班（统一审批）/月薪·计件·提成·社保公积金与薪资运行（科目映射+按实发部分出款）、制造多层 BOM/工单（LEAF 压平或 STOP_AT_MAKE 中间件停靠；提交审批→下达→领料→完工/冲回完工/报废/冲回报废）+ 委外加工台（发料/收回/冲回收回）+ 手工/需求驱动 MRP→DRAFT PO/DRAFT 工单、库存水位（库位+批次切片 + 在手/预留/可用）、补货建议、盘点（按切片；序列号行按差异填码）、质检台（pass/fail）、序列号台、库存调整/调拨、采购收货填库位+批次（可填序列号）、销售出货可选切片否则 FIFO（可填序列号）、财务台账龄（按到期日）/预收预付订金/税率/科目/凭证（entryDate/提交审批过账/冲销）/月结损益/年结/现金流量表直接法+间接法+分类主档/余额/会计期间软关账/银行对账（多格式 CSV/TSV 文件或粘贴导入/双向部分勾对）与开放单据收付（现金收付款可撤销并反冲凭证）
+- 采购/销售支持多行下单、DRAFT 编辑/删除、列表分页与状态筛选、按行部分收货/出货；销售履约仓在提交审批时写入，批准时预留
+- 各域列表翻页使用独立的 `load*Page` + `Pager`，只请求当前页；不要把页码放进整页 `refresh` 的依赖，否则每次翻页都会重拉主数据与其它单据。整页 refresh 只用于首次加载和写操作后的全量同步；下拉常用 `pageSize=100` 双载。
+- 组织页可建/改/删组织树（含部门 `type=DEPARTMENT`，须挂父级）、用户挂组织/部门，以及角色与用户开通（对接 `/organizations`、`/permissions`、`/roles?page`、`/users?page`）；角色/用户表分页，分配勾选用 live 列表
+- `organizations.type` 列默认 `ORGANIZATION`；本地 `synchronize` 启动时会同步新列
+- 下单物料下拉仅展示启用（`isActive`）物料
+- UI 视觉契约见仓库根 `DESIGN.md`（SAP 风；改面板前先读）
+
+冒烟脚本：
+
+```bash
+pnpm smoke:neon           # 仅测 DATABASE_URL 连通（不打印密钥）
+pnpm smoke:neon:latency   # 测 Neon 真实 RTT（connect + 多次 SELECT 1；不打印密钥）
+pnpm smoke:business       # 同上，另含 DEFAULT 库位/库位 CRUD、软删后同 sku/库位 code 重建、收货批次切片、unreceive 不误扣其它 lot、质检 lite（inspectionRequired 收货挂预留→pass 放 ATP/fail 报废出库+PENDING 拦 unreceive）、序列号 lite（serialTracked PO 收货 AVAILABLE→即时调拨迁仓→SO 出货 CONSUMED→unship 恢复→unreceive void+缺码/非追踪带码 400+正调整登记+WO 完工登记+WO 冲回完工 void+WO·SCO 发料 CONSUMED+WO·SCO 取消 restore+质检 fail 消耗挂码+采购退货 void+销售退货 restore+盘点± register/consume）、账龄贷项负向 open、贷/借项 apply 核销 SI/PI、盘点按 bin+lot、调拨保留批次、交易多步审批（金额阈值/角色 403/或签ANY·会签ALL/用户矩阵 ANY·ALL）submit→approve、手录凭证/销采发票/贷项/借项 submit→approve→POSTED/ISSUED、制造多层 BOM/工作中心+工艺路线工序快照报工（PENDING 拦成品完工）/产能负荷+FORWARD/BACKWARD 跨日拆分 APS lite+objective/optimizeBest+齐套 kit-status/kit-lock/requireKit+WC 换型分钟/FG→FG 换型矩阵/工单领料完工（WIP GL 1403/1405）/工单冲回完工 uncomplete（work_order_uncomplete Dr 1403/Cr 1405）/工单报废（work_order_scrap Dr 6401/Cr 1403）/委外发料收回（subcontract_issue/fee/complete + unreceive + backflush 倒冲 + 关联 PO 禁普通收货可开票）/成品出货 COGS 6402/STOP_AT_MAKE 子→父中间件/手工+需求驱动 MRP→DRAFT PO/DRAFT 工单（含 LEAF 中间件分层净算+自制件 WO 供应）、会计期间关账拦提交/过账、银行对账勾对/建议勾对一键确认/多格式 CSV·TSV 导入/银行侧拆分+凭证侧部分勾对/reopen+unmatch、凭证冲销、月结损益（期间仍 OPEN）+年结幂等+现金流量表直接/间接法+分类主档种子、单据外币 USD×汇率本位过账、打卡导入/设备推送（CSV·ATTLOG·HIK_JSON→PRESENT + externalKey 防重 + device-ingest LATE）+班次主档/默认班次/迟到对照报表 LATE、人事请假/加班经 ApprovalRequest 批准+假期额度扣减/超额/退回与薪资过账（含 WO 报工生产工时）/出款锁+计提与代发凭证、运营看板汇总等断言
+```
+
+### Neon 区域与延迟（本地开发）
+
+美国区域到国内/东亚办公网延迟常到数百毫秒～秒级，业务冒烟会明显变慢。团队已改用 **新加坡** Neon（host 含 `ap-southeast-1`）。测延迟：
+
+```bash
+pnpm smoke:neon:latency
+# 或指定采样次数：node scripts/bench-neon-latency.mjs --rounds=20
+```
+
+脚本输出 `connectMs`（含 TLS/鉴权）与暖机后 `select1` 的 min/avg/p50/p95/max，**从不打印** `DATABASE_URL`。参考样例（2026-03，办公网 → `ap-southeast-1` pooler）：`connectMs ≈ 370`，暖机 `SELECT 1` `avg ≈ 56ms`（`p95 ≈ 56ms`）。若 `connectMs` 长期 >1s 或 RTT `avg` >200ms，优先检查是否连错区域 / 是否走了非 pooler 主机。

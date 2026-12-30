@@ -22,11 +22,13 @@ import {
   allocateWipReversalAmounts,
   issueLineAmount,
   nextGlEventSourceId,
+  normalizeWipReleaseCostLayers,
   pickLatestPurchaseUnitPrices,
   planIssuedWipReversal,
   releaseWipAmount,
   roundWipAmount,
   settleIssuedWipReversal,
+  sumWipReleaseCostLayerQuantities,
   WIP_MATERIAL_PO_STATUSES,
 } from '../wo/wo-cost.util.js';
 
@@ -376,6 +378,9 @@ export class SubcontractOrderSupportService {
       processingUnitPrice: round4(Number(row.processingUnitPrice)),
       wipAmount: round4(Number(row.wipAmount ?? 0)),
       completedCostAmount: round4(Number(row.completedCostAmount ?? 0)),
+      completedCostQuantity: round4(
+        sumWipReleaseCostLayerQuantities(normalizeWipReleaseCostLayers(row.completedCostLayers)),
+      ),
       purchaseOrderId: row.purchaseOrderId ?? null,
       notes: row.notes ?? null,
       dueDate: row.dueDate ?? null,

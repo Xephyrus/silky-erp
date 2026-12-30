@@ -20,8 +20,10 @@ import {
   addIssuedWipCostLayer,
   issueLineAmount,
   nextGlEventSourceId,
+  normalizeWipReleaseCostLayers,
   pickLatestPurchaseUnitPrices,
   roundWipAmount,
+  sumWipReleaseCostLayerQuantities,
   WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 
@@ -309,7 +311,13 @@ export class WorkOrderSupportService {
       scrapedQuantity: roundWipAmount(Number(row.scrapedQuantity ?? 0)),
       wipAmount: roundWipAmount(Number(row.wipAmount ?? 0)),
       completedCostAmount: roundWipAmount(Number(row.completedCostAmount ?? 0)),
+      completedCostQuantity: sumWipReleaseCostLayerQuantities(
+        normalizeWipReleaseCostLayers(row.completedCostLayers),
+      ),
       scrapedCostAmount: roundWipAmount(Number(row.scrapedCostAmount ?? 0)),
+      scrapedCostQuantity: sumWipReleaseCostLayerQuantities(
+        normalizeWipReleaseCostLayers(row.scrapedCostLayers),
+      ),
       notes: row.notes,
       dueDate: row.dueDate ?? null,
       kitLocked: row.kitLocked === true,

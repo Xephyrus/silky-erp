@@ -64,7 +64,8 @@ export const manufacturingSubcontractMessages = {
   'manufacturing.subcontract.unreceived': 'Subcontract order {number} unreceived',
   'manufacturing.subcontract.unreceiveExceedsCompleted': 'Unreceive quantity {qty} exceeds completed {completed}',
   'manufacturing.subcontract.unreceiveQtyRequired': 'Enter a positive unreceive quantity',
-  'manufacturing.subcontract.unreceiveRequiresCostSnapshot': 'Legacy receive has no cost snapshot; unreceive only works after a post-migration receive',
+  'manufacturing.subcontract.unreceiveRequiresCostSnapshot':
+    'Only received quantity with a cost snapshot can be reversed; legacy receipts or quantities beyond snapshot coverage cannot',
   'manufacturing.subcontract.vendorIdRequired': 'vendorId is required',
   'manufacturing.subcontract.warehouseIdRequired': 'warehouseId is required',
   'manufacturing.subcontract.wip': 'WIP amount',

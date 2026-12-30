@@ -65,6 +65,128 @@ export function sumIssuedWipCostLayerAmounts(layers: readonly IssuedWipCostLayer
 }
 
 /**
+ * Cost event layer for WIP releases (WO complete/scrap, SCO receive). Unlike
+ * issued-material layers, the amount is the WIP moved out of 1403 by that
+ * event. Layers are kept even when costAmount is 0 so a zero-cost event is
+ * distinguishable from legacy data that has no snapshot at all.
+ */
+export interface WipReleaseCostLayer {
+  quantity: number;
+  costAmount: number;
+}
+
+export function normalizeWipReleaseCostLayers(raw: unknown): WipReleaseCostLayer[] {
+  let value: unknown = raw;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  const layers: WipReleaseCostLayer[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as { quantity?: unknown; costAmount?: unknown };
+    const quantity = Number(candidate.quantity);
+    const costAmount = Number(candidate.costAmount);
+    if (!Number.isFinite(quantity) || quantity <= 1e-9) continue;
+    layers.push({
+      quantity: roundWipAmount(quantity),
+      costAmount: roundWipAmount(Number.isFinite(costAmount) ? Math.max(0, costAmount) : 0),
+    });
+  }
+  return layers;
+}
+
+export function sumWipReleaseCostLayerAmounts(
+  layers: readonly WipReleaseCostLayer[],
+): number {
+  return roundWipAmount(layers.reduce((sum, layer) => sum + Number(layer.costAmount || 0), 0));
+}
+
+export function sumWipReleaseCostLayerQuantities(
+  layers: readonly WipReleaseCostLayer[],
+): number {
+  return roundWipAmount(layers.reduce((sum, layer) => sum + Number(layer.quantity || 0), 0));
+}
+
+/**
+ * Append one WIP release event as a cost layer. Zero-quantity events are
+ * ignored; explicit zero-cost events are preserved.
+ */
+export function appendWipReleaseCostLayer(input: {
+  layers?: unknown;
+  quantity: number;
+  costAmount: number;
+}): WipReleaseCostLayer[] {
+  const layers = normalizeWipReleaseCostLayers(input.layers);
+  const quantity = roundWipAmount(Number(input.quantity));
+  if (!(Number.isFinite(quantity) && quantity > 1e-9)) {
+    return layers;
+  }
+  layers.push({
+    quantity,
+    costAmount: roundWipAmount(Math.max(0, Number(input.costAmount) || 0)),
+  });
+  return layers;
+}
+
+export interface WipReleaseReversalPlan {
+  nextLayers: WipReleaseCostLayer[];
+  /** Amount represented by the consumed layers, LIFO. */
+  removeAmount: number;
+  /** Quantity covered by snapshotted layers. */
+  coveredQuantity: number;
+  /** Quantity without a snapshot (legacy / pre-migration events). */
+  uncoveredQuantity: number;
+}
+
+/**
+ * Plan reversal of WIP release events. Layers are consumed LIFO to match the
+ * stock-inbound reversal order. Quantities not covered by any layer are
+ * reported as uncovered so callers can refuse to invent a cost for legacy
+ * completions/scraps/receives instead of averaging them into newer events.
+ */
+export function planWipReleaseReversal(input: {
+  layers?: unknown;
+  quantity: number;
+}): WipReleaseReversalPlan {
+  const nextLayers = normalizeWipReleaseCostLayers(input.layers);
+  const requested = Math.max(
+    0,
+    Number.isFinite(Number(input.quantity)) ? Number(input.quantity) : 0,
+  );
+  let left = requested;
+  let removeAmount = 0;
+  while (left > 1e-9 && nextLayers.length > 0) {
+    const lastIndex = nextLayers.length - 1;
+    const layer = nextLayers[lastIndex]!;
+    const take = Math.min(left, layer.quantity);
+    const partAmount =
+      take + 1e-9 >= layer.quantity
+        ? layer.costAmount
+        : roundWipAmount((layer.costAmount * take) / layer.quantity);
+    removeAmount = roundWipAmount(removeAmount + partAmount);
+    left = roundWipAmount(left - take);
+    if (take + 1e-9 >= layer.quantity) {
+      nextLayers.pop();
+    } else {
+      layer.quantity = roundWipAmount(layer.quantity - take);
+      layer.costAmount = roundWipAmount(Math.max(0, layer.costAmount - partAmount));
+    }
+  }
+  const uncoveredQuantity = roundWipAmount(Math.max(0, left));
+  return {
+    nextLayers,
+    removeAmount,
+    coveredQuantity: roundWipAmount(Math.max(0, requested - uncoveredQuantity)),
+    uncoveredQuantity,
+  };
+}
+
+/**
  * Append one issue batch's cost layer. Unlike the old cumulative snapshot,
  * a zero-amount layer is still stored so unissue can distinguish "explicitly
  * zero cost" from legacy rows with no snapshot at all.

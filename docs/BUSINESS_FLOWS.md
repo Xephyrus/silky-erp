@@ -324,9 +324,9 @@ flowchart TD
 要点：
 
 - 齐套：`kit-status` / `kit-lock`（头 `kitLocked` 标记；发料后仍算锁定）；`issue.requireKit` 未齐套拦领料；**退料时若仍 kitLocked 则按回冲切片重新预留**（同 SO unship）。
-- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`（累加 `completedCostAmount`）；报废 `Dr 6401/Cr 1403`（累加 `scrapedCostAmount`）。
-- **冲回完工**（`POST .../uncomplete`，qty≤已完工）：PENDING 质检硬拦；void 序列号 + 冲 FG 入库；`Dr 1403/Cr 1405` 按 `completedCostAmount` 比例恢复 WIP 并反加权 `unitCost`；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。迁移前无成本快照（`completedCostAmount=0`）不可冲。纠错链：`uncomplete`→（可选）`unissue`→`cancel`。
-- **冲回报废**（`POST .../unscrap`，qty≤已报废）：无 FG/序列号/QI；`Dr 1403/Cr 6401` 按 `scrapedCostAmount` 比例恢复 WIP；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。迁移前无成本快照（`scrapedCostAmount=0`）不可冲。纠错链：`unscrap`→（可选）`unissue`→`cancel`。
+- 领料 `Dr 1403/Cr 6401`；完工 `Dr 1405/Cr 1403` 并加权 `unitCost`（每次完工按数量/释放额追加 `completedCostLayers` 成本层，并累计 `completedCostAmount`）；报废 `Dr 6401/Cr 1403`（追加 `scrapedCostLayers` 并累计 `scrapedCostAmount`）。
+- **冲回完工**（`POST .../uncomplete`，qty≤已完工）：PENDING 质检硬拦；void 序列号 + 冲 FG 入库；`Dr 1403/Cr 1405` 按 `completedCostLayers` 后进先出恢复被冲数量对应的 WIP 并反加权 `unitCost`（零成本层也有效）；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。仅成本层覆盖的完工数量可冲回；迁移前历史完工/超出覆盖数量不可冲（不再以金额 0 判断）。纠错链：`uncomplete`→（可选）`unissue`→`cancel`。
+- **冲回报废**（`POST .../unscrap`，qty≤已报废）：无 FG/序列号/QI；`Dr 1403/Cr 6401` 按 `scrapedCostLayers` 后进先出恢复被冲数量对应的 WIP（零成本层也有效）；仍有未结计划量→`IN_PROGRESS`（不自动 kit-lock）。不自动退料。仅成本层覆盖的报废数量可冲回；迁移前历史报废/超出覆盖数量不可冲。纠错链：`unscrap`→（可选）`unissue`→`cancel`。
 - `serialTracked` 组件领料须 `lines[].serialNumbers`（同 SO 出货 → CONSUMED）；库存按选中序列号所在库位/批次精确扣减；`POST .../unissue` 按所选序列号库位/批次精确回冲（与发料对称）；取消逆向恢复同切片；倒冲对序列号组件拒绝。
 - **部分退料**（`unissue`，完工/报废前）：按行退已领量 + 序列号 restore + 按发料成本层 `issuedWipLayers` 后进先出冲材料 WIP（零成本层明确冲 0；仅无快照旧数据对未覆盖数量回退当前 firm PO 价）；无已领且无 DONE 工序时回到 RELEASED。
 - **撤销工序报工**（`operations/:opId/uncomplete`，完工/报废前）：DONE→PENDING，冲人工 WIP（`work_order_labor_reverse` Dr 6602/Cr 1403）。
@@ -348,7 +348,7 @@ flowchart TD
 ```
 
 关联 PO **禁止普通收货**（避免二次入库）；仅推进已收量供开票。
-**冲回收回**（`POST .../unreceive`）：同 WO 冲 FG/序列号/WIP/`unitCost`，另冲加工费 `Dr 6401/Cr 1403`，并回退关联 PO `receivedQuantity`（有未取消 PI 则硬拦）。不自动退料。
+**冲回收回**（`POST .../unreceive`）：同 WO 冲 FG/序列号/WIP/`unitCost`（按 `completedCostLayers` 后进先出恢复被冲收货的 WIP，零成本层也有效），另冲加工费 `Dr 6401/Cr 1403`，并回退关联 PO `receivedQuantity`（有未取消 PI 则硬拦）。仅成本层覆盖的收回数量可冲回；历史收回/超出覆盖数量不可冲。不自动退料。
 **部分退料**（`unissue`，收回前）：退组件 + 序列号 restore + 冲材料 WIP；无已发回到 RELEASED。
 已发料、未收回时可取消：退料 + 序列号 restore + 冲 WIP，并取消关联 DRAFT PO。
 

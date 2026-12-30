@@ -65,8 +65,9 @@ export class WorkOrderEntity extends TenantBaseEntity {
   wipAmount!: string;
 
   /**
-   * Cumulative WIP released into FG on complete (for proportional uncomplete).
-   * Legacy rows stay 0; uncomplete requires a post-migration snapshot.
+   * Cumulative WIP released into FG on complete (kept for reporting).
+   * Reversible cost lives in completedCostLayers, so a legitimate zero-cost
+   * completion is distinguishable from legacy rows without any snapshot.
    */
   @Column({
     name: 'completed_cost_amount',
@@ -78,8 +79,8 @@ export class WorkOrderEntity extends TenantBaseEntity {
   completedCostAmount!: string;
 
   /**
-   * Cumulative WIP written off on scrap (for proportional unscrap).
-   * Legacy rows stay 0; unscrap requires a post-migration snapshot.
+   * Cumulative WIP written off on scrap (kept for reporting).
+   * Reversible cost lives in scrapedCostLayers.
    */
   @Column({
     name: 'scraped_cost_amount',
@@ -89,6 +90,28 @@ export class WorkOrderEntity extends TenantBaseEntity {
     default: 0,
   })
   scrapedCostAmount!: string;
+
+  /**
+   * Per-complete-event cost layers {quantity, costAmount}, LIFO-consumed by
+   * uncomplete. Null/[] means legacy (no post-migration completion snapshot).
+   */
+  @Column({
+    name: 'completed_cost_layers',
+    type: 'simple-json',
+    nullable: true,
+  })
+  completedCostLayers!: Array<{ quantity: number; costAmount: number }> | null;
+
+  /**
+   * Per-scrap-event cost layers {quantity, costAmount}, LIFO-consumed by
+   * unscrap. Null/[] means legacy (no post-migration scrap snapshot).
+   */
+  @Column({
+    name: 'scraped_cost_layers',
+    type: 'simple-json',
+    nullable: true,
+  })
+  scrapedCostLayers!: Array<{ quantity: number; costAmount: number }> | null;
 
   /** Monotonic seq for work_order_issue / work_order_complete sourceId. */
   @Column({ name: 'gl_event_seq', type: 'int', default: 0 })

@@ -39,7 +39,13 @@ import {
   laborCostAmount,
   plannedOperationMinutes,
 } from '../resources/routing-time.util.js';
-import { nextGlEventSourceId, releaseWipAmount, roundWipAmount } from './wo-cost.util.js';
+import {
+  appendWipReleaseCostLayer,
+  nextGlEventSourceId,
+  planWipReleaseReversal,
+  releaseWipAmount,
+  roundWipAmount,
+} from './wo-cost.util.js';
 import { requirePositiveQty, round4, WorkOrderSupportService } from './work-order-support.js';
 
 @Injectable()
@@ -414,6 +420,11 @@ export class WorkOrderFulfillmentService {
       if (released > 0) {
         await this.applyManufactureUnitCost(tenantId, row.itemId, qty, released, manager);
       }
+      row.completedCostLayers = appendWipReleaseCostLayer({
+        layers: row.completedCostLayers,
+        quantity: qty,
+        costAmount: released,
+      });
       row.completedCostAmount = String(
         roundWipAmount(Number(row.completedCostAmount ?? 0) + released),
       );
@@ -489,9 +500,17 @@ export class WorkOrderFulfillmentService {
       );
 
       const completedCost = Number(row.completedCostAmount ?? 0);
-      if (completed > 1e-9 && !(completedCost > 1e-9)) {
+      const costPlan = planWipReleaseReversal({
+        layers: row.completedCostLayers,
+        quantity: qty,
+      });
+      // Only quantity backed by actual post-migration completion layers can be
+      // reversed. Legacy completions (and legacy quantity mixed with newer
+      // completions) must not be valued by averaging newer costs.
+      if (costPlan.uncoveredQuantity > 1e-9) {
         throw new BadRequestException('manufacturing.workOrder.uncompleteRequiresCostSnapshot');
       }
+      const releasePortion = costPlan.removeAmount;
 
       await this.inventoryService.voidSerialInbound(tenantId, {
         itemId: row.itemId,
@@ -515,7 +534,6 @@ export class WorkOrderFulfillmentService {
         manager,
       });
 
-      const releasePortion = roundWipAmount((completedCost * qty) / completed);
       if (releasePortion > 0) {
         const nextSeq = Number(row.glEventSeq ?? 0) + 1;
         await this.glService.postWorkOrderUncomplete(
@@ -545,6 +563,8 @@ export class WorkOrderFulfillmentService {
       const scraped = Number(row.scrapedQuantity ?? 0);
       const planned = Number(row.plannedQuantity);
       row.completedQuantity = String(completedAfter);
+      row.completedCostLayers =
+        costPlan.nextLayers.length > 0 ? costPlan.nextLayers : null;
       row.completedCostAmount = String(
         roundWipAmount(Math.max(0, completedCost - releasePortion)),
       );
@@ -681,6 +701,11 @@ export class WorkOrderFulfillmentService {
         },
         manager,
       );
+      row.scrapedCostLayers = appendWipReleaseCostLayer({
+        layers: row.scrapedCostLayers,
+        quantity: qty,
+        costAmount: released,
+      });
       row.scrapedCostAmount = String(
         roundWipAmount(Number(row.scrapedCostAmount ?? 0) + released),
       );
@@ -750,11 +775,15 @@ export class WorkOrderFulfillmentService {
       }
 
       const scrapedCost = Number(row.scrapedCostAmount ?? 0);
-      if (scraped > 1e-9 && !(scrapedCost > 1e-9)) {
+      const costPlan = planWipReleaseReversal({
+        layers: row.scrapedCostLayers,
+        quantity: qty,
+      });
+      if (costPlan.uncoveredQuantity > 1e-9) {
         throw new BadRequestException('manufacturing.workOrder.unscrapRequiresCostSnapshot');
       }
 
-      const releasePortion = roundWipAmount((scrapedCost * qty) / scraped);
+      const releasePortion = costPlan.removeAmount;
       if (releasePortion > 0) {
         const nextSeq = Number(row.glEventSeq ?? 0) + 1;
         await this.glService.postWorkOrderScrapReverse(
@@ -777,6 +806,8 @@ export class WorkOrderFulfillmentService {
       const completed = Number(row.completedQuantity);
       const planned = Number(row.plannedQuantity);
       row.scrapedQuantity = String(scrapedAfter);
+      row.scrapedCostLayers =
+        costPlan.nextLayers.length > 0 ? costPlan.nextLayers : null;
       row.scrapedCostAmount = String(
         roundWipAmount(Math.max(0, scrapedCost - releasePortion)),
       );

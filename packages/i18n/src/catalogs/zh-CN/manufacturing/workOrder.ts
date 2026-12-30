@@ -107,7 +107,8 @@ export const manufacturingWorkOrderMessages = {
   'manufacturing.workOrder.uncompleteExceedsCompleted': '冲回数量 {qty} 超过已完工 {completed}',
   'manufacturing.workOrder.uncompleteOp': '撤销报工',
   'manufacturing.workOrder.uncompleteQtyRequired': '请填写正数冲回数量',
-  'manufacturing.workOrder.uncompleteRequiresCostSnapshot': '历史完工无成本快照，无法冲回（请对新完工单据冲回）',
+  'manufacturing.workOrder.uncompleteRequiresCostSnapshot':
+    '仅可冲回带成本快照的完工数量；历史完工或超出快照覆盖的数量无法冲回',
   'manufacturing.workOrder.unissued': '{number} 已退料',
   'manufacturing.workOrder.unissueExceedsIssued': '退料数量 {qty} 超过行 {workOrderLineId} 已领 {issued}',
   'manufacturing.workOrder.unissueIssued': '退已领料',
@@ -118,6 +119,7 @@ export const manufacturingWorkOrderMessages = {
   'manufacturing.workOrder.unscraped': '{number} 已冲回报废 {quantity}',
   'manufacturing.workOrder.unscrapExceedsScraped': '冲回报废数量 {qty} 超过已报废 {scraped}',
   'manufacturing.workOrder.unscrapQtyRequired': '请填写正数冲回报废数量',
-  'manufacturing.workOrder.unscrapRequiresCostSnapshot': '历史报废无成本快照，无法冲回（请对新报废单据冲回）',
+  'manufacturing.workOrder.unscrapRequiresCostSnapshot':
+    '仅可冲回带成本快照的报废数量；历史报废或超出快照覆盖的数量无法冲回',
   'manufacturing.workOrder.warehouseIdRequired': 'warehouseId 为必填',
 } as const;

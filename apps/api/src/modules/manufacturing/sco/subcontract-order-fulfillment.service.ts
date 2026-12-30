@@ -24,8 +24,10 @@ import { parseBooleanFlag } from '../wo/boolean-input.util.js';
 import { expectedIssuedSerialCount } from '../wo/issued-serial-count.util.js';
 import {
   addIssuedWipCostLayer,
+  appendWipReleaseCostLayer,
   issueLineAmount,
   nextGlEventSourceId,
+  planWipReleaseReversal,
   roundWipAmount,
 } from '../wo/wo-cost.util.js';
 import { requirePositiveQty, SubcontractOrderSupportService } from './subcontract-order-support.js';
@@ -191,6 +193,11 @@ export class SubcontractOrderFulfillmentService {
       if (released > 0) {
         await this.support.applyManufactureUnitCost(tenantId, row.itemId, qty, released, manager);
       }
+      row.completedCostLayers = appendWipReleaseCostLayer({
+        layers: row.completedCostLayers,
+        quantity: qty,
+        costAmount: released,
+      });
       row.completedCostAmount = String(
         roundWipAmount(Number(row.completedCostAmount ?? 0) + released),
       );
@@ -258,9 +265,14 @@ export class SubcontractOrderFulfillmentService {
       );
 
       const completedCost = Number(row.completedCostAmount ?? 0);
-      if (completed > 1e-9 && !(completedCost > 1e-9)) {
+      const costPlan = planWipReleaseReversal({
+        layers: row.completedCostLayers,
+        quantity: qty,
+      });
+      if (costPlan.uncoveredQuantity > 1e-9) {
         throw new BadRequestException('manufacturing.subcontract.unreceiveRequiresCostSnapshot');
       }
+      const releasePortion = costPlan.removeAmount;
 
       await this.inventoryService.voidSerialInbound(tenantId, {
         itemId: row.itemId,
@@ -284,7 +296,6 @@ export class SubcontractOrderFulfillmentService {
         manager,
       });
 
-      const releasePortion = roundWipAmount((completedCost * qty) / completed);
       if (releasePortion > 0) {
         const nextSeq = Number(row.glEventSeq ?? 0) + 1;
         await this.glService.postSubcontractUnreceive(
@@ -337,6 +348,8 @@ export class SubcontractOrderFulfillmentService {
       const completedAfter = round4(completed - qty);
       const planned = Number(row.plannedQuantity);
       row.completedQuantity = String(completedAfter);
+      row.completedCostLayers =
+        costPlan.nextLayers.length > 0 ? costPlan.nextLayers : null;
       row.completedCostAmount = String(
         roundWipAmount(Math.max(0, completedCost - releasePortion)),
       );

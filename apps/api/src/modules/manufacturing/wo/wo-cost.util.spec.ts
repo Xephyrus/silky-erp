@@ -3,14 +3,17 @@ import { PurchaseOrderStatus } from '@silky/common';
 import {
   addIssuedWipCostLayer,
   allocateWipReversalAmounts,
+  appendWipReleaseCostLayer,
   issueLineAmount,
   planIssuedWipReversal,
+  planWipReleaseReversal,
   reverseIssuedLineWipAmount,
   reverseSnapshottedWipAmount,
   nextGlEventSourceId,
   pickLatestPurchaseUnitPrices,
   releaseWipAmount,
   settleIssuedWipReversal,
+  sumWipReleaseCostLayerQuantities,
   WIP_MATERIAL_PO_STATUSES,
 } from './wo-cost.util.js';
 
@@ -153,6 +156,72 @@ describe('wo-cost.util', () => {
       { quantity: 1, wipAmount: 0 },
     ]);
     expect(snapshot.totalAmount).toBe(10);
+  });
+
+  it('keeps explicit zero-cost WIP release layers with their quantity', () => {
+    const layers = appendWipReleaseCostLayer({
+      layers: null,
+      quantity: 2,
+      costAmount: 0,
+    });
+    expect(layers).toEqual([{ quantity: 2, costAmount: 0 }]);
+    expect(sumWipReleaseCostLayerQuantities(layers)).toBe(2);
+
+    const plan = planWipReleaseReversal({ layers, quantity: 2 });
+    expect(plan.removeAmount).toBe(0);
+    expect(plan.uncoveredQuantity).toBe(0);
+    expect(plan.nextLayers).toEqual([]);
+  });
+
+  it('reverses per-event WIP release costs LIFO instead of averaging batches', () => {
+    const layers = appendWipReleaseCostLayer({
+      layers: appendWipReleaseCostLayer({ layers: null, quantity: 5, costAmount: 50 }),
+      quantity: 5,
+      costAmount: 150,
+    });
+    expect(layers).toEqual([
+      { quantity: 5, costAmount: 50 },
+      { quantity: 5, costAmount: 150 },
+    ]);
+
+    const plan = planWipReleaseReversal({ layers, quantity: 5 });
+    expect(plan.removeAmount).toBe(150);
+    expect(plan.nextLayers).toEqual([{ quantity: 5, costAmount: 50 }]);
+    expect(plan.uncoveredQuantity).toBe(0);
+  });
+
+  it('splits the last consumed WIP release layer proportionally after draining newer layers', () => {
+    const plan = planWipReleaseReversal({
+      layers: [
+        { quantity: 4, costAmount: 100 },
+        { quantity: 2, costAmount: 60 },
+      ],
+      quantity: 3,
+    });
+    expect(plan.removeAmount).toBe(85);
+    expect(plan.coveredQuantity).toBe(3);
+    expect(plan.uncoveredQuantity).toBe(0);
+    expect(plan.nextLayers).toEqual([{ quantity: 3, costAmount: 75 }]);
+  });
+
+  it('reports legacy quantity not covered by any WIP release layer', () => {
+    const plan = planWipReleaseReversal({
+      layers: [{ quantity: 2, costAmount: 30 }],
+      quantity: 5,
+    });
+    expect(plan.removeAmount).toBe(30);
+    expect(plan.coveredQuantity).toBe(2);
+    expect(plan.uncoveredQuantity).toBe(3);
+    expect(plan.nextLayers).toEqual([]);
+  });
+
+  it('does not overwrite legacy WIP release totals when appending a new layer', () => {
+    const layers = appendWipReleaseCostLayer({
+      layers: null,
+      quantity: 2,
+      costAmount: 20,
+    });
+    expect(layers).toEqual([{ quantity: 2, costAmount: 20 }]);
   });
 
   it('does not use current price for a legacy positive snapshot without layers', () => {

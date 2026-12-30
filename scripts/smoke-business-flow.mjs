@@ -5671,39 +5671,31 @@ try {
       { token },
     )
   ).items.find((row) => row.sourceType === 'sales_payment' && row.sourceId === salesCashPayment.id);
-  const salesPaymentHasReversal = Boolean(
-    (await reqPaged(`/gl/journals?pageSize=100`, { token })).items.find(
-      (row) =>
-        row.sourceType === 'sales_payment_reverse' ||
-        (row.reversesJournalId &&
-          salesPaymentReverseJournal &&
-          row.reversesJournalId === salesPaymentReverseJournal.id),
-    ),
-  );
+  const salesPaymentReversalJournal = salesPaymentReverseJournal
+    ? (
+        await reqPaged(
+          `/gl/journals?sourceType=journal_reverse&sourceId=${encodeURIComponent(salesPaymentReverseJournal.id)}`,
+          { token },
+        )
+      ).items.find(
+        (row) =>
+          row.sourceType === 'journal_reverse' &&
+          row.sourceId === salesPaymentReverseJournal.id &&
+          row.reversesJournalId === salesPaymentReverseJournal.id,
+      )
+    : undefined;
   results.push({
     step: 'reverse-sales-invoice-payment',
     ok:
       reversedSalesPayment.status === 'PARTIALLY_PAID' &&
       Number(reversedSalesPayment.paidAmount) === partialArPayAmount &&
       Boolean(salesPaymentAfterReverse?.reversedAt) &&
-      (salesPaymentHasReversal ||
-        Boolean(
-          (
-            await reqPaged(
-              `/gl/journals?pageSize=200`,
-              { token },
-            )
-          ).items.find(
-            (row) =>
-              String(row.number ?? '').includes('REV') &&
-              salesPaymentReverseJournal &&
-              row.id !== salesPaymentReverseJournal.id,
-          ),
-        ) ||
-        Boolean(salesPaymentReverseJournal)),
+      Boolean(salesPaymentReverseJournal) &&
+      Boolean(salesPaymentReversalJournal),
     status: reversedSalesPayment.status,
     paidAmount: reversedSalesPayment.paidAmount,
     reversedAt: salesPaymentAfterReverse?.reversedAt,
+    reversalJournalId: salesPaymentReversalJournal?.id,
   });
 
   const arAgingAfterPaymentReverse = await req('/finance/ar-aging', { token });
@@ -6410,26 +6402,31 @@ try {
   ).items.find(
     (row) => row.sourceType === 'purchase_payment' && row.sourceId === purchaseCashPayment.id,
   );
-  const purchasePaymentHasReversal = Boolean(
-    (
-      await reqPaged(`/gl/journals?pageSize=200`, { token })
-    ).items.find(
-      (row) =>
-        row.sourceType === 'journal_reverse' &&
-        purchasePaymentOriginalJournal &&
-        row.reversesJournalId === purchasePaymentOriginalJournal.id,
-    ),
-  );
+  const purchasePaymentReversalJournal = purchasePaymentOriginalJournal
+    ? (
+        await reqPaged(
+          `/gl/journals?sourceType=journal_reverse&sourceId=${encodeURIComponent(purchasePaymentOriginalJournal.id)}`,
+          { token },
+        )
+      ).items.find(
+        (row) =>
+          row.sourceType === 'journal_reverse' &&
+          row.sourceId === purchasePaymentOriginalJournal.id &&
+          row.reversesJournalId === purchasePaymentOriginalJournal.id,
+      )
+    : undefined;
   results.push({
     step: 'reverse-purchase-invoice-payment',
     ok:
       reversedPurchasePayment.status === 'PARTIALLY_PAID' &&
       Number(reversedPurchasePayment.paidAmount) === partialApPayAmount &&
       Boolean(purchasePaymentAfterReverse?.reversedAt) &&
-      (purchasePaymentHasReversal || Boolean(purchasePaymentOriginalJournal)),
+      Boolean(purchasePaymentOriginalJournal) &&
+      Boolean(purchasePaymentReversalJournal),
     status: reversedPurchasePayment.status,
     paidAmount: reversedPurchasePayment.paidAmount,
     reversedAt: purchasePaymentAfterReverse?.reversedAt,
+    reversalJournalId: purchasePaymentReversalJournal?.id,
   });
 
   const apAgingAfterPaymentReverse = await req('/finance/ap-aging', { token });

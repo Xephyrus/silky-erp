@@ -107,7 +107,8 @@ export const manufacturingWorkOrderMessages = {
   'manufacturing.workOrder.uncompleteExceedsCompleted': 'Uncomplete quantity {qty} exceeds completed {completed}',
   'manufacturing.workOrder.uncompleteOp': 'Undo report',
   'manufacturing.workOrder.uncompleteQtyRequired': 'Enter a positive uncomplete quantity',
-  'manufacturing.workOrder.uncompleteRequiresCostSnapshot': 'Legacy complete has no cost snapshot; uncomplete only works after a post-migration complete',
+  'manufacturing.workOrder.uncompleteRequiresCostSnapshot':
+    'Only completed quantity with a cost snapshot can be reversed; legacy completions or quantities beyond snapshot coverage cannot',
   'manufacturing.workOrder.unissued': '{number} unissued',
   'manufacturing.workOrder.unissueExceedsIssued': 'Unissue quantity {qty} exceeds issued {issued} for line {workOrderLineId}',
   'manufacturing.workOrder.unissueIssued': 'Return issued',
@@ -118,6 +119,7 @@ export const manufacturingWorkOrderMessages = {
   'manufacturing.workOrder.unscraped': '{number} unscraped {quantity}',
   'manufacturing.workOrder.unscrapExceedsScraped': 'Unscrap quantity {qty} exceeds scraped {scraped}',
   'manufacturing.workOrder.unscrapQtyRequired': 'Enter a positive unscrap quantity',
-  'manufacturing.workOrder.unscrapRequiresCostSnapshot': 'Legacy scrap has no cost snapshot; unscrap only works after a post-migration scrap',
+  'manufacturing.workOrder.unscrapRequiresCostSnapshot':
+    'Only scrap quantity with a cost snapshot can be reversed; legacy scraps or quantities beyond snapshot coverage cannot',
   'manufacturing.workOrder.warehouseIdRequired': 'warehouseId is required',
 } as const;

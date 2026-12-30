@@ -44,7 +44,7 @@ pnpm audit --registry https://registry.npmjs.org
 
 目标状态：**No known vulnerabilities found**。
 
-强制覆盖写在 [`pnpm-workspace.yaml`](../pnpm-workspace.yaml)（pnpm 12 不再读 `package.json` 的 `pnpm.overrides`）：
+强制覆盖写在 [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml)（pnpm 12 不再读 `package.json` 的 `pnpm.overrides`）：
 
 ```yaml
 overrides:
