@@ -494,6 +494,8 @@ export class GlDocumentPostingService {
       wagesPayableAccountId?: string;
       /** Mapped SI/HF payable; default 2241 when omitted. */
       socialPayableAccountId?: string;
+      /** Unique per posting event (e.g. `${runId}#${seq}`); defaults to the run id. */
+      sourceId?: string;
     },
     manager: EntityManager,
   ): Promise<void> {
@@ -524,11 +526,12 @@ export class GlDocumentPostingService {
     if (socialPayable > 0) {
       lines.push({ accountId: social.id, credit: socialPayable });
     }
+    const sourceId = run.sourceId?.trim() || run.id;
     await this.journals.postBalancedJournal(
       tenantId,
       {
         sourceType: 'payroll_run',
-        sourceId: run.id,
+        sourceId,
         memo: `Post payroll ${run.number}`,
         entryDate,
         lines,

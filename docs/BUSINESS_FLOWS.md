@@ -169,7 +169,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码；`unreturn` 按本单 OUTBOUND LIFO 回库并 **re-register** 同码（有未取消借项则拦；全冲回 → `SUBMITTED` 并清空锁仓）。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
+采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码；`unreturn` 按本单 OUTBOUND LIFO 回库并 **re-register** 同码（有未取消借项则拦；全冲回 → `SUBMITTED` 并清空锁仓）；关联 PO 的采退保留原 `PURCHASE_ORDER`/PO/PO 行来源，独立采退才用 `PURCHASE_RETURN`，以免原 PO 后续 `unreceive` 时按来源找不到序列号。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
 
 ---
 
@@ -246,7 +246,7 @@ stateDiagram-v2
 
 批准时源仓 FIFO → 系统在途仓 `IN_TRANSIT`；接收时在途 → 目标 DEFAULT。即时调拨 `POST /stock-transfers` 为同事务 create→issue→receive。序列号跟踪料迁转仓位，状态保持 AVAILABLE。
 
-**冲回**：`POST .../unreceive`（目标→在途，数量≤已收）再 `POST .../unissue`（在途→源仓，数量≤发−收；`PARTIALLY_RECEIVED` 可只冲在途余量）。全量 unissue 且已收为 0 → `DRAFT`（清空 `issuedAt`，不自动 cancel）。`cancel` 仍仅限发运前（`DRAFT`/`PENDING_APPROVAL`）。无 GL / QI / 成本层。目标仓 ATP 不足（在手−预留）→ 409。
+**冲回**：`POST .../unreceive`（目标→在途，数量≤已收）再 `POST .../unissue`（在途→源仓，数量≤发−收；`PARTIALLY_RECEIVED` 可只冲在途余量）。全量 unissue 且已收为 0 → `DRAFT`（清空 `issuedAt` 与 `receivedAt`，不自动 cancel）；全部回收后 `unreceive` 也清空 `receivedAt`。库存按原出库切片回原库位/批次；序列号按恢复切片的库位与批次逐组回迁，批次/数量不一致则 400 并回滚整单。`cancel` 仍仅限发运前（`DRAFT`/`PENDING_APPROVAL`）。无 GL / QI / 成本层。目标仓 ATP 不足（在手−预留）→ 409。
 
 ### 5.2 盘点
 
@@ -487,7 +487,7 @@ flowchart TD
 
 **冲回出款**（`POST .../payouts/:seq/reverse`）：仅 LIFO（须为当前最大未冲序号）；反冲对应出款凭证并回退 `paidAmount`；清零后回到 `POSTED` 并清空 `paidAt`。序号只增不减。
 
-**撤销过账**（`POST .../unpost`）：仅 `POSTED` 且 `paidAmount=0`；反冲计提凭证 `payroll_run` → `DRAFT`（保留 `activePeriodKey`，考勤锁仍在；firm 锁解除。cancel DRAFT 才解锁月份）。
+**撤销过账**（`POST .../unpost`）：仅 `POSTED` 且 `paidAmount=0`；反冲当前计提凭证 `payroll_run` → `DRAFT`（保留 `activePeriodKey`，考勤锁仍在；firm 锁解除。cancel DRAFT 才解锁月份）。首次过账仍用裸 `runId` 作为 `sourceId`；`unpost` 后重新 `post` 递增 `accrualEventSeq` 并以 `{runId}#{seq}` 生成新的应计凭证（旧凭证与冲销凭证保留），后续冲回/重过账继续递增，避免复用已冲销凭证的幂等键而漏记应计。
 
 ---
 

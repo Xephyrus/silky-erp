@@ -49,6 +49,8 @@ export const inventoryTransferMessages = {
   'inventory.transfer.submitted': '{number} 已提交审批',
   'inventory.transfer.title': '调拨单',
   'inventory.transfer.cannotUnissueStatus': '不能冲回发出状态为 {status} 的调拨单',
+  'inventory.transfer.serialSliceMismatch':
+    '序列号批次/数量与待回补的库存切片不一致，无法冲回调拨',
   'inventory.transfer.cannotUnreceiveStatus': '不能冲回收货状态为 {status} 的调拨单',
   'inventory.transfer.unissue': '冲回发出',
   'inventory.transfer.unissued': '{number} 已冲回发出（{status}）',

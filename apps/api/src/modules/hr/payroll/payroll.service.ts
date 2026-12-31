@@ -256,10 +256,32 @@ export class PayrollService {
       }
       const totals = this.sumLineTotals(lines);
       const mapping = await this.payrollGlMappings.requireMapping(tenantId, manager);
+      // The first posting keeps the legacy bare run id. A reversed journal stays
+      // POSTED, so a repost after unpost must use a new source id or the GL would
+      // skip the accrual. Later postings increment `${id}#${seq}`.
+      const currentAccrualSeq = Math.max(0, Math.trunc(Number(run.accrualEventSeq ?? 0)) || 0);
+      let accrualSeq = currentAccrualSeq;
+      let accrualSourceId = run.id;
+      if (currentAccrualSeq > 0) {
+        accrualSeq = currentAccrualSeq + 1;
+        accrualSourceId = `${run.id}#${accrualSeq}`;
+      } else {
+        const priorAccrual = await this.glService.findDocumentJournalSnapshot(
+          tenantId,
+          'payroll_run',
+          run.id,
+          manager,
+        );
+        if (priorAccrual?.reversed) {
+          accrualSeq = 1;
+          accrualSourceId = `${run.id}#1`;
+        }
+      }
       await this.glService.postPayrollRunAccrual(
         tenantId,
         {
           id: run.id,
+          sourceId: accrualSourceId,
           number: run.number,
           year: run.year,
           month: run.month,
@@ -273,6 +295,7 @@ export class PayrollService {
         },
         manager,
       );
+      run.accrualEventSeq = accrualSeq;
       run.status = PayrollRunStatus.POSTED;
       run.postedAt = new Date();
       const saved = await runs.save(run);
@@ -513,10 +536,13 @@ export class PayrollService {
       if (round4(Number(run.paidAmount ?? 0)) > 1e-9) {
         throw new BadRequestException('hr.payroll.cannotUnpostWithPayouts');
       }
+      // Legacy rows (seq 0) posted before event versioning with the bare run id.
+      const accrualSeq = Math.max(0, Math.trunc(Number(run.accrualEventSeq ?? 0)) || 0);
+      const accrualSourceId = accrualSeq > 0 ? `${run.id}#${accrualSeq}` : run.id;
       const reversed = await this.glService.reverseJournalForDocument(
         tenantId,
         'payroll_run',
-        run.id,
+        accrualSourceId,
         manager,
       );
       if (!reversed) {

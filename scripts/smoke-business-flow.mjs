@@ -1288,6 +1288,29 @@ try {
     availableQuantity: qiPassLevelAfter?.availableQuantity,
   });
 
+  const qiPassUndone = await req(`/quality-inspections/${qiPassRow.id}/undo-pass`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  results.push({
+    step: 'quality-undo-pass-full-returns-pending',
+    ok:
+      qiPassUndone.status === 'PENDING' &&
+      Number(qiPassUndone.acceptedQuantity) === 0 &&
+      Number(qiPassUndone.rejectedQuantity) === 0 &&
+      Number(qiPassUndone.pendingQuantity) === 5,
+    status: qiPassUndone?.status,
+    accepted: qiPassUndone?.acceptedQuantity,
+    pending: qiPassUndone?.pendingQuantity,
+  });
+  // Restore the PASSED state for downstream smoke assumptions.
+  await req(`/quality-inspections/${qiPassRow.id}/pass`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+
   const qiFailPoDraft = await req('/purchase-orders', {
     method: 'POST',
     token,
@@ -1325,10 +1348,35 @@ try {
     step: 'quality-fail-scraps-stock',
     ok:
       qiFailed.status === 'FAILED' &&
+      qiFailed.notes === 'Failed inspection' &&
       Math.abs(qiFailQty) < 0.0001 &&
       Math.abs(Number(qiFailLevelAfter?.reservedQuantity ?? 0)) < 0.0001,
     status: qiFailed?.status,
     quantity: qiFailQty,
+  });
+
+  // Undoing a full fail must remove the system-generated note.
+  const qiFailUndone = await req(`/quality-inspections/${qiFailRow.id}/undo-fail`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  results.push({
+    step: 'quality-undo-fail-clears-auto-note',
+    ok:
+      qiFailUndone.status === 'PENDING' &&
+      Number(qiFailUndone.rejectedQuantity) === 0 &&
+      Number(qiFailUndone.pendingQuantity) === 3 &&
+      qiFailUndone.notes == null,
+    status: qiFailUndone?.status,
+    pending: qiFailUndone?.pendingQuantity,
+    notes: qiFailUndone?.notes,
+  });
+  // Restore the FAILED state for downstream smoke assumptions.
+  await req(`/quality-inspections/${qiFailRow.id}/fail`, {
+    method: 'POST',
+    token,
+    body: {},
   });
 
   // Partial quality release / concession acceptance for a non-serial item.
@@ -2548,6 +2596,117 @@ try {
         },
       ],
     },
+  });
+
+  // Linked to a PO: unreturn must restore the original PO inbound provenance so
+  // the PO can later unreceive the serial without a source mismatch.
+  const snPoPrStamp = Date.now();
+  const snPoPrItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-PO-PR-${snPoPrStamp}`,
+      name: 'Smoke linked purchase return serial item',
+      unit: 'pcs',
+      serialTracked: true,
+    },
+  });
+  const snPoPrCode = `SN-PO-PR-${snPoPrStamp}`;
+  const snPoPrDraft = await req('/purchase-orders', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      warehouseId: warehouse.id,
+      lines: [{ itemId: snPoPrItem.id, quantity: 1, unitPrice: 10 }],
+    },
+  });
+  await submitAndApprovePurchaseOrder(token, snPoPrDraft.id);
+  const snPoPr = await req(`/purchase-orders/${snPoPrDraft.id}`, { token });
+  await req(`/purchase-orders/${snPoPr.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPoPr.lines?.[0]?.id,
+          quantity: 1,
+          serialNumbers: [snPoPrCode],
+        },
+      ],
+    },
+  });
+  const snPoPrReturnDraft = await req('/purchase-returns', {
+    method: 'POST',
+    token,
+    body: {
+      vendorId: vendor.id,
+      purchaseOrderId: snPoPr.id,
+      reason: 'smoke linked serial purchase return',
+      lines: [
+        {
+          itemId: snPoPrItem.id,
+          quantity: 1,
+          unitPrice: 10,
+          purchaseOrderLineId: snPoPr.lines?.[0]?.id,
+        },
+      ],
+    },
+  });
+  const snPoPrReturn = await submitAndApprovePurchaseReturn(token, snPoPrReturnDraft.id);
+  const snPoPrReturnLineId = snPoPrReturn.lines?.[0]?.id;
+  await req(`/purchase-returns/${snPoPrReturn.id}/return`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: snPoPrReturnLineId, quantity: 1, serialNumbers: [snPoPrCode] }],
+    },
+  });
+  await req(`/purchase-returns/${snPoPrReturn.id}/unreturn`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: snPoPrReturnLineId, quantity: 1, serialNumbers: [snPoPrCode] }],
+    },
+  });
+  const snPoPrAfterUnreturn = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snPoPrItem.id)}&code=${encodeURIComponent(snPoPrCode)}`,
+    { token },
+  );
+  const snPoPrRestored = snPoPrAfterUnreturn.items?.[0];
+  const snPoPrPoUnreceived = await req(`/purchase-orders/${snPoPr.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPoPr.lines?.[0]?.id,
+          quantity: 1,
+          serialNumbers: [snPoPrCode],
+        },
+      ],
+    },
+  });
+  const snPoPrAfterPoUnreceive = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snPoPrItem.id)}&code=${encodeURIComponent(snPoPrCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-purchase-return-unreturn-preserves-po-provenance',
+    ok:
+      snPoPrRestored?.inboundSourceType === 'purchase_order' &&
+      snPoPrRestored?.inboundSourceId === snPoPr.id &&
+      snPoPrRestored?.inboundSourceLineId === snPoPr.lines?.[0]?.id &&
+      snPoPrPoUnreceived.status === 'SUBMITTED' &&
+      (snPoPrAfterPoUnreceive.items?.length ?? 0) === 0,
+    inboundSourceType: snPoPrRestored?.inboundSourceType,
+    inboundSourceId: snPoPrRestored?.inboundSourceId,
+    poStatusAfterUnreceive: snPoPrPoUnreceived.status,
+    remainingSerialCount: snPoPrAfterPoUnreceive.items?.length,
   });
 
   const snSrSoDraft = await req('/sales-orders', {
@@ -4098,6 +4257,7 @@ try {
       Number(unissuedDraft.lines?.[0]?.shippedQuantity) === 0 &&
       Number(unissuedDraft.lines?.[0]?.receivedQuantity) === 0 &&
       unissuedDraft.issuedAt == null &&
+      unissuedDraft.receivedAt == null &&
       afterUnissueFrom === onHandBeforeTransfer &&
       afterUnissueTransit === 0,
     status: unissuedDraft.status,
@@ -4123,8 +4283,16 @@ try {
     body: {
       sku: `SN-TRF-REV-${Date.now()}`,
       name: 'Serial transfer reverse smoke',
-      uom: 'EA',
+      unit: 'pcs',
       serialTracked: true,
+    },
+  });
+  const snRevBin = await req(`/warehouses/${warehouse.id}/bins`, {
+    method: 'POST',
+    token,
+    body: {
+      code: `SN-REV-${Date.now()}`,
+      name: 'Serial reverse source bin',
     },
   });
   await req('/stock-adjustments', {
@@ -4133,6 +4301,7 @@ try {
     body: {
       itemId: snRevItem.id,
       warehouseId: warehouse.id,
+      binId: snRevBin.id,
       quantity: 2,
       reason: 'serial transfer reverse seed',
       serialNumbers: snRevCodes,
@@ -4173,16 +4342,31 @@ try {
     { token },
   );
   const snRevAfter = await req(`/stock-transfer-orders/${snRevTrf.id}`, { token });
+  const snRevLevels = await req(
+    `/stock-levels?itemId=${encodeURIComponent(snRevItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const snRevBinQty = (Array.isArray(snRevLevels) ? snRevLevels : [])
+    .filter((row) => row.binId === snRevBin.id)
+    .reduce((sum, row) => sum + Number(row.quantity ?? 0), 0);
   results.push({
     step: 'serial-stock-transfer-unreceive-unissue',
     ok:
       snAtDest.items?.length === 2 &&
       snRevAfter.status === 'DRAFT' &&
+      snRevAfter.receivedAt == null &&
       snBackAfterReverse.items?.length === 2 &&
       snRevCodes.every((code) =>
-        (snBackAfterReverse.items ?? []).some((row) => row.code === code),
-      ),
+        (snBackAfterReverse.items ?? []).some(
+          (row) => row.code === code && row.binId === snRevBin.id,
+        ),
+      ) &&
+      snRevBinQty === 2,
     status: snRevAfter.status,
+    receivedAt: snRevAfter.receivedAt,
+    originalBinId: snRevBin.id,
+    restoredBinIds: (snBackAfterReverse.items ?? []).map((row) => row.binId),
+    restoredBinQty: snRevBinQty,
     destCount: snAtDest.items?.length,
     sourceCount: snBackAfterReverse.items?.length,
   });

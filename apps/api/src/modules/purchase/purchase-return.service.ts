@@ -692,6 +692,20 @@ export class PurchaseReturnService {
 
         // Forward void-deleted AVAILABLE codes; re-register on restored slices.
         const normalizedCodes = plan.serialNumbers ?? [];
+        // Preserve original PO provenance so later PO unreceive can void these serials
+        // again. Standalone returns keep the return document as their source.
+        const serialSource =
+          doc.purchaseOrderId && line.purchaseOrderLineId
+            ? {
+                sourceType: SerialNumberSourceType.PURCHASE_ORDER,
+                sourceId: doc.purchaseOrderId,
+                sourceLineId: line.purchaseOrderLineId,
+              }
+            : {
+                sourceType: SerialNumberSourceType.PURCHASE_RETURN,
+                sourceId: doc.id,
+                sourceLineId: line.id,
+              };
         let codeOffset = 0;
         for (const slice of restored) {
           const sliceQty = slice.quantity;
@@ -710,9 +724,7 @@ export class PurchaseReturnService {
             lotCode: slice.lotCode,
             quantity: sliceQty,
             serialNumbers: sliceCodes,
-            sourceType: SerialNumberSourceType.PURCHASE_RETURN,
-            sourceId: doc.id,
-            sourceLineId: line.id,
+            ...serialSource,
             manager,
           });
         }

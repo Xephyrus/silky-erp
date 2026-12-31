@@ -1288,5 +1288,62 @@ export async function runHrSuite({
     status: leaveCancelAfterUnpost?.status,
   });
 
+  const repostedPayroll = await req(`/payroll-runs/${payrollRun.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const repostSourceId = `${payrollRun.id}#1`;
+  const repostJournals = await reqPaged(
+    `/gl/journals?sourceType=payroll_run&sourceId=${encodeURIComponent(repostSourceId)}`,
+    { token },
+  );
+  const repostAccrual = (repostJournals.items ?? []).find(
+    (row) => row.sourceType === 'payroll_run' && row.sourceId === repostSourceId,
+  );
+  const repostDebit = (repostAccrual?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.debit),
+    0,
+  );
+  const repostCredit = (repostAccrual?.lines ?? []).reduce(
+    (sum, line) => sum + Number(line.credit),
+    0,
+  );
+  const repostReversalsBefore = repostAccrual
+    ? await reqPaged(
+        `/gl/journals?sourceType=journal_reverse&sourceId=${encodeURIComponent(repostAccrual.id)}`,
+        { token },
+      )
+    : { items: [] };
+  const reUnpostedPayroll = await req(`/payroll-runs/${payrollRun.id}/unpost`, {
+    method: 'POST',
+    token,
+  });
+  const repostReversalsAfter = repostAccrual
+    ? await reqPaged(
+        `/gl/journals?sourceType=journal_reverse&sourceId=${encodeURIComponent(repostAccrual.id)}`,
+        { token },
+      )
+    : { items: [] };
+  results.push({
+    step: 'payroll-repost-after-unpost-posts-new-accrual',
+    ok:
+      repostedPayroll.status === 'POSTED' &&
+      Boolean(repostedPayroll.postedAt) &&
+      repostAccrual?.status === 'POSTED' &&
+      Math.abs(repostDebit - expectedPayrollExpense) < 0.0001 &&
+      Math.abs(repostDebit - repostCredit) < 0.0001 &&
+      (repostReversalsBefore.items ?? []).length === 0 &&
+      reUnpostedPayroll.status === 'DRAFT' &&
+      reUnpostedPayroll.postedAt == null &&
+      (repostReversalsAfter.items ?? []).length === 1,
+    status: repostedPayroll?.status,
+    repostSourceId,
+    newAccrual: Boolean(repostAccrual),
+    newAccrualDebit: repostDebit,
+    reversalsBeforeSecondUnpost: (repostReversalsBefore.items ?? []).length,
+    statusAfterSecondUnpost: reUnpostedPayroll?.status,
+    reversalsAfterSecondUnpost: (repostReversalsAfter.items ?? []).length,
+  });
+
   return { smokeEmployee, hrOrg, meForHr };
 }

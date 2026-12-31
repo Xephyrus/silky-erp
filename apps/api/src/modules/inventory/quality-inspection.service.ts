@@ -587,11 +587,17 @@ export class QualityInspectionService {
         });
         const quantities = this.inspectionQuantities(row);
         row.rejectedQuantity = String(round4(Math.max(0, quantities.rejected - qty)));
+        // Remove only the system-generated failure note; keep user-entered notes.
+        if (row.notes === 'Failed inspection') {
+          row.notes = null;
+        }
       }
 
       row.decisionLayersJson =
         plan.nextLayers.length > 0 ? JSON.stringify(plan.nextLayers) : null;
-      this.applyInspectionStatus(row);
+      // After undoing the last decision both counters are legitimately 0.
+      // Do not re-infer legacy quantities from the not-yet-updated status.
+      this.applyInspectionStatus(row, { inferLegacy: false });
       const saved = await repo.save(row);
       return this.toDto(saved);
     });
@@ -636,7 +642,10 @@ export class QualityInspectionService {
     }
   }
 
-  private inspectionQuantities(row: QualityInspectionEntity): {
+  private inspectionQuantities(
+    row: QualityInspectionEntity,
+    options: { inferLegacy?: boolean } = {},
+  ): {
     total: number;
     accepted: number;
     rejected: number;
@@ -647,7 +656,7 @@ export class QualityInspectionService {
     let rejected = round4(Number(row.rejectedQuantity ?? 0));
     // SQLite dev databases add new columns through synchronize without data
     // migrations; infer the legacy single-decision quantities from status.
-    if (accepted === 0 && rejected === 0) {
+    if (options.inferLegacy !== false && accepted === 0 && rejected === 0) {
       if (row.status === QualityInspectionStatus.PASSED) {
         accepted = total;
       } else if (row.status === QualityInspectionStatus.FAILED) {
@@ -662,8 +671,11 @@ export class QualityInspectionService {
     };
   }
 
-  private applyInspectionStatus(row: QualityInspectionEntity): void {
-    const quantities = this.inspectionQuantities(row);
+  private applyInspectionStatus(
+    row: QualityInspectionEntity,
+    options: { inferLegacy?: boolean } = {},
+  ): void {
+    const quantities = this.inspectionQuantities(row, options);
     if (quantities.pending > 1e-9) {
       row.status = QualityInspectionStatus.PENDING;
     } else if (quantities.rejected <= 1e-9) {

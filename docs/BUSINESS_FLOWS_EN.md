@@ -169,7 +169,7 @@ flowchart TD
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post; `unreturn` LIFO-reverses this return’s OUTBOUND and **re-registers** the same codes (blocked by any non-cancelled debit note; full reverse → `SUBMITTED` and clears locked warehouse). Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal.
+Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post; `unreturn` LIFO-reverses this return’s OUTBOUND and **re-registers** the same codes (blocked by any non-cancelled debit note; full reverse → `SUBMITTED` and clears locked warehouse). Returns linked to a PO keep the original `PURCHASE_ORDER`/PO/PO-line provenance so a later PO `unreceive` still matches those serials; standalone returns use `PURCHASE_RETURN`. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal.
 
 ---
 
@@ -240,7 +240,7 @@ stateDiagram-v2
 
 Approve: source FIFO → `IN_TRANSIT`; receive: transit → dest DEFAULT. Instant transfer wraps create→issue→receive. Serials relocate while AVAILABLE.
 
-**Reverse**: `POST .../unreceive` (dest → transit, qty ≤ received) then `POST .../unissue` (transit → source, qty ≤ shipped − received; on `PARTIALLY_RECEIVED` leftover transit only is allowed). Full unissue with received=0 → `DRAFT` (clears `issuedAt`; does not auto-cancel). `cancel` remains pre-issue only (`DRAFT`/`PENDING_APPROVAL`). No GL / QI / cost layers. Dest ATP shortfall (on-hand − reserved) → 409.
+**Reverse**: `POST .../unreceive` (dest → transit, qty ≤ received) then `POST .../unissue` (transit → source, qty ≤ shipped − received; on `PARTIALLY_RECEIVED` leftover transit only is allowed). Full unissue with received=0 → `DRAFT` (clears `issuedAt` and `receivedAt`; does not auto-cancel); fully unreceiving also clears `receivedAt`. Stock returns to the original bin/lot slices; serials are moved back group by group to the matching slice bin and lot, and any lot/quantity mismatch → 400 with the whole transaction rolled back. `cancel` remains pre-issue only (`DRAFT`/`PENDING_APPROVAL`). No GL / QI / cost layers. Dest ATP shortfall (on-hand − reserved) → 409.
 
 ### 5.2 Stocktake
 
@@ -463,7 +463,7 @@ Gross includes base, OT, WO production, piece, commission; deduct unpaid leave a
 
 **Reverse payout** (`POST .../payouts/:seq/reverse`): LIFO only (must be the highest still-active seq); reverses that payout journal and decreases `paidAmount`; when cleared → `POSTED` and `paidAt` null. Seq never decreases.
 
-**Unpost** (`POST .../unpost`): only `POSTED` with `paidAmount=0`; reverses accrual `payroll_run` → `DRAFT` (keeps `activePeriodKey` so attendance lock remains; firm lock lifts. Cancel DRAFT to unlock the month).
+**Unpost** (`POST .../unpost`): only `POSTED` with `paidAmount=0`; reverses the current accrual `payroll_run` → `DRAFT` (keeps `activePeriodKey` so attendance lock remains; firm lock lifts. Cancel DRAFT to unlock the month). The initial posting keeps the bare `runId` as `sourceId`; a `post` after `unpost` increments `accrualEventSeq` and posts a new accrual under `{runId}#{seq}` (old accrual and its reversal remain), and each later reversal/repost keeps incrementing, so the idempotent journal key never suppresses a re-accrual.
 
 ---
 

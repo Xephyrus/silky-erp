@@ -940,6 +940,9 @@ export class StockTransferService {
       }
       await linesRepo.save(lines);
 
+      if (!lines.some((line) => Number(line.receivedQuantity) > 1e-9)) {
+        doc.receivedAt = null;
+      }
       this.applyStockTransferReceivedStatus(doc, lines);
       await headers.save(doc);
       return this.toStockTransferDto(doc, lines);
@@ -996,11 +999,6 @@ export class StockTransferService {
 
       const transit = await this.locations.ensureTransitWarehouse(tenantId, manager);
       const transitBin = await this.locations.getDefaultBin(tenantId, transit.id, manager);
-      const sourceDefaultBin = await this.locations.getDefaultBin(
-        tenantId,
-        doc.fromWarehouseId,
-        manager,
-      );
 
       for (const entry of plan) {
         if (!Number.isFinite(entry.quantity) || entry.quantity <= 0) {
@@ -1064,15 +1062,19 @@ export class StockTransferService {
             },
             manager,
           );
-          await this.serials.relocateTransfer(tenantId, {
-            itemId: line.itemId,
-            fromWarehouseId: transit.id,
-            toWarehouseId: doc.fromWarehouseId,
-            toBinId: sourceDefaultBin.id,
-            quantity: entry.quantity,
-            serialNumbers: codes,
+          // Stock is restored to the exact original bin/lot slices. Move each serial
+          // back to the same slice instead of collapsing them onto the DEFAULT bin.
+          await this.relocateSerialsToRestoredSlices(
+            tenantId,
+            {
+              itemId: line.itemId,
+              fromWarehouseId: transit.id,
+              toWarehouseId: doc.fromWarehouseId,
+              slices: restored,
+              serialNumbers: codes,
+            },
             manager,
-          });
+          );
         } else if (entry.serialNumbers?.length) {
           throw new BadRequestException('inventory.serial.notTracked');
         }
@@ -1089,6 +1091,7 @@ export class StockTransferService {
         }
         doc.status = StockTransferStatus.DRAFT;
         doc.issuedAt = null;
+        doc.receivedAt = null;
       } else {
         this.applyStockTransferReceivedStatus(doc, lines);
       }
@@ -1116,6 +1119,110 @@ export class StockTransferService {
       reservedQuantity,
       availableQuantity: quantity - reservedQuantity,
     };
+  }
+
+  /**
+   * Match in-transit serials to the stock slices restored by reversePriorOutbound.
+   * Every serial must land on a slice with the same normalized lot code and bin.
+   */
+  private async relocateSerialsToRestoredSlices(
+    tenantId: string,
+    input: {
+      itemId: string;
+      fromWarehouseId: string;
+      toWarehouseId: string;
+      slices: Array<{ binId: string; lotCode: string; quantity: number }>;
+      serialNumbers: string[];
+    },
+    manager: EntityManager,
+  ): Promise<void> {
+    const serials = manager.getRepository(SerialNumberEntity);
+    const rows = await serials.find({
+      where: {
+        tenantId,
+        itemId: input.itemId,
+        warehouseId: input.fromWarehouseId,
+        code: In(input.serialNumbers),
+        status: SerialNumberStatus.AVAILABLE,
+      },
+    });
+    if (rows.length !== input.serialNumbers.length) {
+      const found = new Set(rows.map((row) => row.code));
+      const missing = input.serialNumbers.filter((code) => !found.has(code));
+      throw new BadRequestException({
+        message: 'inventory.serial.notAvailable',
+        args: { codes: missing.join(', ') },
+      });
+    }
+
+    const normalizeLot = (lotCode: string | null | undefined) => String(lotCode ?? '').trim();
+    const codesByLot = new Map<string, string[]>();
+    for (const row of [...rows].sort((left, right) => left.code.localeCompare(right.code))) {
+      const key = normalizeLot(row.lotCode);
+      const list = codesByLot.get(key);
+      if (list) list.push(row.code);
+      else codesByLot.set(key, [row.code]);
+    }
+    const slicesByLot = new Map<
+      string,
+      Array<{ binId: string; lotCode: string; quantity: number }>
+    >();
+    for (const slice of input.slices) {
+      const key = normalizeLot(slice.lotCode);
+      const list = slicesByLot.get(key);
+      if (list) list.push(slice);
+      else slicesByLot.set(key, [slice]);
+    }
+
+    const lots = new Set([...codesByLot.keys(), ...slicesByLot.keys()]);
+    const plan: Array<{
+      binId: string;
+      lotCode: string;
+      quantity: number;
+      serialNumbers: string[];
+    }> = [];
+    for (const lot of lots) {
+      const lotSerials = codesByLot.get(lot) ?? [];
+      const lotSlices = slicesByLot.get(lot) ?? [];
+      const sliceQty = lotSlices.reduce((sum, slice) => sum + slice.quantity, 0);
+      const roundedSliceQty = Math.round(sliceQty);
+      if (
+        Math.abs(sliceQty - roundedSliceQty) > 1e-9 ||
+        roundedSliceQty !== lotSerials.length ||
+        lotSerials.length === 0 ||
+        lotSlices.length === 0
+      ) {
+        throw new BadRequestException('inventory.transfer.serialSliceMismatch');
+      }
+      let offset = 0;
+      for (const slice of lotSlices) {
+        const take = Math.round(slice.quantity);
+        if (take <= 0) continue;
+        plan.push({
+          binId: slice.binId,
+          lotCode: slice.lotCode,
+          quantity: take,
+          serialNumbers: lotSerials.slice(offset, offset + take),
+        });
+        offset += take;
+      }
+      if (offset !== lotSerials.length) {
+        throw new BadRequestException('inventory.transfer.serialSliceMismatch');
+      }
+    }
+
+    for (const group of plan) {
+      await this.serials.relocateTransfer(tenantId, {
+        itemId: input.itemId,
+        fromWarehouseId: input.fromWarehouseId,
+        toWarehouseId: input.toWarehouseId,
+        toBinId: group.binId,
+        toLotCode: group.lotCode,
+        quantity: group.quantity,
+        serialNumbers: group.serialNumbers,
+        manager,
+      });
+    }
   }
 
   private async toStockTransferDto(

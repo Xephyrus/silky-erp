@@ -88,9 +88,13 @@ pwsh -File scripts/aliyun-lite-upload.ps1 -SkipImageUpload -SkipLoadImages
 注意：
 
 - 所有文本上传统一转 LF；镜像归档跳过不改写
+
 - 上传脚本同时支持 `.tar.gz` 和未压缩 `.tar`；若两者都存在会优先使用 `.tar.gz`，旧包请先删除或重新生成
+
 - 远端路径按 POSIX `/` 拆分，不使用 Windows `Split-Path`
+
 - 含 `$` 的 env 值（如 `JWT_SECRET`）用单引号保护，避免 Compose 变量插值
+
 - 修改 `.env.docker` 后需确认 API 容器被 **Recreate**；只 `restart` 不会重读环境变量
 
   ```bash

@@ -51,6 +51,13 @@ export class PayrollRunEntity extends TenantBaseEntity {
   @Column({ name: 'payout_event_seq', type: 'int', default: 0 })
   payoutEventSeq!: number;
 
+  /**
+   * Monotonic seq for reposted payroll_run accrual journal sourceId (`${id}#${seq}`).
+   * 0 covers legacy rows and the initial posting, whose sourceId is the bare run id.
+   */
+  @Column({ name: 'accrual_event_seq', type: 'int', default: 0 })
+  accrualEventSeq!: number;
+
   @Column({ name: 'payout_notes', type: 'varchar', length: 500, nullable: true })
   payoutNotes!: string | null;
 }

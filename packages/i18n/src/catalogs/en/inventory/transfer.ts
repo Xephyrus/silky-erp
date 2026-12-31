@@ -49,6 +49,8 @@ export const inventoryTransferMessages = {
   'inventory.transfer.submitted': '{number} submitted for approval',
   'inventory.transfer.title': 'Transfer orders',
   'inventory.transfer.cannotUnissueStatus': 'Cannot unissue transfer in status {status}',
+  'inventory.transfer.serialSliceMismatch':
+    'Serial lots/quantities do not match the stock slices being restored; cannot reverse the transfer',
   'inventory.transfer.cannotUnreceiveStatus': 'Cannot unreceive transfer in status {status}',
   'inventory.transfer.unissue': 'Unissue',
   'inventory.transfer.unissued': '{number} unissued ({status})',

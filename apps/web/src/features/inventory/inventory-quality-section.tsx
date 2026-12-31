@@ -123,12 +123,14 @@ export function InventoryQualitySection() {
     });
     setUndoQtyByRow((prev) => {
       const next = { ...prev };
-      delete next[rowId];
+      delete next[`${rowId}:pass`];
+      delete next[`${rowId}:fail`];
       return next;
     });
     setUndoSerialsByRow((prev) => {
       const next = { ...prev };
-      delete next[rowId];
+      delete next[`${rowId}:pass`];
+      delete next[`${rowId}:fail`];
       return next;
     });
   }
@@ -230,7 +232,8 @@ export function InventoryQualitySection() {
       );
       return;
     }
-    const quantityRaw = (undoQtyByRow[row.id] ?? '').trim();
+    const undoKey = `${row.id}:${action}`;
+    const quantityRaw = (undoQtyByRow[undoKey] ?? '').trim();
     const quantity = quantityRaw ? Number(quantityRaw) : reversible;
     if (!Number.isFinite(quantity) || quantity <= 0) {
       setError(t('inventory.quality.quantityMustBePositive'));
@@ -247,7 +250,7 @@ export function InventoryQualitySection() {
       return;
     }
     const serialNumbers = item?.serialTracked
-      ? parseSerialCodesInput(undoSerialsByRow[row.id])
+      ? parseSerialCodesInput(undoSerialsByRow[undoKey])
       : [];
     if (item?.serialTracked && serialNumbers.length > 0 && serialNumbers.length !== quantity) {
       setError(t('inventory.serial.codesRequired'));
@@ -384,11 +387,16 @@ export function InventoryQualitySection() {
                     canDecide && (row.pendingSerialNumbers?.length ?? 0) > 0
                       ? (row.pendingSerialNumbers ?? [])
                       : (row.serialNumbers ?? []);
-                  const undoDefaultQty = canUndoFail
-                    ? row.rejectedQuantity
-                    : canUndoPass
-                      ? row.acceptedQuantity
-                      : 0;
+                  const undoBlocks: Array<{
+                    action: 'pass' | 'fail';
+                    defaultQty: number;
+                  }> = [];
+                  if (canUndoPass) {
+                    undoBlocks.push({ action: 'pass', defaultQty: row.acceptedQuantity });
+                  }
+                  if (canUndoFail) {
+                    undoBlocks.push({ action: 'fail', defaultQty: row.rejectedQuantity });
+                  }
                   return (
                     <TableRow key={row.id}>
                       <TableCell>{row.number}</TableCell>
@@ -496,68 +504,69 @@ export function InventoryQualitySection() {
                                 </div>
                               </div>
                             ) : null}
-                            {canUndoPass || canUndoFail ? (
+                            {undoBlocks.length > 0 ? (
                               <div className="grid gap-2 border-t border-border pt-2">
-                                <div className="flex flex-wrap items-end gap-2">
-                                  <Field className="w-24">
-                                    <FieldLabel>{t('inventory.quality.undoQty')}</FieldLabel>
-                                    <Input
-                                      type="number"
-                                      min="0"
-                                      step={item?.serialTracked ? '1' : 'any'}
-                                      value={undoQtyByRow[row.id] ?? String(undoDefaultQty)}
-                                      onChange={(e) =>
-                                        setUndoQtyByRow((prev) => ({
-                                          ...prev,
-                                          [row.id]: e.target.value,
-                                        }))
-                                      }
-                                      disabled={busyId === row.id}
-                                    />
-                                  </Field>
-                                  {item?.serialTracked ? (
-                                    <Field className="min-w-48">
-                                      <FieldLabel>{t('inventory.quality.undoSerials')}</FieldLabel>
-                                      <Input
-                                        value={undoSerialsByRow[row.id] ?? ''}
-                                        onChange={(e) =>
-                                          setUndoSerialsByRow((prev) => ({
-                                            ...prev,
-                                            [row.id]: e.target.value,
-                                          }))
-                                        }
-                                        placeholder={t(
-                                          'inventory.quality.undoSerialsPlaceholder',
-                                        )}
+                                {undoBlocks.map((undo) => {
+                                  const undoKey = `${row.id}:${undo.action}`;
+                                  return (
+                                    <div
+                                      key={undo.action}
+                                      className="flex flex-wrap items-end gap-2"
+                                    >
+                                      <Field className="w-24">
+                                        <FieldLabel>{t('inventory.quality.undoQty')}</FieldLabel>
+                                        <Input
+                                          type="number"
+                                          min="0"
+                                          step={item?.serialTracked ? '1' : 'any'}
+                                          value={
+                                            undoQtyByRow[undoKey] ?? String(undo.defaultQty)
+                                          }
+                                          onChange={(e) =>
+                                            setUndoQtyByRow((prev) => ({
+                                              ...prev,
+                                              [undoKey]: e.target.value,
+                                            }))
+                                          }
+                                          disabled={busyId === row.id}
+                                        />
+                                      </Field>
+                                      {item?.serialTracked ? (
+                                        <Field className="min-w-48">
+                                          <FieldLabel>
+                                            {t('inventory.quality.undoSerials')}
+                                          </FieldLabel>
+                                          <Input
+                                            value={undoSerialsByRow[undoKey] ?? ''}
+                                            onChange={(e) =>
+                                              setUndoSerialsByRow((prev) => ({
+                                                ...prev,
+                                                [undoKey]: e.target.value,
+                                              }))
+                                            }
+                                            placeholder={t(
+                                              'inventory.quality.undoSerialsPlaceholder',
+                                            )}
+                                            disabled={busyId === row.id}
+                                          />
+                                        </Field>
+                                      ) : null}
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="secondary"
                                         disabled={busyId === row.id}
-                                      />
-                                    </Field>
-                                  ) : null}
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                  {canUndoPass ? (
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="secondary"
-                                      disabled={busyId === row.id}
-                                      onClick={() => void undoDecision(row, 'pass')}
-                                    >
-                                      {t('inventory.quality.undoPass')}
-                                    </Button>
-                                  ) : null}
-                                  {canUndoFail ? (
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="secondary"
-                                      disabled={busyId === row.id}
-                                      onClick={() => void undoDecision(row, 'fail')}
-                                    >
-                                      {t('inventory.quality.undoFail')}
-                                    </Button>
-                                  ) : null}
-                                </div>
+                                        onClick={() => void undoDecision(row, undo.action)}
+                                      >
+                                        {t(
+                                          undo.action === 'pass'
+                                            ? 'inventory.quality.undoPass'
+                                            : 'inventory.quality.undoFail',
+                                        )}
+                                      </Button>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             ) : null}
                           </div>
