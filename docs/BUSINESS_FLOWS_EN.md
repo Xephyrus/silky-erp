@@ -251,9 +251,10 @@ flowchart TD
   Submit --> Post[Post_POSTED]
   Post --> Adj[ADJUSTMENT_movements]
   Post -.-> NotePost["NonSerial refresh_system_qty / SerialTracked keep_COUNTED_snapshot"]
+  Post -->|unpost| Submit
 ```
 
-Negative variance cannot go below reserved. Serial: equal codes for `|variance|` (plus register / minus consume).
+Negative variance cannot go below reserved. Serial: equal codes for `|variance|` (plus register / minus consume). `unpost` fully reverses ADJUSTMENT + serials back to `COUNTED` (clears `postedAt`; blocked if serials moved or plus-unpost ATP short); `cancel` remains pre-post only.
 
 ### 5.3 Reorder → DRAFT PO
 

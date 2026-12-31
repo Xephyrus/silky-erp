@@ -257,9 +257,10 @@ flowchart TD
   Submit --> Post[Post_POSTED]
   Post --> Adj[ADJUSTMENT_movements]
   Post -.-> NotePost["NonSerial refresh_system_qty / SerialTracked keep_COUNTED_snapshot"]
+  Post -->|unpost| Submit
 ```
 
-负差异不得使在手低于预留。序列号：`|差异|` 等量码；盘盈 register / 盘亏 consume。
+负差异不得使在手低于预留。序列号：`|差异|` 等量码；盘盈 register / 盘亏 consume。`unpost` 整单冲回 ADJUSTMENT 与序列号 → `COUNTED`（清空 `postedAt`；码已动或盘盈冲回 ATP 不足则拦）；`cancel` 仍仅限过账前。
 
 ### 5.3 补货 → DRAFT PO
 

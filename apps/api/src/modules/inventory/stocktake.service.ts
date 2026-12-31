@@ -17,6 +17,7 @@ import type {
 } from '@silky/contracts';
 import { StockLevelEntity, StocktakeEntity, StocktakeLineEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
+import { findOneForUpdate } from '../../common/entity-lock.js';
 import { InventoryItemService } from './inventory-item.service.js';
 import { InventoryLocationService } from './inventory-location.service.js';
 import { InventoryLotService } from './inventory-lot.service.js';
@@ -596,6 +597,116 @@ export class StocktakeService {
 
       doc.status = StocktakeStatus.POSTED;
       doc.postedAt = new Date();
+      await headers.save(doc);
+      return this.toStocktakeDto(doc, lines);
+    });
+  }
+
+  /**
+   * Full reverse of post: undo ADJUSTMENT + serial register/consume → COUNTED.
+   * Uses stored system/counted snapshots (do not refresh on-hand).
+   */
+  async unpostStocktake(tenantId: string, stocktakeId: string): Promise<StocktakeDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StocktakeEntity);
+      const linesRepo = manager.getRepository(StocktakeLineEntity);
+
+      const doc = await findOneForUpdate(manager, headers, { id: stocktakeId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('inventory.stocktake.notFound');
+      }
+      if (doc.status !== StocktakeStatus.POSTED) {
+        throw new BadRequestException({
+          message: 'inventory.stocktake.cannotUnpostStatus',
+          args: { status: doc.status },
+        });
+      }
+
+      const lines = await linesRepo.find({ where: { stocktakeId: doc.id, tenantId } });
+      const reason =
+        doc.reason?.trim() || `Stocktake ${doc.number} unpost`.slice(0, 200);
+
+      for (const line of lines) {
+        if (line.countedQuantity == null) {
+          continue;
+        }
+        const item = await this.items.getItem(tenantId, line.itemId);
+        const codes = this.parseSerialNumbersJson(line.serialNumbersJson);
+        const systemQuantity = Number(line.systemQuantity);
+        const countedQuantity = Number(line.countedQuantity);
+        const variance = countedQuantity - systemQuantity;
+        if (Math.abs(variance) <= 1e-9) {
+          continue;
+        }
+
+        await this.engine.findStockLevelLocked(manager, {
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: doc.warehouseId,
+          binId: line.binId,
+          lotCode: line.lotCode ?? '',
+        });
+
+        if (item.serialTracked) {
+          if (!Number.isFinite(variance) || Math.abs(variance - Math.round(variance)) > 1e-9) {
+            throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+          }
+          const absQty = Math.abs(Math.round(variance));
+          if (codes.length !== absQty) {
+            throw new BadRequestException({
+              message: 'inventory.serial.countMismatch',
+              args: { expected: absQty, actual: codes.length },
+            });
+          }
+          if (variance > 0) {
+            // Posted plus: void registered AVAILABLE codes, then remove qty.
+            await this.serials.voidInbound(tenantId, {
+              itemId: line.itemId,
+              warehouseId: doc.warehouseId,
+              binId: line.binId,
+              lotCode: line.lotCode ?? '',
+              quantity: absQty,
+              serialNumbers: codes,
+              sourceType: SerialNumberSourceType.STOCKTAKE,
+              sourceId: doc.id,
+              sourceLineId: line.id,
+              manager,
+            });
+          } else {
+            // Posted minus: restore CONSUMED codes, then add qty back.
+            await this.serials.restoreOutbound(tenantId, {
+              itemId: line.itemId,
+              warehouseId: doc.warehouseId,
+              binId: line.binId,
+              lotCode: line.lotCode ?? '',
+              quantity: absQty,
+              serialNumbers: codes,
+              sourceType: SerialNumberSourceType.STOCKTAKE,
+              sourceId: doc.id,
+              sourceLineId: line.id,
+              manager,
+            });
+          }
+        } else if (codes.length > 0) {
+          throw new BadRequestException('inventory.serial.notTracked');
+        }
+
+        await this.engine.applyLevelDelta(manager, {
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: doc.warehouseId,
+          binId: line.binId,
+          lotCode: line.lotCode ?? '',
+          delta: -variance,
+          movementType: StockMovementType.ADJUSTMENT,
+          referenceType: 'stocktake',
+          referenceId: doc.id,
+          reason,
+        });
+      }
+
+      doc.status = StocktakeStatus.COUNTED;
+      doc.postedAt = null;
       await headers.save(doc);
       return this.toStocktakeDto(doc, lines);
     });

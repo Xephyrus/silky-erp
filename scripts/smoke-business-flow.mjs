@@ -2772,6 +2772,45 @@ try {
     outboundSourceType: snStkMinusPage.items?.[0]?.outboundSourceType,
   });
 
+  // Unpost minus first (restore CONSUMED), then plus (void AVAILABLE).
+  const snStkMinusUnposted = await req(`/stocktakes/${snStkMinus.id}/unpost`, {
+    method: 'POST',
+    token,
+  });
+  const snStkMinusRestoredPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snStkPlusCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-restore-on-stocktake-unpost-minus',
+    ok:
+      snStkMinusUnposted.status === 'COUNTED' &&
+      snStkMinusRestoredPage.items?.[0]?.status === 'AVAILABLE',
+    status: snStkMinusUnposted.status,
+    serialStatus: snStkMinusRestoredPage.items?.[0]?.status,
+  });
+
+  const snStkPlusUnposted = await req(`/stocktakes/${snStkPlus.id}/unpost`, {
+    method: 'POST',
+    token,
+  });
+  const snStkPlusVoidedPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snStkPlusCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-void-on-stocktake-unpost-plus',
+    ok:
+      snStkPlusUnposted.status === 'COUNTED' &&
+      (snStkPlusVoidedPage.items?.length ?? 0) === 0,
+    status: snStkPlusUnposted.status,
+    count: snStkPlusVoidedPage.items?.length,
+  });
+
+  // Restore prior serial stocktake effects for any later assumptions.
+  await req(`/stocktakes/${snStkPlus.id}/post`, { method: 'POST', token });
+  await req(`/stocktakes/${snStkMinus.id}/post`, { method: 'POST', token });
+
   const lotsAfterReceive = await req(`/lots?itemId=${encodeURIComponent(item.id)}`, {
     token,
   });
@@ -3640,15 +3679,66 @@ try {
     ok: cancelPostedStkBlocked,
   });
 
-  const onHandBeforeZeroStk = sumStockQty(stockAfterStkPlus, item.id, warehouse.id);
+  const unpostedStk = await req(`/stocktakes/${stocktakePlus.id}/unpost`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterUnpostStk = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'unpost-stocktake-plus',
+    ok:
+      unpostedStk.status === 'COUNTED' &&
+      unpostedStk.postedAt == null &&
+      sumStockQty(stockAfterUnpostStk, item.id, warehouse.id) === onHandBeforeStk,
+    status: unpostedStk.status,
+    quantity: sumStockQty(stockAfterUnpostStk, item.id, warehouse.id),
+  });
+
+  let unpostTwiceBlocked = false;
+  try {
+    await req(`/stocktakes/${stocktakePlus.id}/unpost`, { method: 'POST', token });
+  } catch (error) {
+    unpostTwiceBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'unpost-stocktake-twice-blocked',
+    ok: unpostTwiceBlocked,
+  });
+
+  // Re-post so later zero-variance / minus stocktakes keep the +2 on hand.
+  const repostedStk = await req(`/stocktakes/${stocktakePlus.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterRepostStk = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'repost-stocktake-after-unpost',
+    ok:
+      repostedStk.status === 'POSTED' &&
+      sumStockQty(stockAfterRepostStk, item.id, warehouse.id) === onHandBeforeStk + 2,
+    status: repostedStk.status,
+  });
+
+  const onHandBeforeZeroStk = sumStockQty(stockAfterRepostStk, item.id, warehouse.id);
   const lotSliceAfterPlus = findSlice(
-    stockAfterStkPlus,
+    stockAfterRepostStk,
     item.id,
     warehouse.id,
     mainDefaultBin.id,
     'LOT-SMOKE',
   );
-  const movementsBeforeZero = stkMovements.meta?.total ?? stkMovements.items.length;
+  const stkMovementsAfterRepost = await reqPaged(
+    `/stock-movements?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&pageSize=50`,
+    { token },
+  );
+  const movementsBeforeZero =
+    stkMovementsAfterRepost.meta?.total ?? stkMovementsAfterRepost.items.length;
   const stocktakeZero = await req('/stocktakes', {
     method: 'POST',
     token,
@@ -4471,7 +4561,41 @@ try {
     quantity: sumStockQty(stockAfterMinus, item.id, warehouse.id),
     reserved: sumStockReserved(stockAfterMinus, item.id, warehouse.id),
   });
-  onHandForSoCycle = sumStockQty(stockAfterMinus, item.id, warehouse.id);
+
+  const unpostedMinus = await req(`/stocktakes/${stocktakeMinus.id}/unpost`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterUnpostMinus = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'unpost-stocktake-minus',
+    ok:
+      unpostedMinus.status === 'COUNTED' &&
+      unpostedMinus.postedAt == null &&
+      sumStockQty(stockAfterUnpostMinus, item.id, warehouse.id) === onHandAfterConfirm &&
+      sumStockReserved(stockAfterUnpostMinus, item.id, warehouse.id) === reservedAfterConfirm,
+    status: unpostedMinus.status,
+    quantity: sumStockQty(stockAfterUnpostMinus, item.id, warehouse.id),
+  });
+  const repostedMinus = await req(`/stocktakes/${stocktakeMinus.id}/post`, {
+    method: 'POST',
+    token,
+  });
+  const stockAfterRepostMinus = await req(
+    `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  results.push({
+    step: 'repost-stocktake-minus-after-unpost',
+    ok:
+      repostedMinus.status === 'POSTED' &&
+      sumStockQty(stockAfterRepostMinus, item.id, warehouse.id) === onHandAfterConfirm - 1,
+    status: repostedMinus.status,
+  });
+  onHandForSoCycle = sumStockQty(stockAfterRepostMinus, item.id, warehouse.id);
 
   let stocktakeBelowReservedBlocked = false;
   let belowReservedStkStatus = null;

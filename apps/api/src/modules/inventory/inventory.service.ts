@@ -453,6 +453,12 @@ export class InventoryService {
   ): ReturnType<StocktakeService['postStocktake']> {
     return this.stocktake.postStocktake(tenantId, stocktakeId);
   }
+  unpostStocktake(
+    tenantId: string,
+    stocktakeId: string,
+  ): ReturnType<StocktakeService['unpostStocktake']> {
+    return this.stocktake.unpostStocktake(tenantId, stocktakeId);
+  }
 
   // --- quality inspection ---
   listQualityInspections(

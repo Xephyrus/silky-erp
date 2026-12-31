@@ -591,6 +591,14 @@ export class InventoryController {
     };
   }
 
+  @Post('stocktakes/:id/unpost')
+  @RequirePermissions('stocktake:update')
+  async unpostStocktake(@Param('id') id: string): Promise<ApiSuccess<StocktakeDto>> {
+    return {
+      data: await this.inventoryService.unpostStocktake(RequestContext.currentTenantId(), id),
+    };
+  }
+
   @Get('quality-inspections')
   @RequirePermissions('quality_inspection:read')
   async listQualityInspections(

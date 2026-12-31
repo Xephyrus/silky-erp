@@ -5,6 +5,7 @@ export const inventoryStocktakeMessages = {
   'inventory.stocktake.cannotPostStatus': '不能过账状态为 {status} 的盘点单',
   'inventory.stocktake.cannotRefreshStatus': '不能在状态 {status} 下刷新系统数量',
   'inventory.stocktake.cannotSubmitStatus': '不能提交状态为 {status} 的盘点单',
+  'inventory.stocktake.cannotUnpostStatus': '不能冲回过账状态为 {status} 的盘点单',
   'inventory.stocktake.cannotUpdateStatus': '不能更新状态为 {status} 的盘点单',
   'inventory.stocktake.countedInvalid': '实盘数量须为非负数字',
   'inventory.stocktake.countedPlaceholder': '创建后可再填',
@@ -21,7 +22,7 @@ export const inventoryStocktakeMessages = {
   'inventory.stocktake.enterCounts': '录实盘',
   'inventory.stocktake.hasNoLines': '盘点单没有明细行',
   'inventory.stocktake.invalidStatus': '无效状态：{status}',
-  'inventory.stocktake.lede': '按仓建单并录入实盘；提交后过账生成 ADJUSTMENT（不改预留）。负差异不得低于预留量。序列号跟踪物料须按 |差异| 填写等量序列号（盘盈登记 / 盘亏消耗）。',
+  'inventory.stocktake.lede': '按仓建单并录入实盘；提交后过账生成 ADJUSTMENT（不改预留）。过账后可 unpost 冲回至 COUNTED（码已动或 ATP 不足则拦）；cancel 仍仅限过账前。负差异不得低于预留量。序列号跟踪物料须按 |差异| 填写等量序列号（盘盈登记 / 盘亏消耗）。',
   'inventory.stocktake.lineSummary': '{sku} 系统{sys}/实盘{counted}(Δ{var})',
   'inventory.stocktake.noSlicesToExpand': '没有可展开的正库存切片；请传入明确行',
   'inventory.stocktake.notFound': '盘点单不存在',
@@ -36,4 +37,6 @@ export const inventoryStocktakeMessages = {
   'inventory.stocktake.submitted': '{number} 已提交（COUNTED）',
   'inventory.stocktake.systemQtyLabel': '{sku}（系统 {qty}）',
   'inventory.stocktake.title': '盘点',
+  'inventory.stocktake.unpost': '冲回过账',
+  'inventory.stocktake.unposted': '{number} 已冲回过账（COUNTED）',
 } as const;

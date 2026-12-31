@@ -5,6 +5,7 @@ export const inventoryStocktakeMessages = {
   'inventory.stocktake.cannotPostStatus': 'Cannot post stocktake in status {status}',
   'inventory.stocktake.cannotRefreshStatus': 'Cannot refresh system quantities in status {status}',
   'inventory.stocktake.cannotSubmitStatus': 'Cannot submit stocktake in status {status}',
+  'inventory.stocktake.cannotUnpostStatus': 'Cannot unpost stocktake in status {status}',
   'inventory.stocktake.cannotUpdateStatus': 'Cannot update stocktake in status {status}',
   'inventory.stocktake.countedInvalid': 'Counted quantity must be a non-negative number',
   'inventory.stocktake.countedPlaceholder': 'Can fill after create',
@@ -21,7 +22,7 @@ export const inventoryStocktakeMessages = {
   'inventory.stocktake.enterCounts': 'Enter counts',
   'inventory.stocktake.hasNoLines': 'Stocktake has no lines',
   'inventory.stocktake.invalidStatus': 'Invalid status: {status}',
-  'inventory.stocktake.lede': 'Create by warehouse and enter counts; posting creates ADJUSTMENT (reservation unchanged). Negative variance cannot go below reserved. Serial-tracked lines need equal-length codes for |variance| (plus registers / minus consumes).',
+  'inventory.stocktake.lede': 'Create by warehouse and enter counts; posting creates ADJUSTMENT (reservation unchanged). Posted docs can be unposted back to COUNTED (blocked if serials moved or ATP short); cancel remains pre-post only. Negative variance cannot go below reserved. Serial-tracked lines need equal-length codes for |variance| (plus registers / minus consumes).',
   'inventory.stocktake.lineSummary': '{sku} sys{sys}/counted{counted}(Δ{var})',
   'inventory.stocktake.noSlicesToExpand': 'No positive stock slices to expand; pass explicit lines',
   'inventory.stocktake.notFound': 'Stocktake not found',
@@ -36,4 +37,6 @@ export const inventoryStocktakeMessages = {
   'inventory.stocktake.submitted': '{number} submitted (COUNTED)',
   'inventory.stocktake.systemQtyLabel': '{sku} (system {qty})',
   'inventory.stocktake.title': 'Stocktake',
+  'inventory.stocktake.unpost': 'Unpost',
+  'inventory.stocktake.unposted': '{number} unposted (COUNTED)',
 } as const;

@@ -219,7 +219,7 @@ export function InventoryStocktakeSection() {
 
   async function runStocktakeAction(
     doc: StocktakeDto,
-    action: 'submit' | 'post' | 'cancel' | 'delete' | 'refresh',
+    action: 'submit' | 'post' | 'unpost' | 'cancel' | 'delete' | 'refresh',
   ) {
     setBusyId(doc.id);
     setMessage(null);
@@ -237,6 +237,9 @@ export function InventoryStocktakeSection() {
       } else if (action === 'post') {
         await stocktakeApi.post(doc.id);
         setMessage(t('inventory.stocktake.posted', { number: doc.number }));
+      } else if (action === 'unpost') {
+        await stocktakeApi.unpost(doc.id);
+        setMessage(t('inventory.stocktake.unposted', { number: doc.number }));
       } else if (action === 'refresh') {
         await stocktakeApi.refreshSystem(doc.id);
         setMessage(t('inventory.stocktake.refreshed', { number: doc.number }));
@@ -480,6 +483,15 @@ export function InventoryStocktakeSection() {
                             onClick={() => void runStocktakeAction(doc, 'post')}
                           >
                             {t('inventory.stocktake.post')}
+                          </Button>
+                        ) : null}
+                        {doc.status === 'POSTED' ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => void runStocktakeAction(doc, 'unpost')}
+                          >
+                            {t('inventory.stocktake.unpost')}
                           </Button>
                         ) : null}
                         {doc.status === 'DRAFT' || doc.status === 'COUNTED' ? (

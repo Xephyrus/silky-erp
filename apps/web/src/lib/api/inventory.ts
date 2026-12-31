@@ -219,6 +219,7 @@ export const stocktakeApi = {
   cancel: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/cancel`, {}),
   refreshSystem: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/refresh-system`, {}),
   post: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/post`, {}),
+  unpost: (id: string) => apiPost<StocktakeDto>(`/stocktakes/${id}/unpost`, {}),
 };
 
 export const stockTransferOrderApi = {
