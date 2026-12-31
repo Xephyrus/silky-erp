@@ -161,12 +161,15 @@ flowchart TD
   PR_Submitted -->|return_OUTBOUND| PR_Partial[PR_PARTIALLY_RETURNED]
   PR_Partial -->|return| PR_Returned[PR_RETURNED]
   PR_Submitted -->|return_full| PR_Returned
+  PR_Returned -->|unreturn_partial| PR_Partial
+  PR_Returned -->|unreturn_all| PR_Submitted
+  PR_Partial -->|unreturn_all| PR_Submitted
   PR_Returned -->|create| DN_Draft[DebitNote_DRAFT]
   DN_Draft -->|submitApprove| DN_Issued[DebitNote_ISSUED]
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post. Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal.
+Does **not** change PO `receivedQuantity`. Serial-tracked lines **void** AVAILABLE codes on post; `unreturn` LIFO-reverses this return’s OUTBOUND and **re-registers** the same codes (blocked by any non-cancelled debit note; full reverse → `SUBMITTED` and clears locked warehouse). Debit notes require submit→approve before issue/GL. Issued debit notes may `apply` onto a same-vendor same-currency open PI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`). A different PO on the target bill is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal.
 
 ---
 
@@ -201,13 +204,16 @@ flowchart TD
   SR_Confirmed -->|receive_INBOUND| SR_Partial[SR_PARTIALLY_RECEIVED]
   SR_Partial -->|receive| SR_Received[SR_RECEIVED]
   SR_Confirmed -->|receive_full| SR_Received
+  SR_Received -->|unreceive_partial| SR_Partial
+  SR_Received -->|unreceive_all| SR_Confirmed
+  SR_Partial -->|unreceive_all| SR_Confirmed
   SR_Received -->|create| CN_Draft[CreditNote_DRAFT]
   CN_Draft -->|submitApprove| CN_Issued[CreditNote_ISSUED]
   CN_Issued -->|apply_to_SI| CN_Applied[PARTIALLY_PAID_or_PAID]
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). A different SO on the target invoice is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
+Does **not** change SO `shippedQuantity`. Serial receive restores CONSUMED→AVAILABLE (linked SO must match outbound source); `unreceive` reverses inbound and re-consumes (linked SO restores that SO outbound source; standalone uses `SALES_RETURN`; blocked by any non-cancelled credit note; full reverse → `CONFIRMED`, warehouse lock kept). Credit notes require submit→approve before issue/GL. Issued CN may `apply` onto same-customer same-currency open SI (partial; bumps both `paidAmount`; same historical rate = no GL, different rates post the FX difference to `6603`; issue already credited 1122). A different SO on the target invoice is confirmed in the console; when tenant `cnDnRequireSameSource` is on, both source orders must be set and equal (missing or different ids are rejected). Applications can be reversed with `reversed_at` and GL reversal. Refunds may optionally select a bank account (default credit GL 1001).
 
 ---
 
@@ -301,8 +307,8 @@ stateDiagram-v2
 | ---------------------------------------------------------------------- | ---------------------------------------------------------- |
 | PO receive / +adjust / WO·SCO FG / stocktake plus                      | register AVAILABLE                                         |
 | SO ship / WO·SCO component issue / −adjust / stocktake minus / QI fail | CONSUMED                                                   |
-| Purchase return / PO unreceive                                         | void delete                                                |
-| Sales return / SO unship / **WO·SCO unissue / cancel after issue**     | restore AVAILABLE                                          |
+| Purchase return / PO unreceive                                         | void delete; PR `unreturn` re-registers                    |
+| Sales return / SO unship / **WO·SCO unissue / cancel after issue**     | restore AVAILABLE; SR `unreceive` re-consumes              |
 | WH transfer                                                            | relocate, stay AVAILABLE                                   |
 | Backflush                                                              | serial-tracked components blocked (issue with codes first) |
 

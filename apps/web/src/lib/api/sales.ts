@@ -19,6 +19,7 @@ import type {
   RecordSalesCreditNotePaymentRequest,
   RecordSalesPaymentRequest,
   ReceiveSalesReturnRequest,
+  UnreceiveSalesReturnRequest,
   SalesCreditNoteDto,
   SalesInvoiceDto,
   SalesOrderPurchaseShortageDto,
@@ -146,6 +147,8 @@ export const salesReturnApi = {
   delete: (id: string) => apiDelete(`/sales-returns/${id}`),
   receive: (id: string, body: ReceiveSalesReturnRequest) =>
     apiPost<SalesReturnDto>(`/sales-returns/${id}/receive`, body),
+  unreceive: (id: string, body: UnreceiveSalesReturnRequest) =>
+    apiPost<SalesReturnDto>(`/sales-returns/${id}/unreceive`, body),
 };
 
 export const salesQuoteApi = {

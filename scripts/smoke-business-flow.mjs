@@ -2507,6 +2507,49 @@ try {
     count: snPrVoidedPage.items?.length,
   });
 
+  const snPrUnreturned = await req(`/purchase-returns/${snPr.id}/unreturn`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPrLineId,
+          quantity: 1,
+          serialNumbers: [snPrCode],
+        },
+      ],
+    },
+  });
+  const snPrReregisteredPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snPrCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-reregister-on-purchase-return-unreturn',
+    ok:
+      snPrUnreturned.status === 'SUBMITTED' &&
+      snPrReregisteredPage.items?.[0]?.status === 'AVAILABLE' &&
+      snPrReregisteredPage.items?.[0]?.warehouseId === warehouse.id,
+    status: snPrUnreturned.status,
+    serialStatus: snPrReregisteredPage.items?.[0]?.status,
+  });
+  // Re-void so later stock/serial assumptions stay consistent if any depend on absence.
+  await req(`/purchase-returns/${snPr.id}/return`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snPrLineId,
+          quantity: 1,
+          serialNumbers: [snPrCode],
+        },
+      ],
+    },
+  });
+
   const snSrSoDraft = await req('/sales-orders', {
     method: 'POST',
     token,
@@ -2595,6 +2638,48 @@ try {
     ok: snSrReceived.status === 'RECEIVED' && snSrRestoredPage.items?.[0]?.status === 'AVAILABLE',
     status: snSrReceived?.status,
     serialStatus: snSrRestoredPage.items?.[0]?.status,
+  });
+
+  const snSrUnreceived = await req(`/sales-returns/${snSr.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snSrLineId,
+          quantity: 1,
+          serialNumbers: [snSrCode],
+        },
+      ],
+    },
+  });
+  const snSrReconsumedPage = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRetItem.id)}&code=${encodeURIComponent(snSrCode)}`,
+    { token },
+  );
+  results.push({
+    step: 'serial-reconsume-on-sales-return-unreceive',
+    ok:
+      snSrUnreceived.status === 'CONFIRMED' &&
+      snSrUnreceived.warehouseId === warehouse.id &&
+      snSrReconsumedPage.items?.[0]?.status === 'CONSUMED',
+    status: snSrUnreceived.status,
+    serialStatus: snSrReconsumedPage.items?.[0]?.status,
+  });
+  await req(`/sales-returns/${snSr.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [
+        {
+          lineId: snSrLineId,
+          quantity: 1,
+          serialNumbers: [snSrCode],
+        },
+      ],
+    },
   });
 
   const snStkPlusCode = `SN-STK-P-${snStamp}`;
@@ -3139,6 +3224,90 @@ try {
     step: 'post-purchase-return-complete',
     ok: completePr.status === 'RETURNED' && Number(completePr.lines?.[0]?.returnedQuantity) === 3,
     status: completePr.status,
+  });
+
+  const stockAfterCompletePr = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+      { token },
+    ),
+    item.id,
+    warehouse.id,
+  );
+  const draftDnForUnreturn = await req('/purchase-debit-notes', {
+    method: 'POST',
+    token,
+    body: { purchaseReturnId: purchaseReturn.id, notes: 'smoke DN blocks unreturn' },
+  });
+  let unreturnWithDnBlocked = false;
+  try {
+    await req(`/purchase-returns/${purchaseReturn.id}/unreturn`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    unreturnWithDnBlocked = error.status === 400;
+  }
+  await req(`/purchase-debit-notes/${draftDnForUnreturn.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'unreturn-purchase-return-blocked-by-debit-note',
+    ok: unreturnWithDnBlocked,
+  });
+
+  const prLineId = completePr.lines?.[0]?.id ?? purchaseReturn.lines[0].id;
+  const unreturnPartialPr = await req(`/purchase-returns/${purchaseReturn.id}/unreturn`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: prLineId, quantity: 1 }],
+    },
+  });
+  results.push({
+    step: 'unreturn-purchase-return-partial',
+    ok:
+      unreturnPartialPr.status === 'PARTIALLY_RETURNED' &&
+      Number(unreturnPartialPr.lines?.[0]?.returnedQuantity) === 2,
+    status: unreturnPartialPr.status,
+    returned: unreturnPartialPr.lines?.[0]?.returnedQuantity,
+  });
+
+  const unreturnAllPr = await req(`/purchase-returns/${purchaseReturn.id}/unreturn`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const stockAfterUnreturnPr = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+      { token },
+    ),
+    item.id,
+    warehouse.id,
+  );
+  const poAfterUnreturnPr = await req(`/purchase-orders/${po.id}`, { token });
+  results.push({
+    step: 'unreturn-purchase-return-all',
+    ok:
+      unreturnAllPr.status === 'SUBMITTED' &&
+      Number(unreturnAllPr.lines?.[0]?.returnedQuantity) === 0 &&
+      unreturnAllPr.warehouseId == null &&
+      stockAfterUnreturnPr === stockAfterCompletePr + 3 &&
+      Number(poAfterUnreturnPr.lines?.[0]?.receivedQuantity) === poReceivedBeforePr,
+    status: unreturnAllPr.status,
+    stock: stockAfterUnreturnPr,
+    poReceived: poAfterUnreturnPr.lines?.[0]?.receivedQuantity,
+  });
+
+  // Re-post so later debit-note smoke still has a RETURNED source.
+  await req(`/purchase-returns/${purchaseReturn.id}/return`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
   });
 
   const standalonePr = await req('/purchase-returns', {
@@ -5414,6 +5583,84 @@ try {
   results.push({
     step: 'cancel-received-sales-return-blocked',
     ok: cancelReceivedSrBlocked,
+  });
+
+  const draftCnForUnreceive = await req('/sales-credit-notes', {
+    method: 'POST',
+    token,
+    body: { salesReturnId: salesReturn.id, notes: 'smoke CN blocks unreceive' },
+  });
+  let unreceiveWithCnBlocked = false;
+  try {
+    await req(`/sales-returns/${salesReturn.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: { warehouseId: warehouse.id },
+    });
+  } catch (error) {
+    unreceiveWithCnBlocked = error.status === 400;
+  }
+  await req(`/sales-credit-notes/${draftCnForUnreceive.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'unreceive-sales-return-blocked-by-credit-note',
+    ok: unreceiveWithCnBlocked,
+  });
+
+  const srLineId = receivedSr.lines?.[0]?.id ?? salesReturn.lines[0].id;
+  const unreceivePartialSr = await req(`/sales-returns/${salesReturn.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      warehouseId: warehouse.id,
+      lines: [{ lineId: srLineId, quantity: 1 }],
+    },
+  });
+  results.push({
+    step: 'unreceive-sales-return-partial',
+    ok:
+      unreceivePartialSr.status === 'PARTIALLY_RECEIVED' &&
+      Number(unreceivePartialSr.lines?.[0]?.receivedQuantity) === 1,
+    status: unreceivePartialSr.status,
+    received: unreceivePartialSr.lines?.[0]?.receivedQuantity,
+  });
+
+  const unreceiveAllSr = await req(`/sales-returns/${salesReturn.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
+  });
+  const stockAfterUnreceiveSr = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+      { token },
+    ),
+    item.id,
+    warehouse.id,
+  );
+  const soAfterUnreceiveSr = await req(`/sales-orders/${so.id}`, { token });
+  results.push({
+    step: 'unreceive-sales-return-all',
+    ok:
+      unreceiveAllSr.status === 'CONFIRMED' &&
+      Number(unreceiveAllSr.lines?.[0]?.receivedQuantity) === 0 &&
+      unreceiveAllSr.warehouseId === warehouse.id &&
+      stockAfterUnreceiveSr === onHandBeforeSr &&
+      soAfterUnreceiveSr.lines?.every((line) => {
+        const before = soShippedBeforeSr.find((row) => row.id === line.id);
+        return before && Number(line.shippedQuantity) === before.shippedQuantity;
+      }),
+    status: unreceiveAllSr.status,
+    stock: stockAfterUnreceiveSr,
+  });
+
+  // Re-receive so later credit-note smoke still has a RECEIVED source.
+  await req(`/sales-returns/${salesReturn.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { warehouseId: warehouse.id },
   });
 
   const itemB = await req('/items', {

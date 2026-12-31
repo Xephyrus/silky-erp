@@ -56,6 +56,9 @@ export function PurchaseReturnsSection() {
   const [postingReturnId, setPostingReturnId] = useState<string | null>(null);
   const [postQtys, setPostQtys] = useState<Record<string, string>>({});
   const [postSerials, setPostSerials] = useState<Record<string, string>>({});
+  const [unreturningReturnId, setUnreturningReturnId] = useState<string | null>(null);
+  const [unreturnQtys, setUnreturnQtys] = useState<Record<string, string>>({});
+  const [unreturnSerials, setUnreturnSerials] = useState<Record<string, string>>({});
   const [receiveWarehouseId, setReceiveWarehouseId] = useState('');
 
   const vendorMap = useMemo(
@@ -201,9 +204,26 @@ export function PurchaseReturnsSection() {
     for (const line of doc.lines) {
       qtys[line.id] = String(Math.max(0, line.quantity - line.returnedQuantity));
     }
+    setUnreturningReturnId(null);
+    setUnreturnQtys({});
+    setUnreturnSerials({});
     setPostingReturnId(doc.id);
     setPostQtys(qtys);
     setPostSerials({});
+    if (doc.warehouseId) setReceiveWarehouseId(doc.warehouseId);
+  }
+
+  function startUnreturn(doc: PurchaseReturnDto) {
+    const qtys: Record<string, string> = {};
+    for (const line of doc.lines) {
+      qtys[line.id] = String(Math.max(0, line.returnedQuantity));
+    }
+    setPostingReturnId(null);
+    setPostQtys({});
+    setPostSerials({});
+    setUnreturningReturnId(doc.id);
+    setUnreturnQtys(qtys);
+    setUnreturnSerials({});
     if (doc.warehouseId) setReceiveWarehouseId(doc.warehouseId);
   }
 
@@ -255,6 +275,63 @@ export function PurchaseReturnsSection() {
         updated.status === 'PARTIALLY_RETURNED'
           ? t('purchase.return.partialPosted', { number: doc.number })
           : t('purchase.return.posted', { number: doc.number }),
+      );
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onConfirmUnreturn(event: SubmitEvent) {
+    event.preventDefault();
+    if (!unreturningReturnId) return;
+    const doc = returns.find((row) => row.id === unreturningReturnId);
+    if (!doc) return;
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of doc.lines) {
+      const quantity = Number(unreturnQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(unreturnSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity });
+      }
+    }
+    if (lines.length === 0) {
+      setError(t('purchase.return.unreturnQtyRequired'));
+      return;
+    }
+    if (!doc.warehouseId && !receiveWarehouseId) {
+      setError(t('purchase.return.warehouseRequired'));
+      return;
+    }
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await purchaseReturnApi.unreturn(doc.id, {
+        warehouseId: doc.warehouseId ?? receiveWarehouseId,
+        lines,
+      });
+      setUnreturningReturnId(null);
+      setUnreturnQtys({});
+      setUnreturnSerials({});
+      setMessage(
+        updated.status === 'PARTIALLY_RETURNED'
+          ? t('purchase.return.partialUnreturned', { number: doc.number })
+          : t('purchase.return.unreturned', { number: doc.number }),
       );
       await refresh();
     } catch (err) {
@@ -392,6 +469,8 @@ export function PurchaseReturnsSection() {
                   .join(', ');
                 const canSubmit = doc.status === 'DRAFT';
                 const canPost = doc.status === 'SUBMITTED' || doc.status === 'PARTIALLY_RETURNED';
+                const canUnreturn =
+                  doc.status === 'PARTIALLY_RETURNED' || doc.status === 'RETURNED';
                 const canCancel =
                   (doc.status === 'DRAFT' ||
                     doc.status === 'PENDING_APPROVAL' ||
@@ -419,6 +498,15 @@ export function PurchaseReturnsSection() {
                         {canPost ? (
                           <Button disabled={busyId === doc.id} onClick={() => startPostReturn(doc)}>
                             {t('purchase.return.post')}
+                          </Button>
+                        ) : null}
+                        {canUnreturn ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => startUnreturn(doc)}
+                          >
+                            {t('purchase.return.unreturn')}
                           </Button>
                         ) : null}
                         {canCancel ? (
@@ -538,6 +626,88 @@ export function PurchaseReturnsSection() {
                   setPostingReturnId(null);
                   setPostQtys({});
                   setPostSerials({});
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {unreturningReturnId ? (
+          <form className="mt-4" onSubmit={onConfirmUnreturn}>
+            <h3 className="mb-2 text-sm font-medium">
+              {t('purchase.return.unreturnTitle', {
+                number: returns.find((row) => row.id === unreturningReturnId)?.number ?? '',
+              })}
+            </h3>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('purchase.return.returnedExpected')}</TableHead>
+                  <TableHead className="num">{t('purchase.return.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(returns.find((row) => row.id === unreturningReturnId)?.lines ?? []).map((line) => {
+                  const item = itemMap.get(line.itemId);
+                  const serialTracked = Boolean(item?.serialTracked);
+                  return (
+                    <TableRow key={line.id}>
+                      <TableCell>
+                        {item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}
+                      </TableCell>
+                      <TableCell className="num">
+                        {line.returnedQuantity}/{line.quantity}
+                      </TableCell>
+                      <TableCell className="num">
+                        <Input
+                          name="unreturnQtys"
+                          value={unreturnQtys[line.id] ?? '0'}
+                          onChange={(e) =>
+                            setUnreturnQtys((prev) => ({
+                              ...prev,
+                              [line.id]: e.target.value,
+                            }))
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`unreturnSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={unreturnSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setUnreturnSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <div className="form-actions">
+              <Button type="submit" disabled={busyId === unreturningReturnId}>
+                {t('purchase.return.confirmUnreturn')}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setUnreturningReturnId(null);
+                  setUnreturnQtys({});
+                  setUnreturnSerials({});
                 }}
               >
                 {t('common.cancel')}

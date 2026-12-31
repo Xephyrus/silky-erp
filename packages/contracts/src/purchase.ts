@@ -272,3 +272,6 @@ export interface PostPurchaseReturnRequest {
     serialNumbers?: string[];
   }>;
 }
+
+/** Reverse a prior return post; omit lines to unreturn all returned qty. */
+export type UnreturnPurchaseReturnRequest = PostPurchaseReturnRequest;

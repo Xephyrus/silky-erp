@@ -32,6 +32,7 @@ import {
   ConfirmSalesReturnDto,
   CreateSalesReturnDto,
   ReceiveSalesReturnDto,
+  UnreceiveSalesReturnDto,
   UpdateSalesReturnDto,
 } from './dto/sales-return.dto.js';
 import { SalesService } from './sales.service.js';
@@ -392,6 +393,21 @@ export class SalesController {
   ): Promise<ApiSuccess<SalesReturnDto>> {
     return {
       data: await this.salesService.receiveSalesReturn(RequestContext.currentTenantId(), id, body),
+    };
+  }
+
+  @Post('sales-returns/:id/unreceive')
+  @RequirePermissions('sales_return:update')
+  async unreceiveSalesReturn(
+    @Param('id') id: string,
+    @Body() body: UnreceiveSalesReturnDto,
+  ): Promise<ApiSuccess<SalesReturnDto>> {
+    return {
+      data: await this.salesService.unreceiveSalesReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body,
+      ),
     };
   }
 

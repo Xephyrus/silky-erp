@@ -18,6 +18,7 @@ import type {
   ShipSalesOrderRequest,
   SubmitSalesOrderRequest,
   SubmitSalesReturnRequest,
+  UnreceiveSalesReturnRequest,
   UnshipSalesOrderRequest,
   UpdateCustomerRequest,
   UpdatePriceListRequest,
@@ -279,6 +280,13 @@ export class SalesService {
     input: ReceiveSalesReturnRequest,
   ): ReturnType<SalesReturnService['receiveSalesReturn']> {
     return this.returns.receiveSalesReturn(tenantId, returnId, input);
+  }
+  unreceiveSalesReturn(
+    tenantId: string,
+    returnId: string,
+    input: UnreceiveSalesReturnRequest,
+  ): ReturnType<SalesReturnService['unreceiveSalesReturn']> {
+    return this.returns.unreceiveSalesReturn(tenantId, returnId, input);
   }
 
   listSalesQuotes(

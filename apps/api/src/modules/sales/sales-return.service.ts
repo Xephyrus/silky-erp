@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
   ApprovalDocumentType,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  SalesCreditNoteStatus,
   SalesOrderStatus,
   SalesReturnStatus,
   SerialNumberSourceType,
@@ -18,10 +19,12 @@ import type {
   ReceiveSalesReturnRequest,
   SalesReturnDto,
   SubmitSalesReturnRequest,
+  UnreceiveSalesReturnRequest,
   UpdateSalesReturnRequest,
 } from '@silky/contracts';
 import {
   CustomerEntity,
+  SalesCreditNoteEntity,
   SalesOrderEntity,
   SalesOrderLineEntity,
   SalesReturnEntity,
@@ -619,6 +622,143 @@ export class SalesReturnService {
       this.applySalesReturnStatus(doc, refreshed);
       if (!doc.receivedAt) {
         doc.receivedAt = new Date();
+      }
+      await returns.save(doc);
+
+      return this.toSalesReturnDto(doc, refreshed);
+    });
+  }
+
+  /**
+   * Reverse prior return INBOUND. PARTIALLY_RECEIVED | RECEIVED.
+   * Omit lines to unreceive all currently received qty.
+   */
+  async unreceiveSalesReturn(
+    tenantId: string,
+    returnId: string,
+    input: UnreceiveSalesReturnRequest,
+  ): Promise<SalesReturnDto> {
+    await this.inventoryService.assertFulfillmentWarehouse(tenantId, input.warehouseId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const returns = manager.getRepository(SalesReturnEntity);
+      const linesRepo = manager.getRepository(SalesReturnLineEntity);
+
+      const doc = await findOneForUpdate(manager, returns, { id: returnId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('sales.return.notFound');
+      }
+      if (
+        doc.status !== SalesReturnStatus.PARTIALLY_RECEIVED &&
+        doc.status !== SalesReturnStatus.RECEIVED
+      ) {
+        throw new BadRequestException({
+          message: 'sales.return.cannotUnreceiveStatus',
+          args: { status: doc.status },
+        });
+      }
+      if (!doc.warehouseId) {
+        throw new BadRequestException('sales.return.noWarehouseConfirmFirst');
+      }
+      if (input.warehouseId !== doc.warehouseId) {
+        throw new BadRequestException('sales.return.receiveWarehouseMismatch');
+      }
+
+      const openCredit = await manager.getRepository(SalesCreditNoteEntity).findOne({
+        where: {
+          tenantId,
+          salesReturnId: doc.id,
+          status: Not(SalesCreditNoteStatus.CANCELLED),
+        },
+      });
+      if (openCredit) {
+        throw new BadRequestException('sales.return.cannotUnreceiveWithActiveCreditNote');
+      }
+
+      const lines = await linesRepo.find({ where: { salesReturnId: doc.id, tenantId } });
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const unreceivePlan: Array<{
+        lineId: string;
+        quantity: number;
+        binId?: string;
+        lotCode?: string;
+        serialNumbers?: string[];
+      }> =
+        input.lines ??
+        lines
+          .map((line) => ({
+            lineId: line.id,
+            quantity: Number(line.receivedQuantity),
+          }))
+          .filter((line) => line.quantity > 1e-9);
+
+      if (!unreceivePlan.length) {
+        throw new BadRequestException('sales.return.nothingLeftToUnreceive');
+      }
+
+      for (const plan of unreceivePlan) {
+        const qty = requireFiniteNumber(plan.quantity, 'sales.return.unreceiveQuantityPositive');
+        if (qty <= 0) {
+          continue;
+        }
+        const line = lineById.get(plan.lineId);
+        if (!line) {
+          throw new BadRequestException({
+            message: 'sales.return.lineNotFound',
+            args: { lineId: plan.lineId },
+          });
+        }
+
+        const received = Number(line.receivedQuantity);
+        if (qty > received + 1e-9) {
+          throw new BadRequestException({
+            message: 'sales.return.unreceiveExceedsReceived',
+            args: { qty, received, lineId: line.id },
+          });
+        }
+
+        const sliceBin = plan.binId?.trim() ?? input.binId?.trim();
+        const sliceLot = plan.lotCode ?? input.lotCode;
+        const sliceSpecified = Boolean(sliceBin) && sliceLot !== undefined;
+        await this.inventoryService.reversePriorInbound({
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          inboundReferenceType: 'sales_return',
+          reverseReferenceType: 'sales_return_unreceive',
+          referenceId: doc.id,
+          manager,
+          ...(sliceSpecified ? { binId: sliceBin!, lotCode: sliceLot } : {}),
+        });
+
+        // Re-consume AVAILABLE codes restored by receive.
+        await this.inventoryService.consumeSerialOutbound(tenantId, {
+          itemId: line.itemId,
+          warehouseId: input.warehouseId,
+          quantity: qty,
+          serialNumbers: plan.serialNumbers,
+          ...(sliceBin ? { binId: sliceBin } : {}),
+          ...(sliceLot !== undefined
+            ? { lotCode: this.inventoryService.normalizeLotCode(sliceLot) }
+            : {}),
+          sourceType: doc.salesOrderId
+            ? SerialNumberSourceType.SALES_ORDER
+            : SerialNumberSourceType.SALES_RETURN,
+          sourceId: doc.salesOrderId ?? doc.id,
+          sourceLineId: doc.salesOrderId ? (line.salesOrderLineId ?? null) : line.id,
+          manager,
+        });
+
+        line.receivedQuantity = String(received - qty);
+        await linesRepo.save(line);
+      }
+
+      const refreshed = await linesRepo.find({ where: { salesReturnId: doc.id, tenantId } });
+      this.applySalesReturnStatus(doc, refreshed);
+      const anyReceived = refreshed.some((line) => Number(line.receivedQuantity) > 1e-9);
+      if (!anyReceived) {
+        doc.receivedAt = null;
       }
       await returns.save(doc);
 

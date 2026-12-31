@@ -160,13 +160,16 @@ flowchart TD
   PR_Submitted -->|return_OUTBOUND| PR_Partial[PR_PARTIALLY_RETURNED]
   PR_Partial -->|return| PR_Returned[PR_RETURNED]
   PR_Submitted -->|return_full| PR_Returned
+  PR_Returned -->|unreturn_partial| PR_Partial
+  PR_Returned -->|unreturn_all| PR_Submitted
+  PR_Partial -->|unreturn_all| PR_Submitted
   PR_Returned -->|create| DN_Draft[DebitNote_DRAFT]
   DN_Draft -->|submitApprove| DN_Issued[DebitNote_ISSUED]
   DN_Issued -->|apply_to_PI| DN_Applied[PARTIALLY_PAID_or_PAID]
   DN_Issued -->|payments| DN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
+采退**不改**源 PO `receivedQuantity`。序列号跟踪料过账时 **void 删除** AVAILABLE 码；`unreturn` 按本单 OUTBOUND LIFO 回库并 **re-register** 同码（有未取消借项则拦；全冲回 → `SUBMITTED` 并清空锁仓）。借项须 submit→批准后签发过账。已签发借项可 `apply` 到同供应商同币种开放 PI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 2202）。目标账单与借项采购单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。
 
 ---
 
@@ -207,13 +210,16 @@ flowchart TD
   SR_Confirmed -->|receive_INBOUND| SR_Partial[SR_PARTIALLY_RECEIVED]
   SR_Partial -->|receive| SR_Received[SR_RECEIVED]
   SR_Confirmed -->|receive_full| SR_Received
+  SR_Received -->|unreceive_partial| SR_Partial
+  SR_Received -->|unreceive_all| SR_Confirmed
+  SR_Partial -->|unreceive_all| SR_Confirmed
   SR_Received -->|create| CN_Draft[CreditNote_DRAFT]
   CN_Draft -->|submitApprove| CN_Issued[CreditNote_ISSUED]
   CN_Issued -->|apply_to_SI| CN_Applied[PARTIALLY_PAID_or_PAID]
   CN_Issued -->|refunds| CN_Settled[PARTIALLY_PAID_or_PAID]
 ```
 
-销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。目标发票与贷项销售单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
+销退**不改**源 SO `shippedQuantity`。序列号跟踪料收货时 restore CONSUMED→AVAILABLE（关联 SO 时须匹配该 SO 出库来源）；`unreceive` 冲回入库并 re-consume（关联 SO 写回该 SO 出库来源；独立退货以 `SALES_RETURN` 为出库来源；有未取消贷项则拦；全冲回 → `CONFIRMED`，保留锁仓）。贷项须 submit→批准后签发过账。已签发贷项可 `apply` 到同客户同币种开放 SI（部分核销，抬双方 `paidAmount`；同汇率不过账，不同汇率差额过 `6603`；签发已冲 1122）。目标发票与贷项销售单不同时控制台会提示确认；租户 `cnDnRequireSameSource` 开启后，源/目标订单均须非空且相同（缺源单或不同源均拒绝）。核销可撤销：写 `reversed_at`、回退双方金额并反冲 GL。退款可选银行账户（缺省贷 1001）。
 
 ---
 
@@ -307,8 +313,8 @@ stateDiagram-v2
 | ---------------------------------------------------------- | ---------------------------------- |
 | PO 收货 / 正调整 / WO·SCO 成品入库 / 盘点盘盈              | 登记 AVAILABLE                     |
 | SO 出货 / WO·SCO 组件发料 / 负调整 / 盘点盘亏 / 质检 fail  | CONSUMED                           |
-| 采购退货过账 / PO unreceive                                | void 删除（可再入库）              |
-| 销售退货收货 / SO unship / **WO·SCO unissue / 取消已发料** | restore AVAILABLE                  |
+| 采购退货过账 / PO unreceive                                | void 删除（可再入库）；采退 `unreturn` re-register |
+| 销售退货收货 / SO unship / **WO·SCO unissue / 取消已发料** | restore AVAILABLE；销退 `unreceive` re-consume     |
 | 仓间调拨                                                   | 迁仓，仍为 AVAILABLE               |
 | 倒冲领料                                                   | 序列号组件禁止（须先显式发料带码） |
 

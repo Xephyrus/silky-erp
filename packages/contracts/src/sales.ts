@@ -303,6 +303,9 @@ export interface ReceiveSalesReturnRequest {
   }>;
 }
 
+/** Reverse a prior sales-return receive; omit lines to unreceive all received qty. */
+export type UnreceiveSalesReturnRequest = ReceiveSalesReturnRequest;
+
 export interface SalesQuoteLineDto {
   id: string;
   itemId: string;

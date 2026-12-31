@@ -12,6 +12,7 @@ import type {
   PostPurchaseReturnRequest,
   ReceivePurchaseOrderRequest,
   UnreceivePurchaseOrderRequest,
+  UnreturnPurchaseReturnRequest,
   UpdatePurchaseOrderRequest,
   UpdatePurchaseReturnRequest,
   UpdatePurchaseRfqRequest,
@@ -337,5 +338,12 @@ export class PurchaseService {
     input: PostPurchaseReturnRequest,
   ): ReturnType<PurchaseReturnService['postPurchaseReturn']> {
     return this.returns.postPurchaseReturn(tenantId, returnId, input);
+  }
+  unreturnPurchaseReturn(
+    tenantId: string,
+    returnId: string,
+    input: UnreturnPurchaseReturnRequest,
+  ): ReturnType<PurchaseReturnService['unreturnPurchaseReturn']> {
+    return this.returns.unreturnPurchaseReturn(tenantId, returnId, input);
   }
 }

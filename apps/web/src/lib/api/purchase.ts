@@ -13,6 +13,7 @@ import type {
   PurchaseDebitNoteDto,
   PurchaseInvoiceDto,
   PurchaseReturnDto,
+  UnreturnPurchaseReturnRequest,
   RecordPurchaseDebitNotePaymentRequest,
   RecordPurchasePaymentRequest,
   UpdatePurchaseDebitNoteRequest,
@@ -162,6 +163,8 @@ export const purchaseReturnApi = {
   delete: (id: string) => apiDelete(`/purchase-returns/${id}`),
   postReturn: (id: string, body: PostPurchaseReturnRequest) =>
     apiPost<PurchaseReturnDto>(`/purchase-returns/${id}/return`, body),
+  unreturn: (id: string, body: UnreturnPurchaseReturnRequest) =>
+    apiPost<PurchaseReturnDto>(`/purchase-returns/${id}/unreturn`, body),
 };
 
 export const purchaseInvoiceApi = {

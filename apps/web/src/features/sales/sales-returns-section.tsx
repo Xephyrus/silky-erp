@@ -62,6 +62,9 @@ export function SalesReturnsSection() {
   const [receivingReturnId, setReceivingReturnId] = useState<string | null>(null);
   const [srReceiveQtys, setSrReceiveQtys] = useState<Record<string, string>>({});
   const [srReceiveSerials, setSrReceiveSerials] = useState<Record<string, string>>({});
+  const [unreceivingReturnId, setUnreceivingReturnId] = useState<string | null>(null);
+  const [srUnreceiveQtys, setSrUnreceiveQtys] = useState<Record<string, string>>({});
+  const [srUnreceiveSerials, setSrUnreceiveSerials] = useState<Record<string, string>>({});
 
   const customerMap = useMemo(
     () => new Map(liveCustomers.map((customer) => [customer.id, customer])),
@@ -238,9 +241,26 @@ export function SalesReturnsSection() {
     for (const line of doc.lines) {
       qtys[line.id] = String(Math.max(0, line.quantity - line.receivedQuantity));
     }
+    setUnreceivingReturnId(null);
+    setSrUnreceiveQtys({});
+    setSrUnreceiveSerials({});
     setReceivingReturnId(doc.id);
     setSrReceiveQtys(qtys);
     setSrReceiveSerials({});
+    if (doc.warehouseId) setShipWarehouseId(doc.warehouseId);
+  }
+
+  function startUnreceiveReturn(doc: SalesReturnDto) {
+    const qtys: Record<string, string> = {};
+    for (const line of doc.lines) {
+      qtys[line.id] = String(Math.max(0, line.receivedQuantity));
+    }
+    setReceivingReturnId(null);
+    setSrReceiveQtys({});
+    setSrReceiveSerials({});
+    setUnreceivingReturnId(doc.id);
+    setSrUnreceiveQtys(qtys);
+    setSrUnreceiveSerials({});
     if (doc.warehouseId) setShipWarehouseId(doc.warehouseId);
   }
 
@@ -295,6 +315,63 @@ export function SalesReturnsSection() {
         updated.status === 'PARTIALLY_RECEIVED'
           ? t('sales.return.partialReceived', { number: doc.number })
           : t('sales.return.received', { number: doc.number }),
+      );
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onConfirmUnreceiveReturn(event: SubmitEvent) {
+    event.preventDefault();
+    if (!unreceivingReturnId) return;
+    const doc = returns.find((row) => row.id === unreceivingReturnId);
+    if (!doc) return;
+    const lines: Array<{
+      lineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of doc.lines) {
+      const quantity = Number(srUnreceiveQtys[line.id] ?? '0');
+      if (!(quantity > 0)) continue;
+      const item = itemMap.get(line.itemId);
+      if (item?.serialTracked) {
+        const serialNumbers = parseSerialCodesInput(srUnreceiveSerials[line.id]);
+        if (serialNumbers.length !== quantity) {
+          setError(t('inventory.serial.codesRequired'));
+          return;
+        }
+        lines.push({ lineId: line.id, quantity, serialNumbers });
+      } else {
+        lines.push({ lineId: line.id, quantity });
+      }
+    }
+    if (lines.length === 0) {
+      setError(t('sales.return.unreceiveQtyRequired'));
+      return;
+    }
+    if (!doc.warehouseId && !shipWarehouseId) {
+      setError(t('sales.return.warehouseRequired'));
+      return;
+    }
+    setBusyId(doc.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await salesReturnApi.unreceive(doc.id, {
+        warehouseId: doc.warehouseId ?? shipWarehouseId,
+        lines,
+      });
+      setUnreceivingReturnId(null);
+      setSrUnreceiveQtys({});
+      setSrUnreceiveSerials({});
+      setMessage(
+        updated.status === 'PARTIALLY_RECEIVED'
+          ? t('sales.return.partialUnreceived', { number: doc.number })
+          : t('sales.return.unreceived', { number: doc.number }),
       );
       await refresh();
     } catch (err) {
@@ -431,6 +508,8 @@ export function SalesReturnsSection() {
                 const canSubmit = doc.status === 'DRAFT';
                 const canReceive =
                   doc.status === 'CONFIRMED' || doc.status === 'PARTIALLY_RECEIVED';
+                const canUnreceive =
+                  doc.status === 'PARTIALLY_RECEIVED' || doc.status === 'RECEIVED';
                 const canCancel =
                   (doc.status === 'DRAFT' ||
                     doc.status === 'PENDING_APPROVAL' ||
@@ -464,6 +543,15 @@ export function SalesReturnsSection() {
                             onClick={() => startReceiveReturn(doc)}
                           >
                             {t('sales.return.receive')}
+                          </Button>
+                        ) : null}
+                        {canUnreceive ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busyId === doc.id}
+                            onClick={() => startUnreceiveReturn(doc)}
+                          >
+                            {t('sales.return.unreceive')}
                           </Button>
                         ) : null}
                         {canCancel ? (
@@ -594,6 +682,85 @@ export function SalesReturnsSection() {
                   setSrReceiveQtys({});
                   setSrReceiveSerials({});
                   setReturnLotCode('');
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {unreceivingReturnId ? (
+          <form className="mt-4" onSubmit={onConfirmUnreceiveReturn}>
+            <h3 className="mb-2 text-sm font-medium">
+              {t('sales.return.unreceiveTitle', {
+                number: returns.find((row) => row.id === unreceivingReturnId)?.number ?? '',
+              })}
+            </h3>
+            <Table className="table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('inventory.item')}</TableHead>
+                  <TableHead className="num">{t('sales.return.receivedExpected')}</TableHead>
+                  <TableHead className="num">{t('sales.return.thisQty')}</TableHead>
+                  <TableHead>{t('inventory.serial.codesLabel')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(returns.find((row) => row.id === unreceivingReturnId)?.lines ?? []).map((line) => {
+                  const item = itemMap.get(line.itemId);
+                  const serialTracked = Boolean(item?.serialTracked);
+                  return (
+                    <TableRow key={line.id}>
+                      <TableCell>
+                        {item ? `${item.sku} · ${item.name}` : line.itemId.slice(0, 8)}
+                      </TableCell>
+                      <TableCell className="num">
+                        {line.receivedQuantity}/{line.quantity}
+                      </TableCell>
+                      <TableCell className="num">
+                        <Input
+                          name="srUnreceiveQtys"
+                          value={srUnreceiveQtys[line.id] ?? '0'}
+                          onChange={(e) =>
+                            setSrUnreceiveQtys((prev) => ({ ...prev, [line.id]: e.target.value }))
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {serialTracked ? (
+                          <Textarea
+                            name={`srUnreceiveSerials-${line.id}`}
+                            className="min-h-16 font-mono text-xs"
+                            value={srUnreceiveSerials[line.id] ?? ''}
+                            onChange={(e) =>
+                              setSrUnreceiveSerials((prev) => ({
+                                ...prev,
+                                [line.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('inventory.serial.codesPlaceholder')}
+                          />
+                        ) : (
+                          <span className="status-msg">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <div className="form-actions">
+              <Button type="submit" disabled={busyId === unreceivingReturnId}>
+                {t('sales.return.confirmUnreceive')}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setUnreceivingReturnId(null);
+                  setSrUnreceiveQtys({});
+                  setSrUnreceiveSerials({});
                 }}
               >
                 {t('common.cancel')}

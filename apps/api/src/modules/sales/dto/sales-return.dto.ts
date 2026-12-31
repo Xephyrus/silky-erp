@@ -16,6 +16,7 @@ import type {
   ConfirmSalesReturnRequest,
   CreateSalesReturnRequest,
   ReceiveSalesReturnRequest,
+  UnreceiveSalesReturnRequest,
   UpdateSalesReturnRequest,
 } from '@silky/contracts';
 
@@ -129,3 +130,8 @@ export class ReceiveSalesReturnDto implements ReceiveSalesReturnRequest {
   @Type(() => ReceiveSalesReturnLineDto)
   lines?: ReceiveSalesReturnLineDto[];
 }
+
+/** Same shape as receive; reverses prior inbound. */
+export class UnreceiveSalesReturnDto
+  extends ReceiveSalesReturnDto
+  implements UnreceiveSalesReturnRequest {}

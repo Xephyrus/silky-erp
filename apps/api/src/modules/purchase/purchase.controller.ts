@@ -14,6 +14,7 @@ import type {
   PurchaseRfqDto,
   ReceivePurchaseOrderRequest,
   UnreceivePurchaseOrderRequest,
+  UnreturnPurchaseReturnRequest,
   UpdatePurchaseOrderRequest,
   UpdatePurchaseReturnRequest,
   UpdatePurchaseRfqRequest,
@@ -394,6 +395,21 @@ export class PurchaseController {
         RequestContext.currentTenantId(),
         id,
         body,
+      ),
+    };
+  }
+
+  @Post('purchase-returns/:id/unreturn')
+  @RequirePermissions('purchase_return:update')
+  async unreturnPurchaseReturn(
+    @Param('id') id: string,
+    @Body() body: UnreturnPurchaseReturnRequest,
+  ): Promise<ApiSuccess<PurchaseReturnDto>> {
+    return {
+      data: await this.purchaseService.unreturnPurchaseReturn(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
       ),
     };
   }
