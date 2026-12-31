@@ -421,6 +421,18 @@ export interface DecideQualityInspectionRequest {
   serialNumbers?: string[];
 }
 
+/** Reverse a prior pass or fail decision (LIFO over decision layers of that action). */
+export interface UndoQualityInspectionRequest {
+  /** Quantity to undo; defaults to all reversible quantity for that action. */
+  quantity?: number;
+  /**
+   * For serialTracked items: must match the LIFO-selected codes for the undo
+   * quantity when provided; required for partial undos that are not the full
+   * reversible set only when callers want to assert the tip codes.
+   */
+  serialNumbers?: string[];
+}
+
 export interface SerialNumberDto extends TenantScoped {
   id: string;
   code: string;

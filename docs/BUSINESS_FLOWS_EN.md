@@ -267,9 +267,14 @@ flowchart TD
   Hold -->|all_decided_no_accepts| Failed[QI_FAILED]
   Hold -->|accepted_and_rejected| Partial[QI_PARTIALLY_PASSED]
   Hold -->|serialTracked_fail| ConsumeSN[SN_CONSUMED]
+  Passed -->|undo_pass| Hold
+  Failed -->|undo_fail| Hold
+  Partial -->|undo_pass_or_undo_fail| Hold
 ```
 
-Pass releases the reserve for the decided quantity and accumulates `acceptedQuantity`; passing with concession also accumulates `concessionQuantity`. Fail releases that reserve, consumes the selected serials (CONSUMED) and scraps OUTBOUND from the QI's original bin/lot, accumulating `rejectedQuantity`. Once fully decided: no rejects → PASSED; no accepts → FAILED; both → PARTIALLY_PASSED. For serial items each decision supplies codes matching its quantity; `serial_decisions_json` records ACCEPTED/REJECTED while original `serialNumbers` keeps all held codes.
+Pass releases the reserve for the decided quantity and accumulates `acceptedQuantity`; passing with concession also accumulates `concessionQuantity`. Fail releases that reserve, consumes the selected serials (CONSUMED) and scraps OUTBOUND from the QI's original bin/lot, accumulating `rejectedQuantity`. Once fully decided: no rejects → PASSED; no accepts → FAILED; both → PARTIALLY_PASSED. For serial items each decision supplies codes matching its quantity; `serial_decisions_json` records ACCEPTED/REJECTED while original `serialNumbers` keeps all held codes. Each decision appends a `decision_layers_json` layer (qty / concession / serials).
+
+**Undo**: `POST .../undo-pass` / `.../undo-fail` reverse that action’s layers **LIFO** (independent). `undo-pass` requires accepted serials still AVAILABLE at the QI bin/lot and re-`reserve`s ATP (409 if insufficient); `undo-fail` restores serials, INBOUND-reverses scrap, then re-reserves. Concession qty rolls back exactly from undone pass layers. Legacy rows without layers cannot undo. Returning to PENDING again blocks source `unreceive`/`uncomplete`.
 
 PENDING QI blocks PO `unreceive` and WO/SCO `uncomplete`/`unreceive`.
 

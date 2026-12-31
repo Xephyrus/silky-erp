@@ -18,6 +18,7 @@ import type {
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   DecideQualityInspectionRequest,
+  UndoQualityInspectionRequest,
   ItemDto,
   LotDto,
   PageMeta,
@@ -615,6 +616,36 @@ export class InventoryController {
   ): Promise<ApiSuccess<QualityInspectionDto>> {
     return {
       data: await this.inventoryService.failQualityInspection(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Post('quality-inspections/:id/undo-pass')
+  @RequirePermissions('quality_inspection:update')
+  async undoPassQualityInspection(
+    @Param('id') id: string,
+    @Body() body: UndoQualityInspectionRequest,
+  ): Promise<ApiSuccess<QualityInspectionDto>> {
+    return {
+      data: await this.inventoryService.undoPassQualityInspection(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Post('quality-inspections/:id/undo-fail')
+  @RequirePermissions('quality_inspection:update')
+  async undoFailQualityInspection(
+    @Param('id') id: string,
+    @Body() body: UndoQualityInspectionRequest,
+  ): Promise<ApiSuccess<QualityInspectionDto>> {
+    return {
+      data: await this.inventoryService.undoFailQualityInspection(
         RequestContext.currentTenantId(),
         id,
         body ?? {},

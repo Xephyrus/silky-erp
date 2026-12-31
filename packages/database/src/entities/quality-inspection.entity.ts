@@ -86,4 +86,11 @@ export class QualityInspectionEntity extends TenantBaseEntity {
    */
   @Column({ name: 'serial_decisions_json', type: 'text', nullable: true })
   serialDecisionsJson!: string | null;
+
+  /**
+   * JSON QiDecisionLayer[] appended on each pass/fail for LIFO undoPass/undoFail.
+   * Legacy rows without layers cannot reverse decisions.
+   */
+  @Column({ name: 'decision_layers_json', type: 'text', nullable: true })
+  decisionLayersJson!: string | null;
 }

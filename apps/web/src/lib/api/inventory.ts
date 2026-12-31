@@ -10,6 +10,7 @@ import type {
   LotDto,
   ItemDto,
   DecideQualityInspectionRequest,
+  UndoQualityInspectionRequest,
   ListMasterQuery,
   ListQualityInspectionsQuery,
   ListSerialNumbersQuery,
@@ -196,6 +197,10 @@ export const inventoryApi = {
     apiPost<QualityInspectionDto>(`/quality-inspections/${id}/pass`, body),
   failQualityInspection: (id: string, body: DecideQualityInspectionRequest = {}) =>
     apiPost<QualityInspectionDto>(`/quality-inspections/${id}/fail`, body),
+  undoPassQualityInspection: (id: string, body: UndoQualityInspectionRequest = {}) =>
+    apiPost<QualityInspectionDto>(`/quality-inspections/${id}/undo-pass`, body),
+  undoFailQualityInspection: (id: string, body: UndoQualityInspectionRequest = {}) =>
+    apiPost<QualityInspectionDto>(`/quality-inspections/${id}/undo-fail`, body),
   listSerialNumbers: (params?: ListSerialNumbersQuery) =>
     requestPaged<SerialNumberDto>(`/serial-numbers${serialListQuery(params)}`),
   getSerialNumber: (id: string) => apiGet<SerialNumberDto>(`/serial-numbers/${id}`),

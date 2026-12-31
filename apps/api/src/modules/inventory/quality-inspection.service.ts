@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   QualityInspectionSourceType,
   QualityInspectionStatus,
   SerialNumberSourceType,
+  SerialNumberStatus,
   StockMovementType,
 } from '@silky/common';
 import type {
@@ -14,14 +15,22 @@ import type {
   ListQualityInspectionsQuery,
   PageMeta,
   QualityInspectionDto,
+  UndoQualityInspectionRequest,
 } from '@silky/contracts';
-import { ItemEntity, QualityInspectionEntity } from '@silky/database';
+import { ItemEntity, QualityInspectionEntity, SerialNumberEntity } from '@silky/database';
 import { nextDocumentNumber } from '../../common/document-number.js';
 import { findOneForUpdate } from '../../common/entity-lock.js';
 import { round4 } from '../finance/gl/gl-math.util.js';
 import { InventoryItemService } from './inventory-item.service.js';
 import { InventoryLocationService } from './inventory-location.service.js';
 import { InventoryLotService } from './inventory-lot.service.js';
+import {
+  appendQiDecisionLayer,
+  normalizeQiDecisionLayers,
+  planQiDecisionReversal,
+  sumQiDecisionLayerQuantities,
+  type QiDecisionAction,
+} from './qi-decision-layers.util.js';
 import { SerialNumberService } from './serial-number.service.js';
 import { StockEngineService } from './stock-engine.service.js';
 
@@ -228,6 +237,22 @@ export class QualityInspectionService {
     return this.decide(tenantId, id, input, 'fail');
   }
 
+  async undoPass(
+    tenantId: string,
+    id: string,
+    input: UndoQualityInspectionRequest = {},
+  ): Promise<QualityInspectionDto> {
+    return this.undoDecision(tenantId, id, input, 'pass');
+  }
+
+  async undoFail(
+    tenantId: string,
+    id: string,
+    input: UndoQualityInspectionRequest = {},
+  ): Promise<QualityInspectionDto> {
+    return this.undoDecision(tenantId, id, input, 'fail');
+  }
+
   private async decide(
     tenantId: string,
     id: string,
@@ -371,6 +396,14 @@ export class QualityInspectionService {
       if (item.serialTracked) {
         row.serialDecisionsJson = JSON.stringify(decisions);
       }
+      const nextLayers = appendQiDecisionLayer({
+        layers: row.decisionLayersJson,
+        action,
+        quantity: qty,
+        concession: action === 'pass' && input.concession === true,
+        serialNumbers: item.serialTracked ? chosenCodes : undefined,
+      });
+      row.decisionLayersJson = JSON.stringify(nextLayers);
       const finalPending = round4(quantities.pending - qty);
       const finalAccepted =
         action === 'pass' ? round4(quantities.accepted + qty) : quantities.accepted;
@@ -383,6 +416,224 @@ export class QualityInspectionService {
       const saved = await repo.save(row);
       return this.toDto(saved);
     });
+  }
+
+  private async undoDecision(
+    tenantId: string,
+    id: string,
+    input: UndoQualityInspectionRequest,
+    action: QiDecisionAction,
+  ): Promise<QualityInspectionDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(QualityInspectionEntity);
+      const row = await findOneForUpdate(manager, repo, { id, tenantId });
+      if (!row) {
+        throw new NotFoundException('inventory.quality.notFound');
+      }
+
+      const layers = normalizeQiDecisionLayers(row.decisionLayersJson);
+      if (layers.length === 0) {
+        throw new BadRequestException('inventory.quality.undoRequiresDecisionLayers');
+      }
+
+      const reversible = sumQiDecisionLayerQuantities(layers, action);
+      if (!(reversible > 1e-9)) {
+        throw new BadRequestException({
+          message:
+            action === 'pass'
+              ? 'inventory.quality.noAcceptedToUndo'
+              : 'inventory.quality.noRejectedToUndo',
+        });
+      }
+
+      let qty = reversible;
+      if (input.quantity !== undefined) {
+        const raw = Number(input.quantity);
+        if (!Number.isFinite(raw) || raw <= 0) {
+          throw new BadRequestException('inventory.quality.quantityMustBePositive');
+        }
+        qty = round4(raw);
+        if (qty > reversible + 1e-9) {
+          throw new BadRequestException({
+            message: 'inventory.quality.undoQuantityExceedsReversible',
+            args: { quantity: qty, reversible },
+          });
+        }
+      }
+
+      const plan = planQiDecisionReversal({
+        layers: row.decisionLayersJson,
+        action,
+        quantity: qty,
+      });
+      if (plan.uncoveredQuantity > 1e-9) {
+        throw new BadRequestException('inventory.quality.undoRequiresDecisionLayers');
+      }
+
+      const item = await this.items.getItem(tenantId, row.itemId);
+      const provided = this.normalizeDecisionSerialNumbers(input.serialNumbers);
+      let chosenCodes = plan.serialNumbers;
+      if (item.serialTracked) {
+        const qtyInt = Math.round(qty);
+        if (Math.abs(qty - qtyInt) > 1e-9) {
+          throw new BadRequestException('inventory.serial.qtyMustBeInteger');
+        }
+        if (plan.serialNumbers.length !== qtyInt) {
+          throw new BadRequestException({
+            message: 'inventory.serial.countMismatch',
+            args: { expected: qtyInt, actual: plan.serialNumbers.length },
+          });
+        }
+        if (provided) {
+          if (provided.length !== qtyInt) {
+            throw new BadRequestException({
+              message: 'inventory.serial.countMismatch',
+              args: { expected: qtyInt, actual: provided.length },
+            });
+          }
+          const expected = [...plan.serialNumbers].sort();
+          const actual = [...provided].sort();
+          for (let i = 0; i < expected.length; i++) {
+            if (expected[i] !== actual[i]) {
+              throw new BadRequestException({
+                message: 'inventory.quality.undoSerialMismatch',
+                args: { expected: plan.serialNumbers.join(', '), actual: provided.join(', ') },
+              });
+            }
+          }
+          chosenCodes = provided;
+        }
+      } else if ((input.serialNumbers ?? []).length > 0) {
+        throw new BadRequestException('inventory.serial.notTracked');
+      }
+
+      const decisions = this.parseSerialDecisionsJson(row.serialDecisionsJson);
+
+      if (action === 'pass') {
+        if (item.serialTracked) {
+          await this.assertSerialsAvailableAtQiSlice(tenantId, row, chosenCodes, manager);
+          for (const code of chosenCodes) {
+            if (decisions[code] !== 'ACCEPTED') {
+              throw new BadRequestException({
+                message: 'inventory.quality.undoSerialNotAccepted',
+                args: { code },
+              });
+            }
+            delete decisions[code];
+          }
+          row.serialDecisionsJson = JSON.stringify(decisions);
+        }
+        await this.engine.reserveStock({
+          tenantId,
+          itemId: row.itemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          binId: row.binId,
+          lotCode: row.lotCode,
+          manager,
+        });
+        const quantities = this.inspectionQuantities(row);
+        row.acceptedQuantity = String(round4(Math.max(0, quantities.accepted - qty)));
+        if (plan.concessionQuantity > 1e-9) {
+          row.concessionQuantity = String(
+            round4(Math.max(0, Number(row.concessionQuantity ?? 0) - plan.concessionQuantity)),
+          );
+        }
+      } else {
+        if (item.serialTracked) {
+          await this.serials.restoreConsumed(tenantId, {
+            itemId: row.itemId,
+            warehouseId: row.warehouseId,
+            binId: row.binId,
+            lotCode: row.lotCode ?? '',
+            quantity: qty,
+            serialNumbers: chosenCodes,
+            outboundSourceType: SerialNumberSourceType.QUALITY_INSPECTION,
+            outboundSourceId: row.id,
+            manager,
+          });
+          for (const code of chosenCodes) {
+            if (decisions[code] !== 'REJECTED') {
+              throw new BadRequestException({
+                message: 'inventory.quality.undoSerialNotRejected',
+                args: { code },
+              });
+            }
+            delete decisions[code];
+          }
+          row.serialDecisionsJson = JSON.stringify(decisions);
+        }
+        await this.engine.adjustStock({
+          tenantId,
+          itemId: row.itemId,
+          warehouseId: row.warehouseId,
+          binId: row.binId,
+          lotCode: row.lotCode,
+          quantity: qty,
+          type: StockMovementType.INBOUND,
+          referenceType: 'quality_inspection',
+          referenceId: row.id,
+          reason: `QI undo fail ${row.number}`,
+          manager,
+        });
+        await this.engine.reserveStock({
+          tenantId,
+          itemId: row.itemId,
+          warehouseId: row.warehouseId,
+          quantity: qty,
+          binId: row.binId,
+          lotCode: row.lotCode,
+          manager,
+        });
+        const quantities = this.inspectionQuantities(row);
+        row.rejectedQuantity = String(round4(Math.max(0, quantities.rejected - qty)));
+      }
+
+      row.decisionLayersJson =
+        plan.nextLayers.length > 0 ? JSON.stringify(plan.nextLayers) : null;
+      this.applyInspectionStatus(row);
+      const saved = await repo.save(row);
+      return this.toDto(saved);
+    });
+  }
+
+  private async assertSerialsAvailableAtQiSlice(
+    tenantId: string,
+    row: QualityInspectionEntity,
+    codes: string[],
+    manager: EntityManager,
+  ): Promise<void> {
+    if (codes.length === 0) return;
+    const serialRepo = manager.getRepository(SerialNumberEntity);
+    const found = await serialRepo.find({
+      where: {
+        tenantId,
+        itemId: row.itemId,
+        code: In(codes),
+        status: SerialNumberStatus.AVAILABLE,
+      },
+    });
+    if (found.length !== codes.length) {
+      const ok = new Set(found.map((r) => r.code));
+      const missing = codes.filter((c) => !ok.has(c));
+      throw new BadRequestException({
+        message: 'inventory.quality.undoSerialNotAvailable',
+        args: { codes: missing.join(', ') },
+      });
+    }
+    const lotCode = row.lotCode ?? '';
+    for (const sn of found) {
+      if (
+        sn.warehouseId !== row.warehouseId ||
+        sn.binId !== row.binId ||
+        (sn.lotCode ?? '') !== lotCode
+      ) {
+        throw new BadRequestException({
+          message: 'inventory.quality.undoSerialLocationMismatch',
+          args: { code: sn.code },
+        });
+      }
+    }
   }
 
   private inspectionQuantities(row: QualityInspectionEntity): {

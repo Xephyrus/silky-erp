@@ -7,6 +7,11 @@ export const inventoryQualityMessages = {
   'inventory.quality.concessionOnlyOnPass': 'Concession acceptance is only valid for pass',
   'inventory.quality.confirmFail': 'Fail this qty and scrap outbound?',
   'inventory.quality.confirmFailSerial': 'Fail and scrap? Will consume serials: {codes}',
+  'inventory.quality.confirmUndoFail': 'Undo fail? Restores stock and re-holds ATP.',
+  'inventory.quality.confirmUndoFailSerial': 'Undo fail? Restores serials and re-holds ATP: {codes}',
+  'inventory.quality.confirmUndoPass': 'Undo pass? Will re-hold ATP for the accepted qty.',
+  'inventory.quality.confirmUndoPassSerial':
+    'Undo pass? Serials must still be AVAILABLE at the QI bin/lot: {codes}',
   'inventory.quality.decisionQty': 'Decision qty',
   'inventory.quality.decisionSerials': 'Decision serials',
   'inventory.quality.decisionSerialsPlaceholder': 'For a partial decision enter serials; blank = all remaining',
@@ -15,8 +20,11 @@ export const inventoryQualityMessages = {
   'inventory.quality.failed': 'Quality inspection {number} failed',
   'inventory.quality.invalidSourceType': 'Invalid quality source type: {sourceType}',
   'inventory.quality.invalidStatus': 'Invalid quality status: {status}',
-  'inventory.quality.lede': 'Inbound for inspection-required items holds ATP; pass/fail can be decided per quantity: passed qty releases ATP, failed qty scraps outbound, and the remainder stays pending; pass can be marked as concession acceptance.',
+  'inventory.quality.lede':
+    'Inbound for inspection-required items holds ATP; pass/fail can be decided per quantity: passed qty releases ATP, failed qty scraps outbound, and the remainder stays pending; pass can be marked as concession acceptance. Undo pass/fail (LIFO decision layers) restores the pending hold.',
+  'inventory.quality.noAcceptedToUndo': 'No accepted quantity available to undo',
   'inventory.quality.noPendingQuantity': 'This quality inspection has no pending quantity',
+  'inventory.quality.noRejectedToUndo': 'No rejected quantity available to undo',
   'inventory.quality.notesMax': 'notes max 200 characters',
   'inventory.quality.notFound': 'Quality inspection not found',
   'inventory.quality.partialFailed': 'Quality inspection {number}: rejected {rejected}, pending {pending}',
@@ -35,4 +43,23 @@ export const inventoryQualityMessages = {
   'inventory.quality.source.work_order': 'WO complete',
   'inventory.quality.sourceType': 'Source',
   'inventory.quality.title': 'Quality inspection',
+  'inventory.quality.undoFail': 'Undo fail',
+  'inventory.quality.undoFailed': 'Quality inspection {number}: undone fail qty {quantity}',
+  'inventory.quality.undoPass': 'Undo pass',
+  'inventory.quality.undoPassed': 'Quality inspection {number}: undone pass qty {quantity}',
+  'inventory.quality.undoQty': 'Undo qty',
+  'inventory.quality.undoQuantityExceedsReversible':
+    'Undo quantity {quantity} exceeds reversible quantity {reversible}',
+  'inventory.quality.undoRequiresDecisionLayers':
+    'Legacy quality inspection has no decision layers; undo only works after a post-migration decision',
+  'inventory.quality.undoSerialLocationMismatch':
+    'Serial {code} is no longer at the QI bin/lot; cannot undo pass',
+  'inventory.quality.undoSerialMismatch':
+    'Undo serials must match LIFO decision layers: expected {expected}, got {actual}',
+  'inventory.quality.undoSerialNotAccepted': 'Serial {code} is not accepted; cannot undo pass',
+  'inventory.quality.undoSerialNotAvailable':
+    'Serials unavailable or already shipped; cannot undo pass: {codes}',
+  'inventory.quality.undoSerialNotRejected': 'Serial {code} is not rejected; cannot undo fail',
+  'inventory.quality.undoSerials': 'Undo serials',
+  'inventory.quality.undoSerialsPlaceholder': 'Optional; blank uses LIFO decision-layer codes',
 } as const;

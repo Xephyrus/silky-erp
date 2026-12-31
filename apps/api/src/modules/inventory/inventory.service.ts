@@ -10,6 +10,7 @@ import type {
   CreateWarehouseBinRequest,
   CreateWarehouseRequest,
   DecideQualityInspectionRequest,
+  UndoQualityInspectionRequest,
   ListLotsQuery,
   ListMasterQuery,
   ListQualityInspectionsQuery,
@@ -474,6 +475,20 @@ export class InventoryService {
     input: DecideQualityInspectionRequest = {},
   ): ReturnType<QualityInspectionService['fail']> {
     return this.quality.fail(tenantId, id, input);
+  }
+  undoPassQualityInspection(
+    tenantId: string,
+    id: string,
+    input: UndoQualityInspectionRequest = {},
+  ): ReturnType<QualityInspectionService['undoPass']> {
+    return this.quality.undoPass(tenantId, id, input);
+  }
+  undoFailQualityInspection(
+    tenantId: string,
+    id: string,
+    input: UndoQualityInspectionRequest = {},
+  ): ReturnType<QualityInspectionService['undoFail']> {
+    return this.quality.undoFail(tenantId, id, input);
   }
 
   // --- serial numbers ---

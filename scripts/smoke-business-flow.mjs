@@ -1431,6 +1431,59 @@ try {
     stock: qiPartialLevelAfterFinal?.quantity,
   });
 
+  // Undo fail then undo pass restores full PENDING ATP hold (LIFO decision layers).
+  const qiUndoFail = await req(`/quality-inspections/${qiPartialRow.id}/undo-fail`, {
+    method: 'POST',
+    token,
+    body: { quantity: 3 },
+  });
+  const qiUndoPass = await req(`/quality-inspections/${qiPartialRow.id}/undo-pass`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const qiUndoLevels = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiPartialItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiUndoLevel = (
+    Array.isArray(qiUndoLevels) ? qiUndoLevels : (qiUndoLevels?.data ?? [])
+  ).find((row) => row.itemId === qiPartialItem.id);
+  results.push({
+    step: 'quality-undo-fail-then-undo-pass-restores-hold',
+    ok:
+      qiUndoFail.status === 'PENDING' &&
+      Number(qiUndoFail.acceptedQuantity) === 2 &&
+      Number(qiUndoFail.rejectedQuantity) === 0 &&
+      Number(qiUndoFail.pendingQuantity) === 3 &&
+      qiUndoPass.status === 'PENDING' &&
+      Number(qiUndoPass.acceptedQuantity) === 0 &&
+      Number(qiUndoPass.rejectedQuantity) === 0 &&
+      Number(qiUndoPass.pendingQuantity) === 5 &&
+      Number(qiUndoPass.concessionQuantity) === 0 &&
+      Math.abs(Number(qiUndoLevel?.quantity) - 5) < 0.0001 &&
+      Math.abs(Number(qiUndoLevel?.reservedQuantity) - 5) < 0.0001 &&
+      Math.abs(Number(qiUndoLevel?.availableQuantity)) < 0.0001,
+    afterFailStatus: qiUndoFail?.status,
+    afterPassPending: qiUndoPass?.pendingQuantity,
+    reserved: qiUndoLevel?.reservedQuantity,
+    onHand: qiUndoLevel?.quantity,
+  });
+  const qiUndoRepass = await req(`/quality-inspections/${qiPartialRow.id}/pass`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  results.push({
+    step: 'quality-undo-then-full-pass',
+    ok:
+      qiUndoRepass.status === 'PASSED' &&
+      Number(qiUndoRepass.acceptedQuantity) === 5 &&
+      Number(qiUndoRepass.pendingQuantity) === 0,
+    status: qiUndoRepass?.status,
+    accepted: qiUndoRepass?.acceptedQuantity,
+  });
+
   // Serial-tracked partial decisions must keep the pending code set exact.
   const qiSerialCodes = [`QIS-${qiStamp}-A`, `QIS-${qiStamp}-B`, `QIS-${qiStamp}-C`];
   const qiSerialItem = await req('/items', {
@@ -1555,6 +1608,51 @@ try {
       qiSerialFinal.serialNumbers?.length === 3,
     status: qiSerialFinal?.status,
     pendingSerials: qiSerialFinal?.pendingSerialNumbers,
+  });
+
+  // Serial undo-fail restores CONSUMED code; undo-pass re-holds accepted codes.
+  const qiSerialUndoFail = await req(`/quality-inspections/${qiSerialRow.id}/undo-fail`, {
+    method: 'POST',
+    token,
+    body: { quantity: 1, serialNumbers: [qiSerialCodes[1]] },
+  });
+  const qiSerialUndoPass = await req(`/quality-inspections/${qiSerialRow.id}/undo-pass`, {
+    method: 'POST',
+    token,
+    body: { quantity: 2 },
+  });
+  const qiSerialPageAfterUndo = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(qiSerialItem.id)}&pageSize=100`,
+    { token },
+  );
+  const qiSerialUndoByCode = new Map(
+    (qiSerialPageAfterUndo.items ?? []).map((row) => [row.code, row.status]),
+  );
+  const qiSerialUndoLevels = await req(
+    `/stock-levels?itemId=${encodeURIComponent(qiSerialItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+    { token },
+  );
+  const qiSerialUndoLevel = (
+    Array.isArray(qiSerialUndoLevels) ? qiSerialUndoLevels : (qiSerialUndoLevels?.data ?? [])
+  ).find((row) => row.itemId === qiSerialItem.id);
+  results.push({
+    step: 'quality-serial-undo-fail-and-undo-pass',
+    ok:
+      qiSerialUndoFail.status === 'PENDING' &&
+      Number(qiSerialUndoFail.rejectedQuantity) === 0 &&
+      Number(qiSerialUndoFail.acceptedQuantity) === 2 &&
+      qiSerialUndoPass.status === 'PENDING' &&
+      Number(qiSerialUndoPass.acceptedQuantity) === 0 &&
+      Number(qiSerialUndoPass.pendingQuantity) === 3 &&
+      (qiSerialUndoPass.pendingSerialNumbers ?? []).slice().sort().join(',') ===
+        [...qiSerialCodes].sort().join(',') &&
+      qiSerialUndoByCode.get(qiSerialCodes[0]) === 'AVAILABLE' &&
+      qiSerialUndoByCode.get(qiSerialCodes[1]) === 'AVAILABLE' &&
+      qiSerialUndoByCode.get(qiSerialCodes[2]) === 'AVAILABLE' &&
+      Math.abs(Number(qiSerialUndoLevel?.quantity) - 3) < 0.0001 &&
+      Math.abs(Number(qiSerialUndoLevel?.reservedQuantity) - 3) < 0.0001,
+    pendingSerials: qiSerialUndoPass?.pendingSerialNumbers,
+    reserved: qiSerialUndoLevel?.reservedQuantity,
   });
 
   // --- Serial number lite: PO register → SO consume; transfer blocked ---

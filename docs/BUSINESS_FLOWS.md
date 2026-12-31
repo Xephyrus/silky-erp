@@ -273,9 +273,14 @@ flowchart TD
   Hold -->|all_decided_no_accepts| Failed[QI_FAILED]
   Hold -->|accepted_and_rejected| Partial[QI_PARTIALLY_PASSED]
   Hold -->|serialTracked_fail| ConsumeSN[SN_CONSUMED]
+  Passed -->|undo_pass| Hold
+  Failed -->|undo_fail| Hold
+  Partial -->|undo_pass_or_undo_fail| Hold
 ```
 
-通过释放本次数量对应的预留并累计 `acceptedQuantity`；勾选让步接收的通过数量另计 `concessionQuantity`。不通过释放对应预留、消耗所选序列号（CONSUMED）并按质检单原始库位/批次出库报废，累计 `rejectedQuantity`。全部判定后：无拒收→PASSED；无放行→FAILED；两者皆有→PARTIALLY_PASSED。序列号每次按数量传本次码，`serial_decisions_json` 记录 ACCEPTED/REJECTED，原 `serialNumbers` 保留全部挂码。
+通过释放本次数量对应的预留并累计 `acceptedQuantity`；勾选让步接收的通过数量另计 `concessionQuantity`。不通过释放对应预留、消耗所选序列号（CONSUMED）并按质检单原始库位/批次出库报废，累计 `rejectedQuantity`。全部判定后：无拒收→PASSED；无放行→FAILED；两者皆有→PARTIALLY_PASSED。序列号每次按数量传本次码，`serial_decisions_json` 记录 ACCEPTED/REJECTED，原 `serialNumbers` 保留全部挂码。每次判定追加 `decision_layers_json`（数量/让步/序列号）。
+
+**冲回**：`POST .../undo-pass` / `.../undo-fail` 按对应 action 的决策层 **LIFO** 回退（互不阻塞）。`undo-pass` 要求放行码仍在原库位 AVAILABLE，并重新 `reserve` ATP（可用不足 409）；`undo-fail` 恢复序列号、INBOUND 冲报废并重新预留。让步数量随被冲 pass 层精确回退。无决策层的历史单禁止冲回。冲回后若再现 PENDING，继续硬拦源单 `unreceive`/`uncomplete`。
 
 PO 存在 PENDING 质检时禁止 `unreceive`；WO/SCO 存在 PENDING 质检时禁止对应 `uncomplete`/`unreceive`。
 
