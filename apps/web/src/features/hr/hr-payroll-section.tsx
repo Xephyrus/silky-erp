@@ -209,7 +209,7 @@ export function HrPayrollSection() {
 
   async function runPayrollAction(
     row: PayrollRunDto,
-    action: 'recalculate' | 'post' | 'payout' | 'cancel',
+    action: 'recalculate' | 'post' | 'payout' | 'cancel' | 'unpost',
   ) {
     setBusyId(`${action}-pay-${row.id}`);
     setError(null);
@@ -218,6 +218,12 @@ export function HrPayrollSection() {
       if (
         action === 'cancel' &&
         !window.confirm(t('hr.confirmCancelPayroll', { number: row.number }))
+      ) {
+        return;
+      }
+      if (
+        action === 'unpost' &&
+        !window.confirm(t('hr.payroll.confirmUnpost', { number: row.number }))
       ) {
         return;
       }
@@ -269,6 +275,44 @@ export function HrPayrollSection() {
           return next;
         });
       }
+      await refresh();
+    } catch (err) {
+      setError(formatPanelError(err, t));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function reverseLastPayout(row: PayrollRunDto) {
+    const active = [...(row.payouts ?? [])].filter((p) => !p.reversed).sort((a, b) => b.seq - a.seq);
+    const last = active[0];
+    if (!last) {
+      setError(t('hr.payroll.noActivePayoutToReverse'));
+      return;
+    }
+    if (
+      !window.confirm(
+        t('hr.payroll.confirmReversePayout', {
+          number: row.number,
+          seq: String(last.seq),
+          amount: String(last.amount),
+        }),
+      )
+    ) {
+      return;
+    }
+    setBusyId(`reverse-payout-${row.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await payrollRunApi.reversePayout(row.id, last.seq);
+      setMessage(
+        t('hr.statusChanged', {
+          number: updated.number,
+          status: updated.status,
+        }),
+      );
+      setSelectedPayrollId(updated.id);
       await refresh();
     } catch (err) {
       setError(formatPanelError(err, t));
@@ -421,6 +465,10 @@ export function HrPayrollSection() {
                 const canPayout =
                   row.status === PayrollRunStatus.POSTED ||
                   row.status === PayrollRunStatus.PARTIALLY_PAID;
+                const activePayouts = (row.payouts ?? []).filter((p) => !p.reversed);
+                const canReversePayout = activePayouts.length > 0;
+                const canUnpost =
+                  row.status === PayrollRunStatus.POSTED && Number(row.paidAmount ?? 0) <= 1e-9;
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="mono">{row.number}</TableCell>
@@ -525,6 +573,37 @@ export function HrPayrollSection() {
                             >
                               {t('hr.payout')}
                             </Button>
+                          </div>
+                        ) : null}
+                        {canReversePayout ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busyId === `reverse-payout-${row.id}`}
+                            onClick={() => void reverseLastPayout(row)}
+                          >
+                            {t('hr.payroll.reverseLastPayout')}
+                          </Button>
+                        ) : null}
+                        {canUnpost ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={busyId === `unpost-pay-${row.id}`}
+                            onClick={() => void runPayrollAction(row, 'unpost')}
+                          >
+                            {t('hr.payroll.unpost')}
+                          </Button>
+                        ) : null}
+                        {(row.payouts ?? []).length > 0 ? (
+                          <div className="text-xs text-muted-foreground space-y-1">
+                            <div>{t('hr.payroll.payoutsTitle')}</div>
+                            {(row.payouts ?? []).map((p) => (
+                              <div key={`${row.id}-payout-${p.seq}`} className="mono">
+                                {t('hr.payroll.payoutSeq', { seq: String(p.seq) })} · {p.amount}
+                                {p.reversed ? ` · ${t('hr.payroll.payoutReversed')}` : ''}
+                              </div>
+                            ))}
                           </div>
                         ) : null}
                       </div>

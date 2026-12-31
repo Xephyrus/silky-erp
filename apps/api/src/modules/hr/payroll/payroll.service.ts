@@ -21,6 +21,7 @@ import type {
   PageMeta,
   PayoutPayrollRunRequest,
   PayrollLineDto,
+  PayrollPayoutEventDto,
   PayrollRunDto,
 } from '@silky/contracts';
 import {
@@ -216,7 +217,7 @@ export class PayrollService {
         throw err;
       }
       await this.buildLines(tenantId, run, manager);
-      return this.toDto(run, linesRepo);
+      return this.toDto(run, linesRepo, undefined, manager);
     });
   }
 
@@ -231,7 +232,7 @@ export class PayrollService {
       }
       await linesRepo.delete({ payrollRunId: run.id, tenantId });
       await this.buildLines(tenantId, run, manager);
-      return this.toDto(run, linesRepo);
+      return this.toDto(run, linesRepo, undefined, manager);
     });
   }
 
@@ -275,7 +276,7 @@ export class PayrollService {
       run.status = PayrollRunStatus.POSTED;
       run.postedAt = new Date();
       const saved = await runs.save(run);
-      return this.toDto(saved, linesRepo, lines);
+      return this.toDto(saved, linesRepo, lines, manager);
     });
   }
 
@@ -291,7 +292,7 @@ export class PayrollService {
       run.status = PayrollRunStatus.CANCELLED;
       run.activePeriodKey = null;
       const saved = await runs.save(run);
-      return this.toDto(saved, linesRepo);
+      return this.toDto(saved, linesRepo, undefined, manager);
     });
   }
 
@@ -410,8 +411,167 @@ export class PayrollService {
       run.status =
         newPaid + 1e-9 >= totals.netPay ? PayrollRunStatus.PAID : PayrollRunStatus.PARTIALLY_PAID;
       const saved = await runs.save(run);
-      return this.toDto(saved, linesRepo, lines);
+      return this.toDto(saved, linesRepo, lines, manager);
     });
+  }
+
+  async reversePayout(tenantId: string, id: string, seq: number): Promise<PayrollRunDto> {
+    const seqInt = Math.trunc(Number(seq));
+    if (!Number.isFinite(seqInt) || seqInt < 1) {
+      throw new BadRequestException('hr.payroll.payoutSeqInvalid');
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const run = await findOneForUpdate(manager, runs, { id, tenantId });
+      if (!run) throw new NotFoundException('hr.payroll.notFound');
+      if (
+        run.status !== PayrollRunStatus.POSTED &&
+        run.status !== PayrollRunStatus.PARTIALLY_PAID &&
+        run.status !== PayrollRunStatus.PAID
+      ) {
+        throw new BadRequestException({
+          message: 'hr.payroll.cannotReversePayoutStatus',
+          args: { status: run.status },
+        });
+      }
+
+      const maxSeq = Number(run.payoutEventSeq ?? 0);
+      if (seqInt > maxSeq) {
+        throw new BadRequestException({
+          message: 'hr.payroll.payoutSeqNotFound',
+          args: { seq: seqInt },
+        });
+      }
+
+      const lastActive = await this.findLastActivePayoutSeq(tenantId, run.id, maxSeq, manager);
+      if (lastActive <= 0) {
+        throw new BadRequestException('hr.payroll.noActivePayoutToReverse');
+      }
+      if (seqInt !== lastActive) {
+        throw new BadRequestException({
+          message: 'hr.payroll.payoutReverseMustLifo',
+          args: { seq: seqInt, expected: lastActive },
+        });
+      }
+
+      const sourceId = `${run.id}#${seqInt}`;
+      const snap = await this.glService.findDocumentJournalSnapshot(
+        tenantId,
+        'payroll_run_payout',
+        sourceId,
+        manager,
+      );
+      if (!snap || snap.reversed) {
+        throw new BadRequestException({
+          message: 'hr.payroll.payoutSeqNotFound',
+          args: { seq: seqInt },
+        });
+      }
+      const amount = round4(snap.amount);
+      if (!(amount > 0)) {
+        throw new BadRequestException('hr.payroll.payoutAmountPositive');
+      }
+
+      const alreadyPaid = round4(Number(run.paidAmount ?? 0));
+      if (amount > alreadyPaid + 1e-9) {
+        throw new BadRequestException('hr.payroll.payoutReverseInconsistent');
+      }
+      const newPaid = round4(alreadyPaid - amount);
+      run.paidAmount = String(newPaid);
+      if (newPaid <= 1e-9) {
+        run.paidAmount = '0';
+        run.paidAt = null;
+        run.status = PayrollRunStatus.POSTED;
+      } else {
+        run.status = PayrollRunStatus.PARTIALLY_PAID;
+      }
+
+      await this.glService.reverseJournalForDocument(
+        tenantId,
+        'payroll_run_payout',
+        sourceId,
+        manager,
+      );
+      const saved = await runs.save(run);
+      return this.toDto(saved, linesRepo, undefined, manager);
+    });
+  }
+
+  async unpost(tenantId: string, id: string): Promise<PayrollRunDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const runs = manager.getRepository(PayrollRunEntity);
+      const linesRepo = manager.getRepository(PayrollLineEntity);
+      const run = await findOneForUpdate(manager, runs, { id, tenantId });
+      if (!run) throw new NotFoundException('hr.payroll.notFound');
+      if (run.status !== PayrollRunStatus.POSTED) {
+        throw new BadRequestException({
+          message: 'hr.payroll.cannotUnpostStatus',
+          args: { status: run.status },
+        });
+      }
+      if (round4(Number(run.paidAmount ?? 0)) > 1e-9) {
+        throw new BadRequestException('hr.payroll.cannotUnpostWithPayouts');
+      }
+      const reversed = await this.glService.reverseJournalForDocument(
+        tenantId,
+        'payroll_run',
+        run.id,
+        manager,
+      );
+      if (!reversed) {
+        throw new BadRequestException('hr.payroll.accrualJournalMissing');
+      }
+      run.status = PayrollRunStatus.DRAFT;
+      run.postedAt = null;
+      const saved = await runs.save(run);
+      return this.toDto(saved, linesRepo, undefined, manager);
+    });
+  }
+
+  private async findLastActivePayoutSeq(
+    tenantId: string,
+    runId: string,
+    maxSeq: number,
+    manager: EntityManager,
+  ): Promise<number> {
+    for (let seq = maxSeq; seq >= 1; seq--) {
+      const snap = await this.glService.findDocumentJournalSnapshot(
+        tenantId,
+        'payroll_run_payout',
+        `${runId}#${seq}`,
+        manager,
+      );
+      if (snap && !snap.reversed) return seq;
+    }
+    return 0;
+  }
+
+  private async loadPayoutEvents(
+    tenantId: string,
+    runId: string,
+    payoutEventSeq: number,
+    manager: EntityManager,
+  ): Promise<PayrollPayoutEventDto[]> {
+    const events: PayrollPayoutEventDto[] = [];
+    const maxSeq = Math.max(0, Math.trunc(Number(payoutEventSeq) || 0));
+    for (let seq = 1; seq <= maxSeq; seq++) {
+      const snap = await this.glService.findDocumentJournalSnapshot(
+        tenantId,
+        'payroll_run_payout',
+        `${runId}#${seq}`,
+        manager,
+      );
+      if (!snap) continue;
+      events.push({
+        seq,
+        amount: snap.amount,
+        reversed: snap.reversed,
+        paidAt: snap.postedAt ? snap.postedAt.toISOString() : null,
+        entryDate: snap.entryDate ?? null,
+      });
+    }
+    return events;
   }
 
   private async buildLines(
@@ -667,6 +827,7 @@ export class PayrollService {
     row: PayrollRunEntity,
     linesRepo: Repository<PayrollLineEntity>,
     lines?: PayrollLineEntity[],
+    manager?: EntityManager,
   ): Promise<PayrollRunDto> {
     const resolved =
       lines ??
@@ -676,6 +837,13 @@ export class PayrollService {
       }));
     const totals = this.sumLineTotals(resolved);
     const paidAmount = round4(Number(row.paidAmount ?? 0));
+    const em = manager ?? this.dataSource.manager;
+    const payouts = await this.loadPayoutEvents(
+      row.tenantId,
+      row.id,
+      Number(row.payoutEventSeq ?? 0),
+      em,
+    );
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -690,8 +858,10 @@ export class PayrollService {
       employerContribution: totals.employerContribution,
       paidAmount,
       openAmount: round4(Math.max(0, totals.netPay - paidAmount)),
+      payoutEventSeq: Number(row.payoutEventSeq ?? 0),
       bankAccountId: row.bankAccountId ?? null,
       payoutNotes: row.payoutNotes ?? null,
+      payouts,
       lines: resolved.map((line) => this.toLineDto(line)),
     };
   }

@@ -3,9 +3,20 @@ export const hrPayrollMessages = {
   'hr.payroll.activeExists': 'Active payroll run already exists for {year}-{month}',
   'hr.payroll.activeExistsPeriod': 'Active payroll run already exists for {period}',
   'hr.payroll.alreadyPaid': 'Payroll run is already paid out',
+  'hr.payroll.accrualJournalMissing': 'Payroll accrual journal not found; cannot unpost',
   'hr.payroll.cannotPayout': 'Cannot payout payroll run in status {status}',
   'hr.payroll.cannotPost': 'Cannot post payroll run in status {status}',
+  'hr.payroll.cannotReversePayoutStatus': 'Cannot reverse payout in status {status}',
+  'hr.payroll.cannotUnpostStatus':
+    'Cannot unpost payroll run in status {status} (must be POSTED with zero paid)',
+  'hr.payroll.cannotUnpostWithPayouts': 'Reverse all payouts before unposting',
   'hr.payroll.invalidStatus': 'Invalid payroll status: {status}',
+  'hr.payroll.noActivePayoutToReverse': 'No active payout to reverse',
+  'hr.payroll.payoutReverseInconsistent': 'Payout reverse amount is inconsistent with paidAmount',
+  'hr.payroll.payoutReverseMustLifo':
+    'Payout reverse must be LIFO: expected seq {expected}, got {seq}',
+  'hr.payroll.payoutSeqInvalid': 'Payout seq must be a positive integer',
+  'hr.payroll.payoutSeqNotFound': 'Payout seq {seq} not found or already reversed',
   'hr.payroll.mapping.accountMissing': 'Mapped payroll GL account is missing',
   'hr.payroll.mapping.fieldRequired': '{field} is required',
   'hr.payroll.mapping.notPostable': '{field} account {code} is not postable',
@@ -20,5 +31,14 @@ export const hrPayrollMessages = {
   'hr.payroll.payoutAmountPositive': 'Payout amount must be positive',
   'hr.payroll.payoutBankBaseCurrencyOnly': 'Payroll payout bank account must use the tenant base currency',
   'hr.payroll.payoutExceedsOpen': 'Payout {amount} exceeds open balance {open}',
+  'hr.payroll.payoutsTitle': 'Payout events',
+  'hr.payroll.payoutSeq': 'Seq {seq}',
+  'hr.payroll.payoutReversed': 'Reversed',
+  'hr.payroll.reverseLastPayout': 'Reverse last payout',
+  'hr.payroll.confirmReversePayout':
+    'Reverse the latest payout on {number} (seq {seq}, amount {amount})? This posts a bank/cash reversal journal.',
+  'hr.payroll.unpost': 'Unpost',
+  'hr.payroll.confirmUnpost':
+    'Unpost payroll {number}? This reverses the accrual journal and returns the run to DRAFT (month attendance lock stays until the draft is cancelled).',
   'hr.payroll.yearRange': 'year must be an integer between 2000 and 2100',
 } as const;

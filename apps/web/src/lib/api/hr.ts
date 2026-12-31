@@ -330,6 +330,9 @@ export const payrollRunApi = {
   post: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/post`, {}),
   payout: (id: string, body: PayoutPayrollRunRequest = {}) =>
     apiPost<PayrollRunDto>(`/payroll-runs/${id}/payout`, body),
+  reversePayout: (id: string, seq: number) =>
+    apiPost<PayrollRunDto>(`/payroll-runs/${id}/payouts/${seq}/reverse`, {}),
+  unpost: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/unpost`, {}),
   cancel: (id: string) => apiPost<PayrollRunDto>(`/payroll-runs/${id}/cancel`, {}),
 };
 

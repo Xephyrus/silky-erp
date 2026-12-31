@@ -90,6 +90,53 @@ export class GlJournalService {
    * Unlike the manual reverse endpoint, this is called from the document's
    * cancellation transaction after all subledger checks have passed.
    */
+  /**
+   * Read-only snapshot of a document-sourced POSTED journal (amount = Σ debit).
+   * `reversed` when a POSTED journal_reverse already points at it.
+   */
+  async findDocumentJournalSnapshot(
+    tenantId: string,
+    sourceType: string,
+    sourceId: string,
+    manager: EntityManager,
+  ): Promise<{
+    journalId: string;
+    amount: number;
+    reversed: boolean;
+    entryDate: string;
+    postedAt: Date | null;
+  } | null> {
+    const journals = manager.getRepository(GlJournalEntity);
+    const linesRepo = manager.getRepository(GlJournalLineEntity);
+    const original = await journals.findOne({
+      where: {
+        tenantId,
+        sourceType,
+        sourceId,
+        status: GlJournalStatus.POSTED,
+      },
+    });
+    if (!original) return null;
+    const already = await journals.findOne({
+      where: {
+        tenantId,
+        reversesJournalId: original.id,
+        status: GlJournalStatus.POSTED,
+      },
+    });
+    const lines = await linesRepo.find({
+      where: { journalId: original.id, tenantId },
+    });
+    const amount = round4(lines.reduce((sum, line) => sum + Number(line.debit ?? 0), 0));
+    return {
+      journalId: original.id,
+      amount,
+      reversed: Boolean(already),
+      entryDate: original.entryDate,
+      postedAt: original.postedAt ?? null,
+    };
+  }
+
   async reverseJournalForDocument(
     tenantId: string,
     sourceType: string,

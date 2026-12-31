@@ -152,6 +152,12 @@ export class GlService {
     return this.journals.reverseJournalForDocument(tenantId, sourceType, sourceId, manager);
   }
 
+  findDocumentJournalSnapshot(
+    ...args: Parameters<GlJournalService['findDocumentJournalSnapshot']>
+  ): ReturnType<GlJournalService['findDocumentJournalSnapshot']> {
+    return this.journals.findDocumentJournalSnapshot(...args);
+  }
+
   /**
    * Idempotent: skips when a POSTED journal already exists for sourceType+sourceId.
    */

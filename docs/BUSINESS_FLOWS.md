@@ -463,9 +463,16 @@ flowchart TD
   Calc --> Post[post_GL_mapped]
   Post --> Partial[payout_partial_net]
   Partial --> Paid[PARTIALLY_PAID_or_PAID]
+  Paid -->|reversePayout_LIFO| Partial
+  Partial -->|reversePayout_LIFO| Post
+  Post -->|unpost| Calc
 ```
 
-应发含底薪、加班、WO 生产工时、计件、提成；扣无薪假与班次异常（开启扣薪的班次）；再扣个人社保公积金得实发；`DRAFT` 起冻结该月考勤/打卡/排班以免重算漂移；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款。
+应发含底薪、加班、WO 生产工时、计件、提成；扣无薪假与班次异常（开启扣薪的班次）；再扣个人社保公积金得实发；`DRAFT` 起冻结该月考勤/打卡/排班以免重算漂移；`post` 借费用 / 贷应付职工与社保；`payout` 按实发部分出款（凭证 `payroll_run_payout` / `{runId}#{seq}`）。
+
+**冲回出款**（`POST .../payouts/:seq/reverse`）：仅 LIFO（须为当前最大未冲序号）；反冲对应出款凭证并回退 `paidAmount`；清零后回到 `POSTED` 并清空 `paidAt`。序号只增不减。
+
+**撤销过账**（`POST .../unpost`）：仅 `POSTED` 且 `paidAmount=0`；反冲计提凭证 `payroll_run` → `DRAFT`（保留 `activePeriodKey`，考勤锁仍在；firm 锁解除。cancel DRAFT 才解锁月份）。
 
 ---
 

@@ -543,6 +543,18 @@ export interface PayrollLineDto {
   netPay: number;
 }
 
+/** One net payout event derived from GL `payroll_run_payout` / `{runId}#{seq}`. */
+export interface PayrollPayoutEventDto {
+  seq: number;
+  amount: number;
+  /** True when a POSTED journal_reverse points at this payout journal. */
+  reversed: boolean;
+  /** ISO timestamp of the original payout journal post, when available. */
+  paidAt: string | null;
+  /** Journal entryDate YYYY-MM-DD. */
+  entryDate: string | null;
+}
+
 export interface PayrollRunDto extends TenantScoped {
   id: string;
   number: string;
@@ -561,9 +573,13 @@ export interface PayrollRunDto extends TenantScoped {
   paidAmount: number;
   /** Remaining = netPay − paidAmount. */
   openAmount: number;
+  /** Monotonic payout event counter (sourceId suffix); never decreases on reverse. */
+  payoutEventSeq: number;
   /** Last bank account used for payout; null when credited default 1001. */
   bankAccountId: string | null;
   payoutNotes: string | null;
+  /** Payout events 1..payoutEventSeq (includes reversed). */
+  payouts: PayrollPayoutEventDto[];
   lines: PayrollLineDto[];
 }
 

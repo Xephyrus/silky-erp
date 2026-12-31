@@ -398,6 +398,12 @@ export class HrService {
   ): Promise<PayrollRunDto> {
     return this.payroll.payout(tenantId, id, input);
   }
+  reversePayrollPayout(tenantId: string, id: string, seq: number): Promise<PayrollRunDto> {
+    return this.payroll.reversePayout(tenantId, id, seq);
+  }
+  unpostPayrollRun(tenantId: string, id: string): Promise<PayrollRunDto> {
+    return this.payroll.unpost(tenantId, id);
+  }
   cancelPayrollRun(tenantId: string, id: string): Promise<PayrollRunDto> {
     return this.payroll.cancel(tenantId, id);
   }

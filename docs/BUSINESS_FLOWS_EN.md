@@ -439,9 +439,16 @@ flowchart TD
   Calc --> Post[post_GL_mapped]
   Post --> Partial[payout_partial_net]
   Partial --> Paid[PARTIALLY_PAID_or_PAID]
+  Paid -->|reversePayout_LIFO| Partial
+  Partial -->|reversePayout_LIFO| Post
+  Post -->|unpost| Calc
 ```
 
-Gross includes base, OT, WO production, piece, commission; deduct unpaid leave and shift anomalies (deduct-enabled shifts); then employee SI/HF → net; from `DRAFT` the month freezes attendance/punch/roster so recalculate does not drift; `post` Dr expense / Cr wages+social; `payout` partial net.
+Gross includes base, OT, WO production, piece, commission; deduct unpaid leave and shift anomalies (deduct-enabled shifts); then employee SI/HF → net; from `DRAFT` the month freezes attendance/punch/roster so recalculate does not drift; `post` Dr expense / Cr wages+social; `payout` partial net (`payroll_run_payout` / `{runId}#{seq}`).
+
+**Reverse payout** (`POST .../payouts/:seq/reverse`): LIFO only (must be the highest still-active seq); reverses that payout journal and decreases `paidAmount`; when cleared → `POSTED` and `paidAt` null. Seq never decreases.
+
+**Unpost** (`POST .../unpost`): only `POSTED` with `paidAmount=0`; reverses accrual `payroll_run` → `DRAFT` (keeps `activePeriodKey` so attendance lock remains; firm lock lifts. Cancel DRAFT to unlock the month).
 
 ---
 

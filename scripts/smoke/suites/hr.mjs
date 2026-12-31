@@ -1205,5 +1205,88 @@ export async function runHrSuite({
     ok: cancelApprovedOtAfterPayrollBlocked,
   });
 
+  let lifoReverseBlocked = false;
+  try {
+    await req(`/payroll-runs/${payrollRun.id}/payouts/1/reverse`, {
+      method: 'POST',
+      token,
+    });
+  } catch (error) {
+    lifoReverseBlocked = error.status === 400;
+  }
+  results.push({
+    step: 'payroll-payout-reverse-lifo-blocked',
+    ok: lifoReverseBlocked,
+  });
+
+  const reverseSecond = await req(`/payroll-runs/${payrollRun.id}/payouts/2/reverse`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'payroll-payout-reverse-seq2',
+    ok:
+      reverseSecond.status === 'PARTIALLY_PAID' &&
+      Math.abs(Number(reverseSecond.paidAmount) - partialPayoutAmount) < 0.0001 &&
+      Math.abs(Number(reverseSecond.openAmount) - remainderPayoutAmount) < 0.0001 &&
+      (reverseSecond.payouts ?? []).some((p) => p.seq === 2 && p.reversed === true) &&
+      (reverseSecond.payouts ?? []).some((p) => p.seq === 1 && p.reversed === false),
+    status: reverseSecond?.status,
+    paidAmount: reverseSecond?.paidAmount,
+  });
+
+  const reverseFirst = await req(`/payroll-runs/${payrollRun.id}/payouts/1/reverse`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'payroll-payout-reverse-seq1-clears-paid',
+    ok:
+      reverseFirst.status === 'POSTED' &&
+      Math.abs(Number(reverseFirst.paidAmount)) < 0.0001 &&
+      reverseFirst.paidAt == null &&
+      (reverseFirst.payouts ?? []).filter((p) => !p.reversed).length === 0,
+    status: reverseFirst?.status,
+    paidAmount: reverseFirst?.paidAmount,
+    paidAt: reverseFirst?.paidAt,
+  });
+
+  const reverseJournals = await reqPaged(
+    `/gl/journals?sourceType=journal_reverse&pageSize=100`,
+    { token },
+  );
+  const payoutOriginalIds = [partialPayoutJournal?.id, payoutJournal?.id].filter(Boolean);
+  const hasPayoutReversal = (reverseJournals.items ?? []).some(
+    (row) =>
+      row.status === 'POSTED' &&
+      payoutOriginalIds.includes(row.reversesJournalId),
+  );
+  results.push({
+    step: 'gl-journal-after-payroll-payout-reverse',
+    ok: hasPayoutReversal,
+    reverseCount: (reverseJournals.items ?? []).length,
+  });
+
+  const unpostedPayroll = await req(`/payroll-runs/${payrollRun.id}/unpost`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'payroll-unpost-to-draft',
+    ok: unpostedPayroll.status === 'DRAFT' && unpostedPayroll.postedAt == null,
+    status: unpostedPayroll?.status,
+    postedAt: unpostedPayroll?.postedAt,
+  });
+
+  const leaveCancelAfterUnpost = await req(`/leave-requests/${leaveDraft.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'cancel-approved-leave-after-payroll-unpost',
+    ok: leaveCancelAfterUnpost?.status === 'CANCELLED' || leaveCancelAfterUnpost?.id === leaveDraft.id,
+    status: leaveCancelAfterUnpost?.status,
+  });
+
   return { smokeEmployee, hrOrg, meForHr };
 }

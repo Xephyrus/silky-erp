@@ -746,6 +746,29 @@ export class HrController {
     };
   }
 
+  @Post('payroll-runs/:id/payouts/:seq/reverse')
+  @RequirePermissions('payroll_run:update')
+  async reversePayrollPayout(
+    @Param('id') id: string,
+    @Param('seq') seq: string,
+  ): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.reversePayrollPayout(
+        RequestContext.currentTenantId(),
+        id,
+        Number(seq),
+      ),
+    };
+  }
+
+  @Post('payroll-runs/:id/unpost')
+  @RequirePermissions('payroll_run:update')
+  async unpostPayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
+    return {
+      data: await this.hrService.unpostPayrollRun(RequestContext.currentTenantId(), id),
+    };
+  }
+
   @Post('payroll-runs/:id/cancel')
   @RequirePermissions('payroll_run:update')
   async cancelPayrollRun(@Param('id') id: string): Promise<ApiSuccess<PayrollRunDto>> {
