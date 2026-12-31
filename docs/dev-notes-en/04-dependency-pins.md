@@ -38,7 +38,7 @@ Mirror registries often lack npm audit API. Audit via:
 pnpm audit --registry https://registry.npmjs.org
 ```
 
-Overrides live in [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) (pnpm 12 no longer reads `package.json` `pnpm.overrides`), including `semver: ^7.8.6` for the nx transitive ReDoS advisory.
+Overrides live in [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) (pnpm 12 no longer reads `package.json` `pnpm.overrides`), including `semver: ^7.8.6` for the nx transitive ReDoS advisory. `glob` is pinned to `^15.0.14` (typeorm asks for `^10.5.0`; 14.x audit advisories require 15.0.14+) and `minimatch` to `^11.0.25`. After changing them, verify TypeORM's `glob.sync` entity/migration loading and run the PostgreSQL migration check.
 
 ### 4.6 `nx`
 

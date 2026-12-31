@@ -54,10 +54,12 @@ overrides:
   smol-toml: ^1.9.1 # nx 传递
   follow-redirects: ^1.16.3
   brace-expansion: ^5.1.2
-  glob: ^14.0.6 # typeorm 曾拉 glob@10
-  minimatch: ^11.0.8
+  glob: ^15.0.14 # typeorm 曾拉 glob@10；规避 14.x 安全公告，需保证 glob.sync 可用
+  minimatch: ^11.0.25
   semver: ^7.8.6 # nx 传递 ReDoS GHSA-rfgr-cjwv-66j6
 ```
+
+当前 `glob` 由 typeorm 的 `^10.5.0` 统一覆盖到 15.x（锁文件解析到已修复版本）；升级后需验证 TypeORM 的 `glob.sync` 实体/迁移加载与 PostgreSQL 迁移。
 
 升依赖后若 audit 又红：
 
