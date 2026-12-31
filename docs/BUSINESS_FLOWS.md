@@ -230,9 +230,17 @@ stateDiagram-v2
   ISSUED --> PARTIALLY_RECEIVED: partial_receive
   ISSUED --> RECEIVED: receive_all
   PARTIALLY_RECEIVED --> RECEIVED: receive_rest
+  RECEIVED --> PARTIALLY_RECEIVED: unreceive_partial
+  RECEIVED --> ISSUED: unreceive_all
+  PARTIALLY_RECEIVED --> ISSUED: unreceive_all
+  PARTIALLY_RECEIVED --> PARTIALLY_RECEIVED: unissue_partial_transit
+  PARTIALLY_RECEIVED --> RECEIVED: unissue_to_match_received
+  ISSUED --> DRAFT: unissue_all
 ```
 
 批准时源仓 FIFO → 系统在途仓 `IN_TRANSIT`；接收时在途 → 目标 DEFAULT。即时调拨 `POST /stock-transfers` 为同事务 create→issue→receive。序列号跟踪料迁转仓位，状态保持 AVAILABLE。
+
+**冲回**：`POST .../unreceive`（目标→在途，数量≤已收）再 `POST .../unissue`（在途→源仓，数量≤发−收；`PARTIALLY_RECEIVED` 可只冲在途余量）。全量 unissue 且已收为 0 → `DRAFT`（清空 `issuedAt`，不自动 cancel）。`cancel` 仍仅限发运前（`DRAFT`/`PENDING_APPROVAL`）。无 GL / QI / 成本层。目标仓 ATP 不足（在手−预留）→ 409。
 
 ### 5.2 盘点
 

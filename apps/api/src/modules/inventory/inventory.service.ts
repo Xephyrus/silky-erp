@@ -22,6 +22,8 @@ import type {
   ListStocktakesQuery,
   ReceiveStockTransferRequest,
   TransferStockRequest,
+  UnissueStockTransferRequest,
+  UnreceiveStockTransferRequest,
   UpdateItemRequest,
   UpdateLotRequest,
   UpdateStockTransferRequest,
@@ -379,6 +381,20 @@ export class InventoryService {
     input: ReceiveStockTransferRequest,
   ): ReturnType<StockTransferService['receiveStockTransfer']> {
     return this.transfer.receiveStockTransfer(tenantId, transferId, input);
+  }
+  unreceiveStockTransfer(
+    tenantId: string,
+    transferId: string,
+    input: UnreceiveStockTransferRequest,
+  ): ReturnType<StockTransferService['unreceiveStockTransfer']> {
+    return this.transfer.unreceiveStockTransfer(tenantId, transferId, input);
+  }
+  unissueStockTransfer(
+    tenantId: string,
+    transferId: string,
+    input: UnissueStockTransferRequest,
+  ): ReturnType<StockTransferService['unissueStockTransfer']> {
+    return this.transfer.unissueStockTransfer(tenantId, transferId, input);
   }
 
   // --- stocktake ---

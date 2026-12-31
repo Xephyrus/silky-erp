@@ -372,6 +372,12 @@ export interface ReceiveStockTransferRequest {
   }>;
 }
 
+/** Dest → in-transit. Omit lines to unreceive all currently received qty. */
+export type UnreceiveStockTransferRequest = ReceiveStockTransferRequest;
+
+/** In-transit → source. Qty capped at shipped − received. Omit lines to unissue all in-transit. */
+export type UnissueStockTransferRequest = ReceiveStockTransferRequest;
+
 export interface QualityInspectionDto extends TenantScoped {
   id: string;
   number: string;

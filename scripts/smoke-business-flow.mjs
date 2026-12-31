@@ -3726,6 +3726,208 @@ try {
     transit: afterFullTransit,
   });
 
+  const trfLineId = trf.lines[0].id;
+  const unrecvPartial = await req(`/stock-transfer-orders/${trf.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ lineId: trfLineId, quantity: 1 }],
+    },
+  });
+  results.push({
+    step: 'unreceive-stock-transfer-partial',
+    ok:
+      unrecvPartial.status === 'PARTIALLY_RECEIVED' &&
+      Number(unrecvPartial.lines?.[0]?.receivedQuantity) === 3 &&
+      Number(unrecvPartial.lines?.[0]?.shippedQuantity) === 4,
+    status: unrecvPartial.status,
+    received: unrecvPartial.lines?.[0]?.receivedQuantity,
+  });
+
+  const unrecvAll = await req(`/stock-transfer-orders/${trf.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const afterUnrecvTo = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+      { token },
+    ),
+    item.id,
+    secondary.id,
+  );
+  const afterUnrecvTransit = transitWh
+    ? sumStockQty(
+        await req(
+          `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(transitWh.id)}`,
+          { token },
+        ),
+        item.id,
+        transitWh.id,
+      )
+    : -1;
+  results.push({
+    step: 'unreceive-stock-transfer-all',
+    ok:
+      unrecvAll.status === 'ISSUED' &&
+      Number(unrecvAll.lines?.[0]?.receivedQuantity) === 0 &&
+      afterUnrecvTo === secondaryBeforeTransfer &&
+      afterUnrecvTransit === 4,
+    status: unrecvAll.status,
+    to: afterUnrecvTo,
+    transit: afterUnrecvTransit,
+  });
+
+  // Re-receive 1 so PARTIALLY_RECEIVED, then unissue leftover transit (3) without full unreceive.
+  await req(`/stock-transfer-orders/${trf.id}/receive`, {
+    method: 'POST',
+    token,
+    body: { lines: [{ lineId: trfLineId, quantity: 1 }] },
+  });
+  const unissueLeftover = await req(`/stock-transfer-orders/${trf.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {
+      lines: [{ lineId: trfLineId, quantity: 3 }],
+    },
+  });
+  results.push({
+    step: 'unissue-stock-transfer-leftover-transit',
+    ok:
+      // shipped==received after leftover unissue → RECEIVED (not stuck PARTIALLY_RECEIVED)
+      unissueLeftover.status === 'RECEIVED' &&
+      Number(unissueLeftover.lines?.[0]?.shippedQuantity) === 1 &&
+      Number(unissueLeftover.lines?.[0]?.receivedQuantity) === 1,
+    status: unissueLeftover.status,
+    shipped: unissueLeftover.lines?.[0]?.shippedQuantity,
+    received: unissueLeftover.lines?.[0]?.receivedQuantity,
+  });
+
+  await req(`/stock-transfer-orders/${trf.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const unissuedDraft = await req(`/stock-transfer-orders/${trf.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const afterUnissueFrom = sumStockQty(
+    await req(
+      `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+      { token },
+    ),
+    item.id,
+    warehouse.id,
+  );
+  const afterUnissueTransit = transitWh
+    ? sumStockQty(
+        await req(
+          `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(transitWh.id)}`,
+          { token },
+        ),
+        item.id,
+        transitWh.id,
+      )
+    : -1;
+  results.push({
+    step: 'unissue-stock-transfer-to-draft',
+    ok:
+      unissuedDraft.status === 'DRAFT' &&
+      Number(unissuedDraft.lines?.[0]?.shippedQuantity) === 0 &&
+      Number(unissuedDraft.lines?.[0]?.receivedQuantity) === 0 &&
+      unissuedDraft.issuedAt == null &&
+      afterUnissueFrom === onHandBeforeTransfer &&
+      afterUnissueTransit === 0,
+    status: unissuedDraft.status,
+    from: afterUnissueFrom,
+    transit: afterUnissueTransit,
+  });
+
+  const cancelledAfterUnissue = await req(`/stock-transfer-orders/${trf.id}/cancel`, {
+    method: 'POST',
+    token,
+  });
+  results.push({
+    step: 'cancel-stock-transfer-after-unissue',
+    ok: cancelledAfterUnissue.status === 'CANCELLED',
+    status: cancelledAfterUnissue.status,
+  });
+
+  // Formal reverse path with serials: draft→approve→receive→unreceive→unissue→DRAFT.
+  const snRevCodes = [`SN-TRF-REV-${Date.now()}-A`, `SN-TRF-REV-${Date.now()}-B`];
+  const snRevItem = await req('/items', {
+    method: 'POST',
+    token,
+    body: {
+      sku: `SN-TRF-REV-${Date.now()}`,
+      name: 'Serial transfer reverse smoke',
+      uom: 'EA',
+      serialTracked: true,
+    },
+  });
+  await req('/stock-adjustments', {
+    method: 'POST',
+    token,
+    body: {
+      itemId: snRevItem.id,
+      warehouseId: warehouse.id,
+      quantity: 2,
+      reason: 'serial transfer reverse seed',
+      serialNumbers: snRevCodes,
+    },
+  });
+  const snRevTrf = await req('/stock-transfer-orders', {
+    method: 'POST',
+    token,
+    body: {
+      fromWarehouseId: warehouse.id,
+      toWarehouseId: secondary.id,
+      reason: 'smoke serial reverse',
+      lines: [{ itemId: snRevItem.id, quantity: 2, serialNumbers: snRevCodes }],
+    },
+  });
+  await submitAndApproveStockTransfer(token, snRevTrf.id);
+  await req(`/stock-transfer-orders/${snRevTrf.id}/receive`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const snAtDest = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRevItem.id)}&warehouseId=${encodeURIComponent(secondary.id)}&status=AVAILABLE`,
+    { token },
+  );
+  await req(`/stock-transfer-orders/${snRevTrf.id}/unreceive`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  await req(`/stock-transfer-orders/${snRevTrf.id}/unissue`, {
+    method: 'POST',
+    token,
+    body: {},
+  });
+  const snBackAfterReverse = await reqPaged(
+    `/serial-numbers?itemId=${encodeURIComponent(snRevItem.id)}&warehouseId=${encodeURIComponent(warehouse.id)}&status=AVAILABLE`,
+    { token },
+  );
+  const snRevAfter = await req(`/stock-transfer-orders/${snRevTrf.id}`, { token });
+  results.push({
+    step: 'serial-stock-transfer-unreceive-unissue',
+    ok:
+      snAtDest.items?.length === 2 &&
+      snRevAfter.status === 'DRAFT' &&
+      snBackAfterReverse.items?.length === 2 &&
+      snRevCodes.every((code) =>
+        (snBackAfterReverse.items ?? []).some((row) => row.code === code),
+      ),
+    status: snRevAfter.status,
+    destCount: snAtDest.items?.length,
+    sourceCount: snBackAfterReverse.items?.length,
+  });
+
   const onHandBeforeInstant = sumStockQty(
     await req(
       `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
@@ -3759,6 +3961,57 @@ try {
       Number(transferred.to?.quantity) === secondaryBeforeInstant + 3,
     from: transferred.from?.quantity,
     to: transferred.to?.quantity,
+  });
+
+  // Instant transfer is create→issue→receive in one txn; reverse still uses formal unreceive→unissue.
+  const instantOrders = await reqPaged(
+    `/stock-transfer-orders?fromWarehouseId=${encodeURIComponent(warehouse.id)}&toWarehouseId=${encodeURIComponent(secondary.id)}&status=RECEIVED&pageSize=50`,
+    { token },
+  );
+  const instantDoc = (instantOrders.items ?? []).find(
+    (row) =>
+      Number(row.lines?.[0]?.quantity) === 3 &&
+      Number(row.lines?.[0]?.shippedQuantity) === 3 &&
+      Number(row.lines?.[0]?.receivedQuantity) === 3 &&
+      row.lines?.[0]?.itemId === item.id,
+  );
+  let instantReverseOk = false;
+  if (instantDoc) {
+    await req(`/stock-transfer-orders/${instantDoc.id}/unreceive`, {
+      method: 'POST',
+      token,
+      body: {},
+    });
+    const instantUnissued = await req(`/stock-transfer-orders/${instantDoc.id}/unissue`, {
+      method: 'POST',
+      token,
+      body: {},
+    });
+    const afterInstantReverseFrom = sumStockQty(
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(warehouse.id)}`,
+        { token },
+      ),
+      item.id,
+      warehouse.id,
+    );
+    const afterInstantReverseTo = sumStockQty(
+      await req(
+        `/stock-levels?itemId=${encodeURIComponent(item.id)}&warehouseId=${encodeURIComponent(secondary.id)}`,
+        { token },
+      ),
+      item.id,
+      secondary.id,
+    );
+    instantReverseOk =
+      instantUnissued.status === 'DRAFT' &&
+      afterInstantReverseFrom === onHandBeforeInstant &&
+      afterInstantReverseTo === secondaryBeforeInstant;
+  }
+  results.push({
+    step: 'instant-stock-transfer-unreceive-unissue',
+    ok: Boolean(instantDoc) && instantReverseOk,
+    found: Boolean(instantDoc),
   });
 
   const levelsForReorder = await req(`/stock-levels?itemId=${encodeURIComponent(item.id)}`, {

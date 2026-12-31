@@ -224,9 +224,17 @@ stateDiagram-v2
   ISSUED --> PARTIALLY_RECEIVED: partial_receive
   ISSUED --> RECEIVED: receive_all
   PARTIALLY_RECEIVED --> RECEIVED: receive_rest
+  RECEIVED --> PARTIALLY_RECEIVED: unreceive_partial
+  RECEIVED --> ISSUED: unreceive_all
+  PARTIALLY_RECEIVED --> ISSUED: unreceive_all
+  PARTIALLY_RECEIVED --> PARTIALLY_RECEIVED: unissue_partial_transit
+  PARTIALLY_RECEIVED --> RECEIVED: unissue_to_match_received
+  ISSUED --> DRAFT: unissue_all
 ```
 
 Approve: source FIFO → `IN_TRANSIT`; receive: transit → dest DEFAULT. Instant transfer wraps create→issue→receive. Serials relocate while AVAILABLE.
+
+**Reverse**: `POST .../unreceive` (dest → transit, qty ≤ received) then `POST .../unissue` (transit → source, qty ≤ shipped − received; on `PARTIALLY_RECEIVED` leftover transit only is allowed). Full unissue with received=0 → `DRAFT` (clears `issuedAt`; does not auto-cancel). `cancel` remains pre-issue only (`DRAFT`/`PENDING_APPROVAL`). No GL / QI / cost layers. Dest ATP shortfall (on-hand − reserved) → 409.
 
 ### 5.2 Stocktake
 

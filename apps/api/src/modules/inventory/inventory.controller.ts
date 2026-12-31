@@ -24,6 +24,8 @@ import type {
   PageMeta,
   QualityInspectionDto,
   ReceiveStockTransferRequest,
+  UnissueStockTransferRequest,
+  UnreceiveStockTransferRequest,
   ReorderSuggestionDto,
   SerialNumberDto,
   StockLevelDto,
@@ -452,6 +454,36 @@ export class InventoryController {
   ): Promise<ApiSuccess<StockTransferDto>> {
     return {
       data: await this.inventoryService.receiveStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Post('stock-transfer-orders/:id/unreceive')
+  @RequirePermissions('stock_transfer:update')
+  async unreceiveStockTransfer(
+    @Param('id') id: string,
+    @Body() body: UnreceiveStockTransferRequest,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.unreceiveStockTransfer(
+        RequestContext.currentTenantId(),
+        id,
+        body ?? {},
+      ),
+    };
+  }
+
+  @Post('stock-transfer-orders/:id/unissue')
+  @RequirePermissions('stock_transfer:update')
+  async unissueStockTransfer(
+    @Param('id') id: string,
+    @Body() body: UnissueStockTransferRequest,
+  ): Promise<ApiSuccess<StockTransferDto>> {
+    return {
+      data: await this.inventoryService.unissueStockTransfer(
         RequestContext.currentTenantId(),
         id,
         body ?? {},

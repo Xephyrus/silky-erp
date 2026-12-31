@@ -22,6 +22,8 @@ import type {
   ListStocktakesQuery,
   ListStockTransfersQuery,
   ReceiveStockTransferRequest,
+  UnissueStockTransferRequest,
+  UnreceiveStockTransferRequest,
   ReorderSuggestionDto,
   StockLevelDto,
   StockMovementDto,
@@ -231,5 +233,9 @@ export const stockTransferOrderApi = {
   issue: (id: string) => apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/issue`, {}),
   receive: (id: string, body: ReceiveStockTransferRequest = {}) =>
     apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/receive`, body),
+  unreceive: (id: string, body: UnreceiveStockTransferRequest = {}) =>
+    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/unreceive`, body),
+  unissue: (id: string, body: UnissueStockTransferRequest = {}) =>
+    apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/unissue`, body),
   cancel: (id: string) => apiPost<StockTransferDto>(`/stock-transfer-orders/${id}/cancel`, {}),
 };

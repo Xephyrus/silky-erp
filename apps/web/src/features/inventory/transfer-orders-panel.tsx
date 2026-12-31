@@ -65,6 +65,10 @@ export function TransferOrdersPanel({
   const [transferReason, setTransferReason] = useState('');
   const [receiveQtyByLine, setReceiveQtyByLine] = useState<Record<string, string>>({});
   const [receiveSerialsByLine, setReceiveSerialsByLine] = useState<Record<string, string>>({});
+  const [unreceiveQtyByLine, setUnreceiveQtyByLine] = useState<Record<string, string>>({});
+  const [unreceiveSerialsByLine, setUnreceiveSerialsByLine] = useState<Record<string, string>>({});
+  const [unissueQtyByLine, setUnissueQtyByLine] = useState<Record<string, string>>({});
+  const [unissueSerialsByLine, setUnissueSerialsByLine] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,9 +133,64 @@ export function TransferOrdersPanel({
     }
   }
 
+  function buildSerialLinePayload(
+    doc: StockTransferDto,
+    opts: {
+      availableQty: (line: StockTransferDto['lines'][number]) => number;
+      qtyByLine: Record<string, string>;
+      serialsByLine: Record<string, string>;
+      qtyInvalidKey: string;
+      qtyExceedsKey: string;
+      nothingKey: string;
+    },
+  ): Array<{ lineId: string; quantity: number; serialNumbers?: string[] }> {
+    const linesPayload: Array<{
+      lineId: string;
+      quantity: number;
+      serialNumbers?: string[];
+    }> = [];
+    for (const line of doc.lines) {
+      const remaining = opts.availableQty(line);
+      if (remaining <= 1e-9) continue;
+      const raw = opts.qtyByLine[line.id]?.trim();
+      const qty = raw === undefined || raw === '' ? remaining : Number(raw);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new Error(t(opts.qtyInvalidKey));
+      }
+      if (qty > remaining + 1e-9) {
+        throw new Error(t(opts.qtyExceedsKey));
+      }
+      const item = itemMap.get(line.itemId);
+      const locked = line.serialNumbers ?? [];
+      const isSerial = Boolean(item?.serialTracked) || locked.length > 0;
+      const isFullRemaining = Math.abs(qty - remaining) <= 1e-9;
+      let serialNumbers: string[] | undefined;
+      if (isSerial) {
+        const explicit = parseSerialCodesInput(opts.serialsByLine[line.id]);
+        if (explicit.length > 0) {
+          if (explicit.length !== qty) {
+            throw new Error(t('inventory.serial.codesRequired'));
+          }
+          serialNumbers = explicit;
+        } else if (!isFullRemaining) {
+          throw new Error(t('inventory.serial.codesRequired'));
+        }
+      }
+      linesPayload.push({
+        lineId: line.id,
+        quantity: qty,
+        ...(serialNumbers ? { serialNumbers } : {}),
+      });
+    }
+    if (!linesPayload.length) {
+      throw new Error(t(opts.nothingKey));
+    }
+    return linesPayload;
+  }
+
   async function runTransferAction(
     doc: StockTransferDto,
-    action: 'submit' | 'receive' | 'cancel' | 'delete',
+    action: 'submit' | 'receive' | 'unreceive' | 'unissue' | 'cancel' | 'delete',
   ) {
     setBusyId(doc.id);
     onMessage(null);
@@ -147,47 +206,14 @@ export function TransferOrdersPanel({
         await stockTransferOrderApi.submit(doc.id);
         onMessage(t('inventory.transfer.submitted', { number: doc.number }));
       } else if (action === 'receive') {
-        const linesPayload: Array<{
-          lineId: string;
-          quantity: number;
-          serialNumbers?: string[];
-        }> = [];
-        for (const line of doc.lines) {
-          const remaining = Number(line.shippedQuantity) - Number(line.receivedQuantity);
-          if (remaining <= 1e-9) continue;
-          const raw = receiveQtyByLine[line.id]?.trim();
-          const qty = raw === undefined || raw === '' ? remaining : Number(raw);
-          if (!Number.isFinite(qty) || qty <= 0) {
-            throw new Error(t('inventory.transfer.receiveQtyInvalidUi'));
-          }
-          if (qty > remaining + 1e-9) {
-            throw new Error(t('inventory.transfer.receiveQtyExceedsUi'));
-          }
-          const item = itemMap.get(line.itemId);
-          const locked = line.serialNumbers ?? [];
-          const isSerial = Boolean(item?.serialTracked) || locked.length > 0;
-          const isFullRemaining = Math.abs(qty - remaining) <= 1e-9;
-          let serialNumbers: string[] | undefined;
-          if (isSerial) {
-            const explicit = parseSerialCodesInput(receiveSerialsByLine[line.id]);
-            if (explicit.length > 0) {
-              if (explicit.length !== qty) {
-                throw new Error(t('inventory.serial.codesRequired'));
-              }
-              serialNumbers = explicit;
-            } else if (!isFullRemaining) {
-              throw new Error(t('inventory.serial.codesRequired'));
-            }
-          }
-          linesPayload.push({
-            lineId: line.id,
-            quantity: qty,
-            ...(serialNumbers ? { serialNumbers } : {}),
-          });
-        }
-        if (!linesPayload.length) {
-          throw new Error(t('inventory.transfer.nothingToReceiveUi'));
-        }
+        const linesPayload = buildSerialLinePayload(doc, {
+          availableQty: (line) => Number(line.shippedQuantity) - Number(line.receivedQuantity),
+          qtyByLine: receiveQtyByLine,
+          serialsByLine: receiveSerialsByLine,
+          qtyInvalidKey: 'inventory.transfer.receiveQtyInvalidUi',
+          qtyExceedsKey: 'inventory.transfer.receiveQtyExceedsUi',
+          nothingKey: 'inventory.transfer.nothingToReceiveUi',
+        });
         const updated = await stockTransferOrderApi.receive(doc.id, {
           lines: linesPayload,
         });
@@ -195,6 +221,46 @@ export function TransferOrdersPanel({
         setReceiveSerialsByLine({});
         onMessage(
           t('inventory.transfer.received', {
+            number: updated.number,
+            status: updated.status,
+          }),
+        );
+      } else if (action === 'unreceive') {
+        const linesPayload = buildSerialLinePayload(doc, {
+          availableQty: (line) => Number(line.receivedQuantity),
+          qtyByLine: unreceiveQtyByLine,
+          serialsByLine: unreceiveSerialsByLine,
+          qtyInvalidKey: 'inventory.transfer.unreceiveQtyInvalidUi',
+          qtyExceedsKey: 'inventory.transfer.unreceiveQtyExceedsUi',
+          nothingKey: 'inventory.transfer.nothingToUnreceiveUi',
+        });
+        const updated = await stockTransferOrderApi.unreceive(doc.id, {
+          lines: linesPayload,
+        });
+        setUnreceiveQtyByLine({});
+        setUnreceiveSerialsByLine({});
+        onMessage(
+          t('inventory.transfer.unreceived', {
+            number: updated.number,
+            status: updated.status,
+          }),
+        );
+      } else if (action === 'unissue') {
+        const linesPayload = buildSerialLinePayload(doc, {
+          availableQty: (line) => Number(line.shippedQuantity) - Number(line.receivedQuantity),
+          qtyByLine: unissueQtyByLine,
+          serialsByLine: unissueSerialsByLine,
+          qtyInvalidKey: 'inventory.transfer.unissueQtyInvalidUi',
+          qtyExceedsKey: 'inventory.transfer.unissueQtyExceedsUi',
+          nothingKey: 'inventory.transfer.nothingToUnissueUi',
+        });
+        const updated = await stockTransferOrderApi.unissue(doc.id, {
+          lines: linesPayload,
+        });
+        setUnissueQtyByLine({});
+        setUnissueSerialsByLine({});
+        onMessage(
+          t('inventory.transfer.unissued', {
             number: updated.number,
             status: updated.status,
           }),
@@ -326,6 +392,14 @@ export function TransferOrdersPanel({
               const fromWh = warehouseMap.get(doc.fromWarehouseId);
               const toWh = warehouseMap.get(doc.toWarehouseId);
               const canReceive = doc.status === 'ISSUED' || doc.status === 'PARTIALLY_RECEIVED';
+              const canUnreceive =
+                doc.status === 'RECEIVED' || doc.status === 'PARTIALLY_RECEIVED';
+              const canUnissue =
+                doc.status === 'ISSUED' || doc.status === 'PARTIALLY_RECEIVED';
+              const hasReceived = doc.lines.some((line) => Number(line.receivedQuantity) > 1e-9);
+              const hasInTransit = doc.lines.some(
+                (line) => Number(line.shippedQuantity) - Number(line.receivedQuantity) > 1e-9,
+              );
               return (
                 <TableRow key={doc.id}>
                   <TableCell className="mono">{doc.number}</TableCell>
@@ -342,6 +416,9 @@ export function TransferOrdersPanel({
                       const item = itemMap.get(line.itemId);
                       const remaining =
                         Number(line.shippedQuantity) - Number(line.receivedQuantity);
+                      const received = Number(line.receivedQuantity);
+                      const isSerial =
+                        Boolean(item?.serialTracked) || (line.serialNumbers?.length ?? 0) > 0;
                       return (
                         <div key={line.id} className="mb-1">
                           <span className="mono">{item?.sku ?? shortId(line.itemId)}</span>
@@ -367,13 +444,77 @@ export function TransferOrdersPanel({
                                   }
                                 />
                               </label>
-                              {item?.serialTracked || (line.serialNumbers?.length ?? 0) > 0 ? (
+                              {isSerial ? (
                                 <Textarea
                                   name={`receiveSerials-${line.id}`}
                                   className="min-h-14 font-mono text-xs"
                                   value={receiveSerialsByLine[line.id] ?? ''}
                                   onChange={(e) =>
                                     setReceiveSerialsByLine((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={t('inventory.serial.codesPlaceholder')}
+                                />
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {canUnreceive && received > 1e-9 ? (
+                            <div className="mt-1 flex flex-col gap-1">
+                              <label className="inline-flex items-center gap-1 text-sm">
+                                {t('inventory.transfer.unreceiveThis')}
+                                <Input
+                                  name="unreceiveQtyByLine"
+                                  style={{ width: '4.5rem' }}
+                                  value={unreceiveQtyByLine[line.id] ?? String(received)}
+                                  onChange={(e) =>
+                                    setUnreceiveQtyByLine((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                              {isSerial ? (
+                                <Textarea
+                                  name={`unreceiveSerials-${line.id}`}
+                                  className="min-h-14 font-mono text-xs"
+                                  value={unreceiveSerialsByLine[line.id] ?? ''}
+                                  onChange={(e) =>
+                                    setUnreceiveSerialsByLine((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={t('inventory.serial.codesPlaceholder')}
+                                />
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {canUnissue && remaining > 1e-9 ? (
+                            <div className="mt-1 flex flex-col gap-1">
+                              <label className="inline-flex items-center gap-1 text-sm">
+                                {t('inventory.transfer.unissueThis')}
+                                <Input
+                                  name="unissueQtyByLine"
+                                  style={{ width: '4.5rem' }}
+                                  value={unissueQtyByLine[line.id] ?? String(remaining)}
+                                  onChange={(e) =>
+                                    setUnissueQtyByLine((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                              {isSerial ? (
+                                <Textarea
+                                  name={`unissueSerials-${line.id}`}
+                                  className="min-h-14 font-mono text-xs"
+                                  value={unissueSerialsByLine[line.id] ?? ''}
+                                  onChange={(e) =>
+                                    setUnissueSerialsByLine((prev) => ({
                                       ...prev,
                                       [line.id]: e.target.value,
                                     }))
@@ -427,13 +568,33 @@ export function TransferOrdersPanel({
                           {t('common.cancel')}
                         </Button>
                       ) : null}
-                      {canReceive ? (
+                      {canReceive && hasInTransit ? (
                         <Button
                           type="button"
                           disabled={busyId === doc.id}
                           onClick={() => void runTransferAction(doc, 'receive')}
                         >
                           {t('inventory.transfer.receive')}
+                        </Button>
+                      ) : null}
+                      {canUnreceive && hasReceived ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busyId === doc.id}
+                          onClick={() => void runTransferAction(doc, 'unreceive')}
+                        >
+                          {t('inventory.transfer.unreceive')}
+                        </Button>
+                      ) : null}
+                      {canUnissue && hasInTransit ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busyId === doc.id}
+                          onClick={() => void runTransferAction(doc, 'unissue')}
+                        >
+                          {t('inventory.transfer.unissue')}
                         </Button>
                       ) : null}
                     </div>

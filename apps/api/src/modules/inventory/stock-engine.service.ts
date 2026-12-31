@@ -463,18 +463,23 @@ export class StockEngineService {
     binId?: string;
     lotCode?: string;
     reason?: string | null;
-  }): Promise<void> {
+    /** Default INBOUND; use TRANSFER when reversing dest-side stock-transfer receive. */
+    inboundMovementType?: StockMovementType;
+  }): Promise<Array<{ binId: string; lotCode: string; quantity: number }>> {
     if (input.quantity <= 0) {
       throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
+    const forwardType = input.inboundMovementType ?? StockMovementType.INBOUND;
     const sliceSpecified = Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
+      const binId = input.binId!.trim();
+      const lotCode = this.lotMaster.normalizeLotCode(input.lotCode);
       await this.adjustStock({
         tenantId: input.tenantId,
         itemId: input.itemId,
         warehouseId: input.warehouseId,
-        binId: input.binId!.trim(),
-        lotCode: input.lotCode,
+        binId,
+        lotCode,
         quantity: input.quantity,
         type: StockMovementType.OUTBOUND,
         referenceType: input.reverseReferenceType,
@@ -482,20 +487,21 @@ export class StockEngineService {
         reason: input.reason ?? null,
         manager: input.manager,
       });
-      return;
+      return [{ binId, lotCode, quantity: input.quantity }];
     }
 
     const slices = await this.remainingMovementSlices(input.manager, {
       tenantId: input.tenantId,
       itemId: input.itemId,
       warehouseId: input.warehouseId,
-      forwardType: StockMovementType.INBOUND,
+      forwardType,
       forwardReferenceType: input.inboundReferenceType,
       reverseType: StockMovementType.OUTBOUND,
       reverseReferenceType: input.reverseReferenceType,
       referenceId: input.referenceId,
     });
 
+    const applied: Array<{ binId: string; lotCode: string; quantity: number }> = [];
     let left = input.quantity;
     for (let i = slices.length - 1; i >= 0 && left > 1e-9; i -= 1) {
       const slice = slices[i]!;
@@ -513,6 +519,7 @@ export class StockEngineService {
         referenceId: input.referenceId,
         reason: input.reason ?? null,
       });
+      applied.push({ binId: slice.binId, lotCode: slice.lotCode, quantity: take });
       left -= take;
     }
     if (left > 1e-9) {
@@ -527,6 +534,7 @@ export class StockEngineService {
         },
       );
     }
+    return applied;
   }
 
   async reversePriorOutbound(input: {
@@ -541,10 +549,13 @@ export class StockEngineService {
     binId?: string;
     lotCode?: string;
     reason?: string | null;
+    /** Default OUTBOUND; use TRANSFER when reversing source-side stock-transfer issue. */
+    outboundMovementType?: StockMovementType;
   }): Promise<Array<{ binId: string; lotCode: string; quantity: number }>> {
     if (input.quantity <= 0) {
       throw new BadRequestException('inventory.stock.quantityMustBePositive');
     }
+    const forwardType = input.outboundMovementType ?? StockMovementType.OUTBOUND;
     const sliceSpecified = Boolean(input.binId?.trim()) && input.lotCode !== undefined;
     if (sliceSpecified) {
       const binId = input.binId!.trim();
@@ -569,7 +580,7 @@ export class StockEngineService {
       tenantId: input.tenantId,
       itemId: input.itemId,
       warehouseId: input.warehouseId,
-      forwardType: StockMovementType.OUTBOUND,
+      forwardType,
       forwardReferenceType: input.outboundReferenceType,
       reverseType: StockMovementType.INBOUND,
       reverseReferenceType: input.reverseReferenceType,

@@ -18,6 +18,8 @@ import type {
   StockTransferDto,
   TransferStockRequest,
   TransferStockResult,
+  UnissueStockTransferRequest,
+  UnreceiveStockTransferRequest,
   UpdateStockTransferRequest,
 } from '@silky/contracts';
 import {
@@ -810,6 +812,291 @@ export class StockTransferService {
     return this.dataSource.transaction(run);
   }
 
+  /**
+   * Dest → in-transit. RECEIVED | PARTIALLY_RECEIVED.
+   * Omit lines to reverse all currently received qty.
+   */
+  async unreceiveStockTransfer(
+    tenantId: string,
+    transferId: string,
+    input: UnreceiveStockTransferRequest,
+  ): Promise<StockTransferDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StockTransferEntity);
+      const linesRepo = manager.getRepository(StockTransferLineEntity);
+
+      const doc = await findOneForUpdate(manager, headers, { id: transferId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('inventory.transfer.notFound');
+      }
+      if (
+        doc.status !== StockTransferStatus.RECEIVED &&
+        doc.status !== StockTransferStatus.PARTIALLY_RECEIVED
+      ) {
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotUnreceiveStatus',
+          args: { status: doc.status },
+        });
+      }
+
+      const lines = await linesRepo.find({
+        where: { stockTransferId: doc.id, tenantId },
+      });
+      if (!lines.length) {
+        throw new BadRequestException('inventory.transfer.hasNoLines');
+      }
+
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const plan: Array<{ lineId: string; quantity: number; serialNumbers?: string[] }> =
+        input.lines ??
+        lines
+          .map((line) => ({
+            lineId: line.id,
+            quantity: Number(line.receivedQuantity),
+          }))
+          .filter((line) => line.quantity > 1e-9);
+
+      if (!plan.length) {
+        throw new BadRequestException('inventory.transfer.nothingLeftToUnreceive');
+      }
+
+      const transit = await this.locations.ensureTransitWarehouse(tenantId, manager);
+      const transitBin = await this.locations.getDefaultBin(tenantId, transit.id, manager);
+
+      for (const entry of plan) {
+        if (!Number.isFinite(entry.quantity) || entry.quantity <= 0) {
+          throw new BadRequestException('inventory.transfer.unreceiveQtyMustBePositive');
+        }
+        const line = lineById.get(entry.lineId);
+        if (!line) {
+          throw new BadRequestException({
+            message: 'inventory.transfer.lineNotFound',
+            args: { lineId: entry.lineId },
+          });
+        }
+        const received = Number(line.receivedQuantity);
+        if (entry.quantity > received + 1e-9) {
+          throw new BadRequestException({
+            message: 'inventory.transfer.unreceiveExceedsReceived',
+            args: { quantity: entry.quantity, received },
+          });
+        }
+
+        const slices = await this.engine.reversePriorInbound({
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: doc.toWarehouseId,
+          quantity: entry.quantity,
+          inboundMovementType: StockMovementType.TRANSFER,
+          inboundReferenceType: 'stock_transfer',
+          reverseReferenceType: 'stock_transfer',
+          referenceId: doc.id,
+          reason: doc.reason,
+          manager,
+        });
+        for (const slice of slices) {
+          await this.engine.applyLevelDelta(manager, {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: transit.id,
+            binId: transitBin.id,
+            lotCode: slice.lotCode,
+            delta: slice.quantity,
+            movementType: StockMovementType.INBOUND,
+            referenceType: 'stock_transfer',
+            referenceId: doc.id,
+            reason: doc.reason,
+          });
+        }
+
+        const lineCodes = this.parseLineSerialNumbers(line.serialNumbersJson);
+        if (lineCodes.length > 0) {
+          const codes = await this.resolveReverseSerialCodes(
+            tenantId,
+            {
+              itemId: line.itemId,
+              warehouseId: doc.toWarehouseId,
+              lockedCodes: lineCodes,
+              quantity: entry.quantity,
+              remainingQty: received,
+              explicitCodes: entry.serialNumbers,
+            },
+            manager,
+          );
+          await this.serials.relocateTransfer(tenantId, {
+            itemId: line.itemId,
+            fromWarehouseId: doc.toWarehouseId,
+            toWarehouseId: transit.id,
+            toBinId: transitBin.id,
+            quantity: entry.quantity,
+            serialNumbers: codes,
+            manager,
+          });
+        } else if (entry.serialNumbers?.length) {
+          throw new BadRequestException('inventory.serial.notTracked');
+        }
+
+        line.receivedQuantity = String(received - entry.quantity);
+      }
+      await linesRepo.save(lines);
+
+      this.applyStockTransferReceivedStatus(doc, lines);
+      await headers.save(doc);
+      return this.toStockTransferDto(doc, lines);
+    });
+  }
+
+  /**
+   * In-transit → source. ISSUED, or PARTIALLY_RECEIVED leftover transit only.
+   * Qty capped at shipped − received. All shipped=0 (received already 0) → DRAFT.
+   */
+  async unissueStockTransfer(
+    tenantId: string,
+    transferId: string,
+    input: UnissueStockTransferRequest,
+  ): Promise<StockTransferDto> {
+    return this.dataSource.transaction(async (manager) => {
+      const headers = manager.getRepository(StockTransferEntity);
+      const linesRepo = manager.getRepository(StockTransferLineEntity);
+
+      const doc = await findOneForUpdate(manager, headers, { id: transferId, tenantId });
+      if (!doc) {
+        throw new NotFoundException('inventory.transfer.notFound');
+      }
+      if (
+        doc.status !== StockTransferStatus.ISSUED &&
+        doc.status !== StockTransferStatus.PARTIALLY_RECEIVED
+      ) {
+        throw new BadRequestException({
+          message: 'inventory.transfer.cannotUnissueStatus',
+          args: { status: doc.status },
+        });
+      }
+
+      const lines = await linesRepo.find({
+        where: { stockTransferId: doc.id, tenantId },
+      });
+      if (!lines.length) {
+        throw new BadRequestException('inventory.transfer.hasNoLines');
+      }
+
+      const lineById = new Map(lines.map((line) => [line.id, line]));
+      const plan: Array<{ lineId: string; quantity: number; serialNumbers?: string[] }> =
+        input.lines ??
+        lines
+          .map((line) => ({
+            lineId: line.id,
+            quantity: Number(line.shippedQuantity) - Number(line.receivedQuantity),
+          }))
+          .filter((line) => line.quantity > 1e-9);
+
+      if (!plan.length) {
+        throw new BadRequestException('inventory.transfer.nothingLeftToUnissue');
+      }
+
+      const transit = await this.locations.ensureTransitWarehouse(tenantId, manager);
+      const transitBin = await this.locations.getDefaultBin(tenantId, transit.id, manager);
+      const sourceDefaultBin = await this.locations.getDefaultBin(
+        tenantId,
+        doc.fromWarehouseId,
+        manager,
+      );
+
+      for (const entry of plan) {
+        if (!Number.isFinite(entry.quantity) || entry.quantity <= 0) {
+          throw new BadRequestException('inventory.transfer.unissueQtyMustBePositive');
+        }
+        const line = lineById.get(entry.lineId);
+        if (!line) {
+          throw new BadRequestException({
+            message: 'inventory.transfer.lineNotFound',
+            args: { lineId: entry.lineId },
+          });
+        }
+        const shipped = Number(line.shippedQuantity);
+        const received = Number(line.receivedQuantity);
+        const inTransit = shipped - received;
+        if (entry.quantity > inTransit + 1e-9) {
+          throw new BadRequestException({
+            message: 'inventory.transfer.unissueExceedsInTransit',
+            args: { quantity: entry.quantity, remaining: inTransit },
+          });
+        }
+
+        const restored = await this.engine.reversePriorOutbound({
+          tenantId,
+          itemId: line.itemId,
+          warehouseId: doc.fromWarehouseId,
+          quantity: entry.quantity,
+          outboundMovementType: StockMovementType.TRANSFER,
+          outboundReferenceType: 'stock_transfer',
+          reverseReferenceType: 'stock_transfer',
+          referenceId: doc.id,
+          reason: doc.reason,
+          manager,
+        });
+        for (const slice of restored) {
+          await this.engine.applyLevelDelta(manager, {
+            tenantId,
+            itemId: line.itemId,
+            warehouseId: transit.id,
+            binId: transitBin.id,
+            lotCode: slice.lotCode,
+            delta: -slice.quantity,
+            movementType: StockMovementType.OUTBOUND,
+            referenceType: 'stock_transfer',
+            referenceId: doc.id,
+            reason: doc.reason,
+          });
+        }
+
+        const lineCodes = this.parseLineSerialNumbers(line.serialNumbersJson);
+        if (lineCodes.length > 0) {
+          const codes = await this.resolveReverseSerialCodes(
+            tenantId,
+            {
+              itemId: line.itemId,
+              warehouseId: transit.id,
+              lockedCodes: lineCodes,
+              quantity: entry.quantity,
+              remainingQty: inTransit,
+              explicitCodes: entry.serialNumbers,
+            },
+            manager,
+          );
+          await this.serials.relocateTransfer(tenantId, {
+            itemId: line.itemId,
+            fromWarehouseId: transit.id,
+            toWarehouseId: doc.fromWarehouseId,
+            toBinId: sourceDefaultBin.id,
+            quantity: entry.quantity,
+            serialNumbers: codes,
+            manager,
+          });
+        } else if (entry.serialNumbers?.length) {
+          throw new BadRequestException('inventory.serial.notTracked');
+        }
+
+        line.shippedQuantity = String(shipped - entry.quantity);
+      }
+      await linesRepo.save(lines);
+
+      const allUnissued = lines.every((line) => Number(line.shippedQuantity) <= 1e-9);
+      if (allUnissued) {
+        const anyReceived = lines.some((line) => Number(line.receivedQuantity) > 1e-9);
+        if (anyReceived) {
+          throw new BadRequestException('inventory.transfer.unissueRequiresZeroReceived');
+        }
+        doc.status = StockTransferStatus.DRAFT;
+        doc.issuedAt = null;
+      } else {
+        this.applyStockTransferReceivedStatus(doc, lines);
+      }
+      await headers.save(doc);
+      return this.toStockTransferDto(doc, lines);
+    });
+  }
+
   private aggregateLevelsDto(
     tenantId: string,
     itemId: string,
@@ -945,6 +1232,36 @@ export class StockTransferService {
     },
     manager: EntityManager,
   ): Promise<string[]> {
+    return this.resolveReverseSerialCodes(
+      tenantId,
+      {
+        itemId: input.itemId,
+        warehouseId: input.transitWarehouseId,
+        lockedCodes: input.lockedCodes,
+        quantity: input.quantity,
+        remainingQty: input.remainingQty,
+        explicitCodes: input.explicitCodes,
+      },
+      manager,
+    );
+  }
+
+  /**
+   * Full remaining reverse may omit codes and use line-locked codes still at warehouse.
+   * Partial reverse requires an explicit equal-length subset.
+   */
+  private async resolveReverseSerialCodes(
+    tenantId: string,
+    input: {
+      itemId: string;
+      warehouseId: string;
+      lockedCodes: string[];
+      quantity: number;
+      remainingQty: number;
+      explicitCodes?: string[];
+    },
+    manager: EntityManager,
+  ): Promise<string[]> {
     const qty = Math.round(input.quantity);
     if (!Number.isFinite(input.quantity) || Math.abs(input.quantity - qty) > 1e-9 || qty <= 0) {
       throw new BadRequestException('inventory.serial.qtyMustBeInteger');
@@ -977,22 +1294,22 @@ export class StockTransferService {
     }
 
     const snRepo = manager.getRepository(SerialNumberEntity);
-    const inTransit = await snRepo.find({
+    const rows = await snRepo.find({
       where: {
         tenantId,
         itemId: input.itemId,
-        warehouseId: input.transitWarehouseId,
+        warehouseId: input.warehouseId,
         code: In(input.lockedCodes),
         status: SerialNumberStatus.AVAILABLE,
       },
     });
-    if (inTransit.length !== qty) {
+    if (rows.length !== qty) {
       throw new BadRequestException({
         message: 'inventory.serial.countMismatch',
-        args: { expected: qty, actual: inTransit.length },
+        args: { expected: qty, actual: rows.length },
       });
     }
-    return inTransit.map((row) => row.code);
+    return rows.map((row) => row.code);
   }
 
   private applyStockTransferReceivedStatus(
