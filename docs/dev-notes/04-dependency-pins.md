@@ -50,7 +50,7 @@ pnpm audit --registry https://registry.npmjs.org
 overrides:
   typeorm: 0.3.31
   postcss: ^8.5.18 # next 链路 sourceMappingURL 读文件类问题
-  axios: ^1.22.0 # nx 传递
+  axios: ^1.23.0 # nx 传递；CVE-2026-151520
   smol-toml: ^1.9.1 # nx 传递
   follow-redirects: ^1.16.3
   brace-expansion: ^5.1.2
