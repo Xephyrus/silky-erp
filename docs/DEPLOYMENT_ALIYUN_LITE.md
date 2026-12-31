@@ -38,6 +38,29 @@ powershell -ExecutionPolicy Bypass -File scripts/aliyun-lite-pack-images.ps1
 # 当前仅 api 时镜像约 315MB、压缩包约 102MB；全栈另含 web、nginx）
 ```
 
+### 基础镜像与国内网络
+
+首次构建（或清理过 Docker 缓存）前，需要本地存在以下基础镜像：
+
+| 用途 | 镜像 |
+| --- | --- |
+| api/web 构建阶段 | `node:24-bookworm-slim` |
+| web 运行阶段 | `node:24-alpine` |
+| nginx | `nginx:1.30.9-alpine-slim` |
+
+打包脚本会检查本地镜像；缺失时自动从 `docker.m.daocloud.io` 拉取并打回官方标签。镜像站不可达时可用 `-BaseImageMirror <镜像站主机>` 指定其他镜像站，或手动执行：
+
+```powershell
+docker pull docker.m.daocloud.io/library/node:24-bookworm-slim
+docker tag  docker.m.daocloud.io/library/node:24-bookworm-slim node:24-bookworm-slim
+docker pull docker.m.daocloud.io/library/node:24-alpine
+docker tag  docker.m.daocloud.io/library/node:24-alpine node:24-alpine
+docker pull docker.m.daocloud.io/library/nginx:1.30.9-alpine-slim
+docker tag  docker.m.daocloud.io/library/nginx:1.30.9-alpine-slim nginx:1.30.9-alpine-slim
+```
+
+注意：`--pull=false` 只避免**已有本地基础镜像**被重新拉取；基础镜像不在本地时，BuildKit 仍会访问 Docker Hub 获取元数据。因此若出现 `failed to fetch oauth token` / `dial tcp ...:443`，先检查上述镜像是否齐全，而不是 Dockerfile/Compose 语法。
+
 或手动（Linux/macOS/Git Bash，有 `gzip`）：
 
 ```bash
@@ -190,7 +213,12 @@ free -h
 - 仅演示环境：本地 `.env` 设置 `SEED_DEMO=true`，重新上传并重建 API；启动日志应出现 `Created demo tenant (demo)` 和 `Seeded user ...`
 
 **6. Compose 提示某个变量未设置**
-先检查 `.env` 中 secret 是否包含 `$`；Compose 会将其当变量插值。重新生成上传文件并用 `--force-recreate` 重建容器，确认警告消失。
+
+例如 `The "m" variable is not set. Defaulting to a blank string.`：Compose 即使没有传 `--env-file .env`，也会自动读取本地 `.env` 做插值；`ALIYUN_SSH_PASSWORD` 等键虽然不参与 compose 插值，但值中的 `$m` 仍会触发警告。用单引号包住含 `$` 的值即可（上传脚本读取时会去掉外层引号，生成的 `.env.docker` 也会自动用单引号保护）。该警告本身不会导致镜像构建失败。
+
+**7. 构建时报 `failed to fetch oauth token` / `dial tcp ...:443`**
+
+这是 Docker Hub（`auth.docker.io`）网络超时，不是 `nginx:1.30.9-alpine-slim` 标签不存在。按「基础镜像与国内网络」一节先让三个基础镜像出现在本地，或让 Docker Hub 可达；打包脚本默认会自动从镜像站拉取缺失的基础镜像。
 
 ## 相关文件
 

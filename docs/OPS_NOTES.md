@@ -102,6 +102,7 @@ The "SomePartOfSecret" variable is not set. Defaulting to a blank string.
 
 处理方式：
 
+- Compose 即使未传 `--env-file`，也会自动读取项目根目录的 `.env`；其中**未参与 compose 插值**的键（例如本次的 `ALIYUN_SSH_PASSWORD`）只要值里有 `$m`，同样可能出现 `The "m" variable is not set` 警告。用单引号包住该值；生成 `.env.docker` 时也按下面规则保护。
 - 生成 `.env.docker` 时，对含 `$` 或引号的值做保护
 - Docker Compose 的 `env_file` 中，**单引号值按字面量处理**，不进行变量插值：
 

@@ -1,7 +1,12 @@
 # Build and pack lite images on a developer machine (not on 2G cloud hosts).
 # Usage (repo root):
 #   powershell -ExecutionPolicy Bypass -File scripts/aliyun-lite-pack-images.ps1
+#   pwsh -File scripts/aliyun-lite-pack-images.ps1 -BaseImageMirror docker.m.daocloud.io
 # Output: dist/silky-erp-lite-images.tar.gz  (or .tar if compression fails)
+
+param(
+  [string]$BaseImageMirror = "docker.m.daocloud.io"
+)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -12,12 +17,44 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $tar = Join-Path $outDir "silky-erp-lite-images.tar"
 $gz = "$tar.gz"
 
+function Ensure-BaseImage {
+  param([Parameter(Mandatory = $true)][string]$Image)
+
+  # Windows PowerShell 5.1 turns native stderr into a terminating error when
+  # $ErrorActionPreference is Stop, so temporarily silence the inspect probe.
+  $previousErrorActionPreference = $ErrorActionPreference
+  $ErrorActionPreference = "SilentlyContinue"
+  & docker image inspect $Image *> $null
+  $inspectExitCode = $LASTEXITCODE
+  $ErrorActionPreference = $previousErrorActionPreference
+  if ($inspectExitCode -eq 0) { return }
+
+  $mirror = $BaseImageMirror.Trim().TrimEnd("/")
+  if ([string]::IsNullOrWhiteSpace($mirror)) {
+    throw "Missing base image $Image and BaseImageMirror is empty; pull it manually and tag it as $Image."
+  }
+  $source = "$mirror/library/$Image"
+  Write-Host "==> Local base image $Image is missing; pulling mirror $source ..."
+  & docker pull $source
+  if ($LASTEXITCODE -ne 0) {
+    throw "Failed to pull base image $source; check network/mirror, or pull manually and tag it as $Image."
+  }
+  & docker tag $source $Image
+  if ($LASTEXITCODE -ne 0) {
+    throw "Failed to tag local base image: $source -> $Image"
+  }
+}
+
 Write-Host "==> Build lite-tagged images (needs RAM on THIS machine)..."
-Write-Host "    CN tip: if Docker Hub fails, mirror then rebuild with --pull=false:"
-Write-Host "      docker pull docker.m.daocloud.io/library/node:24-bookworm-slim"
-Write-Host "      docker tag  docker.m.daocloud.io/library/node:24-bookworm-slim node:24-bookworm-slim"
-Write-Host "      docker pull docker.m.daocloud.io/library/nginx:1.30.9-alpine"
-Write-Host "      docker tag  docker.m.daocloud.io/library/nginx:1.30.9-alpine nginx:1.30.9-alpine"
+Write-Host "    Base images missing locally are pulled from $BaseImageMirror and retagged."
+Write-Host "    Override with -BaseImageMirror <host> if that mirror is unreachable."
+foreach ($baseImage in @(
+    "node:24-bookworm-slim",
+    "node:24-alpine",
+    "nginx:1.30.9-alpine-slim"
+  )) {
+  Ensure-BaseImage -Image $baseImage
+}
 docker compose -f docker-compose.yml -f docker-compose.lite.yml build --pull=false
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
